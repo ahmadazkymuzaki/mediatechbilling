@@ -1246,21 +1246,31 @@ class ApkBuilderService {
                 });
 
                 let lineBuffer = '';
+                let inFailureBlock = false;
                 const flushLines = (chunk) => {
                     lineBuffer += chunk.toString();
                     const parts = lineBuffer.split(/\r?\n/);
                     lineBuffer = parts.pop() || '';
-                    const interesting = parts.filter(l =>
-                        l.startsWith('> Task ') ||
-                        l.startsWith('e: ') ||
-                        l.includes('BUILD ') ||
-                        l.includes('FAILURE:') ||
-                        l.includes('What went wrong') ||
-                        l.startsWith('* ') ||
-                        l.trim().startsWith('> ') ||
-                        l.includes('Exception') ||
-                        l.includes('Error:')
-                    );
+                    const interesting = [];
+                    for (const l of parts) {
+                        if (l.includes('FAILURE:') || l.includes('What went wrong')) {
+                            inFailureBlock = true;
+                        } else if (l.startsWith('* Try:')) {
+                            inFailureBlock = false;
+                        }
+                        if (
+                            inFailureBlock ||
+                            l.startsWith('> Task ') ||
+                            l.startsWith('e: ') ||
+                            l.includes('BUILD ') ||
+                            l.startsWith('* ') ||
+                            l.trim().startsWith('> ') ||
+                            l.includes('Exception') ||
+                            l.includes('Error:')
+                        ) {
+                            interesting.push(l);
+                        }
+                    }
                     if (interesting.length > 0) {
                         this._appendJobLog(jobId, buildId, 'Building', interesting.join('\n'), secrets).catch(() => {});
                     }
