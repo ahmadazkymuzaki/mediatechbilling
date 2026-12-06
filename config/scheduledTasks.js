@@ -122,35 +122,14 @@ class ScheduledTasksManager {
     }
 
     /**
-     * Initialize/Re-initialize Google Drive Backup Task
+     * Initialize/Re-initialize Google Drive Backup & Disaster Recovery Scheduler (Asia/Jakarta)
      */
     initBackupTask() {
-        // Remove existing backup task if any
-        if (this.backupJob) {
-            this.backupJob.stop();
-            this.tasks = this.tasks.filter(t => t !== this.backupJob);
-        }
-
-        const enabled = getSetting('google_drive.enabled', false);
-        const schedule = getSetting('google_drive.schedule', '0 2 * * *'); // Default 02:00 AM
-
-        if (enabled) {
-            logger.info(`Initializing Google Drive auto-backup with schedule: ${schedule}`);
-            try {
-                const CronJob = require('cron').CronJob;
-                this.backupJob = new CronJob(schedule, async () => {
-                    logger.info('Starting scheduled Google Drive backup...');
-                    const autoFileBackupService = require('../services/autoFileBackupService');
-                    await autoFileBackupService.performBackup(false);
-                }, null, true, 'Asia/Jakarta');
-                
-                this.tasks.push(this.backupJob);
-            } catch (cronError) {
-                logger.error(`❌ Gagal inisialisasi Google Drive Backup (Jadwal tidak valid: "${schedule}"):`, cronError.message);
-                // Jangan push ke this.tasks agar tidak mencoba stop job yang tidak ada
-            }
-        } else {
-            logger.info('Google Drive auto-backup is disabled');
+        try {
+            const backupSchedulerService = require('../services/backupSchedulerService');
+            backupSchedulerService.reloadSchedules();
+        } catch (cronError) {
+            logger.error(`❌ Gagal inisialisasi Backup & DR Scheduler:`, cronError.message);
         }
     }
 

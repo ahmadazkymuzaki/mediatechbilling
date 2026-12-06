@@ -25,8 +25,21 @@ class BackupManager {
             const backupFilename = `billing_backup_${timestamp}.sqlite`;
             const backupPath = path.join(this.backupDir, backupFilename);
 
-            // Copy file securely
-            fs.copyFileSync(this.dbPath, backupPath);
+            // Atomic WAL-safe hot online backup via VACUUM INTO (fallback to checkpoint + copy)
+            const db = require('../services/database');
+            await new Promise((resolve, reject) => {
+                db.run(`VACUUM INTO '${backupPath.replace(/'/g, "''")}'`, (vacErr) => {
+                    if (!vacErr) return resolve();
+                    db.run('PRAGMA wal_checkpoint(TRUNCATE)', () => {
+                        try {
+                            fs.copyFileSync(this.dbPath, backupPath);
+                            resolve();
+                        } catch (cpErr) {
+                            reject(cpErr);
+                        }
+                    });
+                });
+            });
             logger.info(`Database backup created: ${backupFilename}`);
 
             return {

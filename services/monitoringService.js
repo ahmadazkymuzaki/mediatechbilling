@@ -17,7 +17,9 @@ const ALL_MONITORING_PERMISSIONS = [
     'fcm_view',
     'fcm_manage',
     'apk_builder_manage',
-    'github_manage'
+    'github_manage',
+    'backup_manage',
+    'backup_restore'
 ];
 
 const ALL_ROLES = [

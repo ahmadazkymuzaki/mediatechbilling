@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .bdr-shell { color: #0f172a; }
+        .bdr-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        .bdr-kpi {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            padding: 0.95rem 1.1rem;
+            height: 100%;
+        }
+        .bdr-kpi-label {
+            font-size: 0.74rem;
+            font-weight: 600;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            margin-bottom: 0.3rem;
+        }
+        .bdr-kpi-val {
+            font-size: 1.12rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .bdr-mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.78rem;
+        }
+        .bdr-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.22rem 0.58rem;
+            border-radius: 6px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .bdr-badge-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .bdr-badge-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+        .bdr-badge-err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .bdr-badge-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .bdr-badge-muted { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+
+        .bdr-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+        .bdr-tab-btn {
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            color: #475569;
+            font-weight: 600;
+            font-size: 0.82rem;
+            padding: 0.46rem 0.88rem;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+            transition: all 0.15s ease;
+        }
+        .bdr-tab-btn:hover { border-color: #93c5fd; color: #0b5ed7; background: #f8fafc; }
+        .bdr-tab-btn.active { background: #0b5ed7; color: #ffffff; border-color: #0b5ed7; }
+        .bdr-pane { display: none; }
+        .bdr-pane.active { display: block; }
+        .bdr-files-box {
+            max-height: 280px;
+            overflow-y: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content bdr-shell">
+        <div class="container-fluid py-3">
+            <!-- PAGE HEADER -->
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 pb-2 border-bottom">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h4 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-cloud-check-fill text-primary me-2"></i>MediaTech Backup &amp; Disaster Recovery
+                        </h4>
+                        <span id="hdrDriveBadge" class="bdr-badge bdr-badge-muted">Memuat...</span>
+                    </div>
+                    <p class="text-muted small mb-0 mt-1">
+                        Backup otomatis Database + File Individual Pelanggan ke Google Drive (Incremental SHA-256, AES-256-GCM Encryption, &amp; Cloud-First Disaster Recovery).
+                    </p>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefreshAll">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Segarkan Status
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnQuickFullBackup">
+                        <i class="bi bi-cloud-upload-fill me-1"></i>Jalankan Full Backup
+                    </button>
+                </div>
+            </div>
+
+            <!-- LIVE RUNNING BACKUP PROGRESS BANNER -->
+            <div class="bdr-card p-3 mb-3 bg-light d-none" id="liveBackupBanner">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="spinner-border spinner-border-sm text-primary" id="liveBackupSpinner"></span>
+                        <strong id="liveBackupTitle">Proses Backup Berjalan...</strong>
+                        <span class="bdr-mono text-muted" id="liveBackupId"></span>
+                    </div>
+                    <span class="bdr-badge bdr-badge-info" id="liveBackupStage">Queued</span>
+                </div>
+                <div class="small text-muted mt-1" id="liveBackupDetail">Menyiapkan snapshot database dan pemindaian file pelanggan...</div>
+            </div>
+
+            <!-- A. BACKUP OVERVIEW KPI CARDS (8 METRICS) -->
+            <div class="row g-3 mb-4">
+                <div class="col-xl-3 col-md-6">
+                    <div class="bdr-kpi">
+                        <div class="bdr-kpi-label">Last Successful Backup</div>
+                        <div class="bdr-kpi-val" id="kpiLastSuccessTime">—</div>
+                        <div class="small text-muted mt-1 bdr-mono" id="kpiLastSuccessId">Belum ada snapshot</div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="bdr-kpi">
+                        <div class="bdr-kpi-label">Status Backup &amp; Success Rate</div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span id="kpiLastStatusBadge" class="bdr-badge bdr-badge-muted">—</span>
+                            <span class="bdr-kpi-val text-success" id="kpiSuccessRate">100%</span>
+                        </div>
+                        <div class="small text-muted mt-1" id="kpiRunsSummary">0 total eksekusi</div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="bdr-kpi">
+                        <div class="bdr-kpi-label">Total Cakupan Backup Terverifikasi</div>
+                        <div class="bdr-kpi-val"><span id="kpiTotalDbCount">0</span> DB • <span id="kpiTotalFilesCount">0</span> File</div>
+                        <div class="small text-muted mt-1">Total ukuran: <strong id="kpiTotalSize">0 MB</strong></div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="bdr-kpi">
+                        <div class="bdr-kpi-label">Google Drive &amp; Jadwal Berikutnya</div>
+                        <div class="bdr-kpi-val text-truncate" id="kpiDriveAccount">Belum Terhubung</div>
+                        <div class="small text-muted mt-1" id="kpiNextSchedule">Jadwal berikutnya: —</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- NAVIGATION TABS (SECTIONS B - G) -->
+            <div class="bdr-card p-3 p-md-4">
+                <div class="bdr-tabs" role="tablist">
+                    <button type="button" class="bdr-tab-btn active" data-bdr-tab="manual">
+                        <i class="bi bi-play-circle"></i> Manual Backup
+                    </button>
+                    <button type="button" class="bdr-tab-btn" data-bdr-tab="history">
+                        <i class="bi bi-clock-history"></i> Backup History
+                    </button>
+                    <button type="button" class="bdr-tab-btn" data-bdr-tab="drive">
+                        <i class="bi bi-google"></i> Google Drive Config
+                    </button>
+                    <button type="button" class="bdr-tab-btn" data-bdr-tab="config">
+                        <i class="bi bi-sliders"></i> Backup &amp; Security Config
+                    </button>
+                    <button type="button" class="bdr-tab-btn" data-bdr-tab="recovery">
+                        <i class="bi bi-life-preserver"></i> Disaster Recovery
+                    </button>
+                    <button type="button" class="bdr-tab-btn" data-bdr-tab="rechistory">
+                        <i class="bi bi-journal-medical"></i> Recovery History &amp; Audit
+                    </button>
+                </div>
+
+                <!-- E. MANUAL BACKUP PANE -->
+                <div class="bdr-pane active" id="bdrPane-manual">
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <div class="border rounded-3 p-3 h-100 d-flex flex-column">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <i class="bi bi-database-fill-check fs-4 text-primary"></i>
+                                    <h6 class="fw-bold mb-0">Backup Database</h6>
+                                </div>
+                                <p class="small text-muted flex-grow-1">
+                                    Mengambil hot snapshot database online tanpa mengunci transaksi produksi, mengompresi ke format <code class="bdr-mono">mediatech_db_*.sql.gz</code>, mengenkripsi AES-256-GCM, dan mengunggah ke <code class="bdr-mono">Database/Daily/</code>.
+                                </p>
+                                <button type="button" class="btn btn-outline-primary btn-sm w-100 fw-semibold" data-trigger-backup="database" data-mode="full">
+                                    <i class="bi bi-database-up me-1"></i>Backup Database Sekarang
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="border rounded-3 p-3 h-100 d-flex flex-column">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <i class="bi bi-person-vcard-fill fs-4 text-success"></i>
+                                    <h6 class="fw-bold mb-0">Backup Customer Files (Individual)</h6>
+                                </div>
+                                <p class="small text-muted flex-grow-1">
+                                    Mengunggah foto KTP, foto pelanggan, bukti bayar, dan dokumen instalasi <strong>satu per satu tanpa ZIP</strong> ke Google Drive dengan perbandingan <strong>Incremental SHA-256</strong>.
+                                </p>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-outline-success btn-sm flex-grow-1 fw-semibold" data-trigger-backup="customer_files" data-mode="incremental">
+                                        <i class="bi bi-lightning-charge me-1"></i>Incremental
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-trigger-backup="customer_files" data-mode="full">
+                                        Full Scan
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="border rounded-3 p-3 h-100 d-flex flex-column bg-light">
+                                <div class="d-flex align-items-center gap-2 mb-2">
+                                    <i class="bi bi-shield-fill-check fs-4 text-primary"></i>
+                                    <h6 class="fw-bold mb-0">Full Disaster Recovery Snapshot</h6>
+                                </div>
+                                <p class="small text-muted flex-grow-1">
+                                    Mencadangkan Database + Seluruh File Individual Pelanggan + Konfigurasi Sistem + JSON Manifest konsisten dalam satu sesi terverifikasi penuh.
+                                </p>
+                                <button type="button" class="btn btn-primary btn-sm w-100 fw-semibold" data-trigger-backup="full" data-mode="incremental">
+                                    <i class="bi bi-cloud-arrow-up-fill me-1"></i>Jalankan Full Backup
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- B. BACKUP HISTORY PANE -->
+                <div class="bdr-pane" id="bdrPane-history">
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Backup ID</th>
+                                    <th>Tanggal (WIB)</th>
+                                    <th>Jenis &amp; Mode</th>
+                                    <th>File (Upload / Skip)</th>
+                                    <th>Ukuran</th>
+                                    <th>Durasi</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Retensi / Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="backupHistoryTbody">
+                                <tr><td colspan="8" class="text-center text-muted py-4">Belum ada riwayat backup.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <!-- C. GOOGLE DRIVE CONFIGURATION PANE -->
+                <div class="bdr-pane" id="bdrPane-drive">
+                    <div class="row g-4">
+                        <div class="col-lg-5">
+                            <div class="border rounded-3 p-3 bg-light h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-hdd-network text-primary me-2"></i>Status Penyimpanan Google Drive</h6>
+                                <div id="driveDetailSummary"></div>
+                                <div class="d-flex flex-wrap gap-2 mt-3 pt-3 border-top">
+                                    <button type="button" class="btn btn-outline-primary btn-sm" id="btnVerifyDrive">
+                                        <i class="bi bi-check2-circle me-1"></i>Periksa Koneksi
+                                    </button>
+                                    <button type="button" class="btn btn-outline-dark btn-sm" id="btnBrowseFolders">
+                                        <i class="bi bi-folder2-open me-1"></i>Pilih Folder Tujuan
+                                    </button>
+                                    <button type="button" class="btn btn-outline-danger btn-sm ms-auto" id="btnDisconnectDrive">
+                                        <i class="bi bi-plug me-1"></i>Disconnect
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-lg-7">
+                            <div class="border rounded-3 p-3">
+                                <ul class="nav nav-pills nav-sm mb-3 gap-2" role="tablist">
+                                    <li class="nav-item">
+                                        <button class="btn btn-sm btn-outline-primary active" type="button" id="pillAuthOauth">OAuth2 (My Drive / Workspace)</button>
+                                    </li>
+                                    <li class="nav-item">
+                                        <button class="btn btn-sm btn-outline-secondary" type="button" id="pillAuthSa">Service Account (Shared Folder)</button>
+                                    </li>
+                                </ul>
+
+                                <!-- OAuth2 Connect Form -->
+                                <form id="formConnectOauth" class="row g-2" autocomplete="off">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">OAuth Client ID</label>
+                                        <input type="text" class="form-control form-control-sm bdr-mono" id="inpOauthClientId" placeholder="xxxx.apps.googleusercontent.com" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">OAuth Client Secret</label>
+                                        <input type="password" class="form-control form-control-sm bdr-mono" id="inpOauthClientSecret" placeholder="Kosongkan bila tidak diubah" autocomplete="new-password">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Redirect URI</label>
+                                        <input type="url" class="form-control form-control-sm bdr-mono" id="inpOauthRedirectUri" value="http://localhost:3000">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Root Folder ID (Opsional — Otomatis dibuat jika kosong)</label>
+                                        <input type="text" class="form-control form-control-sm bdr-mono" id="inpOauthFolderId" placeholder="ID folder Google Drive">
+                                    </div>
+                                    <div class="col-12">
+                                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="btnGenAuthUrl">
+                                            <i class="bi bi-box-arrow-up-right me-1"></i>1. Buat Link Otorisasi Google (Dapatkan Authorization Code)
+                                        </button>
+                                        <div class="small bdr-mono p-2 bg-light border rounded mt-1 d-none text-break" id="boxGeneratedAuthUrl"></div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Authorization Code (dari redirect URL)</label>
+                                        <input type="text" class="form-control form-control-sm bdr-mono" id="inpOauthCode" placeholder="4/0AdQt8...">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Atau Masukkan Refresh Token Langsung</label>
+                                        <input type="password" class="form-control form-control-sm bdr-mono" id="inpOauthRefresh" placeholder="1//0g..." autocomplete="new-password">
+                                    </div>
+                                    <div class="col-12 d-flex justify-content-end pt-2">
+                                        <button type="submit" class="btn btn-primary btn-sm px-3">
+                                            <i class="bi bi-link-45deg me-1"></i>Hubungkan &amp; Enkripsi Token OAuth2
+                                        </button>
+                                    </div>
+                                </form>
+
+                                <!-- Service Account Connect Form -->
+                                <form id="formConnectSa" class="row g-2 d-none" autocomplete="off">
+                                    <div class="col-12">
+                                        <div class="alert alert-info py-2 px-3 small mb-2">
+                                            <strong>Penting:</strong> Service Account tidak memiliki akses ke My Drive pribadi kecuali Anda membuat folder di Google Drive, membagikannya (Editor) ke <code class="bdr-mono">client_email</code> Service Account, lalu mengisi Folder ID di bawah ini.
+                                        </div>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-semibold">Shared Root Folder ID (Wajib)</label>
+                                        <input type="text" class="form-control form-control-sm bdr-mono" id="inpSaFolderId" placeholder="1AbCdEfGhIjKlMnOpQrStUvWxYz" required>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-semibold">JSON Kredensial Service Account</label>
+                                        <textarea class="form-control form-control-sm bdr-mono" id="inpSaJson" rows="4" placeholder='{"type":"service_account","client_email":"...","private_key":"..."}' required></textarea>
+                                    </div>
+                                    <div class="col-12 d-flex justify-content-end pt-2">
+                                        <button type="submit" class="btn btn-primary btn-sm px-3">
+                                            <i class="bi bi-shield-lock me-1"></i>Hubungkan Service Account
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- D. BACKUP, RETENTION & ENCRYPTION CONFIGURATION PANE -->
+                <div class="bdr-pane" id="bdrPane-config">
+                    <form id="formBackupConfig" class="row g-3" autocomplete="off">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Jadwal Backup Database (WIB)</label>
+                            <input type="text" class="form-control form-control-sm bdr-mono" id="cfgDbCron" placeholder="0 2 * * *" required>
+                            <div class="form-text">Default: <code>0 2 * * *</code> (02:00 WIB).</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Jadwal File Pelanggan (WIB)</label>
+                            <input type="text" class="form-control form-control-sm bdr-mono" id="cfgFilesCron" placeholder="30 2 * * *" required>
+                            <div class="form-text">Default: <code>30 2 * * *</code> (02:30 WIB).</div>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Weekly Snapshot (WIB)</label>
+                            <input type="text" class="form-control form-control-sm bdr-mono" id="cfgWeeklyCron" placeholder="0 3 * * 0" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Monthly Snapshot (WIB)</label>
+                            <input type="text" class="form-control form-control-sm bdr-mono" id="cfgMonthlyCron" placeholder="30 3 1 * *" required>
+                        </div>
+
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Retensi Daily Snapshot</label>
+                            <input type="number" class="form-control form-control-sm bdr-mono" id="cfgRetDaily" min="1" max="90" value="7">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Retensi Weekly Snapshot</label>
+                            <input type="number" class="form-control form-control-sm bdr-mono" id="cfgRetWeekly" min="1" max="52" value="4">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Retensi Monthly Snapshot</label>
+                            <input type="number" class="form-control form-control-sm bdr-mono" id="cfgRetMonthly" min="1" max="60" value="12">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-semibold">Mode File Harian</label>
+                            <select class="form-select form-select-sm" id="cfgDefaultMode">
+                                <option value="incremental">Incremental (SHA-256)</option>
+                                <option value="full">Full Upload</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-bold small"><i class="bi bi-key-fill text-primary me-1"></i>Enkripsi Backup AES-256-GCM</span>
+                                    <span id="badgeEncKeyStatus" class="bdr-badge bdr-badge-muted">—</span>
+                                </div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cfgEncryptDb" checked>
+                                    <label class="form-check-label small" for="cfgEncryptDb">Enkripsi Snapshot Database (<code class="bdr-mono">.sql.gz.enc</code>)</label>
+                                </div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cfgEncryptFiles">
+                                    <label class="form-check-label small" for="cfgEncryptFiles">Enkripsi File Individual Pelanggan sebelum diunggah ke Drive</label>
+                                </div>
+                                <label class="form-label small fw-semibold mt-1 mb-1">Atur / Perbarui Backup Encryption Key (Simpan Salinannya di Luar Server!)</label>
+                                <input type="password" class="form-control form-control-sm bdr-mono" id="cfgNewEncKey" placeholder="Minimal 12 karakter (kosongkan bila tidak diganti)" autocomplete="new-password">
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3 h-100">
+                                <div class="fw-bold small mb-2"><i class="bi bi-bell-fill text-warning me-1"></i>Otomatisasi &amp; Notifikasi Monitoring</div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cfgAutoEnabled" checked>
+                                    <label class="form-check-label small" for="cfgAutoEnabled">Aktifkan Scheduler Backup Otomatis Background</label>
+                                </div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cfgNotifySuccess" checked>
+                                    <label class="form-check-label small" for="cfgNotifySuccess">Notifikasi Admin saat Backup Selesai</label>
+                                </div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="cfgNotifyFailure" checked>
+                                    <label class="form-check-label small" for="cfgNotifyFailure">Peringatan Prioritas saat Backup / Checksum / Drive Gagal</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="cfgNotifyTelegram" checked>
+                                    <label class="form-check-label small" for="cfgNotifyTelegram">Teruskan Alert Backup ke Telegram Admin</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="border rounded-3 p-3 bg-light">
+                                <div class="fw-bold small mb-2">Direktori File Pelanggan &amp; Operasional yang Dicakup Individual</div>
+                                <div class="d-flex flex-wrap gap-1" id="monitoredDirsList"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 d-flex justify-content-end pt-2 border-top">
+                            <button type="submit" class="btn btn-primary px-4">
+                                <i class="bi bi-check2-circle me-1"></i>Simpan Konfigurasi Backup &amp; Retensi
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- F. DISASTER RECOVERY PANE (BROWSE DRIVE -> PREVIEW & VALIDATE -> STAGED RESTORE) -->
+                <div class="bdr-pane" id="bdrPane-recovery">
+                    <div class="alert alert-info py-2 px-3 small mb-3">
+                        <i class="bi bi-shield-check me-1"></i>
+                        <strong>Arsitektur Pemulihan Aman (Stage-First):</strong> Sistem membaca manifest langsung dari Google Drive (tanpa bergantung pada database lokal lama), memvalidasi checksum SHA-256, dan selalu memulihkan ke direktori staging terisolasi terlebih dahulu sebelum promosi eksplisit ke produksi.
+                    </div>
+
+                    <div class="d-flex flex-wrap align-items-end gap-2 mb-3">
+                        <div class="flex-grow-1">
+                            <label class="form-label small fw-semibold mb-1">1. Pilih Snapshot Manifest dari Google Drive</label>
+                            <select class="form-select form-select-sm bdr-mono" id="selRecoverySnapshot">
+                                <option value="">-- Klik "Browse Google Drive Backup" untuk memuat daftar manifest --</option>
+                            </select>
+                        </div>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="btnBrowseSnapshots">
+                            <i class="bi bi-cloud-download me-1"></i>Browse Google Drive Backup
+                        </button>
+                        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnPreviewSnapshot">
+                            <i class="bi bi-search me-1"></i>Preview &amp; Validate Backup
+                        </button>
+                    </div>
+
+                    <!-- Preview & Validation Result Box -->
+                    <div class="d-none border rounded-3 p-3 bg-light" id="recoveryPreviewBox">
+                        <div id="recoveryPreviewHeader" class="mb-3"></div>
+                        <div id="recoveryPreviewWarnings"></div>
+
+                        <div class="row g-3 mt-1">
+                            <div class="col-md-5">
+                                <label class="form-label small fw-semibold">2. Pilih Cakupan Pemulihan (Recovery Scope)</label>
+                                <select class="form-select form-select-sm mb-2" id="selRecoveryType">
+                                    <option value="full_dr">Full Disaster Recovery (Database + File + Config Konsisten)</option>
+                                    <option value="database_only">Database Saja</option>
+                                    <option value="all_files">Seluruh File Pelanggan</option>
+                                    <option value="category_files">Kategori File Tertentu (KTP / Bukti Bayar / dll)</option>
+                                    <option value="selected_files">File Pelanggan Tertentu (Pilih dari Daftar)</option>
+                                    <option value="system_config">Konfigurasi Sistem Saja</option>
+                                </select>
+
+                                <div class="mb-2 d-none" id="wrapRecCategory">
+                                    <label class="form-label small fw-semibold">Pilih Kategori</label>
+                                    <select class="form-select form-select-sm" id="selRecCategory"></select>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold">Backup Encryption Key (Jika Snapshot Terenkripsi)</label>
+                                    <input type="password" class="form-control form-control-sm bdr-mono" id="inpRecDecryptKey" placeholder="Kosongkan bila kunci sudah aktif di server" autocomplete="new-password">
+                                </div>
+
+                                <button type="button" class="btn btn-success btn-sm w-100 fw-semibold mt-1" id="btnRunStagedRestore">
+                                    <i class="bi bi-shield-fill-check me-1"></i>Jalankan Staged Restore &amp; Verifikasi Checksum
+                                </button>
+                            </div>
+
+                            <div class="col-md-7">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small fw-semibold">Daftar File Pelanggan dalam Manifest (<span id="lblPreviewFileCount">0</span>)</span>
+                                    <input type="search" class="form-control form-control-sm w-50" id="inpFilterManifestFiles" placeholder="Cari nama file / ID pelanggan...">
+                                </div>
+                                <div class="bdr-files-box bg-white p-2" id="manifestFilesChecklist"></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- G. RECOVERY HISTORY & AUDIT LOGS PANE -->
+                <div class="bdr-pane" id="bdrPane-rechistory">
+                    <h6 class="fw-bold mb-2">Riwayat Pemulihan (Disaster Recovery Jobs)</h6>
+                    <div class="table-responsive mb-4">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Recovery ID</th>
+                                    <th>Sumber Backup</th>
+                                    <th>Waktu</th>
+                                    <th>Jenis</th>
+                                    <th>File Terverifikasi</th>
+                                    <th>Status</th>
+                                    <th>Admin</th>
+                                    <th class="text-end">Aksi Produksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="recoveryHistoryTbody">
+                                <tr><td colspan="8" class="text-center text-muted py-3">Belum ada riwayat recovery.</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <h6 class="fw-bold mb-2">Audit Trail Aktivitas Backup &amp; Recovery</h6>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Waktu</th>
+                                    <th>Aktor</th>
+                                    <th>Aksi</th>
+                                    <th>Referensi</th>
+                                    <th>Keterangan</th>
+                                </tr>
+                            </thead>
+                            <tbody id="backupAuditTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- FOLDER PICKER MODAL -->
+    <div class="modal fade" id="driveFolderModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-folder2-open text-primary me-2"></i>Pilih Folder Backup Google Drive</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="list-group mb-3" id="driveFolderListGroup"></div>
+                    <label class="form-label small fw-semibold">Atau tempelkan Folder ID secara manual:</label>
+                    <input type="text" class="form-control form-control-sm bdr-mono" id="inpManualFolderPick">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary btn-sm" id="btnSavePickedFolder">Gunakan Folder Ini</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- PROMOTE STAGED RECOVERY TO PRODUCTION MODAL (EXPLICIT CONFIRMATION) -->
+    <div class="modal fade" id="promoteProdModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" id="formPromoteProd">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold text-danger"><i class="bi bi-exclamation-triangle-fill me-2"></i>Konfirmasi Promosi ke Produksi</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="mdlPromoteRecId">
+                    <p class="small mb-2">
+                        Sistem akan membuat <strong>Pre-Restore Safety Snapshot</strong> kondisi saat ini terlebih dahulu, lalu memindahkan data hasil verifikasi staging (<code class="bdr-mono" id="mdlPromoteLabel"></code>) ke direktori/database produksi.
+                    </p>
+                    <label class="form-label small fw-bold">Ketik persis <code>RESTORE PRODUCTION</code> untuk menyetujui:</label>
+                    <input type="text" class="form-control bdr-mono" id="inpConfirmPhrase" required autocomplete="off">
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-danger fw-semibold">Terapkan ke Produksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        window.__BACKUP_DR_STATE__ = <%- jsonSafe({
+            basePath: '/admin/backup-restore',
+            actor: backupActor,
+            overview,
+            scheduleSummary
+        }) %>;
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/admin-backup-restore.js"></script>
+</body>
+</html>
