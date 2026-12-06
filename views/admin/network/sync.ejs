@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Audit & Sinkronisasi PPPoE | Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .sync-card {
+            border-radius: 20px;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+            height: 100%;
+        }
+        .sync-card .icon-label {
+            position: absolute;
+            right: -10px;
+            bottom: -10px;
+            font-size: 5rem;
+            opacity: 0.1;
+            transform: rotate(-15deg);
+        }
+        .category-tab {
+            cursor: pointer;
+            padding: 15px 20px;
+            border-radius: 12px;
+            transition: all 0.2s;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .category-tab:hover {
+            background: var(--hover-bg);
+            transform: translateX(5px);
+        }
+        .category-tab.active {
+            background: var(--primary-gradient);
+            color: white !important;
+            border-color: transparent;
+        }
+        .category-tab .count-badge {
+            background: rgba(255,255,255,0.2);
+            padding: 2px 8px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+        .status-pill {
+            padding: 4px 12px;
+            border-radius: 50px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+        .bg-valid { background-color: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.2); }
+        .bg-mismatch { background-color: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2); }
+        .bg-illegal { background-color: rgba(244, 63, 94, 0.1); color: #f43f5e; border: 1px solid rgba(244, 63, 94, 0.2); }
+        .bg-missing { background-color: rgba(99, 102, 241, 0.1); color: #6366f1; border: 1px solid rgba(99, 102, 241, 0.2); }
+
+        .diff-tag {
+            font-size: 0.7rem;
+            padding: 2px 6px;
+            border-radius: 4px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        /* Register from PPPoE Modal */
+        #modalRegisterPppoe .modal-content {
+            border-radius: 20px;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+        }
+        #modalRegisterPppoe .pppoe-info-box {
+            background: rgba(99, 102, 241, 0.08);
+            border: 1px solid rgba(99, 102, 241, 0.2);
+            border-radius: 12px;
+            padding: 12px 16px;
+        }
+        #modalRegisterPppoe .pppoe-info-box .label { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.05em; opacity: 0.6; }
+        #modalRegisterPppoe .pppoe-info-box .value { font-family: monospace; font-size: 0.95rem; font-weight: 700; color: #818cf8; }
+        .btn-register-pppoe {
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            border: none;
+            color: white;
+            font-weight: 600;
+            border-radius: 8px;
+            padding: 4px 12px;
+            font-size: 0.78rem;
+            transition: all 0.2s;
+        }
+        .btn-register-pppoe:hover { opacity: 0.85; transform: translateY(-1px); color: white; }
+        /* Auto-fill badge */
+        .autofill-badge {
+            font-size: 0.68rem;
+            padding: 1px 7px;
+            border-radius: 20px;
+            background: linear-gradient(135deg,rgba(99,102,241,0.15),rgba(139,92,246,0.15));
+            color: #818cf8;
+            border: 1px solid rgba(99,102,241,0.2);
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+            transition: opacity 0.3s;
+        }
+        .autofill-badge.hidden { opacity: 0; pointer-events: none; }
+        .form-label .badge-wrap { float: right; margin-top: 1px; }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1"><i class="bi bi-arrow-repeat me-2 text-primary"></i>Audit & Sinkronisasi PPPoE</h3>
+                    <p class="text-secondary fw-medium mb-0">Sinkronkan data MikroTik dengan Database Billing sebagai Single Source of Truth</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                    <div class="me-2" style="min-width: 250px;">
+                        <select class="form-select rounded-pill border-0 shadow-sm" id="selectRouter">
+                            <option value="all" selected>-- Semua Router (Scan Massal) --</option>
+                            <% routers.forEach(router => { %>
+                                <option value="<%= router.id %>"><%= router.name %> (<%= router.ip_address %>)</option>
+                            <% }); %>
+                        </select>
+                    </div>
+                    <button class="btn btn-primary px-4 py-2 shadow-sm rounded-pill fw-bold" id="btnScan">
+                        <i class="bi bi-search me-2"></i>🔍 Scan Sekarang
+                    </button>
+                    <button class="btn btn-light-action border rounded-pill px-3 shadow-sm d-md-none ms-2" onclick="toggleTheme()">
+                        <i class="bi bi-moon-stars-fill"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Section -->
+            <div id="summaryRow" class="row g-3 g-md-4 mb-4" style="display: none;">
+                <div class="col-6 col-md-3">
+                    <div class="card sync-card border-0 bg-valid shadow-sm">
+                        <div class="card-body">
+                            <h6 class="text-uppercase fw-bold small opacity-75">Valid (Match)</h6>
+                            <h2 class="fw-extrabold mb-0" id="countValid">0</h2>
+                            <i class="bi bi-check-circle-fill icon-label"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card sync-card border-0 bg-mismatch shadow-sm">
+                        <div class="card-body">
+                            <h6 class="text-uppercase fw-bold small opacity-75">Mismatch</h6>
+                            <h2 class="fw-extrabold mb-0" id="countMismatch">0</h2>
+                            <i class="bi bi-exclamation-triangle-fill icon-label"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card sync-card border-0 bg-illegal shadow-sm">
+                        <div class="card-body">
+                            <h6 class="text-uppercase fw-bold small opacity-75">Ilegal (Orphaned)</h6>
+                            <h2 class="fw-extrabold mb-0" id="countIllegal">0</h2>
+                            <i class="bi bi-shield-slash-fill icon-label"></i>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="card sync-card border-0 bg-missing shadow-sm">
+                        <div class="card-body">
+                            <h6 class="text-uppercase fw-bold small opacity-75">Missing (Hilang)</h6>
+                            <h2 class="fw-extrabold mb-0" id="countMissing">0</h2>
+                            <i class="bi bi-cloud-slash-fill icon-label"></i>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Scanner Interface -->
+            <div id="scannerInterface" class="row animate-fade" style="display: none;">
+                <!-- Sidebar Tabs -->
+                <div class="col-lg-3">
+                    <div class="category-tab active" onclick="showCategory('mismatch')">
+                        <i class="bi bi-exclamation-triangle-fill text-warning fs-5"></i>
+                        <span class="flex-grow-1 fw-bold">Mismatch Data</span>
+                        <span class="count-badge" id="badgeMismatch">0</span>
+                    </div>
+                    <div class="category-tab" onclick="showCategory('illegal')">
+                        <i class="bi bi-shield-slash-fill text-danger fs-5"></i>
+                        <span class="flex-grow-1 fw-bold">Akun Ilegal</span>
+                        <span class="count-badge" id="badgeIllegal">0</span>
+                    </div>
+                    <div class="category-tab" onclick="showCategory('missing')">
+                        <i class="bi bi-cloud-slash-fill text-info fs-5"></i>
+                        <span class="flex-grow-1 fw-bold">Akun Hilang (Mikrotik)</span>
+                        <span class="count-badge" id="badgeMissing">0</span>
+                    </div>
+                    <div class="category-tab" onclick="showCategory('valid')">
+                        <i class="bi bi-check-circle-fill text-success fs-5"></i>
+                        <span class="flex-grow-1 fw-bold">Data Valid</span>
+                        <span class="count-badge" id="badgeValid">0</span>
+                    </div>
+                </div>
+
+                <!-- Table Content -->
+                <div class="col-lg-9">
+                    <div class="card border-0 shadow-sm h-100">
+                        <div class="card-header border-0 bg-transparent py-4 px-4 d-flex justify-content-between align-items-center">
+                            <h6 class="mb-0 fw-bold fs-5 text-main" id="categoryTitle">Daftar Mismatch</h6>
+                            <div id="actionButtons">
+                                <!-- Dynamic per category -->
+                            </div>
+                        </div>
+                        <div class="card-body p-0">
+                            <div class="table-responsive px-4 pb-4">
+                                <table class="table table-custom align-middle" id="syncTable">
+                                    <thead id="syncTableHead">
+                                        <!-- Dynamic per category -->
+                                    </thead>
+                                    <tbody id="syncTableBody">
+                                        <!-- Dynamic per category -->
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Initial State / Loading -->
+            <div id="initialState" class="text-center py-5">
+                <i class="bi bi-hdd-network display-1 opacity-10 text-muted mb-4 d-block"></i>
+                <h4 class="fw-bold text-secondary">Silakan Lakukan Scan</h4>
+                <p class="text-muted">Klik tombol scan di pojok kanan atas untuk memulai audit PPPoE.</p>
+            </div>
+
+            <div id="loadingState" class="text-center py-5" style="display: none;">
+                <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+                <h4 class="fw-bold text-main mt-4">Sedang Me-sinkronisasi Data...</h4>
+                <p class="text-secondary">Mohon tunggu, kami sedang membandingkan database dengan MikroTik.</p>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- ===== MODAL: Daftarkan Pelanggan dari PPPoE ===== -->
+    <div class="modal fade" id="modalRegisterPppoe" tabindex="-1" aria-labelledby="modalRegisterPppoeLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content shadow-lg">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold" id="modalRegisterPppoeLabel">
+                        <i class="bi bi-person-plus-fill me-2 text-primary"></i>Daftarkan Pelanggan dari Akun PPPoE
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body px-4 py-3">
+                    <!-- Info PPPoE (read-only) -->
+                    <div class="pppoe-info-box mb-4">
+                        <p class="label mb-1"><i class="bi bi-router me-1"></i>Data dari MikroTik (Auto-filled)</p>
+                        <div class="row g-3 mt-0">
+                            <div class="col-md-4">
+                                <small class="label d-block">Username PPPoE</small>
+                                <span class="value" id="regPppoeUsername">-</span>
+                            </div>
+                            <div class="col-md-4">
+                                <small class="label d-block">Password PPPoE</small>
+                                <span class="value" id="regPppoePassword">-</span>
+                            </div>
+                            <div class="col-md-4">
+                                <small class="label d-block">Profile MikroTik</small>
+                                <span class="value" id="regPppoeProfile">-</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Form Lengkapi Data Pelanggan -->
+                    <form id="formRegisterPppoe" novalidate>
+                        <input type="hidden" id="hiddenPppoeUsername" name="pppoe_username">
+                        <input type="hidden" id="hiddenPppoePassword" name="pppoe_password">
+                        <input type="hidden" id="hiddenPppoeProfile" name="pppoe_profile">
+
+                        <!-- Seksi 1: Identitas -->
+                        <h6 class="fw-bold small text-uppercase text-primary mb-3 d-flex align-items-center gap-2">
+                            <i class="bi bi-person-badge fs-5"></i>Identitas Pelanggan
+                        </h6>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold d-flex justify-content-between">
+                                    <span>Nama Lengkap <span class="text-danger">*</span></span>
+                                    <span class="autofill-badge hidden" id="regNameBadge"><i class="bi bi-magic"></i> Auto-filled</span>
+                                </label>
+                                <input type="text" class="form-control" id="regName" name="name"
+                                    placeholder="Contoh: Budi Santoso" required
+                                    oninput="onRegNameInput()">
+                                <div class="form-text text-muted" id="regNameHint"></div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold d-flex justify-content-between">
+                                    <span>Username Login <span class="text-danger">*</span></span>
+                                    <span class="autofill-badge hidden" id="regUsernameBadge"><i class="bi bi-magic"></i> Auto-generated</span>
+                                </label>
+                                <input type="text" class="form-control font-monospace text-primary fw-bold" id="regUsername" name="username"
+                                    placeholder="Username untuk login" required
+                                    oninput="regUsernameManualEdit=true; $('#regUsernameBadge').addClass('hidden')">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">No. WhatsApp / HP <span class="text-danger">*</span></label>
+                                <div class="input-group">
+                                    <span class="input-group-text"><i class="bi bi-whatsapp text-success"></i></span>
+                                    <input type="tel" class="form-control" id="regPhone" name="phone" placeholder="08xx / 62xx" required>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">NIK (KTP) <small class="text-muted">(opsional)</small></label>
+                                <input type="text" class="form-control font-monospace" id="regNik" name="nik"
+                                    placeholder="16 digit NIK" maxlength="16"
+                                    oninput="this.value=this.value.replace(/[^0-9]/g,'')">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold d-flex justify-content-between">
+                                    <span>Email <small class="text-muted">(opsional)</small></span>
+                                    <span class="autofill-badge hidden" id="regEmailBadge"><i class="bi bi-magic"></i> Auto-generated</span>
+                                </label>
+                                <input type="email" class="form-control" id="regEmail" name="email"
+                                    placeholder="email@domain.com"
+                                    oninput="regEmailManualEdit=true; $('#regEmailBadge').addClass('hidden')">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Alamat <small class="text-muted">(opsional)</small></label>
+                                <textarea class="form-control" id="regAddress" name="address" rows="2"
+                                    placeholder="Jl. Merdeka No. 1, RT 01/RW 02, Desa..."></textarea>
+                            </div>
+                        </div>
+
+                        <!-- Seksi 2: Layanan -->
+                        <h6 class="fw-bold small text-uppercase text-primary mb-3 border-top pt-4 d-flex align-items-center gap-2" style="border-color:var(--card-border)!important">
+                            <i class="bi bi-hdd-network fs-5"></i>Paket &amp; Layanan
+                        </h6>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Paket Internet <span class="text-danger">*</span></label>
+                                <select class="form-select" id="regPackageId" name="package_id" required>
+                                    <option value="">-- Memuat paket... --</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Router MikroTik</label>
+                                <select class="form-select" id="regRouterId" name="router_id">
+                                    <option value="">-- Pilih Router --</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Tanggal Tagihan (1-28)</label>
+                                <input type="number" class="form-control fw-bold" id="regBillingDay"
+                                    name="billing_day" value="20" min="1" max="28">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Coverage Area <small class="text-muted">(opsional)</small></label>
+                                <select class="form-select" id="regCoverageAreaId" name="coverage_area_id">
+                                    <option value="">-- Pilih Area --</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="alert border-0 rounded-3 py-2 px-3" style="font-size:0.82rem; background:rgba(99,179,237,0.08); border-left: 3px solid #63b3ed !important;">
+                            <i class="bi bi-info-circle me-1 text-info"></i>
+                            Pelanggan akan langsung berstatus <strong>Aktif</strong>. PPPoE username &amp; password akan digunakan sesuai data MikroTik di atas.
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" id="btnSubmitRegister" onclick="submitRegisterPppoe()">
+                        <i class="bi bi-person-check-fill me-2"></i>Daftarkan Sekarang
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        let scanData = null;
+        let currentCategory = 'mismatch';
+        let packagesCache = null;
+
+        $(document).ready(function() {
+            $('#btnScan').click(function() {
+                startScan();
+            });
+        });
+
+        function startScan() {
+            const routerId = $('#selectRouter').val();
+            if (!routerId) {
+                alert('Silakan pilih router MikroTik terlebih dahulu!');
+                return;
+            }
+
+            $('#initialState').hide();
+            $('#scannerInterface').hide();
+            $('#summaryRow').hide();
+            $('#loadingState').show();
+            $('#btnScan').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Scanning...');
+
+            $.post('/admin/sync/scan', { routerId: routerId }, function(res) {
+                if(res.success) {
+                    scanData = res.data;
+                    renderSummary();
+                    showCategory('mismatch');
+                    $('#loadingState').hide();
+                    $('#summaryRow').show();
+                    $('#scannerInterface').show();
+                } else {
+                    alert('Gagal scan: ' + res.message);
+                    $('#loadingState').hide();
+                    $('#initialState').show();
+                }
+                $('#btnScan').prop('disabled', false).html('<i class="bi bi-search me-2"></i>Scan Sekarang');
+            });
+        }
+
+        function renderSummary() {
+            $('#countValid, #badgeValid').text(scanData.summary.valid);
+            $('#countMismatch, #badgeMismatch').text(scanData.summary.mismatch);
+            $('#countIllegal, #badgeIllegal').text(scanData.summary.illegal);
+            $('#countMissing, #badgeMissing').text(scanData.summary.missing);
+        }
+
+        function showCategory(cat) {
+            currentCategory = cat;
+            $('.category-tab').removeClass('active');
+            $(`.category-tab[onclick*="'${cat}'"]`).addClass('active');
+
+            const head = $('#syncTableHead').empty();
+            const body = $('#syncTableBody').empty();
+            const actions = $('#actionButtons').empty();
+
+            if (cat === 'mismatch') {
+                $('#categoryTitle').text('Mismatch Data (Beda Password/Profile/Router)');
+                head.append('<tr><th>Username</th><th>Pelanggan</th><th>Router MT</th><th>Detail Differences</th><th>Aksi</th></tr>');
+                
+                if (scanData.mismatch.length > 0) {
+                    actions.append(`<button class="btn btn-warning btn-sm rounded-pill px-4 fw-bold" onclick="fixAllMismatch()"><i class="bi bi-tools me-2"></i>Perbaiki Semua Mismatch</button>`);
+                    
+                    scanData.mismatch.forEach(item => {
+                        let diffHtml = '';
+                        if(item.differences.password) diffHtml += `<span class="diff-tag text-warning">Password Beda</span> `;
+                        if(item.differences.profile) diffHtml += `<span class="diff-tag text-info">Profile Beda (${item.differences.dbProfile})</span> `;
+                        if(item.differences.router) diffHtml += `<span class="diff-tag text-danger"><i class="bi bi-exclamation-triangle"></i> Salah Router (DB: ${item.differences.dbRouterName || 'N/A'})</span>`;
+                        
+                        body.append(`
+                            <tr>
+                                <td class="fw-bold font-monospace">${item.billing.pppoe_username}</td>
+                                <td>${item.billing.name}</td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-router me-1"></i>${item.mikrotik.router_name || 'N/A'}</span></td>
+                                <td>${diffHtml}</td>
+                                <td><button class="btn btn-sm btn-outline-warning" onclick="fixMismatch('${item.billing.pppoe_username}')">Fix</button></td>
+                            </tr>
+                        `);
+                    });
+                } else {
+                    body.append('<tr><td colspan="5" class="text-center py-4 text-muted">Tidak ada data mismatch</td></tr>');
+                }
+            } else if (cat === 'illegal') {
+                $('#categoryTitle').text('Akun Ilegal (Hanya ada di MikroTik)');
+                head.append('<tr><th>Username</th><th>Password</th><th>Profile</th><th>Router</th><th>Aksi</th></tr>');
+                
+                if (scanData.illegal.length > 0) {
+                    actions.append(`
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" onclick="openRegisterAllModal()">
+                                <i class="bi bi-person-plus-fill me-2"></i>Daftarkan Semua
+                            </button>
+                            <button class="btn btn-danger btn-sm rounded-pill px-4 fw-bold" onclick="disableAllIllegal()">
+                                <i class="bi bi-shield-slash me-2"></i>Disable Semua
+                            </button>
+                        </div>
+                    `);
+                    
+                    scanData.illegal.forEach(item => {
+                        const escapedName = (item.name || '').replace(/'/g, "\\'");
+                        const escapedPass = (item.password || '').replace(/'/g, "\\'");
+                        const escapedProfile = (item.profile || 'default').replace(/'/g, "\\'");
+                        body.append(`
+                            <tr>
+                                <td class="fw-bold font-monospace text-danger">${item.name}</td>
+                                <td><code>${item.password}</code></td>
+                                <td><span class="badge bg-slate-subtle text-secondary">${item.profile}</span></td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-router me-1"></i>${item.router_name || 'N/A'}</span></td>
+                                <td>
+                                    <div class="d-flex gap-1">
+                                        <button class="btn-register-pppoe btn" onclick="openRegisterModal('${escapedName}', '${escapedPass}', '${escapedProfile}', '${item.router_id}')">
+                                            <i class="bi bi-person-plus-fill me-1"></i>Daftarkan
+                                        </button>
+                                        <button class="btn btn-sm btn-outline-danger" onclick="disableIllegal('${item.id}', '${escapedName}', '${item.router_id}')">
+                                            <i class="bi bi-slash-circle"></i>
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                        `);
+                    });
+                } else {
+                    body.append('<tr><td colspan="5" class="text-center py-5 text-muted"><i class="bi bi-shield-check display-4 d-block mb-3 text-success opacity-25"></i>Tidak ditemukan akun ilegal! MikroTik Bersih.</td></tr>');
+                }
+            } else if (cat === 'missing') {
+                $('#categoryTitle').text('Akun Hilang (Hanya ada di DB)');
+                head.append('<tr><th>Username</th><th>Nama Pelanggan</th><th>Layanan</th><th>Router DB</th><th>Aksi</th></tr>');
+                
+                if (scanData.missing.length > 0) {
+                    actions.append(`<button class="btn btn-info btn-sm rounded-pill px-4 text-white fw-bold" onclick="createAllMissing()"><i class="bi bi-plus-circle me-2"></i>Buat Semua yang Hilang</button>`);
+                    
+                    scanData.missing.forEach(item => {
+                        body.append(`
+                            <tr>
+                                <td class="fw-bold font-monospace text-info">${item.pppoe_username}</td>
+                                <td>${item.name}</td>
+                                <td>${item.pppoe_profile || 'default'}</td>
+                                <td><span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-router me-1"></i>${item.router_name || 'Belum Ditentukan'}</span></td>
+                                <td><button class="btn btn-sm btn-outline-info" onclick="createMissing('${item.pppoe_username}')">Create</button></td>
+                            </tr>
+                        `);
+                    });
+                } else {
+                    body.append('<tr><td colspan="5" class="text-center py-4 text-muted">Tidak ada data yang hilang</td></tr>');
+                }
+            } else if (cat === 'valid') {
+                $('#categoryTitle').text('Data Valid (Sinkron)');
+                head.append('<tr><th>Username</th><th>Pelanggan</th><th>Profile</th><th>Router</th><th>Status</th></tr>');
+                
+                scanData.valid.forEach(item => {
+                    const status = item.mikrotik.active ? 
+                        '<span class="status-pill bg-valid">Online</span>' : 
+                        '<span class="status-pill border text-muted">Offline</span>';
+                        
+                    body.append(`
+                        <tr>
+                            <td class="fw-bold font-monospace text-success">${item.billing.pppoe_username}</td>
+                            <td>${item.billing.name}</td>
+                            <td>${item.billing.pppoe_profile}</td>
+                            <td><span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-router me-1"></i>${item.billing.router_name || 'N/A'}</span></td>
+                            <td>${status}</td>
+                        </tr>
+                    `);
+                });
+            }
+        }
+
+        // --- Fix Actions ---
+
+        function fixAllMismatch() {
+            if(!confirm('Anda akan menyamakan password & profile di Mikrotik dengan data Database untuk SEMUA baris ini?')) return;
+            
+            const btn = event.target.closest('button');
+            const originalHtml = btn.innerHTML;
+            const routerId = $('#selectRouter').val();
+
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+
+            $.post('/admin/sync/fix-mismatch', { mismatches: scanData.mismatch, routerId: routerId }, function(res) {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+
+                if(res.success) {
+                    let msg = `Berhasil: ${res.results.success}\nGagal: ${res.results.failed}`;
+                    if(res.results.failed > 0) {
+                        msg += '\n\nDetail Error:\n' + res.results.errors.map(e => `${e.username}: ${e.error}`).join('\n');
+                    }
+                    alert(msg);
+                    startScan();
+                } else {
+                    alert('Gagal sistem: ' + res.message);
+                }
+            });
+        }
+
+        function fixMismatch(username) {
+            const item = scanData.mismatch.find(m => m.billing.pppoe_username === username);
+            if(!item) return;
+
+            const routerId = $('#selectRouter').val();
+            $.post('/admin/sync/fix-mismatch', { mismatches: [item], routerId: routerId }, function(res) {
+                if(res.success && res.results.success > 0) {
+                    alert('Data sinkron!');
+                    startScan();
+                } else {
+                    const error = res.results && res.results.errors && res.results.errors[0] ? res.results.errors[0].error : 'Gagal memperbaiki.';
+                    alert('Gagal: ' + error);
+                }
+            });
+        }
+
+        function disableAllIllegal() {
+            if(!confirm('PENTING: Anda akan me-DISABLE semua akun ilegal ini di MikroTik. Akun-akun ini tidak akan bisa login lagi. Lanjutkan?')) return;
+
+            const btn = event.target.closest('button');
+            const originalHtml = btn.innerHTML;
+            const routerId = $('#selectRouter').val();
+
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+
+            $.post('/admin/sync/disable-illegal', { illegal: scanData.illegal, routerId: routerId }, function(res) {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+
+                if(res.success) {
+                    let msg = `Berhasil menonaktifkan ${res.results.success} akun ilegal.\nGagal: ${res.results.failed}`;
+                    if(res.results.failed > 0) {
+                        msg += '\n\nDetail Error:\n' + res.results.errors.map(e => `${e.username}: ${e.error}`).join('\n');
+                    }
+                    alert(msg);
+                    startScan();
+                } else {
+                    alert('Gagal sistem: ' + res.message);
+                }
+            });
+        }
+
+        function disableIllegal(id, name, itemRouterId) {
+            if(!confirm(`Disable akun ${name}?`)) return;
+
+            const routerId = itemRouterId || $('#selectRouter').val();
+            $.post('/admin/sync/disable-illegal', { illegal: [{id, name, router_id: routerId}], routerId: routerId }, function(res) {
+                if(res.success && res.results.success > 0) {
+                    alert('Akun dinonaktifkan.');
+                    startScan();
+                }
+            });
+        }
+
+        function createAllMissing() {
+            if(!confirm('Tambahkan semua akun yang hilang ini kembali ke MikroTik?')) return;
+
+            const routerId = $('#selectRouter').val();
+            $.post('/admin/sync/create-missing', { missing: scanData.missing, routerId: routerId }, function(res) {
+                if(res.success) {
+                    alert(`Berhasil membuat ${res.results.success} akun baru.`);
+                    startScan();
+                } else {
+                    alert('Gagal: ' + res.message);
+                }
+            });
+        }
+
+        function createMissing(username) {
+            const item = scanData.missing.find(m => m.pppoe_username === username);
+            if(!item) return;
+
+            const routerId = $('#selectRouter').val();
+            $.post('/admin/sync/create-missing', { missing: [item], routerId: routerId }, function(res) {
+                if(res.success && res.results.success > 0) {
+                    alert('Akun dibuat!');
+                    startScan();
+                }
+            });
+        }
+
+        // =============================================
+        // === REGISTER FROM PPPOE - Functions      ===
+        // =============================================
+
+        let syncConfig = null;  // Cache for email domain, routers, coverage areas
+        let regEmailManualEdit = false;  // Track if user manually edited email
+        let regNameManualEdit = false;   // Track if user manually edited name
+        let regUsernameManualEdit = false; // Track if user manually edited username
+
+        /**
+         * Parse PPPoE username menjadi nama lengkap yang bisa dibaca
+         * Contoh: "20-DawirMasajati" → "Dawir Masajati"
+         *         "20_IndraS"         → "Indra S"
+         *         "BudiSantoso"       → "Budi Santoso"
+         *         "20-Khojtie AkhterKailontong" → "Khojtie Akhter Kailontong"
+         */
+        function parsePppoeUsername(username) {
+            if (!username) return '';
+            let name = username;
+            // 1. Buang prefix angka+pemisah di awal: "20-", "20.", "20_", "10."
+            name = name.replace(/^\d+[-_.\s]+/, '');
+            // 2. Split CamelCase → spasi (hanya antara huruf kecil dan HURUF BESAR)
+            name = name.replace(/([a-z])([A-Z])/g, '$1 $2');
+            // 3. Replace sisa tanda baca jadi spasi
+            name = name.replace(/[-_.]/g, ' ');
+            // 4. Hapus spasi berlebih
+            name = name.replace(/\s+/g, ' ').trim();
+            // 5. Title Case tiap kata
+            name = name.split(' ')
+                       .filter(w => w.length > 0)
+                       .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+                       .join(' ');
+            return name;
+        }
+
+        /**
+         * Generate email dari nama lengkap + domain
+         * Contoh: "Budi Santoso" + "sibango.net" → "budisantoso@sibango.net"
+         */
+        function generateEmailFromName(name, domain) {
+            if (!name) return '';
+            domain = domain || (syncConfig && syncConfig.emailDomain) || 'isp.local';
+            const slug = name.toLowerCase()
+                             .replace(/\s+/g, '')
+                             .replace(/[^a-z0-9]/g, '');
+            return slug ? `${slug}@${domain}` : '';
+        }
+
+        /** Dipanggil saat user mengetik di field Nama (modal sync) */
+        function onRegNameInput() {
+            regNameManualEdit = true;
+            $('#regNameBadge').addClass('hidden');
+            const name = $('#regName').val().trim();
+
+            // Auto-generate username login
+            if (!regUsernameManualEdit) {
+                const usernameSlug = name.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9.]/g, '');
+                if (usernameSlug) {
+                    $('#regUsername').val(usernameSlug);
+                    $('#regUsernameBadge').removeClass('hidden');
+                } else {
+                    $('#regUsername').val('');
+                    $('#regUsernameBadge').addClass('hidden');
+                }
+            }
+
+            // Auto-generate email hanya jika email belum diedit manual
+            if (!regEmailManualEdit) {
+                const generatedEmail = generateEmailFromName(name);
+                if (generatedEmail) {
+                    $('#regEmail').val(generatedEmail);
+                    $('#regEmailBadge').removeClass('hidden');
+                } else {
+                    $('#regEmail').val('');
+                    $('#regEmailBadge').addClass('hidden');
+                }
+            }
+        }
+
+        async function loadSyncConfig() {
+            if (syncConfig) return syncConfig;
+            try {
+                const res = await $.get('/admin/sync/config');
+                if (res.success) {
+                    syncConfig = res;
+                    return syncConfig;
+                }
+            } catch(e) { console.warn('Could not load sync config:', e); }
+            return { emailDomain: 'isp.local', routers: [], coverageAreas: [] };
+        }
+
+        async function loadPackages() {
+            if (packagesCache) return packagesCache;
+            try {
+                const res = await $.get('/admin/sync/packages');
+                if (res.success) {
+                    packagesCache = res.packages;
+                    return packagesCache;
+                }
+            } catch(e) {}
+            return [];
+        }
+
+        async function openRegisterModal(username, password, profile, routerId) {
+            // Reset manual-edit flags
+            regEmailManualEdit = false;
+            regNameManualEdit = false;
+            regUsernameManualEdit = false;
+
+            // Fill info boxes
+            $('#regPppoeUsername').text(username);
+            $('#regPppoePassword').text(password || '-');
+            $('#regPppoeProfile').text(profile || 'default');
+
+            // Fill hidden fields
+            $('#hiddenPppoeUsername').val(username);
+            $('#hiddenPppoePassword').val(password);
+            $('#hiddenPppoeProfile').val(profile);
+
+            // === AUTO-FILL NAMA dari PPPoE username ===
+            const suggestedName = parsePppoeUsername(username);
+            $('#regName').val(suggestedName);
+            $('#regNameBadge').toggleClass('hidden', !suggestedName);
+            $('#regNameHint').text(suggestedName ? `💡 Dari: "${username}"` : '');
+
+            // Reset other fields
+            $('#regPhone').val('');
+            $('#regNik').val('');
+            $('#regAddress').val('');
+            $('#regBillingDay').val('20');
+            $('#regEmailBadge').addClass('hidden');
+            $('#regUsernameBadge').addClass('hidden');
+
+            // === AUTO-GENERATE USERNAME login ===
+            if (suggestedName) {
+                const usernameSlug = suggestedName.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9.]/g, '');
+                $('#regUsername').val(usernameSlug);
+                if (usernameSlug) $('#regUsernameBadge').removeClass('hidden');
+            } else {
+                $('#regUsername').val('');
+            }
+
+            // Load config (email domain, routers, coverage areas)
+            const config = await loadSyncConfig();
+
+            // === AUTO-GENERATE EMAIL dari nama ===
+            if (suggestedName) {
+                const generatedEmail = generateEmailFromName(suggestedName, config.emailDomain);
+                $('#regEmail').val(generatedEmail);
+                if (generatedEmail) $('#regEmailBadge').removeClass('hidden');
+            } else {
+                $('#regEmail').val('');
+            }
+
+            // Populate routers
+            const routerSelect = $('#regRouterId');
+            routerSelect.empty().append('<option value="">-- Pilih Router --</option>');
+            // Pre-select the router being scanned or the one associated with the secret
+            const currentRouterId = routerId || $('#selectRouter').val();
+            (config.routers || []).forEach(r => {
+                const selected = r.id == currentRouterId ? ' selected' : '';
+                routerSelect.append(`<option value="${r.id}"${selected}>${r.name} (${r.ip_address})</option>`);
+            });
+
+            // Populate coverage areas
+            const areaSelect = $('#regCoverageAreaId');
+            areaSelect.empty().append('<option value="">-- Pilih Area --</option>');
+            (config.coverageAreas || []).forEach(a => {
+                areaSelect.append(`<option value="${a.id}">${a.name}</option>`);
+            });
+
+            // Load packages into select
+            const pkgSelect = $('#regPackageId');
+            pkgSelect.html('<option value="">-- Memuat paket... --</option>');
+            const packages = await loadPackages();
+            pkgSelect.empty();
+            pkgSelect.append('<option value="">-- Pilih Paket --</option>');
+            packages.forEach(p => {
+                const price = p.price ? ` - Rp ${Number(p.price).toLocaleString('id-ID')}` : '';
+                pkgSelect.append(`<option value="${p.id}" data-profile="${p.pppoe_profile || 'default'}">${p.name}${price}</option>`);
+            });
+
+            // Show modal
+            const modal = new bootstrap.Modal(document.getElementById('modalRegisterPppoe'));
+            modal.show();
+        }
+
+        function openRegisterAllModal() {
+            if (!scanData || scanData.illegal.length === 0) return;
+            // For bulk: not implemented in this version — show info
+            alert('Fitur daftarkan semua akan mendaftarkan setiap akun satu per satu. Silakan gunakan tombol "Daftarkan" pada tiap baris untuk melengkapi data pelanggan.');
+        }
+
+        function submitRegisterPppoe() {
+            const pppoe_username   = $('#hiddenPppoeUsername').val();
+            const pppoe_password   = $('#hiddenPppoePassword').val();
+            const pppoe_profile    = $('#hiddenPppoeProfile').val();
+            const name             = $('#regName').val().trim();
+            const username         = $('#regUsername').val().trim();
+            const phone            = $('#regPhone').val().trim();
+            const email            = $('#regEmail').val().trim();
+            const address          = $('#regAddress').val().trim();
+            const nik              = $('#regNik').val().trim();
+            const package_id       = $('#regPackageId').val();
+            const router_id        = $('#regRouterId').val() || $('#selectRouter').val();
+            const billing_day      = $('#regBillingDay').val();
+            const coverage_area_id = $('#regCoverageAreaId').val();
+
+            if (!name || !phone || !package_id || !username) {
+                alert('Nama, username login, nomor HP, dan paket wajib diisi!');
+                return;
+            }
+
+            const btn = document.getElementById('btnSubmitRegister');
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Mendaftarkan...';
+
+            $.ajax({
+                url: '/admin/sync/register-from-pppoe',
+                method: 'POST',
+                contentType: 'application/json',
+                data: JSON.stringify({
+                    pppoe_username, pppoe_password, pppoe_profile,
+                    name, username, phone, email, address, nik,
+                    package_id, router_id, billing_day, coverage_area_id
+                }),
+                success: function(res) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalHtml;
+
+                    if (res.success) {
+                        bootstrap.Modal.getInstance(document.getElementById('modalRegisterPppoe')).hide();
+                        // Show success toast
+                        showSyncToast('success', `✅ ${res.message}`, `<a href="/admin/customers/${res.customerId}" class="alert-link" target="_blank">Lihat Pelanggan #${res.customerId}</a>`);
+                        startScan(); // Refresh scan
+                    } else {
+                        showSyncToast('danger', '❌ Gagal mendaftarkan', res.message);
+                    }
+                },
+                error: function(xhr) {
+                    btn.disabled = false;
+                    btn.innerHTML = originalHtml;
+                    const errMsg = xhr.responseJSON ? xhr.responseJSON.message : 'Terjadi kesalahan server.';
+                    showSyncToast('danger', '❌ Error', errMsg);
+                }
+            });
+        }
+
+        function showSyncToast(type, title, body) {
+            // Remove existing toast
+            $('#syncToast').remove();
+            const toastHtml = `
+                <div id="syncToast" class="toast align-items-center text-bg-${type} border-0 position-fixed bottom-0 end-0 m-4" role="alert" style="z-index:9999; min-width:320px;">
+                    <div class="d-flex">
+                        <div class="toast-body">
+                            <strong>${title}</strong>${body ? '<br><small>' + body + '</small>' : ''}
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            $('body').append(toastHtml);
+            const toastEl = document.getElementById('syncToast');
+            const toast = new bootstrap.Toast(toastEl, { delay: 5000 });
+            toast.show();
+        }
+
+    </script>
+</body>
+</html>

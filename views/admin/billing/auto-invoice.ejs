@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Auto Invoice - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        
+        <!-- Header Section -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Auto Invoice</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola pembuatan tagihan otomatis bulanan</p>
+            </div>
+            <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Month Selector Section -->
+        <div class="card mb-4 animate-fade border-0 shadow-sm" style="animation-delay: 0.2s; background: var(--card-bg); backdrop-filter: blur(10px);">
+            <div class="card-body p-3">
+                <form id="monthSelectorForm" method="GET" action="/admin/billing/auto-invoice" class="row g-3 align-items-center">
+                    <div class="col-auto">
+                        <label class="text-secondary small fw-bold mb-0 d-block mb-1">Pilih Bulan Penagihan:</label>
+                        <div class="input-group">
+                            <select name="month" class="form-select bg-transparent text-main border-secondary shadow-none" id="monthSelect" style="min-width: 140px;">
+                                <% const monthsList = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"]; %>
+                                <% monthsList.forEach((m, i) => { %>
+                                    <option value="<%= i + 1 %>" <%= (typeof selectedMonth !== 'undefined' && selectedMonth === i + 1) ? 'selected' : '' %>><%= m %></option>
+                                <% }); %>
+                            </select>
+                            <select name="year" class="form-select bg-transparent text-main border-secondary shadow-none" id="yearSelect" style="min-width: 100px;">
+                                <% const currentYearNow = new Date().getFullYear(); %>
+                                <% for(let y = currentYearNow - 1; y <= currentYearNow + 1; y++) { %>
+                                    <option value="<%= y %>" <%= (typeof selectedYear !== 'undefined' && selectedYear === y) ? 'selected' : '' %>><%= y %></option>
+                                <% } %>
+                            </select>
+                            <button type="submit" class="btn btn-primary px-3 shadow-sm px-4">
+                                <i class="bi bi-filter me-1"></i> Lihat Data
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Info Alert -->
+        <div class="alert bg-primary bg-opacity-10 border-0 border-start border-4 border-primary shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s; backdrop-filter: blur(10px);">
+            <div class="d-flex align-items-center p-2">
+                <i class="bi bi-info-circle-fill text-primary fs-3 me-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>
+                <div>
+                    <h6 class="fw-bold mb-1 text-primary">Status Penagihan: <% if(typeof selectedMonth !== 'undefined') { %><%= monthsList[selectedMonth-1] %> <%= selectedYear %><% } else { %>Bulan Ini<% } %></h6>
+                    <ul class="mb-0 small text-main ps-3">
+                        <li>Statistik dan preview di bawah menunjukkan data untuk periode yang Anda pilih.</li>
+                        <li>Klik "Jalankan Generate" untuk memproses tagihan bulan yang dipilih.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <!-- Status Stats -->
+        <div class="row g-3 mb-5 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-6 col-lg-3">
+                <div class="status-icon-card shadow-sm">
+                    <div class="status-icon bg-indigo-subtle">
+                        <i class="bi bi-calendar-event text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>
+                    </div>
+                    <h6 class="fw-bold text-main mb-1" style="text-shadow: var(--text-shadow);">Jadwal</h6>
+                    <% if (appSettings.billing_auto_generate_enabled !== false) { %>
+                        <small class="text-muted fw-medium">Tgl <%= appSettings.billing_generation_day || 1 %> Bulanan</small>
+                    <% } else { %>
+                        <small class="text-danger fw-bold">Nonaktif</small>
+                    <% } %>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="status-icon-card shadow-sm">
+                    <div class="status-icon bg-success-subtle text-success">
+                        <i class="bi bi-people" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"></i>
+                    </div>
+                    <h6 class="fw-bold text-main mb-1" style="text-shadow: var(--text-shadow);">Pelanggan</h6>
+                    <small class="text-muted fw-medium"><%= activeCustomersCount %> Aktif</small>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="status-icon-card shadow-sm">
+                    <div class="status-icon bg-info-subtle text-info">
+                        <i class="bi bi-receipt" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"></i>
+                    </div>
+                    <h6 class="fw-bold text-main mb-1" style="text-shadow: var(--text-shadow);">Tagihan Ready</h6>
+                    <small class="text-muted fw-medium"><%= thisMonthInvoicesCount %> Sudah Ada</small>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="status-icon-card shadow-sm">
+                    <div class="status-icon bg-warning-subtle text-warning">
+                        <i class="bi bi-clock-history" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i>
+                    </div>
+                    <h6 class="fw-bold text-main mb-1" style="text-shadow: var(--text-shadow);">Next Run</h6>
+                    <% if (appSettings.billing_auto_generate_enabled !== false) { %>
+                        <small class="text-muted fw-medium"><%= nextRunDate %></small>
+                    <% } else { %>
+                        <small class="text-danger fw-bold">Diberhentikan</small>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+
+        <!-- Schedule Settings Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.35s;">
+            <div class="card-header bg-transparent py-3 border-0 d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold text-main"><i class="bi bi-clock-fill me-2 text-primary"></i>Pengaturan Jadwal Otomatis</h6>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="autoGenerateToggle" <%= (appSettings.billing_auto_generate_enabled !== false) ? 'checked' : '' %>>
+                    <label class="form-check-label small fw-bold text-main" for="autoGenerateToggle">Auto Generate Status</label>
+                </div>
+            </div>
+            <div class="card-body px-4 pb-4 pt-0">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-6">
+                        <label class="form-label text-secondary small fw-bold">Tanggal Generate Otomatis (1-28)</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-transparent border-end-0"><i class="bi bi-calendar-check text-primary"></i></span>
+                            <input type="number" id="billing_generation_day" class="form-control border-start-0 shadow-none text-main bg-transparent" 
+                                   min="1" max="28" value="<%= appSettings.billing_generation_day || 1 %>">
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <p class="small text-muted mb-0">
+                            <i class="bi bi-info-circle me-1"></i>
+                            Matikan toggle di atas jika Anda ingin menjalankan proses generate tagihan secara manual sepenuhnya.
+                        </p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Payment Reminder Settings Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.38s;">
+            <div class="card-header bg-transparent py-3 border-0 d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold text-main"><i class="bi bi-whatsapp me-2 text-success"></i>Pengaturan Pengingat Pembayaran (WhatsApp)</h6>
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" id="remindersEnabledToggle" <%= (appSettings.billing_reminders_enabled !== false) ? 'checked' : '' %>>
+                    <label class="form-check-label small fw-bold text-main" for="remindersEnabledToggle">Auto Broadcast Status</label>
+                </div>
+            </div>
+            <div class="card-body px-4 pb-4 pt-0">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label text-secondary small fw-bold">Kirim Berapa Hari Sebelum Jatuh Tempo</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-transparent border-end-0"><i class="bi bi-calendar-range text-success"></i></span>
+                            <input type="number" id="billing_reminders_day_offset" class="form-control border-start-0 shadow-none text-main bg-transparent" 
+                                   min="0" max="7" value="<%= appSettings.billing_reminders_day_offset || 3 %>">
+                            <span class="input-group-text bg-transparent border-start-0 text-secondary small">Hari</span>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label text-secondary small fw-bold">Waktu Pengiriman (Jam:Menit)</label>
+                        <div class="input-group">
+                            <span class="input-group-text bg-transparent border-end-0"><i class="bi bi-alarm text-success"></i></span>
+                            <input type="time" id="billing_reminders_time" class="form-control border-start-0 shadow-none text-main bg-transparent" 
+                                   value="<%= appSettings.billing_reminders_time || '09:00' %>">
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <button type="button" class="btn btn-primary w-100 shadow-sm" id="saveAllSettingsBtn">
+                            <i class="bi bi-save me-1"></i> Simpan Semua Pengaturan
+                        </button>
+                    </div>
+                </div>
+                <div class="mt-3">
+                    <p class="small text-muted mb-0">
+                        <i class="bi bi-info-circle me-1"></i>
+                        Sistem akan mengirim pesan WhatsApp otomatis ke pelanggan yang belum lunas sesuai jadwal di atas.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Manual Actions Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.4s;">
+            <div class="card-header bg-transparent py-4 border-0">
+                <h6 class="mb-0 fw-bold fs-5 text-white" style="text-shadow: var(--text-shadow);"><i class="bi bi-gear-wide-connected me-2 text-primary"></i>Aksi Manual & Filter Generate</h6>
+            </div>
+            <div class="card-body px-4 pb-4 pt-0">
+                <!-- Filter Section -->
+                <div class="row g-3 mb-4 p-3 bg-light rounded-4 border border-light">
+                    <div class="col-md-6">
+                        <label class="form-label text-main small fw-bold"><i class="bi bi-person-badge me-1 text-primary"></i>Filter Status Pelanggan</label>
+                        <select id="statusFilterSelect" class="form-select bg-transparent text-main border-secondary shadow-none">
+                            <option value="active" selected>Aktif Saja (Default)</option>
+                            <option value="suspended">Isolir Saja (Suspended)</option>
+                            <option value="all">Semua Pelanggan (Aktif & Isolir)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label text-main small fw-bold"><i class="bi bi-calendar-event me-1 text-warning"></i>Filter Jatuh Tempo</label>
+                        <select id="dueFilterSelect" class="form-select bg-transparent text-main border-secondary shadow-none">
+                            <option value="all" selected>Semua Tagihan Periode Ini</option>
+                            <option value="due_only">Hanya Yang Sudah Jatuh Tempo (≤ Hari Ini)</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <div class="p-4 bg-light rounded-4 h-100 border border-light d-flex flex-column">
+                            <h6 class="fw-bold text-primary mb-2"><i class="bi bi-lightning-charge-fill me-2"></i>Generate Invoice (<%= typeof selectedMonth !== 'undefined' ? monthsList[selectedMonth-1] : 'Bulan Ini' %>)</h6>
+                            <p class="small text-main mb-4 flex-grow-1" style="line-height: 1.5;">
+                                Buat invoice untuk pelanggan sesuai filter di atas yang <strong class="text-primary">belum memiliki invoice</strong> pada bulan <strong class="text-primary"><%= typeof selectedMonth !== 'undefined' ? monthsList[selectedMonth-1] + ' ' + selectedYear : 'ini' %></strong>.
+                            </p>
+                            <button type="button" class="btn btn-primary w-100 py-2 shadow-sm mt-auto" id="generateInvoicesBtn">
+                                <i class="bi bi-play-circle-fill me-1"></i> Jalankan Generate
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <div class="p-4 bg-light rounded-4 h-100 border border-light d-flex flex-column">
+                            <h6 class="fw-bold text-info mb-2"><i class="bi bi-eye-fill me-2"></i>Preview Invoice</h6>
+                            <p class="small text-main mb-4 flex-grow-1" style="line-height: 1.5;">
+                                Lihat daftar pelanggan yang akan dibuatkan invoice berdasarkan filter yang dipilih sebelum proses generate.
+                            </p>
+                            <button type="button" class="btn btn-outline-info border-2 w-100 py-2 fw-bold mt-auto" id="previewInvoicesBtn">
+                                <i class="bi bi-search me-1"></i> Tampilkan Preview
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Preview Section (Hidden by default) -->
+        <div class="card animate-fade" id="previewSection" style="display: none; animation-delay: 0.5s;">
+            <div class="card-header bg-transparent py-4 border-0 d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold fs-5 text-white" style="text-shadow: var(--text-shadow);"><i class="bi bi-table me-2 text-primary"></i>Preview Daftar Tagihan</h6>
+                <button class="btn btn-sm btn-light-action border rounded-circle p-2 d-flex align-items-center justify-content-center" id="closePreviewBtn" style="width: 35px; height: 35px;"><i class="bi bi-x-lg"></i></button>
+            </div>
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 rounded-0 mx-3 mt-2">
+                    <table class="table table-custom w-100 mb-0" id="previewTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Username</th>
+                                <th>Nama Pelanggan</th>
+                                <th>Paket Layanan</th>
+                                <th>Harga Paket</th>
+                                <th>Tunggakan</th>
+                                <th>Total Tagihan</th>
+                                <th class="pe-4">Status</th>
+                            </tr>
+                        </thead>
+                        <tbody id="previewTableBody">
+                            <!-- Data will be loaded here -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-column flex-md-row justify-content-end gap-2 mt-4 px-4 pt-3 border-top" style="border-color: var(--table-border) !important;">
+                    <button type="button" class="btn btn-light-action border px-4 py-2 fw-medium" id="cancelPreviewBtn">Batal</button>
+                    <button type="button" class="btn btn-success px-4 py-2 shadow-sm text-white" id="confirmGenerateBtn">
+                        <i class="bi bi-check-circle-fill me-2"></i> Konfirmasi & Generate
+                    </button>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
+            });
+        })();
+
+        $(document).ready(function() {
+            // Generate Invoices Logic
+            $('#generateInvoicesBtn').on('click', function() {
+                const selectedMonth = $('#monthSelect').val();
+                const selectedYear = $('#yearSelect').val();
+                const monthName = $('#monthSelect option:selected').text();
+                const statusFilter = $('#statusFilterSelect').val();
+                const dueFilter = $('#dueFilterSelect').val();
+
+                let statusLabel = statusFilter === 'all' ? 'Semua (Aktif & Isolir)' : (statusFilter === 'suspended' ? 'Isolir Saja' : 'Aktif Saja');
+                let dueLabel = dueFilter === 'due_only' ? 'Sudah Jatuh Tempo' : 'Semua Tagihan Periode Ini';
+
+                if(!confirm(`Yakin ingin generate invoice periode ${monthName} ${selectedYear}?\n- Filter Status: ${statusLabel}\n- Filter Jatuh Tempo: ${dueLabel}`)) return;
+                
+                const btn = $(this);
+                const originalContent = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Memproses...');
+
+                fetch('/admin/billing/auto-invoice/generate', { 
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        month: selectedMonth, 
+                        year: selectedYear,
+                        status_filter: statusFilter,
+                        due_filter: dueFilter
+                    })
+                })
+                    .then(r => r.json())
+                    .then(data => {
+                        if(data.success) {
+                            showToast('success', `Berhasil: ${data.message} (${data.count} invoice dibuat)`);
+                            setTimeout(() => window.location.href = '/admin/billing/invoice-list', 2000);
+                        } else {
+                            showToast('error', data.message || 'Gagal generate invoice');
+                        }
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        showToast('error', 'Terjadi kesalahan server');
+                    })
+                    .finally(() => {
+                        btn.prop('disabled', false).html(originalContent);
+                    });
+            });
+
+            // Preview Logic
+            $('#previewInvoicesBtn').on('click', function() {
+                const selectedMonth = $('#monthSelect').val();
+                const selectedYear = $('#yearSelect').val();
+                const statusFilter = $('#statusFilterSelect').val();
+                const dueFilter = $('#dueFilterSelect').val();
+
+                const btn = $(this);
+                const originalContent = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Loading...');
+
+                fetch(`/admin/billing/auto-invoice/preview?month=${selectedMonth}&year=${selectedYear}&status_filter=${statusFilter}&due_filter=${dueFilter}`)
+                    .then(r => r.json())
+                    .then(data => {
+                        if(data.success) {
+                            displayPreview(data.customers);
+                            $('#previewSection').slideDown();
+                            // Scroll to preview
+                            $('html, body').animate({
+                                scrollTop: $("#previewSection").offset().top - 80
+                            }, 500);
+                        } else {
+                            showToast('error', data.message || 'Gagal memuat preview');
+                        }
+                    })
+                    .catch(err => {
+                        console.error(err);
+                        showToast('error', 'Terjadi kesalahan loading preview');
+                    })
+                    .finally(() => {
+                        btn.prop('disabled', false).html(originalContent);
+                    });
+            });
+
+            // Helper: Display Preview Table
+            function displayPreview(customers) {
+                const tbody = $('#previewTableBody');
+                const monthName = $('#monthSelect option:selected').text();
+                const year = $('#yearSelect').val();
+                tbody.empty();
+
+                if(customers.length === 0) {
+                    tbody.html(`<tr><td colspan="7" class="text-center py-5 text-muted fst-italic"><i class="bi bi-inbox d-block fs-1 mb-3 opacity-50"></i>Tidak ada pelanggan yang sesuai kriteria filter untuk dibuatkan invoice periode ${monthName} ${year}.</td></tr>`);
+                    $('#confirmGenerateBtn').prop('disabled', true);
+                    return;
+                }
+
+                $('#confirmGenerateBtn').prop('disabled', false);
+
+                // PERFORMANCE OPTIMIZATION: Use string buffer to minimize reflows
+                let rowsHtml = '';
+                customers.forEach(c => {
+                    const statusBadge = (c.status === 'suspended') 
+                        ? `<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25"><i class="bi bi-exclamation-triangle-fill me-1"></i>Isolir</span>`
+                        : `<span class="badge bg-success-subtle text-success border border-success border-opacity-25"><i class="bi bi-check-circle-fill me-1"></i>Aktif</span>`;
+
+                    rowsHtml += `
+                        <tr>
+                            <td data-label="Username" class="ps-md-4"><code class="text-primary bg-primary-subtle px-2 py-1 rounded" style="border: 1px solid rgba(99,102,241,0.2);">${c.username}</code></td>
+                            <td data-label="Nama" class="fw-bold text-main" style="text-shadow: var(--text-shadow);">${c.name}</td>
+                            <td data-label="Paket"><span class="badge bg-slate-subtle text-secondary border border-light">${c.package_name || '-'}</span></td>
+                            <td data-label="Harga" class="fw-bold text-main">Rp ${Math.round(parseFloat(c.price_with_tax || 0)).toLocaleString('id-ID')}</td>
+                            <td data-label="Tunggakan" class="fw-bold text-danger">Rp ${Math.round(parseFloat(c.arrears || 0)).toLocaleString('id-ID')}</td>
+                            <td data-label="Total" class="fw-bold text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">Rp ${Math.round(parseFloat(c.total_amount || 0)).toLocaleString('id-ID')}</td>
+                            <td data-label="Status" class="pe-md-4">${statusBadge}</td>
+                        </tr>
+                    `;
+                });
+                tbody.html(rowsHtml);
+            }
+
+            // Close / Cancel Preview
+            $('#closePreviewBtn, #cancelPreviewBtn').on('click', function() {
+                $('#previewSection').slideUp();
+            });
+
+            // Confirm Generate from Preview
+            $('#confirmGenerateBtn').on('click', function() {
+                $('#generateInvoicesBtn').click();
+            });
+
+            // Save All Settings (Combined)
+            $('#saveAllSettingsBtn').on('click', function() {
+                const btn = $(this);
+                const originalHtml = btn.html();
+                
+                const data = {
+                    billing_generation_day: $('#billing_generation_day').val(),
+                    billing_auto_generate_enabled: $('#autoGenerateToggle').is(':checked'),
+                    billing_reminders_enabled: $('#remindersEnabledToggle').is(':checked'),
+                    billing_reminders_day_offset: $('#billing_reminders_day_offset').val(),
+                    billing_reminders_time: $('#billing_reminders_time').val()
+                };
+
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Simpan...');
+
+                fetch('/admin/billing/auto-invoice/settings', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast('success', data.message);
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        showToast('error', data.message || 'Gagal menyimpan pengaturan');
+                    }
+                })
+                .catch(err => {
+                    console.error(err);
+                    showToast('error', 'Terjadi kesalahan server');
+                })
+                .finally(() => {
+                    btn.prop('disabled', false).html(originalHtml);
+                });
+            });
+
+            // Modern Toast Helper
+            function showToast(type, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bg;
+                if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else { bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const icon = type === 'success' ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bg}; backdrop-filter: blur(10px);">
+                        <div class="d-flex">
+                            <div class="toast-body d-flex align-items-center gap-2 py-3 px-4">
+                                <i class="bi ${icon} fs-5"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${type === 'success' ? 'Berhasil' : 'Gagal'}</strong>
+                                    <span class="small opacity-75">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                // Create container if not exists
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '1100';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const toast = new bootstrap.Toast(el, { delay: 4000 });
+                toast.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            }
+        });
+    </script>
+
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

@@ -1,0 +1,298 @@
+const AgentWhatsAppCommands = require('./agentWhatsAppCommands');
+const billingManager = require('./billing');
+const geminiAi = require('../services/geminiAi');
+const troubleReport = require('./troubleReport');
+const { getSetting } = require('./settingsManager');
+
+class AgentWhatsAppIntegration {
+    constructor(whatsappGateway) {
+        this.commands = new AgentWhatsAppCommands();
+        this.whatsappGateway = whatsappGateway;
+    }
+
+    // Initialize WhatsApp integration
+    initialize() {
+        console.log('🤖 Initializing Agent WhatsApp Commands...');
+        
+        try {
+            // Check if whatsappGateway has the required methods
+            if (!this.whatsappGateway || typeof this.whatsappGateway.connectToWhatsApp !== 'function') {
+                console.log('⚠️ WhatsApp gateway not properly initialized, using mock mode');
+                return;
+            }
+            
+            // Get the socket instance from whatsapp gateway
+            const sock = this.whatsappGateway.getSock ? this.whatsappGateway.getSock() : null;
+            
+            if (!sock || !sock.ev) {
+                console.log('⚠️ WhatsApp socket not available, using mock mode');
+                return;
+            }
+            
+            // Don't register our own event listener - let main handler call us
+            console.log('🤖 Agent WhatsApp Integration ready (no direct event listener)');
+
+            console.log('✅ Agent WhatsApp Commands initialized successfully');
+        } catch (error) {
+            console.error('❌ Error initializing Agent WhatsApp Commands:', error);
+        }
+    }
+
+    // Method to be called from main handler
+    async handleIncomingMessage(message, from, text, resolvedPhoneNumber = null) {
+        try {
+            const settings = await billingManager.getWebSettings();
+            console.log(`📱 [AGENT] Received message from ${from}: ${text}`);
+            
+            // Check if this is an admin command first
+            const { getSetting } = require('./settingsManager');
+            const adminNumbers = [];
+            let i = 0;
+            while (true) {
+                const adminNum = getSetting(`admins.${i}`);
+                if (!adminNum) break;
+                adminNumbers.push(adminNum);
+                i++;
+            }
+            
+            const senderNumber = from.replace('@s.whatsapp.net', '');
+            const isAdmin = adminNumbers.includes(senderNumber);
+            
+            console.log(`📱 [AGENT] DEBUG: senderNumber=${senderNumber}, isAdmin=${isAdmin}, adminNumbers=${JSON.stringify(adminNumbers)}, text=${text}`);
+            
+            // If admin, skip agent handler completely
+            if (isAdmin) {
+                console.log(`📱 [AGENT] Admin detected, skipping agent handler for ALL commands: ${text}`);
+                return false; // Let main handler process it
+            }
+            
+            // Handle agent commands
+            // Extract phone number from WhatsApp JID
+            let phoneNumber = resolvedPhoneNumber;
+            
+            if (!phoneNumber) {
+                phoneNumber = from.split('@')[0];
+                
+                // Normalisasi nomor HP
+                if (phoneNumber.startsWith('0')) {
+                    phoneNumber = '62' + phoneNumber.slice(1);
+                } else if (!phoneNumber.startsWith('62')) {
+                    phoneNumber = '62' + phoneNumber;
+                }
+            } else {
+                // Ensure resolvedPhoneNumber is normalized (removed non-digits, etc)
+                phoneNumber = phoneNumber.replace(/\D/g, '');
+                if (phoneNumber.startsWith('0')) {
+                    phoneNumber = '62' + phoneNumber.slice(1);
+                } else if (!phoneNumber.startsWith('62')) {
+                    phoneNumber = '62' + phoneNumber;
+                }
+            }
+            
+            const response = await this.commands.handleMessage(phoneNumber, text);
+            
+            // Only mark as processed if a response was actually sent
+            if (response !== null) {
+                // Mark message as processed to prevent main handler from processing it
+                message._agentProcessed = true;
+                console.log(`📤 [AGENT] DEBUG: Response from commands: ${response}, type: ${typeof response}`);
+                return true; // Message processed by agent handler
+            } 
+
+            // --- Gemini AI Integration ---
+            console.log(`🤖 [GEMINI] No command matched, using Gemini AI for ${phoneNumber}`);
+            
+            // 1. Get customer data
+            let customer = await billingManager.getCustomerByPhone(phoneNumber);
+            if (!customer && phoneNumber.startsWith('62')) {
+                customer = await billingManager.getCustomerByPhone('0' + phoneNumber.slice(2));
+            }
+
+            // 2. Fallback check by LID if number lookup fails
+            if (!customer && message.key && message.key.remoteJid) {
+                const jid = message.key.remoteJid;
+                // Some gateway use LID if phone is hidden
+                if (jid.includes('@lid')) {
+                    customer = await billingManager.getCustomerByWhatsAppLid(jid.split('@')[0]);
+                }
+            }
+
+            // Security: Do NOT look up customers or auto-bind whatsapp_lid based on unauthenticated message text
+            // Unknown/unlinked senders must contact admin to verify and bind their phone/LID manually.
+
+            // 3. Log user message to chatbot_logs
+            if (customer || senderNumber) {
+                await billingManager.logChatbotMessage(
+                    customer ? customer.id : null,
+                    senderNumber || (customer ? customer.phone : null),
+                    'user',
+                    text
+                ).catch(err => console.error(`❌ [LOG] Failed to log user chat: ${err.message}`));
+            }
+
+            // 4. Gatekeeper: Check for Human Takeover (bot_status)
+            if (customer && customer.bot_status === 0) {
+                console.log(`👤 [TAKEOVER] Bot is disabled for ${customer.name}. Skipping AI response.`);
+                message._agentProcessed = true; // Mark as handled so bot doesn't reply
+                return true; 
+            }
+
+            // If customer found, enrich with additional data for AI context
+            if (customer) {
+                // Fetch recent invoices
+                try {
+                    const invoices = await billingManager.getInvoicesByCustomer(customer.id);
+                    customer.recent_invoices = invoices ? invoices.slice(0, 5).map(inv => ({
+                        number: inv.invoice_number,
+                        amount: inv.amount,
+                        status: inv.status,
+                        due_date: inv.due_date,
+                        type: inv.invoice_type
+                    })) : [];
+                } catch (invErr) {
+                    console.error(`❌ [GEMINI] Failed to fetch invoices: ${invErr.message}`);
+                    customer.recent_invoices = [];
+                }
+
+                // Fetch trouble reports
+                try {
+                    // Use getTroubleReportsByPhone as it exists in troubleReport.js
+                    const reports = troubleReport.getTroubleReportsByPhone(customer.phone);
+                    customer.active_trouble_reports = reports ? reports.slice(0, 3).map(rep => ({
+                        id: rep.id,
+                        status: rep.status,
+                        category: rep.category,
+                        description: rep.description,
+                        created_at: rep.createdAt
+                    })) : [];
+                } catch (repErr) {
+                    console.error(`❌ [GEMINI] Failed to fetch trouble reports: ${repErr.message}`);
+                    customer.active_trouble_reports = [];
+                }
+
+                // Fetch payment settings
+                customer.payment_info = {
+                    bank_name: getSetting('payment_bank_name', 'N/A'),
+                    account_number: getSetting('payment_account_number', 'N/A'),
+                    account_holder: getSetting('payment_account_holder', 'N/A'),
+                    cash_address: getSetting('payment_cash_address', 'N/A'),
+                    invoice_notes: getSetting('invoice_notes', '')
+                };
+            }
+
+            // 3. Prepare data for Gemini (RAG)
+            const customerContext = customer ? {
+                id: customer.id,
+                name: customer.name,
+                username: customer.username,
+                package: customer.package_name,
+                status: customer.status,
+                payment_status: customer.payment_status,
+                is_online: customer.is_online ? "Online" : "Offline",
+                last_seen: customer.last_seen,
+                address: customer.address,
+                recent_invoices: customer.recent_invoices || [],
+                active_trouble_reports: customer.active_trouble_reports || [],
+                payment_info: customer.payment_info || {}
+            } : null;
+
+            // 5. Generate response
+            const aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt);
+
+            // 6. Log bot response and send
+            if (aiResponse) {
+                await billingManager.logChatbotMessage(
+                    customer ? customer.id : null,
+                    senderNumber || (customer ? customer.phone : null),
+                    'bot',
+                    aiResponse
+                ).catch(err => console.error(`❌ [LOG] Failed to log bot response: ${err.message}`));
+
+                await this.sendMessage(from, aiResponse);
+                message._agentProcessed = true;
+                return true;
+            }
+
+            // If everything fails, let main handler process it
+            return false;
+        } catch (error) {
+            console.error('Error processing agent WhatsApp message:', error);
+            return false;
+        }
+    }
+
+    // Send message via WhatsApp gateway
+    async sendMessage(to, message) {
+        try {
+            // Ensure message is a string
+            const messageText = typeof message === 'string' ? message : String(message);
+            
+            // Try to get socket from whatsapp gateway
+            let sock = null;
+            console.log(`📤 [AGENT] DEBUG: whatsappGateway exists: ${!!this.whatsappGateway}`);
+            console.log(`📤 [AGENT] DEBUG: whatsappGateway.getSock exists: ${!!(this.whatsappGateway && this.whatsappGateway.getSock)}`);
+            
+            if (this.whatsappGateway && this.whatsappGateway.getSock) {
+                sock = this.whatsappGateway.getSock();
+                console.log(`📤 [AGENT] DEBUG: Got socket from gateway: ${!!sock}`);
+            }
+            
+            // If no socket from gateway, try to get from whatsapp gateway passed in constructor
+            if (!sock && this.whatsappGateway) {
+                try {
+                    sock = this.whatsappGateway.getSock ? this.whatsappGateway.getSock() : null;
+                    console.log(`📤 [AGENT] DEBUG: Got socket from gateway (retry): ${!!sock}`);
+                } catch (e) {
+                    console.log('Could not get socket from whatsapp gateway');
+                }
+            }
+            
+            if (sock && sock.sendMessage) {
+                await sock.sendMessage(to, { text: messageText });
+                console.log(`📤 [AGENT] Sent message to ${to}: ${messageText}`);
+                return true;
+            } else {
+                console.log(`📤 [AGENT] [MOCK] Would send to ${to}: ${messageText}`);
+                return true;
+            }
+        } catch (error) {
+            console.error('Error sending WhatsApp message:', error);
+            return false;
+        }
+    }
+
+    // Test agent commands
+    async testCommands() {
+        console.log('🧪 Testing Agent WhatsApp Commands...');
+        
+        const testPhone = '081234567890@s.whatsapp.net';
+        
+        // Test help command
+        console.log('Testing HELP command...');
+        await this.commands.handleMessage(testPhone, 'HELP');
+        
+        // Test saldo command
+        console.log('Testing SALDO command...');
+        await this.commands.handleMessage(testPhone, 'SALDO');
+        
+        // Test jual command
+        console.log('Testing JUAL command...');
+        await this.commands.handleMessage(testPhone, 'JUAL 10K John 081234567890 YA');
+        
+        // Test bayar command
+        console.log('Testing BAYAR command...');
+        await this.commands.handleMessage(testPhone, 'BAYAR Jane 081234567891 50000 YA');
+        
+        // Test request command
+        console.log('Testing REQUEST command...');
+        await this.commands.handleMessage(testPhone, 'REQUEST 100000 Top up saldo');
+        
+        // Test riwayat command
+        console.log('Testing RIWAYAT command...');
+        await this.commands.handleMessage(testPhone, 'RIWAYAT');
+        
+        console.log('✅ Agent WhatsApp Commands test completed');
+    }
+}
+
+module.exports = AgentWhatsAppIntegration;

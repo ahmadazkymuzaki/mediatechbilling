@@ -1,0 +1,2361 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Daftar Pelanggan - <%= appSettings.companyHeader %></title>
+
+    <!-- PWA Meta Tags -->
+    <meta name="description" content="Daftar pelanggan dan manajemen penagihan MediaTech Digital">
+    <meta name="theme-color" content="#0b1220">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <!-- Icons & QR Scanner -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+
+    <!-- Typography: Inter & Plus Jakarta Sans (Consistent with MediaTech Digital Customer Portal) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <style>
+        /* ==========================================================================
+           MEDIATECH DIGITAL — COLLECTOR CUSTOMER MANAGEMENT DESIGN SYSTEM
+           Consistent with Customer Portal: Clean White/Off-White, Primary Blue #0B5ED7,
+           Deep Slate Ink #0B1220, Thin Crisp Borders, Zero Purple/Glass/Neon/Card Bloat
+           ========================================================================== */
+        :root {
+            --cc-primary: #0b5ed7;
+            --cc-primary-hover: #0849aa;
+            --cc-primary-soft: #ebf3fe;
+            --cc-primary-border: #bfdbfe;
+
+            --cc-bg: #f6f8fa;
+            --cc-surface: #ffffff;
+            --cc-surface-subtle: #f8fafc;
+            --cc-surface-hover: #f8fafc;
+
+            --cc-ink: #0b1220;
+            --cc-ink-secondary: #334155;
+            --cc-muted: #64748b;
+            --cc-faint: #94a3b8;
+
+            --cc-border: #e2e8f0;
+            --cc-border-subtle: #edf2f7;
+            --cc-border-strong: #cbd5e1;
+
+            --cc-success: #059669;
+            --cc-success-bg: #ecfdf5;
+            --cc-success-border: #a7f3d0;
+
+            --cc-danger: #dc2626;
+            --cc-danger-bg: #fef2f2;
+            --cc-danger-border: #fecaca;
+
+            --cc-warning: #d97706;
+            --cc-warning-bg: #fffbeb;
+            --cc-warning-border: #fde68a;
+
+            --cc-info: #0284c7;
+            --cc-info-bg: #f0f9ff;
+            --cc-info-border: #bae6fd;
+
+            --radius-sm: 6px;
+            --radius-md: 8px;
+            --radius-lg: 10px;
+
+            --shadow-xs: 0 1px 2px rgba(11, 18, 32, 0.04);
+            --shadow-md: 0 8px 24px -6px rgba(11, 18, 32, 0.12), 0 2px 6px rgba(11, 18, 32, 0.05);
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        html {
+            margin: 0;
+            padding: 0;
+            background-color: var(--cc-bg);
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: var(--cc-bg);
+            color: var(--cc-ink);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+            -webkit-tap-highlight-color: transparent;
+            overflow-x: clip;
+        }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 6px; }
+        .no-scrollbar::-webkit-scrollbar { display: none; }
+        .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+        /* Page Shell */
+        .cc-page-shell {
+            min-height: 100vh;
+            padding-top: 64px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* ─── Fixed Professional Top Header (Deep Slate Navy #0B1220) ─── */
+        .cc-topbar {
+            position: fixed;
+            top: 0;
+            left: 248px;
+            right: 0;
+            z-index: 950;
+            height: 64px;
+            background: #0b1220;
+            border-bottom: 1px solid #1e293b;
+            box-shadow: 0 2px 10px rgba(11, 18, 32, 0.16);
+            padding: 0 28px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            color: #ffffff;
+            transition: left 0.22s ease;
+        }
+
+        body.sidebar-hidden .cc-topbar {
+            left: 0 !important;
+        }
+
+        .cc-topbar-left {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex: 1;
+            min-width: 0;
+        }
+
+        .cc-sidebar-toggle {
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-md);
+            border: 1px solid #26354d;
+            background: #131f33;
+            color: #e2e8f0;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 18px;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+            flex-shrink: 0;
+        }
+        .cc-sidebar-toggle:hover {
+            background: #1c2c47;
+            border-color: #3b82f6;
+            color: #ffffff;
+        }
+
+        .cc-title-group {
+            min-width: 0;
+            overflow: hidden;
+        }
+        .cc-title-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            flex-wrap: wrap;
+        }
+        .cc-page-title {
+            margin: 0;
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 18px;
+            font-weight: 700;
+            color: #ffffff;
+            letter-spacing: -0.02em;
+            line-height: 1.25;
+        }
+        .cc-count-pill {
+            display: inline-flex;
+            align-items: center;
+            padding: 2px 9px;
+            border-radius: 999px;
+            background: rgba(59, 130, 246, 0.16);
+            color: #93c5fd;
+            border: 1px solid rgba(96, 165, 250, 0.35);
+            font-size: 12px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+        }
+        .cc-page-subtitle {
+            margin: 2px 0 0 0;
+            font-size: 12.5px;
+            color: #94a3b8;
+        }
+
+        .cc-topbar-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-shrink: 0;
+        }
+        .cc-topbar-actions .cc-btn {
+            background: #131f33;
+            border-color: #26354d;
+            color: #e2e8f0;
+        }
+        .cc-topbar-actions .cc-btn:hover:not(:disabled) {
+            background: #1c2c47;
+            border-color: #3b82f6;
+            color: #ffffff;
+        }
+
+        /* ─── Buttons ─── */
+        .cc-btn {
+            height: 36px;
+            padding: 0 13px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface);
+            color: var(--cc-ink-secondary);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            cursor: pointer;
+            text-decoration: none;
+            white-space: nowrap;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+        }
+        .cc-btn:hover:not(:disabled) {
+            background: var(--cc-surface-subtle);
+            border-color: var(--cc-border-strong);
+            color: var(--cc-ink);
+        }
+        .cc-btn:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
+        .cc-btn-primary {
+            background: var(--cc-primary);
+            border-color: var(--cc-primary);
+            color: #ffffff;
+        }
+        .cc-btn-primary:hover:not(:disabled) {
+            background: var(--cc-primary-hover);
+            border-color: var(--cc-primary-hover);
+            color: #ffffff;
+        }
+        .cc-btn-sm {
+            height: 31px;
+            padding: 0 10px;
+            font-size: 12.5px;
+            border-radius: var(--radius-sm);
+        }
+        .cc-icon-btn {
+            width: 31px;
+            height: 31px;
+            padding: 0;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface);
+            color: var(--cc-ink-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            text-decoration: none;
+            font-size: 15px;
+            transition: background 0.15s, border-color 0.15s, color 0.15s;
+            flex-shrink: 0;
+        }
+        .cc-icon-btn:hover:not(:disabled) {
+            background: var(--cc-surface-subtle);
+            border-color: var(--cc-border-strong);
+            color: var(--cc-ink);
+        }
+        .cc-icon-btn.wa:hover {
+            background: var(--cc-success-bg);
+            border-color: var(--cc-success-border);
+            color: var(--cc-success);
+        }
+        .cc-icon-btn.gps {
+            color: var(--cc-primary);
+            border-color: var(--cc-primary-border);
+            background: var(--cc-primary-soft);
+        }
+        .cc-icon-btn.gps:hover {
+            background: #dbeafe;
+            border-color: #93c5fd;
+        }
+
+        /* ─── Main Container ─── */
+        .cc-container {
+            width: 100%;
+            max-width: 1480px;
+            margin: 0 auto;
+            padding: 20px 28px 40px;
+            flex: 1;
+        }
+
+        /* ─── Summary Strip (Desktop Quick Metrics) ─── */
+        .cc-summary-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .cc-summary-item {
+            background: var(--cc-surface);
+            border: 1px solid var(--cc-border);
+            border-radius: var(--radius-md);
+            padding: 12px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            cursor: pointer;
+            text-align: left;
+            transition: border-color 0.15s, background 0.15s;
+        }
+        .cc-summary-item:hover {
+            border-color: var(--cc-border-strong);
+            background: #fcfdff;
+        }
+        .cc-summary-item.active {
+            border-color: var(--cc-primary);
+            box-shadow: inset 0 0 0 1px var(--cc-primary);
+        }
+        .cc-summary-label {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--cc-muted);
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .cc-summary-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            flex-shrink: 0;
+        }
+        .cc-summary-val {
+            font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+            font-size: 19px;
+            font-weight: 700;
+            color: var(--cc-ink);
+            font-variant-numeric: tabular-nums;
+            line-height: 1.1;
+        }
+
+        /* ─── Unified Control Panel (Search + Status Tabs + Sort) ─── */
+        .cc-panel {
+            background: var(--cc-surface);
+            border: 1px solid var(--cc-border);
+            border-radius: var(--radius-lg);
+            box-shadow: var(--shadow-xs);
+            overflow: hidden;
+        }
+
+        .cc-toolbar {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--cc-border);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            background: var(--cc-surface);
+        }
+
+        .cc-toolbar-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        .cc-search-box {
+            position: relative;
+            flex: 1;
+            min-width: 260px;
+            max-width: 440px;
+            display: flex;
+            align-items: center;
+            height: 38px;
+            background: var(--cc-surface);
+            border: 1px solid var(--cc-border-strong);
+            border-radius: var(--radius-md);
+            padding: 0 6px 0 11px;
+            gap: 8px;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .cc-search-box:focus-within {
+            border-color: var(--cc-primary);
+            box-shadow: 0 0 0 3px rgba(11, 94, 215, 0.11);
+        }
+        .cc-search-icon {
+            color: var(--cc-muted);
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        .cc-search-input {
+            flex: 1;
+            min-width: 0;
+            border: none;
+            outline: none;
+            background: transparent;
+            color: var(--cc-ink);
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 400;
+        }
+        .cc-search-input::placeholder {
+            color: var(--cc-faint);
+        }
+        .cc-clear-btn {
+            display: none;
+            width: 24px;
+            height: 24px;
+            border: none;
+            border-radius: 50%;
+            background: var(--cc-surface-subtle);
+            color: var(--cc-muted);
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            font-size: 13px;
+            padding: 0;
+        }
+        .cc-clear-btn.visible { display: inline-flex; }
+        .cc-clear-btn:hover { background: var(--cc-border); color: var(--cc-ink); }
+
+        .cc-qr-btn {
+            height: 28px;
+            padding: 0 8px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface-subtle);
+            color: var(--cc-ink-secondary);
+            font-size: 12px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            flex-shrink: 0;
+        }
+        .cc-qr-btn:hover {
+            background: var(--cc-primary-soft);
+            border-color: var(--cc-primary-border);
+            color: var(--cc-primary);
+        }
+
+        .cc-toolbar-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .cc-select-wrap {
+            display: inline-flex;
+            align-items: center;
+            height: 36px;
+            border: 1px solid var(--cc-border);
+            border-radius: var(--radius-md);
+            background: var(--cc-surface);
+            padding: 0 10px;
+            gap: 6px;
+            font-size: 12.5px;
+            color: var(--cc-muted);
+        }
+        .cc-select {
+            border: none;
+            outline: none;
+            background: transparent;
+            color: var(--cc-ink);
+            font-family: inherit;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            padding-right: 4px;
+        }
+
+        /* Status Filter Tabs */
+        .cc-filter-tabs {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+        }
+        .cc-filter-tab {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            height: 32px;
+            padding: 0 12px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface);
+            color: var(--cc-ink-secondary);
+            font-size: 12.5px;
+            font-weight: 600;
+            text-decoration: none;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.14s ease;
+        }
+        .cc-filter-tab:hover {
+            background: var(--cc-surface-subtle);
+            color: var(--cc-ink);
+        }
+        .cc-filter-tab.active {
+            background: var(--cc-primary);
+            border-color: var(--cc-primary);
+            color: #ffffff;
+        }
+        .cc-filter-tab .tab-count {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 0 6px;
+            border-radius: 999px;
+            background: rgba(15, 23, 42, 0.06);
+            color: inherit;
+            font-variant-numeric: tabular-nums;
+        }
+        .cc-filter-tab.active .tab-count {
+            background: rgba(255, 255, 255, 0.22);
+            color: #ffffff;
+        }
+
+        /* ─── DESKTOP DATA TABLE ─── */
+        .cc-table-scroll {
+            width: 100%;
+            overflow-x: auto;
+        }
+
+        @media (max-width: 1400px) and (min-width: 769px) {
+            .cc-container { padding: 18px 18px 36px; }
+            .cc-topbar { padding: 0 18px; }
+            .cc-table thead th, .cc-table tbody td { padding: 10px 9px; }
+            .cc-cust-cell { min-width: 165px; max-width: 225px; }
+            .cc-loc-cell { max-width: 190px; }
+        }
+
+        .cc-table {
+            width: 100%;
+            border-collapse: collapse;
+            text-align: left;
+            min-width: 780px;
+        }
+
+        .cc-table thead th {
+            background: var(--cc-surface-subtle);
+            border-bottom: 1px solid var(--cc-border);
+            padding: 10px 12px;
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--cc-muted);
+            white-space: nowrap;
+            user-select: none;
+        }
+        .cc-table thead th:first-child { padding-left: 16px; }
+        .cc-table thead th:last-child  { padding-right: 16px; }
+        .cc-table thead th.text-right  { text-align: right; }
+
+        .cc-table tbody tr {
+            border-bottom: 1px solid var(--cc-border-subtle);
+            transition: background-color 0.12s ease;
+        }
+        .cc-table tbody tr:last-child {
+            border-bottom: none;
+        }
+        .cc-table tbody tr:hover {
+            background-color: var(--cc-surface-hover);
+        }
+
+        .cc-table tbody td {
+            padding: 11px 12px;
+            vertical-align: middle;
+            color: var(--cc-ink-secondary);
+            font-size: 13px;
+        }
+        .cc-table tbody td:first-child { padding-left: 16px; }
+        .cc-table tbody td:last-child  { padding-right: 16px; }
+
+        /* Column: Pelanggan */
+        .cc-cust-cell {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            min-width: 185px;
+            max-width: 260px;
+        }
+        .cc-cust-main {
+            min-width: 0;
+            flex: 1;
+        }
+        .cc-cust-name-btn {
+            background: none;
+            border: none;
+            padding: 0;
+            margin: 0;
+            font-family: inherit;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--cc-ink);
+            cursor: pointer;
+            text-align: left;
+            line-height: 1.35;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+        .cc-cust-name-btn:hover {
+            color: var(--cc-primary);
+            text-decoration: underline;
+        }
+        .cc-cust-meta {
+            margin-top: 2px;
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 6px;
+            font-size: 12px;
+            color: var(--cc-muted);
+            font-variant-numeric: tabular-nums;
+        }
+        .cc-meta-id {
+            font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+            font-size: 11.5px;
+            color: var(--cc-muted);
+            background: var(--cc-surface-subtle);
+            border: 1px solid var(--cc-border);
+            padding: 0 5px;
+            border-radius: 4px;
+        }
+        .cc-meta-sep { color: #cbd5e1; }
+        .cc-photo-chip {
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface-subtle);
+            color: var(--cc-muted);
+            border-radius: 4px;
+            padding: 1px 5px;
+            font-size: 11px;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 3px;
+        }
+        .cc-photo-chip:hover {
+            color: var(--cc-primary);
+            border-color: var(--cc-primary-border);
+            background: var(--cc-primary-soft);
+        }
+
+        /* Column: Lokasi */
+        .cc-loc-cell {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 8px;
+            max-width: 220px;
+        }
+        .cc-loc-text {
+            font-size: 13px;
+            color: var(--cc-ink-secondary);
+            line-height: 1.4;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .cc-area-tag {
+            display: inline-block;
+            margin-top: 3px;
+            font-size: 11px;
+            font-weight: 500;
+            color: var(--cc-muted);
+        }
+        .cc-gps-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            height: 24px;
+            padding: 0 7px;
+            border-radius: 4px;
+            background: var(--cc-primary-soft);
+            border: 1px solid var(--cc-primary-border);
+            color: var(--cc-primary);
+            font-size: 11px;
+            font-weight: 600;
+            text-decoration: none;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+        .cc-gps-pill:hover {
+            background: #dbeafe;
+        }
+
+        /* Column: Paket */
+        .cc-pkg-name {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--cc-ink);
+            white-space: nowrap;
+        }
+        .cc-pkg-price {
+            font-size: 12px;
+            color: var(--cc-muted);
+            font-variant-numeric: tabular-nums;
+            margin-top: 1px;
+        }
+
+        /* Column: Dates */
+        .cc-due-text {
+            font-size: 13px;
+            font-weight: 500;
+            color: var(--cc-ink-secondary);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .cc-due-today {
+            display: inline-block;
+            margin-left: 5px;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 10.5px;
+            font-weight: 700;
+            background: var(--cc-danger-bg);
+            color: var(--cc-danger);
+            border: 1px solid var(--cc-danger-border);
+        }
+        .cc-date-text {
+            font-size: 12.5px;
+            color: var(--cc-muted);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+
+        /* Semantic Status Badges */
+        .cc-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: 11.5px;
+            font-weight: 600;
+            border: 1px solid transparent;
+            white-space: nowrap;
+            line-height: 1.3;
+        }
+        .cc-badge-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: currentColor;
+            flex-shrink: 0;
+        }
+        .cc-badge.paid      { background: var(--cc-success-bg); color: var(--cc-success); border-color: var(--cc-success-border); }
+        .cc-badge.overdue   { background: var(--cc-danger-bg);  color: var(--cc-danger);  border-color: var(--cc-danger-border); }
+        .cc-badge.unpaid    { background: var(--cc-warning-bg); color: var(--cc-warning); border-color: var(--cc-warning-border); }
+        .cc-badge.partial   { background: var(--cc-info-bg);    color: var(--cc-info);    border-color: var(--cc-info-border); }
+        .cc-badge.suspended { background: var(--cc-danger-bg);  color: #b91c1c;           border-color: var(--cc-danger-border); }
+        .cc-badge.neutral   { background: #f1f5f9;              color: var(--cc-muted);   border-color: var(--cc-border); }
+
+        /* Column: Actions */
+        .cc-actions-cell {
+            display: flex;
+            align-items: center;
+            justify-content: flex-end;
+            gap: 6px;
+            white-space: nowrap;
+        }
+
+        /* ─── MOBILE COMPACT CUSTOMER LIST (Hidden on Desktop) ─── */
+        .cc-mobile-list {
+            display: none;
+        }
+
+        /* ─── Pagination Footer ─── */
+        .cc-pagination-bar {
+            padding: 12px 16px;
+            border-top: 1px solid var(--cc-border);
+            background: var(--cc-surface-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .cc-pagination-info {
+            font-size: 12.5px;
+            color: var(--cc-muted);
+            font-variant-numeric: tabular-nums;
+        }
+        .cc-pagination-controls {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+        .cc-page-btn {
+            min-width: 32px;
+            height: 32px;
+            padding: 0 9px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--cc-border);
+            background: var(--cc-surface);
+            color: var(--cc-ink-secondary);
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            font-variant-numeric: tabular-nums;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.14s;
+        }
+        .cc-page-btn:hover:not(:disabled):not(.active) {
+            background: var(--cc-surface-subtle);
+            border-color: var(--cc-border-strong);
+            color: var(--cc-ink);
+        }
+        .cc-page-btn.active {
+            background: var(--cc-primary);
+            border-color: var(--cc-primary);
+            color: #ffffff;
+        }
+        .cc-page-btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+
+        /* ─── Loading & Empty States ─── */
+        .cc-state-box {
+            padding: 52px 20px;
+            text-align: center;
+            background: var(--cc-surface);
+        }
+        .cc-spinner {
+            width: 32px;
+            height: 32px;
+            border: 2.5px solid #dbeafe;
+            border-top-color: var(--cc-primary);
+            border-radius: 50%;
+            animation: ccSpin 0.75s linear infinite;
+            margin: 0 auto 12px;
+        }
+        @keyframes ccSpin { to { transform: rotate(360deg); } }
+
+        .cc-empty-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 50%;
+            background: var(--cc-surface-subtle);
+            border: 1px solid var(--cc-border);
+            color: var(--cc-muted);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 22px;
+            margin: 0 auto 12px;
+        }
+        .cc-empty-title {
+            margin: 0 0 4px;
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--cc-ink);
+        }
+        .cc-empty-desc {
+            margin: 0 auto 16px;
+            font-size: 13px;
+            color: var(--cc-muted);
+            max-width: 320px;
+        }
+
+        /* ─── Customer Detail Slide-Over / Bottom Sheet ─── */
+        .cc-drawer-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 1100;
+            background: rgba(11, 18, 32, 0.45);
+            display: none;
+            opacity: 0;
+            transition: opacity 0.2s ease;
+        }
+        .cc-drawer-backdrop.open {
+            display: block;
+            opacity: 1;
+        }
+        .cc-drawer {
+            position: fixed;
+            top: 0;
+            right: 0;
+            bottom: 0;
+            width: 100%;
+            max-width: 440px;
+            z-index: 1110;
+            background: var(--cc-surface);
+            border-left: 1px solid var(--cc-border);
+            box-shadow: var(--shadow-md);
+            display: flex;
+            flex-direction: column;
+            transform: translateX(100%);
+            transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .cc-drawer.open {
+            transform: translateX(0);
+        }
+        .cc-drawer-header {
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--cc-border);
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .cc-drawer-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 18px 20px;
+        }
+        .cc-drawer-footer {
+            padding: 14px 20px;
+            border-top: 1px solid var(--cc-border);
+            background: var(--cc-surface-subtle);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .cc-detail-section {
+            margin-bottom: 18px;
+        }
+        .cc-detail-section-title {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--cc-muted);
+            margin: 0 0 8px;
+        }
+        .cc-detail-grid {
+            border: 1px solid var(--cc-border);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+        .cc-detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 9px 12px;
+            border-bottom: 1px solid var(--cc-border-subtle);
+            font-size: 13px;
+        }
+        .cc-detail-row:last-child { border-bottom: none; }
+        .cc-detail-key { color: var(--cc-muted); flex-shrink: 0; }
+        .cc-detail-val { color: var(--cc-ink); font-weight: 500; text-align: right; word-break: break-word; }
+
+        .cc-inv-item {
+            border: 1px solid var(--cc-border);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            margin-bottom: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            background: var(--cc-surface-subtle);
+        }
+
+        /* ─── Modals (QR Scanner & House Image Viewer) ─── */
+        .cc-modal-backdrop {
+            position: fixed;
+            inset: 0;
+            z-index: 1200;
+            background: rgba(11, 18, 32, 0.72);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            padding: 16px;
+        }
+        .cc-modal-backdrop.open {
+            display: flex;
+        }
+        .cc-modal-card {
+            width: 100%;
+            max-width: 380px;
+            background: var(--cc-surface);
+            border-radius: var(--radius-lg);
+            border: 1px solid var(--cc-border);
+            padding: 18px;
+            box-shadow: var(--shadow-md);
+        }
+
+        /* ==========================================================================
+           MOBILE RESPONSIVE — APP-LIKE COMPACT OPERATIONAL CUSTOMER LIST (<= 768px)
+           ========================================================================== */
+        @media (max-width: 768px) {
+            .cc-sidebar-toggle { display: none !important; }
+            .hide-mobile { display: none !important; }
+
+            .cc-page-shell {
+                padding-top: 56px;
+            }
+            .cc-topbar {
+                position: fixed;
+                top: 0;
+                left: 0 !important;
+                right: 0 !important;
+                height: 56px;
+                padding: 0 16px;
+                gap: 12px;
+            }
+            .cc-title-row { flex-wrap: nowrap; }
+            .cc-page-title { font-size: 16.5px; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+            .cc-topbar-actions .cc-btn-sm {
+                width: 36px;
+                height: 36px;
+                padding: 0;
+                justify-content: center;
+            }
+
+            .cc-container {
+                padding: 0 0 calc(88px + env(safe-area-inset-bottom)) 0;
+            }
+
+            /* Compact 4-pill metric bar on mobile */
+            .cc-summary-strip {
+                grid-template-columns: repeat(4, minmax(0, 1fr));
+                gap: 6px;
+                padding: 10px 12px;
+                margin-bottom: 0;
+                background: var(--cc-bg);
+            }
+            .cc-summary-item {
+                padding: 8px 8px;
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 3px;
+                border-radius: var(--radius-sm);
+            }
+            .cc-summary-label { font-size: 10.5px; gap: 4px; }
+            .cc-summary-val { font-size: 15px; }
+
+            .cc-panel {
+                border-radius: 0;
+                border-left: none;
+                border-right: none;
+                box-shadow: none;
+            }
+
+            /* Clean Mobile Search & Filter Header */
+            .cc-toolbar {
+                position: relative;
+                padding: 10px 12px;
+                gap: 8px;
+                background: var(--cc-surface);
+                border-bottom: 1px solid var(--cc-border);
+            }
+            .cc-toolbar-top {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 8px;
+            }
+            .cc-search-box {
+                width: 100%;
+                flex: none;
+                min-width: 0;
+                max-width: none;
+                height: 42px;
+                padding: 0 6px 0 10px;
+            }
+            /* 16px prevents mobile browser auto-zoom & keeps input crisp above keyboard */
+            .cc-search-input {
+                font-size: 16px;
+            }
+            .cc-toolbar-right {
+                width: 100%;
+                justify-content: space-between;
+            }
+            .cc-select-wrap {
+                height: 34px;
+                padding: 0 8px;
+                font-size: 12px;
+                flex: 1;
+            }
+            .cc-select { font-size: 12.5px; width: 100%; }
+
+            .cc-filter-tab {
+                height: 32px;
+                padding: 0 11px;
+                font-size: 12px;
+            }
+
+            /* Switch from Desktop Table to Mobile Compact Customer List */
+            .cc-table-scroll {
+                display: none !important;
+            }
+            .cc-mobile-list {
+                display: block;
+                background: var(--cc-surface);
+            }
+
+            .cc-mob-row {
+                position: relative;
+                padding: 11px 14px 11px 16px;
+                border-bottom: 1px solid var(--cc-border-subtle);
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+                cursor: pointer;
+                transition: background-color 0.12s;
+            }
+            .cc-mob-row:active {
+                background-color: #f1f5f9;
+            }
+            .cc-mob-row.is-overdue::before,
+            .cc-mob-row.is-unpaid::before {
+                content: '';
+                position: absolute;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                width: 3px;
+            }
+            .cc-mob-row.is-overdue::before { background: var(--cc-danger); }
+            .cc-mob-row.is-unpaid::before  { background: var(--cc-warning); }
+
+            .cc-mob-top {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+            }
+            .cc-mob-name {
+                font-size: 14px;
+                font-weight: 600;
+                color: var(--cc-ink);
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                min-width: 0;
+                flex: 1;
+            }
+            .cc-mob-mid {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                font-size: 12px;
+                color: var(--cc-muted);
+                min-width: 0;
+            }
+            .cc-mob-phone {
+                font-variant-numeric: tabular-nums;
+                flex-shrink: 0;
+                color: var(--cc-ink-secondary);
+                font-weight: 500;
+            }
+            .cc-mob-loc {
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+                min-width: 0;
+                flex: 1;
+            }
+
+            .cc-mob-bottom {
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+                gap: 8px;
+                margin-top: 1px;
+            }
+            .cc-mob-due {
+                font-size: 11.5px;
+                color: var(--cc-muted);
+                font-variant-numeric: tabular-nums;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                white-space: nowrap;
+            }
+            .cc-mob-actions {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex-shrink: 0;
+            }
+            .cc-mob-tagih-btn {
+                height: 32px;
+                padding: 0 12px;
+                border-radius: var(--radius-sm);
+                background: var(--cc-primary);
+                color: #ffffff;
+                font-size: 12px;
+                font-weight: 600;
+                text-decoration: none;
+                display: inline-flex;
+                align-items: center;
+                gap: 5px;
+            }
+            .cc-mob-icon-btn {
+                width: 32px;
+                height: 32px;
+                border-radius: var(--radius-sm);
+                border: 1px solid var(--cc-border);
+                background: var(--cc-surface);
+                color: var(--cc-ink-secondary);
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                text-decoration: none;
+                font-size: 15px;
+            }
+            .cc-mob-icon-btn.wa {
+                color: var(--cc-success);
+                border-color: var(--cc-success-border);
+                background: var(--cc-success-bg);
+            }
+            .cc-mob-icon-btn.gps {
+                color: var(--cc-primary);
+                border-color: var(--cc-primary-border);
+                background: var(--cc-primary-soft);
+            }
+
+            .cc-pagination-bar {
+                padding: 12px;
+                flex-direction: column;
+                align-items: stretch;
+                gap: 8px;
+            }
+            .cc-pagination-info { text-align: center; font-size: 12px; }
+            .cc-pagination-controls { justify-content: center; }
+
+            /* Mobile Bottom Sheet Drawer */
+            .cc-drawer {
+                top: auto;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                max-width: none;
+                max-height: 86vh;
+                border-left: none;
+                border-top: 1px solid var(--cc-border);
+                border-radius: 14px 14px 0 0;
+                transform: translateY(100%);
+            }
+            .cc-drawer.open {
+                transform: translateY(0);
+            }
+            .cc-drawer-footer {
+                padding-bottom: calc(14px + env(safe-area-inset-bottom));
+            }
+        }
+
+        @media (max-width: 380px) {
+            .cc-summary-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .cc-mob-row {
+                padding: 10px 10px 10px 13px;
+            }
+        }
+
+        /* Print Styles */
+        @media print {
+            .no-print, .cc-topbar-actions, .cc-toolbar, .cc-summary-strip,
+            .collector-bottom-nav, .cc-pagination-bar, .cc-actions-cell,
+            .cc-mobile-list {
+                display: none !important;
+            }
+            body, .cc-page-shell, .cc-container, .cc-panel {
+                padding: 0 !important;
+                margin: 0 !important;
+                background: #ffffff !important;
+                border: none !important;
+                box-shadow: none !important;
+            }
+            .cc-table-scroll { display: block !important; overflow: visible !important; }
+            .cc-table { min-width: 0 !important; font-size: 11px !important; }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <div class="cc-page-shell">
+
+        <!-- TOPBAR -->
+        <header class="cc-topbar">
+            <div class="cc-topbar-left">
+                <button type="button" class="cc-sidebar-toggle no-print" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Navigasi">
+                    <i class="ph ph-list"></i>
+                </button>
+                <div class="cc-title-group">
+                    <div class="cc-title-row">
+                        <h1 class="cc-page-title">Daftar Pelanggan</h1>
+                    </div>
+                </div>
+            </div>
+
+            <div class="cc-topbar-actions no-print">
+                <a href="/collector/customer-gallery" class="cc-btn cc-btn-sm" title="Mode Galeri Foto Rumah">
+                    <i class="ph ph-images"></i>
+                    <span class="hide-mobile">Galeri Foto</span>
+                </a>
+                <button type="button" class="cc-btn cc-btn-sm hide-mobile" onclick="window.print()" title="Cetak Daftar Pelanggan">
+                    <i class="ph ph-printer"></i>
+                    <span>Cetak</span>
+                </button>
+                <button type="button" class="cc-btn cc-btn-sm" onclick="exportToExcel()" title="Ekspor Data ke CSV/Excel">
+                    <i class="ph ph-download-simple"></i>
+                    <span class="hide-mobile">Export CSV</span>
+                </button>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="cc-container">
+
+            <!-- SUMMARY FILTER METRICS -->
+            <section class="cc-summary-strip no-print" aria-label="Ringkasan Status Tagihan">
+                <button type="button" class="cc-summary-item" data-summary-status="" onclick="applyStatusFilter('')">
+                    <span class="cc-summary-label">
+                        <span class="cc-summary-dot" style="background:#0b5ed7"></span>
+                        Semua
+                    </span>
+                    <span class="cc-summary-val" id="sumAll">0</span>
+                </button>
+                <button type="button" class="cc-summary-item" data-summary-status="overdue" onclick="applyStatusFilter('overdue')">
+                    <span class="cc-summary-label">
+                        <span class="cc-summary-dot" style="background:#dc2626"></span>
+                        Tunggakan
+                    </span>
+                    <span class="cc-summary-val" id="sumOverdue">0</span>
+                </button>
+                <button type="button" class="cc-summary-item" data-summary-status="unpaid" onclick="applyStatusFilter('unpaid')">
+                    <span class="cc-summary-label">
+                        <span class="cc-summary-dot" style="background:#d97706"></span>
+                        Belum Bayar
+                    </span>
+                    <span class="cc-summary-val" id="sumUnpaid">0</span>
+                </button>
+                <button type="button" class="cc-summary-item" data-summary-status="paid" onclick="applyStatusFilter('paid')">
+                    <span class="cc-summary-label">
+                        <span class="cc-summary-dot" style="background:#059669"></span>
+                        Lunas
+                    </span>
+                    <span class="cc-summary-val" id="sumPaid">0</span>
+                </button>
+            </section>
+
+            <!-- DATA PANEL -->
+            <section class="cc-panel">
+
+                <!-- SEARCH, FILTER & SORT TOOLBAR -->
+                <div class="cc-toolbar no-print">
+                    <div class="cc-toolbar-top">
+                        <div class="cc-search-box">
+                            <i class="ph ph-magnifying-glass cc-search-icon"></i>
+                            <input
+                                type="search"
+                                id="searchInput"
+                                class="cc-search-input"
+                                placeholder="Cari nama, ID, no. telepon, atau PPPoE..."
+                                value="<%= typeof currentSearchQuery !== 'undefined' ? currentSearchQuery : '' %>"
+                                autocomplete="off"
+                            >
+                            <button type="button" id="clearSearchBtn" class="cc-clear-btn" onclick="clearSearch()" title="Hapus pencarian">
+                                <i class="ph ph-x"></i>
+                            </button>
+                            <button type="button" class="cc-qr-btn" onclick="openScanner()" title="Scan QR Modem Pelanggan">
+                                <i class="ph ph-qr-code"></i>
+                                <span class="hide-mobile">Scan QR</span>
+                            </button>
+                        </div>
+
+                        <div class="cc-toolbar-right">
+                            <div class="cc-select-wrap">
+                                <i class="ph ph-arrows-down-up"></i>
+                                <span>Urutkan:</span>
+                                <select id="sortSelect" class="cc-select" aria-label="Urutkan pelanggan">
+                                    <option value="" <%= (!currentSortFilter || currentSortFilter === '') ? 'selected' : '' %>>A–Z (Nama)</option>
+                                    <option value="terbaru" <%= currentSortFilter === 'terbaru' ? 'selected' : '' %>>Paling Baru</option>
+                                    <option value="terlama" <%= currentSortFilter === 'terlama' ? 'selected' : '' %>>Paling Lama</option>
+                                </select>
+                            </div>
+
+                            <div class="cc-select-wrap hide-mobile">
+                                <span>Tampil:</span>
+                                <select id="limitSelect" class="cc-select" aria-label="Jumlah baris per halaman">
+                                    <option value="20" selected>20 baris</option>
+                                    <option value="50">50 baris</option>
+                                    <option value="100">100 baris</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- STATUS FILTER TABS (Progressive URL links + instant AJAX) -->
+                    <div class="cc-filter-tabs no-scrollbar" id="statusFilterTabs" role="tablist">
+                        <a href="?status=&sort=<%= currentSortFilter || '' %>" data-status="" class="cc-filter-tab <%= currentStatusFilter === '' ? 'active' : '' %>">
+                            <span>Semua Pelanggan</span>
+                            <span class="tab-count" id="tabCountAll">0</span>
+                        </a>
+                        <a href="?status=unpaid&sort=<%= currentSortFilter || '' %>" data-status="unpaid" class="cc-filter-tab <%= currentStatusFilter === 'unpaid' ? 'active' : '' %>">
+                            <span>Belum Bayar</span>
+                            <span class="tab-count" id="tabCountUnpaid">0</span>
+                        </a>
+                        <a href="?status=overdue&sort=<%= currentSortFilter || '' %>" data-status="overdue" class="cc-filter-tab <%= currentStatusFilter === 'overdue' ? 'active' : '' %>">
+                            <span>Tunggakan</span>
+                            <span class="tab-count" id="tabCountOverdue">0</span>
+                        </a>
+                        <a href="?status=paid&sort=<%= currentSortFilter || '' %>" data-status="paid" class="cc-filter-tab <%= currentStatusFilter === 'paid' ? 'active' : '' %>">
+                            <span>Lunas</span>
+                            <span class="tab-count" id="tabCountPaid">0</span>
+                        </a>
+                        <a href="?status=inactive&sort=<%= currentSortFilter || '' %>" data-status="inactive" class="cc-filter-tab <%= currentStatusFilter === 'inactive' ? 'active' : '' %>">
+                            <span>Non-Aktif</span>
+                        </a>
+                    </div>
+                </div>
+
+                <!-- DESKTOP PROFESSIONAL DATA TABLE -->
+                <div class="cc-table-scroll" id="desktopTableWrap">
+                    <table class="cc-table" aria-label="Tabel Daftar Pelanggan">
+                        <thead>
+                            <tr>
+                                <th>Pelanggan</th>
+                                <th>Lokasi</th>
+                                <th>Paket Internet</th>
+                                <th>Jatuh Tempo</th>
+                                <th>Tgl Pemasangan</th>
+                                <th>Status Tagihan</th>
+                                <th class="text-right no-print">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="desktopTableBody">
+                            <!-- Diisi melalui /collector/api/customers -->
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- MOBILE APP-LIKE COMPACT CUSTOMER LIST -->
+                <div class="cc-mobile-list" id="mobileListContainer" role="list">
+                    <!-- Diisi melalui /collector/api/customers -->
+                </div>
+
+                <!-- LOADING STATE -->
+                <div id="loadingIndicator" class="cc-state-box" style="display:none;">
+                    <div class="cc-spinner"></div>
+                    <div style="font-size:13px;font-weight:600;color:var(--cc-muted);">Memuat daftar pelanggan...</div>
+                </div>
+
+                <!-- EMPTY / NO RESULTS STATE -->
+                <div id="noResultsState" class="cc-state-box" style="display:none;">
+                    <div class="cc-empty-icon">
+                        <i class="ph ph-magnifying-glass"></i>
+                    </div>
+                    <h3 class="cc-empty-title">Pelanggan tidak ditemukan</h3>
+                    <p class="cc-empty-desc">Tidak ada pelanggan yang sesuai dengan kata kunci pencarian atau filter status saat ini.</p>
+                    <button type="button" class="cc-btn cc-btn-sm" onclick="resetFilters()">
+                        <i class="ph ph-arrow-counter-clockwise"></i>
+                        <span>Reset Pencarian & Filter</span>
+                    </button>
+                </div>
+
+                <!-- PAGINATION FOOTER -->
+                <div class="cc-pagination-bar" id="paginationBar">
+                    <div class="cc-pagination-info" id="visibleCount">Menampilkan 0 pelanggan</div>
+                    <div class="cc-pagination-controls" id="paginationControls"></div>
+                </div>
+
+            </section>
+
+        </main>
+
+        <!-- COLLECTOR SIDEBAR (DESKTOP) / BOTTOM NAV (MOBILE) -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'customers' }) %>
+
+    </div>
+
+    <!-- CUSTOMER DETAIL DRAWER / BOTTOM SHEET -->
+    <div class="cc-drawer-backdrop" id="detailBackdrop" onclick="closeCustomerDetail()"></div>
+    <aside class="cc-drawer" id="customerDetailDrawer" aria-labelledby="detailCustomerName" aria-hidden="true">
+        <div class="cc-drawer-header">
+            <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px;">
+                    <h2 id="detailCustomerName" style="margin:0;font-size:16px;font-weight:700;color:var(--cc-ink);line-height:1.3;">-</h2>
+                    <span id="detailStatusBadge"></span>
+                </div>
+                <div id="detailCustomerSub" style="font-size:12.5px;color:var(--cc-muted);">-</div>
+            </div>
+            <button type="button" class="cc-icon-btn" onclick="closeCustomerDetail()" aria-label="Tutup detail pelanggan">
+                <i class="ph ph-x"></i>
+            </button>
+        </div>
+
+        <div class="cc-drawer-body" id="detailDrawerBody">
+            <!-- Diisi dinamis saat detail pelanggan dibuka -->
+        </div>
+
+        <div class="cc-drawer-footer" id="detailDrawerFooter">
+            <!-- Tombol WhatsApp, Maps, dan Tagih -->
+        </div>
+    </aside>
+
+    <!-- QR MODEM SCANNER MODAL -->
+    <div id="scannerModal" class="cc-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="scannerModalTitle" onclick="if(event.target===this)closeScanner()">
+        <div class="cc-modal-card">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                <h3 id="scannerModalTitle" style="margin:0;font-size:16px;font-weight:700;color:var(--cc-ink);">Scan QR Modem</h3>
+                <button type="button" class="cc-icon-btn" onclick="closeScanner()" aria-label="Tutup pemindai">
+                    <i class="ph ph-x"></i>
+                </button>
+            </div>
+            <div id="reader" style="width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--cc-border);background:#f8fafc;margin-bottom:12px;"></div>
+            <div style="background:var(--cc-primary-soft);border:1px solid var(--cc-primary-border);border-radius:8px;padding:10px 12px;font-size:12px;color:var(--cc-ink-secondary);line-height:1.5;">
+                Arahkan kamera ke kode QR pada perangkat modem pelanggan untuk membuka halaman penagihan secara langsung.
+            </div>
+        </div>
+    </div>
+
+    <!-- HOUSE PHOTO MODAL -->
+    <div id="imageModal" class="cc-modal-backdrop" onclick="closeImageModal()">
+        <button type="button" class="cc-icon-btn" style="position:fixed;top:16px;right:16px;z-index:1210;background:#ffffff;" onclick="closeImageModal()" title="Tutup (Esc)">
+            <i class="ph ph-x"></i>
+        </button>
+        <img id="modalImage" src="" alt="Foto Rumah Pelanggan" style="max-width:92vw;max-height:86vh;object-fit:contain;border-radius:8px;background:#fff;" onclick="event.stopPropagation()">
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        // ===== STATE =====
+        let currentPage   = <%= typeof currentPageNumber !== 'undefined' ? Number(currentPageNumber) : 1 %>;
+        let currentLimit  = 20;
+        let currentSearch = <%- JSON.stringify(typeof currentSearchQuery !== 'undefined' ? currentSearchQuery : '') %>;
+        let currentStatus = <%- JSON.stringify(typeof currentStatusFilter !== 'undefined' ? currentStatusFilter : '') %>;
+        let currentSort   = <%- JSON.stringify(typeof currentSortFilter !== 'undefined' ? currentSortFilter : '') %>;
+        let totalPages    = 1;
+        let totalRecords  = 0;
+        let isFetching    = false;
+        let searchTimeout = null;
+        let fetchSeq      = 0;
+
+        const customerMap = new Map();
+
+        // DOM Elements
+        const desktopTableBody    = document.getElementById('desktopTableBody');
+        const desktopTableWrap    = document.getElementById('desktopTableWrap');
+        const mobileListContainer = document.getElementById('mobileListContainer');
+        const loadingIndicator    = document.getElementById('loadingIndicator');
+        const noResultsState      = document.getElementById('noResultsState');
+        const paginationBar       = document.getElementById('paginationBar');
+        const paginationControls  = document.getElementById('paginationControls');
+        const visibleCountEl      = document.getElementById('visibleCount');
+        const headerTotalBadge    = document.getElementById('headerTotalBadge');
+        const searchInput         = document.getElementById('searchInput');
+        const clearSearchBtn      = document.getElementById('clearSearchBtn');
+        const sortSelect          = document.getElementById('sortSelect');
+        const limitSelect         = document.getElementById('limitSelect');
+
+        // ===== UTILITIES =====
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function escapeHtml(val) {
+            if (val === null || val === undefined) return '';
+            return String(val)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }
+
+        function formatRupiah(num) {
+            const n = Number(num);
+            if (!Number.isFinite(n) || n <= 0) return '';
+            return 'Rp ' + Math.round(n).toLocaleString('id-ID');
+        }
+
+        function formatDateIndo(dateStr) {
+            if (!dateStr) return '-';
+            try {
+                const normalized = String(dateStr).trim().replace(' ', 'T');
+                const date = new Date(normalized);
+                if (isNaN(date.getTime())) return String(dateStr);
+                const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+                return `${date.getDate()} ${months[date.getMonth()]} ${date.getFullYear()}`;
+            } catch (_) {
+                return String(dateStr);
+            }
+        }
+
+        function hasValidGps(customer) {
+            if (customer.latitude === null || customer.latitude === undefined || customer.latitude === '') return false;
+            if (customer.longitude === null || customer.longitude === undefined || customer.longitude === '') return false;
+            const lat = Number(customer.latitude);
+            const lng = Number(customer.longitude);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+            if (lat === 0 && lng === 0) return false;
+            return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+        }
+
+        function buildWhatsAppNumber(phone) {
+            if (!phone) return '';
+            const digits = String(phone).replace(/[^0-9]/g, '');
+            if (!digits) return '';
+            if (digits.startsWith('0')) return '62' + digits.slice(1);
+            return digits;
+        }
+
+        function resolveHousePhotoUrl(fotoRumah) {
+            if (!fotoRumah) return '';
+            const str = String(fotoRumah).trim();
+            if (!str) return '';
+            if (str.startsWith('http://') || str.startsWith('https://') || str.startsWith('/')) return str;
+            return '/uploads/customers/' + str;
+        }
+
+        function resolveStatusMeta(customer) {
+            if (customer.payment_status === 'paid') {
+                return { key: 'paid', cls: 'paid', label: 'Lunas' };
+            }
+            if (customer.payment_status === 'overdue') {
+                return { key: 'overdue', cls: 'overdue', label: 'Tunggakan' };
+            }
+            if (customer.payment_status === 'partial' || customer.payment_status === 'partially_paid') {
+                return { key: 'partial', cls: 'partial', label: 'Cicilan / Partial' };
+            }
+            if (customer.payment_status === 'unpaid') {
+                return { key: 'unpaid', cls: 'unpaid', label: 'Belum Bayar' };
+            }
+            if (customer.status === 'suspended') {
+                return { key: 'suspended', cls: 'suspended', label: 'Terisolir' };
+            }
+            if (customer.status === 'non-active' || customer.status === 'inactive') {
+                return { key: 'inactive', cls: 'neutral', label: 'Non-Aktif' };
+            }
+            return { key: 'no_invoice', cls: 'neutral', label: 'Belum Ada Tagihan' };
+        }
+
+        // ===== URL & FILTER SYNC =====
+        function syncUrlAndFilterUI() {
+            const params = new URLSearchParams();
+            if (currentStatus) params.set('status', currentStatus);
+            if (currentSort)   params.set('sort', currentSort);
+            if (currentSearch) params.set('search', currentSearch);
+            if (currentPage > 1) params.set('page', String(currentPage));
+
+            const qs = params.toString();
+            const newUrl = window.location.pathname + (qs ? '?' + qs : '');
+            window.history.replaceState({ status: currentStatus, sort: currentSort, search: currentSearch, page: currentPage }, '', newUrl);
+
+            // Sync Status Tabs
+            document.querySelectorAll('#statusFilterTabs .cc-filter-tab').forEach(tab => {
+                const tabStatus = tab.getAttribute('data-status') || '';
+                tab.classList.toggle('active', tabStatus === currentStatus);
+                const linkParams = new URLSearchParams();
+                if (tabStatus) linkParams.set('status', tabStatus);
+                if (currentSort) linkParams.set('sort', currentSort);
+                if (currentSearch) linkParams.set('search', currentSearch);
+                tab.setAttribute('href', '?' + linkParams.toString());
+            });
+
+            // Sync Summary Cards
+            document.querySelectorAll('.cc-summary-item').forEach(card => {
+                const st = card.getAttribute('data-summary-status') || '';
+                card.classList.toggle('active', st === currentStatus);
+            });
+
+            // Sync Clear Search button
+            clearSearchBtn.classList.toggle('visible', Boolean(currentSearch && currentSearch.length > 0));
+        }
+
+        function applyStatusFilter(status) {
+            currentStatus = status || '';
+            currentPage = 1;
+            syncUrlAndFilterUI();
+            fetchCustomers();
+        }
+
+        function clearSearch() {
+            searchInput.value = '';
+            currentSearch = '';
+            currentPage = 1;
+            syncUrlAndFilterUI();
+            fetchCustomers();
+            searchInput.focus();
+        }
+
+        function resetFilters() {
+            currentSearch = '';
+            currentStatus = '';
+            currentSort   = '';
+            currentPage   = 1;
+            searchInput.value = '';
+            sortSelect.value  = '';
+            syncUrlAndFilterUI();
+            fetchCustomers();
+        }
+
+        function goToPage(page) {
+            const target = Math.max(1, Math.min(page, Math.max(1, totalPages)));
+            if (target === currentPage && !isFetching) return;
+            currentPage = target;
+            syncUrlAndFilterUI();
+            fetchCustomers();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        // ===== FETCH CUSTOMERS (SERVER-SIDE SEARCH, FILTER, SORT, PAGINATION) =====
+        async function fetchCustomers() {
+            const reqId = ++fetchSeq;
+            isFetching = true;
+
+            loadingIndicator.style.display = 'block';
+            noResultsState.style.display   = 'none';
+
+            try {
+                const query = new URLSearchParams({
+                    page: String(currentPage),
+                    limit: String(currentLimit),
+                    search: currentSearch,
+                    status: currentStatus,
+                    sort: currentSort
+                });
+
+                const response = await fetch('/collector/api/customers?' + query.toString(), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                const result = await response.json();
+
+                if (reqId !== fetchSeq) return;
+
+                if (!result || !result.success) {
+                    throw new Error(result?.message || 'Gagal memuat data pelanggan');
+                }
+
+                const rows = Array.isArray(result.data) ? result.data : [];
+                const pag  = result.pagination || { total: rows.length, page: 1, limit: currentLimit, totalPages: 1 };
+                totalRecords = Number(pag.total) || 0;
+                totalPages   = Number(pag.totalPages) || 0;
+                currentPage  = Number(pag.page) || 1;
+
+                // Update Summary Counters if returned
+                if (result.summary) {
+                    document.getElementById('sumAll').textContent        = result.summary.totalAll ?? totalRecords;
+                    document.getElementById('sumOverdue').textContent    = result.summary.overdue ?? 0;
+                    document.getElementById('sumUnpaid').textContent     = result.summary.unpaid ?? 0;
+                    document.getElementById('sumPaid').textContent       = result.summary.paid ?? 0;
+
+                    document.getElementById('tabCountAll').textContent     = result.summary.totalAll ?? totalRecords;
+                    document.getElementById('tabCountUnpaid').textContent  = result.summary.unpaid ?? 0;
+                    document.getElementById('tabCountOverdue').textContent = result.summary.overdue ?? 0;
+                    document.getElementById('tabCountPaid').textContent    = result.summary.paid ?? 0;
+                }
+
+                if (headerTotalBadge) headerTotalBadge.textContent = `${totalRecords} pelanggan`;
+
+                customerMap.clear();
+                rows.forEach(c => customerMap.set(Number(c.id), c));
+
+                if (rows.length === 0) {
+                    desktopTableBody.innerHTML = '';
+                    mobileListContainer.innerHTML = '';
+                    desktopTableWrap.style.display = 'none';
+                    mobileListContainer.style.display = 'none';
+                    noResultsState.style.display = 'block';
+                    visibleCountEl.textContent = 'Menampilkan 0 pelanggan';
+                    paginationControls.innerHTML = '';
+                } else {
+                    noResultsState.style.display = 'none';
+                    desktopTableWrap.style.display = '';
+                    mobileListContainer.style.display = '';
+
+                    desktopTableBody.innerHTML = rows.map(renderDesktopRow).join('');
+                    mobileListContainer.innerHTML = rows.map(renderMobileItem).join('');
+
+                    const startNum = ((currentPage - 1) * currentLimit) + 1;
+                    const endNum   = Math.min(startNum + rows.length - 1, totalRecords);
+                    visibleCountEl.textContent = `Menampilkan ${startNum}–${endNum} dari ${totalRecords} pelanggan`;
+
+                    renderPaginationControls();
+                }
+            } catch (err) {
+                console.error('Error fetching customers:', err);
+                visibleCountEl.textContent = 'Gagal memuat data pelanggan';
+            } finally {
+                if (reqId === fetchSeq) {
+                    isFetching = false;
+                    loadingIndicator.style.display = 'none';
+                }
+            }
+        }
+
+        // ===== RENDER DESKTOP TABLE ROW =====
+        function renderDesktopRow(customer) {
+            const id         = Number(customer.id);
+            const name       = escapeHtml(customer.name || 'Tanpa Nama');
+            const phone      = escapeHtml(customer.phone || '-');
+            const pppoe      = customer.pppoe_username ? escapeHtml(customer.pppoe_username) : '';
+            const address    = escapeHtml(customer.address || '-');
+            const areaName   = customer.coverage_area_name ? escapeHtml(customer.coverage_area_name) : '';
+            const pkgName    = escapeHtml(customer.package_name || '-');
+            const pkgPrice   = formatRupiah(customer.package_price);
+            const joinDate   = formatDateIndo(customer.join_date);
+            const statusMeta = resolveStatusMeta(customer);
+
+            const todayDate  = new Date().getDate();
+            const billDay    = customer.billing_day ? parseInt(customer.billing_day, 10) : null;
+            const isDueToday = billDay && billDay === todayDate && statusMeta.key !== 'paid';
+
+            const dueHtml = billDay
+                ? `<span class="cc-due-text">Tgl ${billDay}</span>${isDueToday ? '<span class="cc-due-today">Hari Ini</span>' : ''}`
+                : `<span class="cc-date-text">-</span>`;
+
+            const validGps = hasValidGps(customer);
+            const gpsUrl   = validGps
+                ? `https://www.google.com/maps?q=${ encodeURIComponent(customer.latitude + ',' + customer.longitude) }`
+                : '';
+
+            const photoUrl = resolveHousePhotoUrl(customer.foto_rumah);
+            const photoChipHtml = photoUrl
+                ? `<button type="button" class="cc-photo-chip no-print" onclick="openImageModal('${escapeHtml(photoUrl)}')" title="Lihat Foto Rumah"><i class="ph ph-image"></i> Foto</button>`
+                : '';
+
+            const waNum = buildWhatsAppNumber(customer.phone);
+            const waActionHtml = waNum
+                ? `<a href="https://wa.me/${waNum}" target="_blank" rel="noopener" class="cc-icon-btn wa" title="Hubungi via WhatsApp"><i class="ph ph-whatsapp-logo"></i></a>`
+                : `<button type="button" class="cc-icon-btn" disabled title="Nomor telepon belum tersedia"><i class="ph ph-whatsapp-logo"></i></button>`;
+
+            const payUrl = `/collector/payment?customer_id=${encodeURIComponent(id)}`;
+
+            return `
+            <tr class="customer-row"
+                data-id="${id}"
+                data-name="${escapeHtml((customer.name || '').toLowerCase())}"
+                data-phone="${escapeHtml(customer.phone || '')}"
+                data-address="${escapeHtml(customer.address || '')}"
+                data-package="${pkgName}"
+                data-status="${escapeHtml(statusMeta.label)}"
+                data-billing="${billDay || '-'}">
+                <td>
+                    <div class="cc-cust-cell">
+                        <div class="cc-cust-main">
+                            <button type="button" class="cc-cust-name-btn customer-name" onclick="openCustomerDetail(${id})">
+                                <span>${name}</span>
+                            </button>
+                            <div class="cc-cust-meta">
+                                <span class="cc-meta-id">#${id}</span>
+                                <span class="cc-meta-sep">·</span>
+                                <span>${phone}</span>
+                                ${pppoe ? `<span class="cc-meta-sep">·</span><span title="Username PPPoE">${pppoe}</span>` : ''}
+                                ${photoChipHtml}
+                            </div>
+                        </div>
+                    </div>
+                </td>
+                <td>
+                    <div class="cc-loc-cell">
+                        <div style="min-width:0;">
+                            <div class="cc-loc-text details-text" title="${address}">${address}</div>
+                            ${areaName ? `<span class="cc-area-tag">${areaName}</span>` : ''}
+                        </div>
+                        ${validGps ? `<a href="${gpsUrl}" target="_blank" rel="noopener" class="cc-gps-pill no-print" title="Buka Koordinat GPS"><i class="ph ph-navigation-arrow"></i>GPS</a>` : ''}
+                    </div>
+                </td>
+                <td>
+                    <div class="cc-pkg-name">${pkgName}</div>
+                    ${pkgPrice ? `<div class="cc-pkg-price">${pkgPrice}/bln</div>` : ''}
+                </td>
+                <td>${dueHtml}</td>
+                <td><span class="cc-date-text">${escapeHtml(joinDate)}</span></td>
+                <td>
+                    <span class="cc-badge ${statusMeta.cls}">
+                        <span class="cc-badge-dot"></span>
+                        <span>${statusMeta.label}</span>
+                    </span>
+                </td>
+                <td class="no-print">
+                    <div class="cc-actions-cell">
+                        <a href="${payUrl}" class="cc-btn cc-btn-primary cc-btn-sm" title="Input Penagihan Pelanggan">
+                            <i class="ph ph-hand-coins"></i>
+                            <span>Tagih</span>
+                        </a>
+                        ${waActionHtml}
+                        <button type="button" class="cc-icon-btn" onclick="openCustomerDetail(${id})" title="Detail Pelanggan">
+                            <i class="ph ph-caret-right"></i>
+                        </button>
+                    </div>
+                </td>
+            </tr>`;
+        }
+
+        // ===== RENDER MOBILE COMPACT LIST ITEM =====
+        function renderMobileItem(customer) {
+            const id         = Number(customer.id);
+            const name       = escapeHtml(customer.name || 'Tanpa Nama');
+            const phone      = escapeHtml(customer.phone || '-');
+            const shortLoc   = escapeHtml(customer.coverage_area_name || customer.address || 'Alamat belum diisi');
+            const statusMeta = resolveStatusMeta(customer);
+
+            const todayDate  = new Date().getDate();
+            const billDay    = customer.billing_day ? parseInt(customer.billing_day, 10) : null;
+            const isDueToday = billDay && billDay === todayDate && statusMeta.key !== 'paid';
+            const dueLabel   = billDay
+                ? `Jatuh tempo: Tgl ${billDay}${isDueToday ? ' (Hari Ini)' : ''}`
+                : (customer.package_name ? escapeHtml(customer.package_name) : `ID #${id}`);
+
+            const rowAccent  = statusMeta.key === 'overdue'
+                ? 'is-overdue'
+                : (statusMeta.key === 'unpaid' || statusMeta.key === 'partial' ? 'is-unpaid' : '');
+
+            const validGps   = hasValidGps(customer);
+            const gpsUrl     = validGps
+                ? `https://www.google.com/maps?q=${encodeURIComponent(customer.latitude + ',' + customer.longitude)}`
+                : '';
+
+            const waNum      = buildWhatsAppNumber(customer.phone);
+            const payUrl     = `/collector/payment?customer_id=${encodeURIComponent(id)}`;
+
+            return `
+            <div class="cc-mob-row ${rowAccent}" role="listitem" onclick="openCustomerDetail(${id})" data-mob-id="${id}">
+                <div class="cc-mob-top">
+                    <div class="cc-mob-name">${name}</div>
+                    <span class="cc-badge ${statusMeta.cls}">
+                        <span class="cc-badge-dot"></span>
+                        <span>${statusMeta.label}</span>
+                    </span>
+                </div>
+                <div class="cc-mob-mid">
+                    <span class="cc-mob-phone">${phone}</span>
+                    <span>·</span>
+                    <span class="cc-mob-loc">${shortLoc}</span>
+                </div>
+                <div class="cc-mob-bottom">
+                    <span class="cc-mob-due">${dueLabel}</span>
+                    <div class="cc-mob-actions" onclick="event.stopPropagation()">
+                        ${validGps ? `<a href="${gpsUrl}" target="_blank" rel="noopener" class="cc-mob-icon-btn gps" title="Buka GPS"><i class="ph ph-navigation-arrow"></i></a>` : ''}
+                        ${waNum ? `<a href="https://wa.me/${waNum}" target="_blank" rel="noopener" class="cc-mob-icon-btn wa" title="WhatsApp"><i class="ph ph-whatsapp-logo"></i></a>` : ''}
+                        <a href="${payUrl}" class="cc-mob-tagih-btn">
+                            <i class="ph ph-hand-coins"></i>
+                            <span>Tagih</span>
+                        </a>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // ===== RENDER PAGINATION CONTROLS =====
+        function renderPaginationControls() {
+            if (totalPages <= 1) {
+                paginationControls.innerHTML = '';
+                return;
+            }
+
+            const buttons = [];
+            buttons.push(`
+                <button type="button" class="cc-page-btn" onclick="goToPage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Halaman sebelumnya">
+                    <i class="ph ph-caret-left"></i>
+                </button>
+            `);
+
+            // Compact page window (1 ... p-1 p p+1 ... N)
+            const pages = new Set([1, totalPages, currentPage, currentPage - 1, currentPage + 1]);
+            const sortedPages = [...pages].filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+
+            let prev = 0;
+            for (const p of sortedPages) {
+                if (prev && p - prev > 1) {
+                    buttons.push(`<span style="padding:0 4px;color:var(--cc-muted);font-size:12px;">…</span>`);
+                }
+                buttons.push(`
+                    <button type="button" class="cc-page-btn ${p === currentPage ? 'active' : ''}" onclick="goToPage(${p})">${p}</button>
+                `);
+                prev = p;
+            }
+
+            buttons.push(`
+                <button type="button" class="cc-page-btn" onclick="goToPage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''} aria-label="Halaman berikutnya">
+                    <i class="ph ph-caret-right"></i>
+                </button>
+            `);
+
+            paginationControls.innerHTML = buttons.join('');
+        }
+
+        // ===== CUSTOMER DETAIL DRAWER + LIVE UNPAID INVOICE LOOKUP =====
+        async function openCustomerDetail(customerId) {
+            const customer = customerMap.get(Number(customerId));
+            if (!customer) return;
+
+            const statusMeta = resolveStatusMeta(customer);
+            const validGps   = hasValidGps(customer);
+            const gpsUrl     = validGps
+                ? `https://www.google.com/maps?q=${encodeURIComponent(customer.latitude + ',' + customer.longitude)}`
+                : (customer.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(customer.address)}` : '');
+            const waNum      = buildWhatsAppNumber(customer.phone);
+            const photoUrl   = resolveHousePhotoUrl(customer.foto_rumah);
+            const payUrl     = `/collector/payment?customer_id=${encodeURIComponent(customer.id)}`;
+
+            document.getElementById('detailCustomerName').textContent = customer.name || 'Pelanggan';
+            document.getElementById('detailStatusBadge').innerHTML = `
+                <span class="cc-badge ${statusMeta.cls}">
+                    <span class="cc-badge-dot"></span>
+                    <span>${statusMeta.label}</span>
+                </span>`;
+            document.getElementById('detailCustomerSub').textContent =
+                `ID #${customer.id}` + (customer.pppoe_username ? ` · PPPoE: ${customer.pppoe_username}` : '');
+
+            const pkgDisplay = (customer.package_name || '-') +
+                (customer.package_price ? ` (${formatRupiah(customer.package_price)}/bln)` : '');
+
+            const bodyEl = document.getElementById('detailDrawerBody');
+            bodyEl.innerHTML = `
+                <div class="cc-detail-section">
+                    <h4 class="cc-detail-section-title">Informasi Layanan & Kontak</h4>
+                    <div class="cc-detail-grid">
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Nomor Telepon</span>
+                            <span class="cc-detail-val">${escapeHtml(customer.phone || '-')}</span>
+                        </div>
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Paket Internet</span>
+                            <span class="cc-detail-val">${escapeHtml(pkgDisplay)}</span>
+                        </div>
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Jatuh Tempo</span>
+                            <span class="cc-detail-val">${customer.billing_day ? 'Setiap Tanggal ' + escapeHtml(customer.billing_day) : '-'}</span>
+                        </div>
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Tgl Pemasangan</span>
+                            <span class="cc-detail-val">${escapeHtml(formatDateIndo(customer.join_date))}</span>
+                        </div>
+                        ${customer.last_payment_date ? `
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Pembayaran Terakhir</span>
+                            <span class="cc-detail-val">${escapeHtml(formatDateIndo(customer.last_payment_date))}</span>
+                        </div>` : ''}
+                    </div>
+                </div>
+
+                <div class="cc-detail-section">
+                    <h4 class="cc-detail-section-title">Lokasi Pelanggan</h4>
+                    <div class="cc-detail-grid">
+                        ${customer.coverage_area_name ? `
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Wilayah</span>
+                            <span class="cc-detail-val">${escapeHtml(customer.coverage_area_name)}</span>
+                        </div>` : ''}
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Alamat</span>
+                            <span class="cc-detail-val">${escapeHtml(customer.address || 'Belum diisi')}</span>
+                        </div>
+                        ${validGps ? `
+                        <div class="cc-detail-row">
+                            <span class="cc-detail-key">Koordinat GPS</span>
+                            <span class="cc-detail-val" style="font-family:monospace;font-size:12px;">${escapeHtml(customer.latitude)}, ${escapeHtml(customer.longitude)}</span>
+                        </div>` : ''}
+                    </div>
+                </div>
+
+                ${photoUrl ? `
+                <div class="cc-detail-section">
+                    <h4 class="cc-detail-section-title">Foto Lokasi / Rumah</h4>
+                    <div style="border:1px solid var(--cc-border);border-radius:8px;overflow:hidden;cursor:pointer;" onclick="openImageModal('${escapeHtml(photoUrl)}')">
+                        <img src="${escapeHtml(photoUrl)}" alt="Foto Rumah" style="width:100%;height:150px;object-fit:cover;display:block;" onerror="this.parentElement.style.display='none'">
+                    </div>
+                </div>` : ''}
+
+                <div class="cc-detail-section" style="margin-bottom:4px;">
+                    <h4 class="cc-detail-section-title">Tagihan Belum Lunas</h4>
+                    <div id="detailInvoicesBox" style="font-size:12.5px;color:var(--cc-muted);">
+                        Memeriksa tagihan aktif...
+                    </div>
+                </div>
+            `;
+
+            const footerEl = document.getElementById('detailDrawerFooter');
+            footerEl.innerHTML = `
+                ${waNum ? `<a href="https://wa.me/${waNum}" target="_blank" rel="noopener" class="cc-btn" style="padding:0 12px;" title="Hubungi via WhatsApp"><i class="ph ph-whatsapp-logo" style="color:var(--cc-success);font-size:17px;"></i><span>WA</span></a>` : ''}
+                ${gpsUrl ? `<a href="${gpsUrl}" target="_blank" rel="noopener" class="cc-btn" style="padding:0 12px;" title="${validGps ? 'Navigasi GPS Presisi' : 'Cari Alamat di Peta'}"><i class="ph ph-navigation-arrow" style="color:var(--cc-primary);font-size:16px;"></i><span>${validGps ? 'GPS' : 'Peta'}</span></a>` : ''}
+                <a href="${payUrl}" class="cc-btn cc-btn-primary" style="flex:1;">
+                    <i class="ph ph-hand-coins"></i>
+                    <span>Tagih Pelanggan</span>
+                </a>
+            `;
+
+            document.getElementById('detailBackdrop').classList.add('open');
+            const drawer = document.getElementById('customerDetailDrawer');
+            drawer.classList.add('open');
+            drawer.setAttribute('aria-hidden', 'false');
+
+            // Fetch real unpaid/partial invoices using existing scoped API
+            try {
+                const res = await fetch(`/collector/api/customer-invoices/${encodeURIComponent(customer.id)}`, {
+                    headers: { 'Accept': 'application/json' }
+                });
+                const invData = await res.json();
+                const invBox = document.getElementById('detailInvoicesBox');
+                if (!invBox) return;
+
+                if (invData && invData.success && Array.isArray(invData.data)) {
+                    if (invData.data.length === 0) {
+                        invBox.innerHTML = `<div style="padding:10px 12px;border:1px solid var(--cc-border);border-radius:8px;background:var(--cc-surface-subtle);color:var(--cc-success);font-weight:500;">Tidak ada tagihan tertunggak saat ini.</div>`;
+                    } else {
+                        invBox.innerHTML = invData.data.map(inv => {
+                            const rem = Number(inv.remaining_amount ?? inv.amount ?? 0);
+                            const invNo = escapeHtml(inv.invoice_number || `INV #${inv.id}`);
+                            const due = inv.due_date ? `Jatuh tempo ${formatDateIndo(inv.due_date)}` : '';
+                            return `
+                            <div class="cc-inv-item">
+                                <div style="min-width:0;">
+                                    <div style="font-weight:600;color:var(--cc-ink);font-size:13px;">${invNo}</div>
+                                    <div style="font-size:11.5px;color:var(--cc-muted);">${escapeHtml(inv.package_name || '')}${due ? ' · ' + escapeHtml(due) : ''}</div>
+                                </div>
+                                <div style="font-weight:700;color:var(--cc-danger);font-variant-numeric:tabular-nums;white-space:nowrap;">
+                                    ${formatRupiah(rem) || 'Rp 0'}
+                                </div>
+                            </div>`;
+                        }).join('');
+                    }
+                } else {
+                    invBox.textContent = 'Data tagihan tidak tersedia.';
+                }
+            } catch (_) {
+                const invBox = document.getElementById('detailInvoicesBox');
+                if (invBox) invBox.textContent = 'Gagal memuat rincian tagihan.';
+            }
+        }
+
+        function closeCustomerDetail() {
+            document.getElementById('detailBackdrop').classList.remove('open');
+            const drawer = document.getElementById('customerDetailDrawer');
+            drawer.classList.remove('open');
+            drawer.setAttribute('aria-hidden', 'true');
+        }
+
+        // ===== IMAGE MODAL =====
+        function openImageModal(src) {
+            if (!src) return;
+            const modal = document.getElementById('imageModal');
+            const img   = document.getElementById('modalImage');
+            img.src = src;
+            modal.classList.add('open');
+        }
+
+        function closeImageModal() {
+            const modal = document.getElementById('imageModal');
+            const img   = document.getElementById('modalImage');
+            modal.classList.remove('open');
+            img.src = '';
+        }
+
+        // ===== EXPORT CSV (Uses full filtered dataset via API) =====
+        async function exportToExcel() {
+            try {
+                const query = new URLSearchParams({
+                    page: '1',
+                    limit: '200',
+                    search: currentSearch,
+                    status: currentStatus,
+                    sort: currentSort
+                });
+                const res = await fetch('/collector/api/customers?' + query.toString(), {
+                    headers: { 'Accept': 'application/json' }
+                });
+                const payload = await res.json();
+                const rows = (payload && payload.success && Array.isArray(payload.data)) ? payload.data : [...customerMap.values()];
+
+                if (!rows.length) {
+                    alert('Tidak ada data pelanggan untuk diekspor.');
+                    return;
+                }
+
+                const csvRows = [
+                    ['ID', 'Nama Pelanggan', 'No. Telepon', 'Username PPPoE', 'Alamat', 'Wilayah', 'Paket Internet', 'Jatuh Tempo', 'Tgl Pemasangan', 'Status Tagihan']
+                ];
+
+                rows.forEach(c => {
+                    const st = resolveStatusMeta(c);
+                    csvRows.push([
+                        c.id ?? '',
+                        c.name ?? '',
+                        c.phone ?? '',
+                        c.pppoe_username ?? '',
+                        c.address ?? '',
+                        c.coverage_area_name ?? '',
+                        c.package_name ?? '',
+                        c.billing_day ? `Tgl ${c.billing_day}` : '-',
+                        formatDateIndo(c.join_date),
+                        st.label
+                    ]);
+                });
+
+                const csvString = '\uFEFF' + csvRows
+                    .map(r => r.map(cell => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(','))
+                    .join('\r\n');
+
+                const blob = new Blob([csvString], { type: 'text/csv;charset=utf-8;' });
+                const url  = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                const dateStamp = new Date().toISOString().slice(0, 10);
+                link.href = url;
+                link.download = `Daftar_Pelanggan_Kolektor_${dateStamp}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error('Export CSV gagal:', err);
+                alert('Gagal mengekspor data pelanggan.');
+            }
+        }
+
+        // ===== LOGOUT =====
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) window.location.href = '/collector/login';
+                    else window.location.href = '/collector/login';
+                })
+                .catch(() => {
+                    window.location.href = '/collector/login';
+                });
+            }
+        }
+
+        // ===== QR SCANNER =====
+        let html5QrCode = null;
+
+        function openScanner() {
+            document.getElementById('scannerModal').classList.add('open');
+            html5QrCode = new Html5Qrcode('reader');
+            html5QrCode.start(
+                { facingMode: 'environment' },
+                { fps: 10, qrbox: { width: 240, height: 240 } },
+                onScanSuccess,
+                function () {}
+            ).catch(err => {
+                console.error('Gagal menjalankan scanner:', err);
+                alert('Gagal mengakses kamera. Pastikan izin kamera telah diberikan.');
+                closeScanner();
+            });
+        }
+
+        function closeScanner() {
+            const modal = document.getElementById('scannerModal');
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().then(() => {
+                    html5QrCode.clear();
+                    modal.classList.remove('open');
+                }).catch(() => modal.classList.remove('open'));
+            } else {
+                modal.classList.remove('open');
+            }
+        }
+
+        function onScanSuccess(decodedText) {
+            try {
+                const url = new URL(decodedText);
+                const customerId = url.searchParams.get('id');
+                if (customerId) {
+                    if (html5QrCode && html5QrCode.isScanning) {
+                        html5QrCode.stop().then(() => {
+                            window.location.href = `/collector/payment?customer_id=${encodeURIComponent(customerId)}`;
+                        });
+                    } else {
+                        window.location.href = `/collector/payment?customer_id=${encodeURIComponent(customerId)}`;
+                    }
+                } else {
+                    alert('QR Code tidak valid. Pastikan memindai QR Modem yang benar.');
+                }
+            } catch (_) {
+                if (decodedText && !isNaN(decodedText)) {
+                    window.location.href = `/collector/payment?customer_id=${encodeURIComponent(decodedText.trim())}`;
+                } else {
+                    alert('Format QR Code tidak dikenali.');
+                }
+            }
+        }
+
+        // ===== EVENT LISTENERS & INITIALIZATION =====
+        document.addEventListener('DOMContentLoaded', () => {
+            syncUrlAndFilterUI();
+            fetchCustomers();
+
+            // Debounced backend search
+            searchInput.addEventListener('input', function () {
+                currentSearch = this.value.trim();
+                currentPage = 1;
+                clearSearchBtn.classList.toggle('visible', Boolean(currentSearch));
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(() => {
+                    syncUrlAndFilterUI();
+                    fetchCustomers();
+                }, 320);
+            });
+
+            // Intercept status tab clicks for instant SPA-smooth filtering while preserving hrefs
+            document.querySelectorAll('#statusFilterTabs .cc-filter-tab').forEach(tab => {
+                tab.addEventListener('click', function (ev) {
+                    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+                    ev.preventDefault();
+                    const st = this.getAttribute('data-status') || '';
+                    applyStatusFilter(st);
+                });
+            });
+
+            // Sort selector
+            sortSelect.addEventListener('change', function () {
+                currentSort = this.value || '';
+                currentPage = 1;
+                syncUrlAndFilterUI();
+                fetchCustomers();
+            });
+
+            // Page size selector
+            limitSelect.addEventListener('change', function () {
+                currentLimit = parseInt(this.value, 10) || 20;
+                currentPage = 1;
+                fetchCustomers();
+            });
+
+            // Keyboard Escape closes active modal/drawer
+            document.addEventListener('keydown', function (ev) {
+                if (ev.key === 'Escape') {
+                    closeImageModal();
+                    closeCustomerDetail();
+                    closeScanner();
+                }
+            });
+        });
+    </script>
+</body>
+</html>

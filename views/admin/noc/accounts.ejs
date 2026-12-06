@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - MediaTechBilling</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <script src="/js/admin-main.js"></script>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content p-3 p-md-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-4">
+            <div>
+                <div class="small text-uppercase fw-bold text-primary mb-1">Administrasi • Pemisahan Role Jaringan</div>
+                <h4 class="fw-bold mb-1">Akun &amp; Permission NOC</h4>
+                <p class="text-muted small mb-0">Pengelolaan khusus akun petugas Network Operations Center (terpisah penuh dari akun Admin &amp; User Management administrasi).</p>
+            </div>
+            <div class="d-flex gap-2">
+                <% if (actor && actor.role === 'super_admin') { %>
+                    <a href="/noc/dashboard" class="btn btn-outline-primary btn-sm rounded-pill fw-semibold px-3">
+                        <i class="bi bi-hdd-network me-1"></i>Buka Ruang Kerja NOC
+                    </a>
+                <% } %>
+                <button class="btn btn-primary btn-sm rounded-pill fw-bold px-3" id="btnOpenCreateNoc">
+                    <i class="bi bi-person-plus-fill me-1"></i>Tambah Akun NOC
+                </button>
+            </div>
+        </div>
+
+        <!-- 5 Ringkasan KPI Khusus NOC -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-xl-2">
+                <div class="card border shadow-sm h-100 p-3">
+                    <div class="small text-muted fw-semibold">Total Akun NOC</div>
+                    <div class="fs-4 fw-bold mt-1" id="kpiNocTotal"><%= summary.total %></div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-2">
+                <div class="card border shadow-sm h-100 p-3">
+                    <div class="small text-success fw-semibold">Akun Aktif</div>
+                    <div class="fs-4 fw-bold text-success mt-1" id="kpiNocActive"><%= summary.active %></div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-2">
+                <div class="card border shadow-sm h-100 p-3">
+                    <div class="small text-secondary fw-semibold">Akun Nonaktif</div>
+                    <div class="fs-4 fw-bold text-secondary mt-1" id="kpiNocInactive"><%= summary.inactive %></div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-2">
+                <div class="card border shadow-sm h-100 p-3">
+                    <div class="small text-primary fw-semibold">Sedang Login</div>
+                    <div class="fs-4 fw-bold text-primary mt-1" id="kpiNocOnline"><%= summary.currently_online %></div>
+                </div>
+            </div>
+            <div class="col-12 col-xl-4">
+                <div class="card border shadow-sm h-100 p-3">
+                    <div class="small text-muted fw-semibold">Aktivitas Terakhir Petugas NOC</div>
+                    <div class="fw-bold mt-1 small" id="kpiNocLastAct">
+                        <% if (summary.last_activity) { %>
+                            @<%= summary.last_activity.username %> — <code><%= summary.last_activity.action %></code>
+                            <div class="text-muted fw-normal" style="font-size:0.75rem;"><%= summary.last_activity.at %></div>
+                        <% } else { %>
+                            <span class="text-muted fw-normal">Belum ada aktivitas terekam</span>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Navigasi Tab -->
+        <ul class="nav nav-pills mb-3 gap-2" role="tablist">
+            <li class="nav-item">
+                <button class="nav-link active rounded-pill px-3 py-1 fw-bold small" data-bs-toggle="pill" data-bs-target="#tabNocUsers" type="button">
+                    <i class="bi bi-people me-1"></i>Daftar Akun NOC
+                </button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link rounded-pill px-3 py-1 fw-bold small" data-bs-toggle="pill" data-bs-target="#tabNocRolePerms" type="button">
+                    <i class="bi bi-shield-check me-1"></i>Default Permission Role NOC
+                </button>
+            </li>
+            <% if (actor && actor.role === 'super_admin') { %>
+            <li class="nav-item">
+                <button class="nav-link rounded-pill px-3 py-1 fw-bold small" data-bs-toggle="pill" data-bs-target="#tabAdminDelegation" type="button">
+                    <i class="bi bi-key me-1"></i>Delegasi Akses NOC ke Admin Tertentu
+                </button>
+            </li>
+            <% } %>
+        </ul>
+
+        <div class="tab-content">
+            <!-- TAB 1: DAFTAR AKUN NOC -->
+            <div class="tab-pane fade show active" id="tabNocUsers">
+                <div class="card border shadow-sm">
+                    <div class="card-header bg-transparent py-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="d-flex gap-2">
+                            <input type="text" class="form-control form-control-sm" id="nocAccSearch" placeholder="Cari nama / username / WA..." style="width:230px;">
+                            <select class="form-select form-select-sm" id="nocAccStatusFilter" style="width:150px;">
+                                <option value="all">Semua Status</option>
+                                <option value="active">Aktif</option>
+                                <option value="inactive">Nonaktif</option>
+                            </select>
+                        </div>
+                        <small class="text-muted">Akun di tabel ini memiliki role eksplisit <code>noc</code> dan tidak dihitung sebagai akun Admin.</small>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th class="ps-3">Petugas NOC</th>
+                                    <th>Kontak (Email / WA)</th>
+                                    <th>Grup Permission</th>
+                                    <th>Status Akun</th>
+                                    <th>Login / Aktivitas Terakhir</th>
+                                    <th class="text-end pe-3">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="nocAccTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: DEFAULT PERMISSION ROLE NOC -->
+            <div class="tab-pane fade" id="tabNocRolePerms">
+                <div class="card border shadow-sm p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div>
+                            <div class="fw-bold">Konfigurasi Default 26 Permission Role NOC</div>
+                            <small class="text-muted">Digunakan ketika akun NOC memakai pengaturan custom / default role.</small>
+                        </div>
+                        <button class="btn btn-success btn-sm rounded-pill fw-bold px-3" id="btnSaveNocRoleDefaults">
+                            <i class="bi bi-save me-1"></i>Simpan Default Role NOC
+                        </button>
+                    </div>
+                    <div class="row g-2" id="nocDefaultPermsGrid"></div>
+                </div>
+            </div>
+
+            <!-- TAB 3: DELEGASI AKSES NOC KE ADMIN TERTENTU (KHUSUS SUPER ADMIN) -->
+            <% if (actor && actor.role === 'super_admin') { %>
+            <div class="tab-pane fade" id="tabAdminDelegation">
+                <div class="card border shadow-sm p-3">
+                    <div class="alert alert-info small mb-3">
+                        <i class="bi bi-info-circle-fill me-1"></i>
+                        Secara default, akun <strong>Admin Billing tidak memiliki akses ke ruang kerja NOC</strong>. Pilih akun Admin di bawah ini hanya jika Anda ingin memberikan permission NOC tertentu secara eksplisit.
+                    </div>
+                    <div class="row g-3 align-items-end mb-3">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold">Pilih Akun Admin</label>
+                            <select class="form-select form-select-sm" id="delegateAdminSelect">
+                                <option value="">-- Pilih Akun Admin --</option>
+                                <% (matrix.admins || []).forEach(adm => { %>
+                                    <option value="<%= adm.id %>">@<%= adm.username %> — <%= adm.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-7 text-md-end">
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill me-1" id="btnGrantAllAdminNoc" type="button">Centang Semua</button>
+                            <button class="btn btn-outline-danger btn-sm rounded-pill me-2" id="btnRevokeAllAdminNoc" type="button">Cabut Semua</button>
+                            <button class="btn btn-primary btn-sm rounded-pill fw-bold px-3" id="btnSaveAdminDelegation" type="button">Simpan Izin Admin</button>
+                        </div>
+                    </div>
+                    <div class="row g-2" id="adminDelegationPermsGrid"></div>
+                </div>
+            </div>
+            <% } %>
+        </div>
+    </main>
+
+    <!-- Modal Tambah / Edit Akun NOC -->
+    <div class="modal fade" id="nocAccountFormModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold" id="nocAccountFormTitle">Tambah Akun NOC</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="nocAccountForm">
+                    <div class="modal-body">
+                        <input type="hidden" id="nocFormId">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Nama Lengkap <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-sm" id="nocFormName" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Username Login <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control form-control-sm font-monospace" id="nocFormUsername" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Email</label>
+                                <input type="email" class="form-control form-control-sm" id="nocFormEmail" placeholder="noc@mediatech.id">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Nomor WhatsApp (untuk OTP &amp; Alert)</label>
+                                <input type="text" class="form-control form-control-sm font-monospace" id="nocFormPhone" placeholder="0812xxxxxxxx">
+                            </div>
+                            <div class="col-md-6" id="nocFormPasswordWrap">
+                                <label class="form-label small fw-bold">Password Awal <span class="text-danger">*</span></label>
+                                <input type="password" class="form-control form-control-sm" id="nocFormPassword" placeholder="Minimal 6 karakter">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small fw-bold">Grup Permission</label>
+                                <select class="form-select form-select-sm" id="nocFormGroup">
+                                    <option value="noc_operator">NOC Operator (Standar Operasional)</option>
+                                    <option value="noc_senior">NOC Senior (+ Pengajuan Interface/OLT)</option>
+                                    <option value="noc_viewer">NOC Monitoring Read-Only</option>
+                                    <option value="custom">Custom Permission Granular</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6" id="nocFormStatusWrap">
+                                <label class="form-label small fw-bold">Status Awal</label>
+                                <select class="form-select form-select-sm" id="nocFormStatus">
+                                    <option value="active">Aktif</option>
+                                    <option value="inactive">Nonaktif</option>
+                                </select>
+                            </div>
+                        </div>
+                        <hr>
+                        <div class="fw-bold small mb-2">Override Permission Spesifik Pengguna (Opsional)</div>
+                        <div class="row g-2" id="nocFormPermsList" style="max-height:240px;overflow-y:auto;"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-light border" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-sm btn-primary fw-bold px-4">Simpan Akun NOC</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Reset Password Akun NOC -->
+    <div class="modal fade" id="nocResetPwdModal" tabindex="-1">
+        <div class="modal-dialog modal-sm">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold">Reset Password NOC</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="nocResetPwdForm">
+                    <div class="modal-body">
+                        <input type="hidden" id="resetNocId">
+                        <div class="small text-muted mb-2" id="resetNocLabel"></div>
+                        <label class="form-label small fw-bold">Password Baru <span class="text-danger">*</span></label>
+                        <input type="password" class="form-control form-control-sm" id="resetNocPassword" required minlength="6" placeholder="Min. 6 karakter">
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-sm btn-light border" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-sm btn-warning fw-bold">Reset Password</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Detail Akun NOC (Permission, Riwayat Login & Log Aktivitas) -->
+    <div class="modal fade" id="nocDetailModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold" id="nocDetailTitle">Detail Akun NOC</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="nocDetailBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.NOC_ADMIN_INIT = {
+            accounts: <%- JSON.stringify(initialAccounts || []) %>,
+            matrix: <%- JSON.stringify(matrix || {}) %>
+        };
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/noc-accounts-admin.js"></script>
+</body>
+</html>

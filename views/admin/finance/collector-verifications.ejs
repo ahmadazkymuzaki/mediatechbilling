@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Verifikasi Setoran Kolektor' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .verification-card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            box-shadow: 0 10px 30px var(--shadow-float);
+            transition: all 0.3s ease;
+            overflow: hidden;
+        }
+        .verification-card:hover {
+            transform: translateY(-5px);
+            border-color: #6366f1;
+        }
+        .photo-preview {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            border-bottom: 1px solid var(--card-border);
+            cursor: pointer;
+            transition: transform 0.3s;
+        }
+        .photo-preview-container {
+            overflow: hidden;
+            position: relative;
+        }
+        .photo-preview-container:hover .photo-preview {
+            transform: scale(1.05);
+        }
+        .photo-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            opacity: 0;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+        .photo-preview-container:hover .photo-overlay {
+            opacity: 1;
+        }
+        
+        .status-badge {
+            position: absolute;
+            top: 15px;
+            right: 15px;
+            background: #f59e0b;
+            color: #fff;
+            padding: 5px 12px;
+            border-radius: 20px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            z-index: 2;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Safety Check -->
+    <% 
+        const safePendings = typeof pendings !== 'undefined' ? pendings : []; 
+        const safeHistory = typeof history !== 'undefined' ? history : [];
+        const safeCollectors = typeof collectors !== 'undefined' ? collectors : [];
+        const safeFilters = typeof filters !== 'undefined' ? filters : {};
+        const safePagination = typeof pagination !== 'undefined' ? pagination : { currentPage: 1, totalPages: 0, totalItems: 0, limit: 20 };
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Verifikasi Setoran Kolektor</h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Tinjau foto bukti pembayaran yang dikirimkan Kolektor via WhatsApp Bot.</p>
+                </div>
+                <div class="d-flex gap-3 mt-3 mt-md-0 align-items-center">
+                    <div class="form-check form-switch bg-white px-3 py-2 rounded-3 shadow-sm border d-flex align-items-center mb-0" title="Aktifkan untuk mengirim WA otomatis ke pelanggan saat setoran disetujui">
+                        <input class="form-check-input ms-0 me-2 fs-5 mt-0" type="checkbox" role="switch" id="globalWaToggle" checked>
+                        <label class="form-check-label small fw-bold text-main mb-0" for="globalWaToggle" style="cursor: pointer;">Notif WA Lunas</label>
+                    </div>
+                    <button class="btn btn-primary rounded-3 fw-bold shadow-sm d-flex align-items-center" onclick="window.location.reload()">
+                        <i class="bi bi-arrow-clockwise me-2"></i> Refresh Data
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Filters -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="background: var(--card-bg); border-radius: 20px; animation-delay: 0.15s;">
+                <div class="card-body p-4">
+                    <form action="/admin/finance/collector-verifications" method="GET" class="row g-3 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Kolektor</label>
+                            <select name="collectorId" class="form-select border-0 bg-light-action rounded-3">
+                                <option value="">Semua Kolektor</option>
+                                <% safeCollectors.forEach(c => { %>
+                                    <option value="<%= c.id %>" <%= safeFilters.collectorId == c.id ? 'selected' : '' %>><%= c.name %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Dari</label>
+                            <input type="date" name="startDate" class="form-control border-0 bg-light-action rounded-3" value="<%= safeFilters.startDate %>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Sampai</label>
+                            <input type="date" name="endDate" class="form-control border-0 bg-light-action rounded-3" value="<%= safeFilters.endDate %>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Status</label>
+                            <select name="status" class="form-select border-0 bg-light-action rounded-3">
+                                <option value="">Semua Status</option>
+                                <option value="pending" <%= safeFilters.status === 'pending' ? 'selected' : '' %>>Menunggu</option>
+                                <option value="approved" <%= safeFilters.status === 'approved' ? 'selected' : '' %>>Disetujui</option>
+                                <option value="rejected" <%= safeFilters.status === 'rejected' ? 'selected' : '' %>>Ditolak</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Cari Pelanggan</label>
+                            <div class="input-group">
+                                <input type="text" name="search" class="form-control border-0 bg-light-action rounded-3" placeholder="Nama..." value="<%= safeFilters.search %>">
+                                <button class="btn btn-primary rounded-3 ms-2 px-3 fw-bold" type="submit">
+                                    <i class="bi bi-search"></i>
+                                </button>
+                                <a href="/admin/finance/collector-verifications" class="btn btn-outline-secondary rounded-3 ms-1" title="Reset">
+                                    <i class="bi bi-x-lg"></i>
+                                </a>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- PENDING VERIFICATIONS TABLE -->
+            <div class="card border-0 shadow-sm mb-5 animate-fade" style="background: var(--card-bg); border-radius: 20px; animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-bottom border-secondary border-opacity-10 p-4">
+                    <h5 class="fw-bold text-main mb-0"><i class="bi bi-hourglass-split me-2 text-warning"></i>Menunggu Verifikasi</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="bg-light-action">
+                                <tr>
+                                    <th class="ps-4 py-3 text-secondary small fw-bold text-uppercase">Waktu Kirim</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase">Kolektor / Pelanggan</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase">Nominal</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase text-center">Bukti</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="pendingTableBody">
+                                <% if (safePendings.length > 0) { %>
+                                    <% safePendings.forEach(p => { %>
+                                        <tr id="row-<%= p.request_id %>">
+                                            <td class="ps-4">
+                                                <div class="text-main fw-bold"><%= new Date(p.created_at).toLocaleDateString('id-ID') %></div>
+                                                <div class="text-secondary small"><%= new Date(p.created_at).toLocaleTimeString('id-ID', { hour12: false }) %> WIB</div>
+                                            </td>
+                                            <td>
+                                                <div class="text-main fw-bold"><%= p.collector_name %></div>
+                                                <div class="text-secondary small d-flex align-items-center gap-1">
+                                                    <i class="bi bi-person me-1"></i><%= p.customer_name %>
+                                                </div>
+                                                <% if (p.periods && p.periods.length > 0) { %>
+                                                    <div class="mt-1">
+                                                        <% p.periods.forEach(per => { %>
+                                                            <span class="badge bg-blue-subtle text-primary border border-primary border-opacity-10 py-1" style="font-size: 0.65rem;"><%= per %></span>
+                                                        <% }); %>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <div class="text-primary fw-bold">Rp <%= Number(p.payment_amount).toLocaleString('id-ID') %></div>
+                                                <% if (p.compensation && Number(p.compensation) > 0) { %>
+                                                    <div class="text-danger small fw-medium mt-1" style="font-size: 0.75rem;">
+                                                        <i class="bi bi-gift me-1"></i>Kompensasi: Rp <%= Number(p.compensation).toLocaleString('id-ID') %>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td class="text-center">
+                                                <img src="<%= p.proof_image || '/img/placeholder.jpg' %>" 
+                                                     class="rounded shadow-sm" 
+                                                     style="width: 50px; height: 50px; object-fit: cover; cursor: pointer;"
+                                                     onclick="viewPhoto('<%= p.proof_image %>')"
+                                                     alt="Bukti">
+                                            </td>
+                                            <td class="text-end pe-4">
+                                                <div class="d-flex gap-2 justify-content-end">
+                                                    <button class="btn btn-sm btn-success rounded-3 px-3 fw-bold" onclick="approvePayment(<%= p.request_id %>)">
+                                                        <i class="bi bi-check-lg me-1"></i> Setuju
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-danger rounded-3" onclick="rejectPayment(<%= p.request_id %>)" title="Tolak">
+                                                        <i class="bi bi-x-lg"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr>
+                                        <td colspan="5" class="text-center py-5">
+                                            <div class="text-muted"><i class="bi bi-check2-all fs-2 d-block mb-2"></i>Tidak ada setoran tertunda</div>
+                                        </td>
+                                    </tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- HISTORY VERIFICATIONS TABLE -->
+            <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg); border-radius: 20px; animation-delay: 0.3s;">
+                <div class="card-header bg-transparent border-bottom border-secondary border-opacity-10 p-4">
+                    <h5 class="fw-bold text-main mb-0"><i class="bi bi-clock-history me-2 text-info"></i>Riwayat Verifikasi</h5>
+                </div>
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="bg-light-action">
+                                <tr>
+                                    <th class="ps-4 py-3 text-secondary small fw-bold text-uppercase">Waktu Proses</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase">Kolektor / Pelanggan</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase">Nominal</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase">Admin</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase text-center">Status</th>
+                                    <th class="py-3 text-secondary small fw-bold text-uppercase text-center pe-4">Bukti</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody">
+                                <% if (safeHistory.length > 0) { %>
+                                    <% safeHistory.forEach(h => { %>
+                                        <tr>
+                                            <td class="ps-4">
+                                                <div class="text-main fw-bold"><%= new Date(h.processed_at).toLocaleDateString('id-ID') %></div>
+                                                <div class="text-secondary small"><%= new Date(h.processed_at).toLocaleTimeString('id-ID', { hour12: false }) %> WIB</div>
+                                            </td>
+                                            <td>
+                                                <div class="text-main fw-bold"><%= h.collector_name %></div>
+                                                <div class="text-secondary small d-flex align-items-center gap-1">
+                                                    <i class="bi bi-person me-1"></i><%= h.customer_name %>
+                                                </div>
+                                                <% if (h.periods && h.periods.length > 0) { %>
+                                                    <div class="mt-1">
+                                                        <% h.periods.forEach(per => { %>
+                                                            <span class="badge bg-blue-subtle text-primary border border-primary border-opacity-10 py-1" style="font-size: 0.65rem;"><%= per %></span>
+                                                        <% }); %>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <div class="text-main fw-bold">Rp <%= Number(h.payment_amount).toLocaleString('id-ID') %></div>
+                                                <% if (h.compensation && Number(h.compensation) > 0) { %>
+                                                    <div class="text-danger small fw-medium mt-1" style="font-size: 0.75rem;">
+                                                        <i class="bi bi-gift me-1"></i>Kompensasi: Rp <%= Number(h.compensation).toLocaleString('id-ID') %>
+                                                    </div>
+                                                <% } %>
+                                                <% if (h.notes) { %>
+                                                    <div class="text-secondary small mt-1 fst-italic" style="font-size: 0.75rem;">
+                                                        Catatan: <%= h.notes %>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <div class="badge bg-secondary-subtle text-secondary border px-2 py-1">
+                                                    <i class="bi bi-person-badge me-1"></i><%= h.admin_name || 'System' %>
+                                                </div>
+                                            </td>
+                                            <td class="text-center">
+                                                <% if (h.status === 'approved') { %>
+                                                    <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-3 py-2 rounded-pill">
+                                                        <i class="bi bi-check-circle-fill me-1"></i>BERHASIL
+                                                    </span>
+                                                <% } else { %>
+                                                    <div>
+                                                        <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-3 py-2 rounded-pill">
+                                                            <i class="bi bi-x-circle-fill me-1"></i>DITOLAK
+                                                        </span>
+                                                        <% if (h.admin_notes) { %>
+                                                            <div class="text-danger small mt-1" style="font-size: 0.7rem; max-width: 150px; margin: 0 auto; line-height: 1.2;">
+                                                                Alasan: <%= h.admin_notes %>
+                                                            </div>
+                                                        <% } %>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td class="text-center pe-4">
+                                                <img src="<%= h.proof_image || '/img/placeholder.jpg' %>" 
+                                                     class="rounded shadow-sm" 
+                                                     style="width: 40px; height: 40px; object-fit: cover; cursor: pointer; filter: grayscale(0.5);"
+                                                     onclick="viewPhoto('<%= h.proof_image %>')"
+                                                     alt="Bukti">
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr>
+                                        <td colspan="6" class="text-center py-5 text-muted">Belum ada riwayat verifikasi</td>
+                                    </tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                
+                <!-- Pagination -->
+                <div id="paginationContainer">
+                    <% if (safePagination.totalPages > 1) { %>
+                        <div class="card-footer bg-transparent border-0 p-4 pt-0">
+                            <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3">
+                                <div class="text-secondary small fw-medium">
+                                    Menampilkan <span class="text-main fw-bold" id="itemCount"><%= history.length %></span> dari <span class="text-main fw-bold" id="totalCount"><%= safePagination.totalItems %></span> riwayat
+                                </div>
+                                <nav>
+                                    <ul class="pagination pagination-sm mb-0 gap-1">
+                                        <li class="page-item <%= safePagination.currentPage <= 1 ? 'disabled' : '' %>">
+                                            <% 
+                                                let prevFilters = { ...safeFilters, page: safePagination.currentPage - 1 };
+                                                Object.keys(prevFilters).forEach(key => !prevFilters[key] && delete prevFilters[key]);
+                                            %>
+                                            <a class="page-link rounded-3 border-0 bg-light-action text-main px-3 py-2 pagination-link" 
+                                               href="#" data-page="<%= safePagination.currentPage - 1 %>">
+                                                <i class="bi bi-chevron-left"></i>
+                                            </a>
+                                        </li>
+                                        
+                                        <% 
+                                            let startPage = Math.max(1, safePagination.currentPage - 2);
+                                            let endPage = Math.min(safePagination.totalPages, startPage + 4);
+                                            if (endPage - startPage < 4) startPage = Math.max(1, endPage - 4);
+                                        %>
+                                        
+                                        <% for(let i = startPage; i <= endPage; i++) { %>
+                                            <li class="page-item <%= safePagination.currentPage === i ? 'active' : '' %>">
+                                                <a class="page-link rounded-3 border-0 <%= safePagination.currentPage === i ? 'bg-primary text-white shadow-sm' : 'bg-light-action text-main' %> px-3 py-2 pagination-link" 
+                                                   href="#" data-page="<%= i %>"><%= i %></a>
+                                            </li>
+                                        <% } %>
+
+                                        <li class="page-item <%= safePagination.currentPage >= safePagination.totalPages ? 'disabled' : '' %>">
+                                            <a class="page-link rounded-3 border-0 bg-light-action text-main px-3 py-2 pagination-link" 
+                                               href="#" data-page="<%= safePagination.currentPage + 1 %>">
+                                                <i class="bi bi-chevron-right"></i>
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </nav>
+                            </div>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Modal Lihat Foto -->
+    <div class="modal fade" id="photoModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content bg-transparent border-0">
+                <div class="modal-header border-0 pb-0 justify-content-end">
+                    <button type="button" class="btn-close btn-close-white bg-dark p-2 rounded-circle shadow" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center p-0 mt-2 position-relative">
+                    <img id="enlargedPhoto" src="" class="img-fluid rounded-4 shadow-lg" style="max-height: 85vh; border: 2px solid rgba(255,255,255,0.2);">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999;"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        // Apply saved theme
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+        })();
+
+        let photoModal;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            photoModal = new bootstrap.Modal(document.getElementById('photoModal'));
+        });
+
+        function viewPhoto(url) {
+            if(!url) return;
+            document.getElementById('enlargedPhoto').src = url;
+            photoModal.show();
+        }
+
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const bg = type === 'success' ? '#10b981' : '#f43f5e';
+            const icon = type === 'success' ? 'bi-check-circle-fill' : 'bi-x-circle-fill';
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bg};">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${icon} fs-4"></i>
+                            <div><strong class="d-block mb-1">${title}</strong><span class="small">${message}</span></div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+                
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            setTimeout(() => { if(el) el.remove(); }, 5000);
+        }
+
+        // AJAX DATA LOADING
+        let currentFilters = <%- JSON.stringify(safeFilters).replace(/</g, '\\u003c') %>;
+        let currentPage = <%= Number(safePagination.currentPage) || 1 %>;
+
+        async function loadData(page = 1) {
+            currentPage = page;
+            const params = new URLSearchParams($('form').serialize());
+            params.set('page', page);
+            params.set('ajax', 1);
+
+            // Update URL without refresh
+            const newUrl = window.location.pathname + '?' + params.toString().replace('&ajax=1', '');
+            window.history.pushState({path: newUrl}, '', newUrl);
+
+            // Show loading state
+            $('#historyTableBody, #pendingTableBody').css('opacity', '0.5');
+
+            try {
+                const res = await fetch('/admin/finance/collector-verifications?' + params.toString());
+                const data = await res.json();
+
+                if (data.success) {
+                    renderPendingTable(data.pendings);
+                    renderHistoryTable(data.history);
+                    renderPagination(data.pagination);
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('error', 'Error', 'Gagal memuat data');
+            } finally {
+                $('#historyTableBody, #pendingTableBody').css('opacity', '1');
+            }
+        }
+
+        function renderPendingTable(pendings) {
+            const body = $('#pendingTableBody');
+            if (pendings.length === 0) {
+                body.html('<tr><td colspan="5" class="text-center py-5 text-muted">Tidak ada setoran tertunda</td></tr>');
+                return;
+            }
+
+            let html = '';
+            pendings.forEach(p => {
+                const date = new Date(p.created_at);
+                html += `
+                    <tr id="row-${p.request_id}">
+                        <td class="ps-4">
+                            <div class="text-main fw-bold">${date.toLocaleDateString('id-ID')}</div>
+                            <div class="text-secondary small">${date.toLocaleTimeString('id-ID', {hour12: false})} WIB</div>
+                        </td>
+                        <td>
+                            <div class="text-main fw-bold">${p.collector_name}</div>
+                            <div class="text-secondary small d-flex align-items-center gap-1">
+                                <i class="bi bi-person me-1"></i>${p.customer_name}
+                            </div>
+                            ${p.periods && p.periods.length > 0 ? `
+                                <div class="mt-1">
+                                    ${p.periods.map(per => `<span class="badge bg-blue-subtle text-primary border border-primary border-opacity-10 py-1" style="font-size: 0.65rem;">${per}</span>`).join(' ')}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td>
+                            <div class="text-primary fw-bold">Rp ${Number(p.payment_amount).toLocaleString('id-ID')}</div>
+                            ${p.compensation && Number(p.compensation) > 0 ? `
+                                <div class="text-danger small fw-medium mt-1" style="font-size: 0.75rem;">
+                                    <i class="bi bi-gift me-1"></i>Kompensasi: Rp ${Number(p.compensation).toLocaleString('id-ID')}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td class="text-center">
+                            <img src="${p.proof_image || '/img/placeholder.jpg'}" 
+                                 class="rounded shadow-sm" 
+                                 style="width: 50px; height: 50px; object-fit: cover; cursor: pointer;"
+                                 onclick="viewPhoto('${p.proof_image}')"
+                                 alt="Bukti">
+                        </td>
+                        <td class="text-end pe-4">
+                            <div class="d-flex gap-2 justify-content-end">
+                                <button class="btn btn-sm btn-success rounded-3 px-3 fw-bold" onclick="approvePayment(${p.request_id})">
+                                    <i class="bi bi-check-lg me-1"></i> Setuju
+                                </button>
+                                <button class="btn btn-sm btn-outline-danger rounded-3" onclick="rejectPayment(${p.request_id})" title="Tolak">
+                                    <i class="bi bi-x-lg"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            });
+            body.html(html);
+        }
+
+        function renderHistoryTable(history) {
+            const body = $('#historyTableBody');
+            if (history.length === 0) {
+                body.html('<tr><td colspan="6" class="text-center py-5 text-muted">Belum ada riwayat verifikasi</td></tr>');
+                return;
+            }
+
+            let html = '';
+            history.forEach(h => {
+                const date = new Date(h.processed_at);
+                const statusBadge = h.status === 'approved' 
+                    ? `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-3 py-2 rounded-pill"><i class="bi bi-check-circle-fill me-1"></i>BERHASIL</span>`
+                    : `<div>
+                         <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-3 py-2 rounded-pill"><i class="bi bi-x-circle-fill me-1"></i>DITOLAK</span>
+                         ${h.admin_notes ? `<div class="text-danger small mt-1" style="font-size: 0.7rem; max-width: 150px; margin: 0 auto; line-height: 1.2;">Alasan: ${h.admin_notes}</div>` : ''}
+                       </div>`;
+
+                html += `
+                    <tr>
+                        <td class="ps-4">
+                            <div class="text-main fw-bold">${date.toLocaleDateString('id-ID')}</div>
+                            <div class="text-secondary small">${date.toLocaleTimeString('id-ID', {hour12: false})} WIB</div>
+                        </td>
+                        <td>
+                            <div class="text-main fw-bold">${h.collector_name}</div>
+                            <div class="text-secondary small d-flex align-items-center gap-1">
+                                <i class="bi bi-person me-1"></i>${h.customer_name}
+                            </div>
+                            ${h.periods && h.periods.length > 0 ? `
+                                <div class="mt-1">
+                                    ${h.periods.map(per => `<span class="badge bg-blue-subtle text-primary border border-primary border-opacity-10 py-1" style="font-size: 0.65rem;">${per}</span>`).join(' ')}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td>
+                            <div class="text-main fw-bold">Rp ${Number(h.payment_amount).toLocaleString('id-ID')}</div>
+                            ${h.compensation && Number(h.compensation) > 0 ? `
+                                <div class="text-danger small fw-medium mt-1" style="font-size: 0.75rem;">
+                                    <i class="bi bi-gift me-1"></i>Kompensasi: Rp ${Number(h.compensation).toLocaleString('id-ID')}
+                                </div>
+                            ` : ''}
+                            ${h.notes ? `
+                                <div class="text-secondary small mt-1 fst-italic" style="font-size: 0.75rem;">
+                                    Catatan: ${h.notes}
+                                </div>
+                            ` : ''}
+                        </td>
+                        <td>
+                            <div class="badge bg-secondary-subtle text-secondary border px-2 py-1">
+                                <i class="bi bi-person-badge me-1"></i>${h.admin_name || 'System'}
+                            </div>
+                        </td>
+                        <td class="text-center">${statusBadge}</td>
+                        <td class="text-center pe-4">
+                            <img src="${h.proof_image || '/img/placeholder.jpg'}" 
+                                 class="rounded shadow-sm" 
+                                 style="width: 40px; height: 40px; object-fit: cover; cursor: pointer; filter: grayscale(0.5);"
+                                 onclick="viewPhoto('${h.proof_image}')"
+                                 alt="Bukti">
+                        </td>
+                    </tr>
+                `;
+            });
+            body.html(html);
+        }
+
+        function renderPagination(pagination) {
+            const container = $('#paginationContainer');
+            if (pagination.totalPages <= 1) {
+                container.html('');
+                return;
+            }
+
+            let startPage = Math.max(1, pagination.currentPage - 2);
+            let endPage = Math.min(pagination.totalPages, startPage + 4);
+            if (endPage - startPage < 4) startPage = Math.max(1, endPage - 4);
+
+            let pageItems = '';
+            for (let i = startPage; i <= endPage; i++) {
+                pageItems += `
+                    <li class="page-item ${pagination.currentPage === i ? 'active' : ''}">
+                        <a class="page-link rounded-3 border-0 ${pagination.currentPage === i ? 'bg-primary text-white shadow-sm' : 'bg-light-action text-main'} px-3 py-2 pagination-link" 
+                           href="#" data-page="${i}">${i}</a>
+                    </li>
+                `;
+            }
+
+            const html = `
+                <div class="card-footer bg-transparent border-0 p-4 pt-0">
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-center gap-3">
+                        <div class="text-secondary small fw-medium">
+                            Menampilkan <span class="text-main fw-bold">${$('#historyTableBody tr').length}</span> dari <span class="text-main fw-bold">${pagination.totalItems}</span> riwayat
+                        </div>
+                        <nav>
+                            <ul class="pagination pagination-sm mb-0 gap-1">
+                                <li class="page-item ${pagination.currentPage <= 1 ? 'disabled' : ''}">
+                                    <a class="page-link rounded-3 border-0 bg-light-action text-main px-3 py-2 pagination-link" 
+                                       href="#" data-page="${pagination.currentPage - 1}">
+                                        <i class="bi bi-chevron-left"></i>
+                                    </a>
+                                </li>
+                                ${pageItems}
+                                <li class="page-item ${pagination.currentPage >= pagination.totalPages ? 'disabled' : ''}">
+                                    <a class="page-link rounded-3 border-0 bg-light-action text-main px-3 py-2 pagination-link" 
+                                       href="#" data-page="${pagination.currentPage + 1}">
+                                        <i class="bi bi-chevron-right"></i>
+                                    </a>
+                                </li>
+                            </ul>
+                        </nav>
+                    </div>
+                </div>
+            `;
+            container.html(html);
+        }
+
+        // Event Listeners
+        $(document).ready(() => {
+            $('form').on('submit', (e) => {
+                e.preventDefault();
+                loadData(1);
+            });
+
+            // Handle dynamic pagination clicks
+            $(document).on('click', '.pagination-link', function(e) {
+                e.preventDefault();
+                const page = $(this).data('page');
+                if (page) loadData(page);
+            });
+
+            // Auto load on select change
+            $('select').on('change', () => loadData(1));
+            
+            // Debounce search input
+            let searchTimeout;
+            $('input[name="search"]').on('input', () => {
+                clearTimeout(searchTimeout);
+                searchTimeout = setTimeout(() => loadData(1), 500);
+            });
+        });
+
+        async function approvePayment(id) {
+            if(!confirm('Anda yakin foto bukti telah valid? Ini akan membuat tagihan menjadi Lunas dan Internet otomatis dihidupkan.')) return;
+            
+            const sendWa = document.getElementById('globalWaToggle').checked;
+
+            try {
+                const res = await fetch(`/admin/finance/api/collector-verifications/${id}/approve`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ send_wa: sendWa })
+                });
+                const result = await res.json();
+                
+                if (result.success) {
+                    showToast('success', 'Disetujui', result.message);
+                    const row = document.getElementById(`row-${id}`);
+                    if(row) {
+                        row.style.transition = 'all 0.5s ease';
+                        row.style.opacity = '0';
+                        row.style.transform = 'translateX(20px)';
+                        setTimeout(() => row.remove(), 500);
+                    }
+                } else {
+                    showToast('error', 'Gagal', result.message);
+                }
+            } catch (err) {
+                showToast('error', 'Koneksi', 'Gagal terhubung ke server');
+            }
+        }
+
+        async function rejectPayment(id) {
+            const notes = prompt('Alasan penolakan (opsional):');
+            if(notes === null) return; // Cancelled
+            
+            try {
+                const res = await fetch(`/admin/finance/api/collector-verifications/${id}/reject`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ admin_notes: notes })
+                });
+                const result = await res.json();
+                
+                if (result.success) {
+                    showToast('success', 'Ditolak', result.message);
+                    const row = document.getElementById(`row-${id}`);
+                    if(row) {
+                        row.style.transition = 'all 0.5s ease';
+                        row.style.opacity = '0';
+                        row.style.transform = 'translateX(-20px)';
+                        setTimeout(() => row.remove(), 500);
+                    }
+                } else {
+                    showToast('error', 'Gagal', result.message);
+                }
+            } catch (err) {
+                showToast('error', 'Koneksi', 'Gagal terhubung ke server');
+            }
+        }
+    </script>
+</body>
+</html>

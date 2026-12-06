@@ -1,0 +1,583 @@
+const express = require('express');
+const router = express.Router();
+const sqlite3 = require('sqlite3').verbose();
+const path = require('path');
+const crypto = require('crypto');
+const { getSetting } = require('../config/settingsManager');
+const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
+const { normalizePhone, generatePhoneVariants } = require('../utils/phone');
+const logger = require('../config/logger');
+const dbService = require('../services/dbService');
+const { timingSafeEqualStr } = require('../utils/securityConfig');
+const { loginRateLimit, otpRateLimit, regenerateSession } = require('../middleware/security');
+const auditService = require('../services/auditService');
+
+// Helper to parse cookies from header
+const getCookie = (req, name) => {
+    const cookies = req.headers.cookie ? req.headers.cookie.split('; ') : [];
+    const cookie = cookies.find(c => c.startsWith(name + '='));
+    return cookie ? decodeURIComponent(cookie.split('=')[1]) : null;
+};
+
+// Simple OTP store (following customer portal pattern)
+const otpStore = {};
+
+// WhatsApp integration untuk kirim OTP (following customer portal pattern)
+let sendMessage;
+try {
+    const sendMessageModule = require('../config/sendMessage');
+    sendMessage = sendMessageModule.sendMessage;
+} catch (error) {
+    console.log('WhatsApp not available for OTP sending');
+    sendMessage = null;
+}
+
+/**
+ * Technician Authentication Manager (following customer portal pattern)
+ */
+class TechnicianAuthManager {
+    constructor() {
+        this.otpLength = parseInt(getSetting('otp_length', '6'));
+        this.otpExpiryMinutes = parseInt(getSetting('otp_expiry_minutes', '5'));
+    }
+
+    // Normalisasi nomor telepon
+    normalizePhone(phone) {
+        return normalizePhone(phone);
+    }
+
+    // Buat beberapa varian umum untuk kecocokan database
+    generatePhoneVariants(phone) {
+        return generatePhoneVariants(phone);
+    }
+
+    // Generate OTP code using CSPRNG
+    generateOTP() {
+        const min = Math.pow(10, this.otpLength - 1);
+        const max = Math.pow(10, this.otpLength) - 1;
+        return crypto.randomInt(min, max + 1).toString();
+    }
+
+    // Cek apakah nomor adalah teknisi yang valid
+    async isValidTechnician(phone) {
+        const variants = this.generatePhoneVariants(phone);
+        const placeholders = variants.map(() => '?').join(',');
+        const sql = `SELECT * FROM technicians WHERE is_active = 1 AND phone IN (${placeholders}) LIMIT 1`;
+        
+        try {
+            return await dbService.dbGet(sql, variants);
+        } catch (error) {
+            logger.error('Error checking valid technician:', error);
+            throw error;
+        }
+    }
+
+    // Generate dan simpan OTP (following customer portal pattern)
+    async generateAndSaveOTP(phone) {
+        const otp = this.generateOTP();
+        const expiryMin = this.otpExpiryMinutes;
+        
+        // Store OTP in memory with attempt counter
+        otpStore[phone] = { 
+            otp, 
+            expires: Date.now() + expiryMin * 60 * 1000,
+            attempts: 0
+        };
+        
+        return { otpCode: otp };
+    }
+
+    // Kirim OTP via WhatsApp (following customer portal pattern)
+    async sendOTPViaWhatsApp(phone, otpCode) {
+        if (!sendMessage) {
+            throw new Error('WhatsApp service not available');
+        }
+
+        const message = `🔐 *KODE OTP PORTAL TEKNISI*\n\nKode OTP Anda: *${otpCode}*\n\n⏰ Berlaku selama ${this.otpExpiryMinutes} menit\n🔒 Jangan bagikan kode ini kepada siapa pun\n\n*${getSetting('company_header', 'MEDIATECH DIGITAL TEKNISI PORTAL')}*`;
+
+        try {
+            const jid = `${phone}@s.whatsapp.net`;
+            const ok = await sendMessage(jid, message, { kind: 'otp', priority: 0 });
+            if (!ok) throw new Error('WhatsApp OTP delivery failed');
+            logger.info(`OTP sent to technician: ${phone}`);
+            return true;
+        } catch (error) {
+            logger.error('Failed to send OTP via WhatsApp:', error);
+            throw error;
+        }
+    }
+
+    // Verifikasi OTP with brute-force lockout and constant-time comparison
+    async verifyOTP(phone, otpCode) {
+        const data = otpStore[phone];
+        const cleanCode = String(otpCode || '').trim();
+        if (!data || Date.now() > data.expires) {
+            if (data) delete otpStore[phone];
+            return { valid: false, reason: 'invalid_or_expired' };
+        }
+
+        data.attempts = (data.attempts || 0) + 1;
+        if (data.attempts > 5) {
+            delete otpStore[phone];
+            return { valid: false, reason: 'too_many_attempts' };
+        }
+
+        if (!cleanCode || !timingSafeEqualStr(String(data.otp), cleanCode)) {
+            return { valid: false, reason: 'invalid_or_expired' };
+        }
+        
+        // Remove OTP after successful verification
+        delete otpStore[phone];
+        return { valid: true };
+    }
+
+    // Create session untuk teknisi
+    async createTechnicianSession(technician, req) {
+        const sessionId = crypto.randomBytes(32).toString('hex');
+        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 jam
+        const ipAddress = req.ip || req.connection?.remoteAddress || 'unknown';
+        const userAgent = req.get('User-Agent') || 'unknown';
+
+        try {
+            const sql = `INSERT INTO technician_sessions (session_id, technician_id, expires_at, ip_address, user_agent) VALUES (?, ?, datetime('now', '+7 hours', '+24 hours'), ?, ?)`;
+            const result = await dbService.dbRun(sql, [sessionId, technician.id, ipAddress, userAgent]);
+            
+            // Update last login teknisi
+            const updateSql = `UPDATE technicians SET last_login = datetime('now', '+7 hours') WHERE id = ?`;
+            await dbService.dbRun(updateSql, [technician.id]);
+            
+            return { sessionId, expiresAt, sessionDbId: result.lastID };
+        } catch (error) {
+            logger.error('Error creating technician session:', error);
+            throw error;
+        }
+    }
+
+    // Validate session
+    async validateSession(sessionId) {
+        try {
+            const sql = `
+                SELECT ts.*, t.*,
+                       (SELECT GROUP_CONCAT(coverage_area_id) 
+                        FROM technician_coverage_areas 
+                        WHERE technician_id = t.id) as area_ids
+                FROM technician_sessions ts 
+                JOIN technicians t ON ts.technician_id = t.id 
+                WHERE ts.session_id = ? AND ts.expires_at > datetime('now', '+7 hours') AND ts.is_active = 1 AND t.is_active = 1
+            `;
+            
+            const session = await dbService.dbGet(sql, [sessionId]);
+            
+            if (session) {
+                // Update last activity
+                const updateSql = `UPDATE technician_sessions SET last_activity = datetime('now', '+7 hours') WHERE session_id = ?`;
+                await dbService.dbRun(updateSql, [sessionId]);
+            }
+            
+            return session;
+        } catch (error) {
+            logger.error('Error validating technician session:', error);
+            throw error;
+        }
+    }
+
+    // Log aktivitas teknisi
+    async logActivity(technicianId, activityType, description, metadata = null) {
+        try {
+            const sql = `INSERT INTO technician_activities (technician_id, activity_type, description, metadata) VALUES (?, ?, ?, ?)`;
+            const metadataStr = metadata ? JSON.stringify(metadata) : null;
+            
+            const result = await dbService.dbRun(sql, [technicianId, activityType, description, metadataStr]);
+            if (String(activityType || '').toLowerCase() !== 'login') {
+                auditService.logActivity({
+                    actorType: 'human',
+                    actorRole: 'Technician',
+                    actorId: String(technicianId),
+                    actorName: metadata?.technicianName || `Teknisi #${technicianId}`,
+                    action: String(activityType || 'ACTION').toUpperCase(),
+                    module: 'TECHNICIAN',
+                    resourceType: 'TECHNICIAN_ACTIVITY',
+                    resourceId: String(result.lastID || technicianId),
+                    description,
+                    ipAddress: metadata?.ip,
+                    userAgent: metadata?.userAgent,
+                    metadata
+                }).catch(() => {});
+            }
+            return result.lastID;
+        } catch (error) {
+            logger.error('Error logging technician activity:', error);
+            throw error;
+        }
+    }
+}
+
+// Instance manager
+const authManager = new TechnicianAuthManager();
+
+/**
+ * Middleware untuk cek autentikasi teknisi
+ */
+function technicianAuth(req, res, next) {
+    let sessionId = req.session?.technicianSessionId;
+    
+    if (!sessionId) {
+        // Fallback: Check persistent cookie (technician_token) once without recursion
+        const persistentSessionId = getCookie(req, 'technician_token');
+        if (persistentSessionId) {
+            sessionId = persistentSessionId;
+        }
+    }
+
+    if (!sessionId) {
+        const acceptsJson = req.xhr || (req.headers.accept && req.headers.accept.includes('json')) || req.headers['content-type'] === 'application/json';
+        if (acceptsJson) {
+            return res.status(401).json({ success: false, message: 'Unauthorized' });
+        }
+        return res.redirect('/technician/login');
+    }
+
+    authManager.validateSession(sessionId)
+        .then(session => {
+            if (!session) {
+                if (req.session) req.session.technicianSessionId = null;
+                res.clearCookie('technician_token');
+                const acceptsJson = req.xhr || (req.headers.accept && req.headers.accept.includes('json')) || req.headers['content-type'] === 'application/json';
+                if (acceptsJson) {
+                    return res.status(401).json({ success: false, message: 'Unauthorized' });
+                }
+                return res.redirect('/technician/login');
+            }
+            if (req.session) req.session.technicianSessionId = sessionId;
+
+            // Tambahkan info teknisi ke request
+            req.technician = {
+                id: session.technician_id || session.id,
+                name: session.name,
+                phone: session.phone,
+                role: session.role,
+                area_coverage: session.area_coverage,
+                area_ids: session.area_ids ? session.area_ids.split(',').map(id => parseInt(id)) : []
+            };
+
+            next();
+        })
+        .catch(error => {
+            logger.error('Error validating technician session:', error);
+            res.status(500).send('Internal Server Error');
+        });
+}
+
+/**
+ * ROUTES
+ */
+
+// GET: Halaman login teknisi
+router.get('/login', (req, res) => {
+    const settings = {
+        company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
+        footer_info: getSetting('footer_info', 'Portal Teknisi'),
+        otp_length: authManager.otpLength,
+        otp_expiry_minutes: authManager.otpExpiryMinutes,
+        customerPortalOtp: true // Portal teknisi selalu mewajibkan verifikasi OTP WhatsApp
+    };
+
+    res.render('technician/auth/technicianLogin', { 
+        error: null, 
+        success: null,
+        step: 'phone',
+        phone: null,
+        settings,
+        versionInfo: getVersionInfo(),
+        versionBadge: getVersionBadge()
+    });
+});
+
+const authHistoryService = require('../services/authHistoryService');
+
+// POST: Request OTP
+router.post('/request-otp', loginRateLimit, async (req, res) => {
+    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const user_agent = req.headers['user-agent'];
+
+    try {
+        const { phone } = req.body;
+        const { getSetting } = require('../config/settingsManager');
+
+        if (!phone) {
+            return res.render('technician/auth/technicianLogin', { 
+                error: 'Nomor telepon harus diisi',
+                success: null,
+                step: 'phone',
+                phone: null,
+                settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') },
+                versionInfo: getVersionInfo(),
+                versionBadge: getVersionBadge()
+            });
+        }
+
+        // Format nomor telepon
+        let formattedPhone = normalizePhone(phone);
+
+        // Cek apakah teknisi valid
+        const technician = await authManager.isValidTechnician(formattedPhone);
+        if (!technician) {
+            // Log failure - technician not found
+            await authHistoryService.logLogin({
+                user_id: formattedPhone,
+                user_type: 'technician',
+                username: formattedPhone,
+                ip_address,
+                user_agent,
+                status: 'failed',
+                message: 'Nomor telepon tidak terdaftar sebagai teknisi'
+            });
+
+            return res.render('technician/auth/technicianLogin', { 
+                error: 'Nomor telepon tidak terdaftar sebagai teknisi',
+                success: null,
+                step: 'phone',
+                phone: null,
+                settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') },
+                versionInfo: getVersionInfo(),
+                versionBadge: getVersionBadge()
+            });
+        }
+
+        // Teknisi selalu wajib verifikasi OTP WhatsApp (tidak pernah bypass dengan customerPortalOtp)
+        const { otpCode } = await authManager.generateAndSaveOTP(formattedPhone);
+
+        try {
+            await authManager.sendOTPViaWhatsApp(formattedPhone, otpCode);
+
+            // Regenerate session ID dan simpan phone di session untuk step verifikasi
+            await regenerateSession(req);
+            req.session.pendingTechnicianPhone = formattedPhone;
+
+            res.render('technician/auth/technicianLogin', { 
+                error: null,
+                success: `Kode OTP telah dikirim ke nomor ${formattedPhone} via WhatsApp`,
+                step: 'otp',
+                phone: formattedPhone,
+                settings: { 
+                    company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
+                    otp_length: authManager.otpLength,
+                    customerPortalOtp: true
+                },
+                versionInfo: getVersionInfo(),
+                versionBadge: getVersionBadge()
+            });
+        } catch (whatsappError) {
+            logger.error('Failed to send OTP:', whatsappError);
+            res.render('technician/auth/technicianLogin', { 
+                error: 'Gagal mengirim OTP. Pastikan WhatsApp Gateway aktif atau hubungi admin.',
+                success: null,
+                step: 'phone',
+                phone: null,
+                settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL'), customerPortalOtp: true },
+                versionInfo: getVersionInfo(),
+                versionBadge: getVersionBadge()
+            });
+        }
+
+    } catch (error) {
+        logger.error('Error requesting OTP:', error);
+        res.render('technician/auth/technicianLogin', { 
+            error: 'Terjadi kesalahan sistem. Silakan coba lagi.',
+            success: null,
+            step: 'phone',
+            phone: null,
+            settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') },
+            versionInfo: getVersionInfo(),
+            versionBadge: getVersionBadge()
+        });
+    }
+});
+
+// POST: Verify OTP dan login
+router.post('/verify-otp', otpRateLimit, async (req, res) => {
+    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+    const user_agent = req.headers['user-agent'];
+
+    try {
+        const { otp_code } = req.body;
+        const phone = req.session.pendingTechnicianPhone;
+
+        if (!phone || !otp_code) {
+            return res.redirect('/technician/login');
+        }
+
+        // Verifikasi OTP
+        const verification = await authManager.verifyOTP(phone, otp_code);
+        
+        if (!verification.valid) {
+            // Log failure - invalid OTP
+            await authHistoryService.logLogin({
+                user_id: phone,
+                user_type: 'technician',
+                username: phone,
+                ip_address,
+                user_agent,
+                status: 'failed',
+                message: verification.reason === 'too_many_attempts' ? 'Terlalu banyak percobaan OTP gagal' : 'OTP tidak valid atau kadaluarsa'
+            });
+
+            if (verification.reason === 'too_many_attempts') {
+                delete req.session.pendingTechnicianPhone;
+                return res.status(429).render('technician/auth/technicianLogin', {
+                    error: 'Terlalu banyak percobaan OTP gagal. Silakan minta kode OTP baru.',
+                    success: null,
+                    step: 'phone',
+                    phone: null,
+                    settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL'), customerPortalOtp: true },
+                    versionInfo: getVersionInfo(),
+                    versionBadge: getVersionBadge()
+                });
+            }
+
+            return res.render('technician/auth/technicianLogin', { 
+                error: 'Kode OTP tidak valid atau sudah kadaluarsa',
+                success: null,
+                step: 'otp',
+                phone: phone,
+                settings: { 
+                    company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
+                    otp_length: authManager.otpLength,
+                    customerPortalOtp: true
+                },
+                versionInfo: getVersionInfo(),
+                versionBadge: getVersionBadge()
+            });
+        }
+
+        // Get technician data
+        const technician = await authManager.isValidTechnician(phone);
+        if (!technician) {
+            return res.redirect('/technician/login');
+        }
+
+        // Regenerate session ID before creating authenticated technician session
+        await regenerateSession(req);
+        const session = await authManager.createTechnicianSession(technician, req);
+        req.session.technicianSessionId = session.sessionId;
+        req.session.pendingTechnicianPhone = null;
+
+        // --- SET PERSISTENT COOKIE ---
+        res.cookie('technician_token', session.sessionId, {
+            maxAge: 14 * 24 * 60 * 60 * 1000, // 14 days
+            httpOnly: true,
+            secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+            sameSite: 'lax',
+            path: '/'
+        });
+
+        // Log success
+        await authHistoryService.logLogin({
+            user_id: technician.id,
+            user_type: 'technician',
+            username: technician.name,
+            ip_address,
+            user_agent,
+            status: 'success'
+        });
+
+        // Log aktivitas login
+        await authManager.logActivity(technician.id, 'login', 'Login ke portal teknisi', {
+            ip: req.ip,
+            userAgent: req.get('User-Agent')
+        });
+
+        logger.info(`Technician logged in: ${technician.name} (${technician.phone})`);
+        
+        res.redirect('/technician/dashboard');
+
+    } catch (error) {
+        logger.error('Error verifying OTP:', error);
+        res.render('technician/auth/technicianLogin', { 
+            error: 'Terjadi kesalahan sistem. Silakan coba lagi.',
+            success: null,
+            step: 'phone',
+            phone: null,
+            settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') }
+        });
+    }
+});
+
+/**
+ * API: Simpan FCM Token dari APK Android Teknisi (Multi-Device Centralized FCM)
+ */
+router.post('/api/fcm-token', technicianAuth, async (req, res) => {
+    const technicianId = req.technician.id;
+    const body = req.body || {};
+
+    try {
+        const fcmDeviceService = require('../services/fcmDeviceService');
+        const out = await fcmDeviceService.registerDeviceToken({
+            userId: technicianId,
+            role: 'technician',
+            token: body.token || body.fcm_token,
+            installationId: body.installation_id || body.device_uuid || req.cookies?.fcm_install_id,
+            deviceName: body.device_name,
+            deviceModel: body.device_model,
+            manufacturer: body.manufacturer,
+            platform: body.platform,
+            appName: body.app_name || 'Portal Teknisi',
+            packageName: body.package_name,
+            appVersion: body.app_version,
+            notificationPermission: body.notification_permission,
+            firebaseProjectId: body.firebase_project_id,
+            userAgent: req.headers['user-agent'] || '',
+            ipAddress: req.ip
+        });
+        res.cookie('fcm_install_id', out.installationId, {
+            maxAge: 365 * 24 * 60 * 60 * 1000,
+            httpOnly: true,
+            sameSite: 'lax',
+            secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+            path: '/'
+        });
+        res.json({ success: true, message: 'FCM Token teknisi berhasil diperbarui', ...out });
+    } catch (error) {
+        const code = error.statusCode || 500;
+        console.error('Error updating Technician FCM token:', error.message);
+        res.status(code).json({ success: false, message: error.message || 'Gagal memperbarui token' });
+    }
+});
+
+// GET: Logout
+router.get('/logout', technicianAuth, async (req, res) => {
+    try {
+        const sessionId = req.session.technicianSessionId;
+        
+        if (sessionId) {
+            // Deactivate session
+            const sql = `UPDATE technician_sessions SET is_active = 0 WHERE session_id = ?`;
+            await dbService.dbRun(sql, [sessionId]);
+
+            // Log aktivitas logout
+            await authManager.logActivity(req.technician.id, 'logout', 'Logout dari portal teknisi');
+        }
+
+        res.clearCookie('technician_token');
+        req.session.technicianSessionId = null;
+        res.redirect('/technician/login');
+        
+    } catch (error) {
+        logger.error('Error during logout:', error);
+        res.clearCookie('technician_token');
+        req.session.technicianSessionId = null;
+        res.redirect('/technician/login');
+    }
+});
+
+// GET: Redirect root to dashboard
+router.get('/', (req, res) => {
+    const sessionId = req.session?.technicianSessionId;
+    if (sessionId) {
+        res.redirect('/technician/dashboard');
+    } else {
+        res.redirect('/technician/login');
+    }
+});
+
+module.exports = { router, technicianAuth, authManager };

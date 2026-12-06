@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> | MediaTech Digital</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <style>
+        :root {
+            --noc-primary: #4f46e5;
+            --noc-primary-soft: #eef2ff;
+            --noc-bg: #f8fafc;
+            --noc-surface: #ffffff;
+            --noc-border: #e2e8f0;
+            --noc-ink: #0f172a;
+            --noc-muted: #64748b;
+            --noc-sidebar-w: 256px;
+        }
+        body { background: var(--noc-bg); color: var(--noc-ink); font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 14px; overflow-x: hidden; }
+        .noc-shell { display: flex; min-height: 100vh; }
+        .noc-sidebar { width: var(--noc-sidebar-w); background: var(--noc-surface); border-right: 1px solid var(--noc-border); position: fixed; top: 0; left: 0; bottom: 0; display: flex; flex-direction: column; z-index: 1030; overflow-y: auto; padding: 16px 12px; }
+        .noc-main { margin-left: var(--noc-sidebar-w); width: calc(100% - var(--noc-sidebar-w)); display: flex; flex-direction: column; min-height: 100vh; }
+        @media (max-width: 991.98px) {
+            .noc-sidebar { transform: translateX(-100%); transition: transform 0.2s ease; }
+            .noc-sidebar.show { transform: translateX(0); box-shadow: 0 10px 30px rgba(15,23,42,0.18); }
+            .noc-main { margin-left: 0; width: 100%; }
+        }
+        .noc-topbar { height: 60px; background: rgba(255,255,255,0.95); backdrop-filter: blur(8px); border-bottom: 1px solid var(--noc-border); padding: 0 20px; display: flex; align-items: center; justify-content: space-between; position: sticky; top: 0; z-index: 1020; }
+        .noc-nav-btn { width: 100%; text-align: left; border: 0; background: transparent; color: #334155; padding: 9px 12px; border-radius: 10px; font-weight: 600; font-size: 0.87rem; display: flex; align-items: center; gap: 10px; margin-bottom: 3px; transition: all 0.15s ease; }
+        .noc-nav-btn:hover { background: var(--noc-primary-soft); color: var(--noc-primary); }
+        .noc-nav-btn.active { background: var(--noc-primary); color: #ffffff; box-shadow: 0 4px 12px rgba(79,70,229,0.28); }
+        .noc-card { background: var(--noc-surface); border: 1px solid var(--noc-border); border-radius: 14px; box-shadow: 0 1px 3px rgba(15,23,42,0.04); }
+        .noc-kpi { padding: 14px 16px; border-radius: 14px; background: var(--noc-surface); border: 1px solid var(--noc-border); height: 100%; }
+        .status-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; }
+        .st-online { background: #10b981; }
+        .st-degraded { background: #f59e0b; }
+        .st-offline { background: #ef4444; }
+        .st-unknown, .st-not_configured { background: #94a3b8; }
+        .topo-node { border: 2px solid var(--noc-border); border-radius: 12px; padding: 10px 14px; background: #fff; min-width: 185px; }
+        .topo-node.online { border-color: #10b981; }
+        .topo-node.offline { border-color: #ef4444; background: #fef2f2; }
+        .topo-node.degraded { border-color: #f59e0b; background: #fffbeb; }
+    </style>
+</head>
+<body>
+<%
+    const permSet = new Set(Array.isArray(permissions) ? permissions : []);
+    const hasPerm = (c) => permSet.has(c);
+    const canAdmin = Boolean(actor && actor.canAccessAdmin);
+%>
+<div class="noc-shell">
+    <!-- Sidebar Navigasi Khusus NOC (100% Berbasis Permission Eksplisit) -->
+    <aside class="noc-sidebar" id="nocSidebar">
+        <div class="d-flex align-items-center gap-2 px-2 pb-3 mb-3 border-bottom">
+            <div class="rounded-3 d-flex align-items-center justify-content-center text-white fw-bold" style="width:38px;height:38px;background:linear-gradient(135deg,#4f46e5,#7c3aed);">
+                <i class="bi bi-hdd-network fs-5"></i>
+            </div>
+            <div>
+                <div class="fw-bold lh-1">MediaTech NOC</div>
+                <small class="text-muted" style="font-size:0.72rem;">Network Operations Center</small>
+            </div>
+        </div>
+
+        <div class="text-uppercase text-muted fw-bold px-2 mb-1" style="font-size:0.68rem;">Monitoring</div>
+        <% if (hasPerm('noc.dashboard.view')) { %><button class="noc-nav-btn active" data-noc-section="dashboard"><i class="bi bi-speedometer2"></i>Dashboard NOC</button><% } %>
+        <% if (hasPerm('noc.monitoring.view')) { %><button class="noc-nav-btn" data-noc-section="monitoring"><i class="bi bi-activity"></i>Network Monitoring</button><% } %>
+        <% if (hasPerm('noc.router.view')) { %><button class="noc-nav-btn" data-noc-section="routers"><i class="bi bi-router"></i>MikroTik Management</button><% } %>
+        <% if (hasPerm('noc.olt.view')) { %><button class="noc-nav-btn" data-noc-section="olts"><i class="bi bi-diagram-3"></i>OLT &amp; ONU Monitoring</button><% } %>
+        <% if (hasPerm('noc.genieacs.view')) { %><button class="noc-nav-btn" data-noc-section="genieacs"><i class="bi bi-wifi"></i>GenieACS</button><% } %>
+        <% if (hasPerm('noc.customer.view')) { %><button class="noc-nav-btn" data-noc-section="customers"><i class="bi bi-search"></i>PPPoE &amp; Pelanggan</button><% } %>
+        <% if (hasPerm('noc.upstream.view')) { %><button class="noc-nav-btn" data-noc-section="upstreams"><i class="bi bi-globe2"></i>Metro &amp; Upstream</button><% } %>
+        <% if (hasPerm('noc.topology.view')) { %><button class="noc-nav-btn" data-noc-section="topology"><i class="bi bi-share"></i>Topologi Jaringan</button><% } %>
+
+        <div class="text-uppercase text-muted fw-bold px-2 mt-3 mb-1" style="font-size:0.68rem;">Operasional</div>
+        <% if (hasPerm('noc.incident.view')) { %><button class="noc-nav-btn" data-noc-section="incidents"><i class="bi bi-exclamation-octagon"></i>Incident &amp; Outage</button><% } %>
+        <% if (hasPerm('noc.alert.view')) { %><button class="noc-nav-btn" data-noc-section="alerts"><i class="bi bi-bell"></i>Alert &amp; Rules</button><% } %>
+        <% if (hasPerm('noc.maintenance.manage')) { %><button class="noc-nav-btn" data-noc-section="maintenance"><i class="bi bi-tools"></i>Maintenance &amp; Shift</button><% } %>
+        <% if (hasPerm('noc.monitoring.view')) { %><button class="noc-nav-btn" data-noc-section="commands"><i class="bi bi-terminal"></i>Tindakan &amp; Approval</button><% } %>
+        <% if (hasPerm('noc.report.view') || hasPerm('noc.audit.view')) { %><button class="noc-nav-btn" data-noc-section="reports"><i class="bi bi-bar-chart-line"></i>Laporan &amp; Audit</button><% } %>
+
+        <% if (canAdmin) { %>
+            <div class="text-uppercase text-muted fw-bold px-2 mt-3 mb-1" style="font-size:0.68rem;">Administrasi</div>
+            <a href="/admin/noc-accounts" class="noc-nav-btn text-decoration-none"><i class="bi bi-shield-lock"></i>Akun &amp; Permission NOC</a>
+            <a href="/admin/dashboard" class="noc-nav-btn text-decoration-none"><i class="bi bi-arrow-left-circle"></i>Kembali ke Admin Billing</a>
+        <% } %>
+
+        <div class="mt-auto pt-3 border-top px-2">
+            <div class="small fw-bold"><%= actor ? (actor.name || actor.username) : '-' %></div>
+            <div class="small text-muted mb-2" style="font-size:0.72rem;">@<%= actor ? actor.username : '-' %> • <span class="badge bg-primary-subtle text-primary text-uppercase"><%= actor ? actor.role : '-' %></span></div>
+            <a href="/admin/logout" class="btn btn-outline-danger btn-sm w-100 rounded-pill fw-semibold"><i class="bi bi-box-arrow-right me-1"></i>Keluar Sesi</a>
+        </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="noc-main">
+        <header class="noc-topbar">
+            <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-sm btn-light border d-lg-none" id="nocSidebarToggle"><i class="bi bi-list fs-5"></i></button>
+                <h6 class="mb-0 fw-bold" id="nocTopTitle">Dashboard NOC</h6>
+                <span class="badge bg-light text-muted border ms-2 d-none d-md-inline" id="nocWorkerStatusBadge">Worker: Memuat...</span>
+            </div>
+            <div class="d-flex align-items-center gap-2">
+                <% if (hasPerm('noc.monitoring.view')) { %>
+                <button class="btn btn-sm btn-outline-primary rounded-pill fw-semibold" id="nocTriggerPollBtn">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Poll Sekarang
+                </button>
+                <% } %>
+            </div>
+        </header>
+
+        <main class="p-3 p-md-4 flex-grow-1">
+            <div id="nocToastArea" class="position-fixed top-0 end-0 p-3" style="z-index:1080;"></div>
+
+            <!-- 1. DASHBOARD NOC -->
+            <section class="noc-section" id="sec-dashboard">
+                <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center mb-3">
+                    <div class="d-flex flex-wrap gap-2">
+                        <select class="form-select form-select-sm" id="dashPeriod" style="width:140px;">
+                            <option value="6">6 Jam Terakhir</option>
+                            <option value="24" selected>24 Jam Terakhir</option>
+                            <option value="72">3 Hari Terakhir</option>
+                            <option value="168">7 Hari Terakhir</option>
+                        </select>
+                        <select class="form-select form-select-sm" id="dashAreaFilter" style="width:180px;">
+                            <option value="">Semua Area</option>
+                            <% (areas || []).forEach(a => { %><option value="<%= a.id %>"><%= a.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="small text-muted" id="dashWorkerInfoLine">Status Worker: Memuat...</div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6 col-xl-3">
+                        <div class="noc-kpi">
+                            <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-router text-primary me-1"></i>Ringkasan Perangkat</div>
+                            <div class="d-flex justify-content-between small"><span>Total MikroTik (On/Off/Unk)</span><strong id="kpiMikrotik">0 (0/0/0)</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Total OLT (On/Off/Unk)</span><strong id="kpiOlt">0 (0/0/0)</strong></div>
+                            <div class="d-flex justify-content-between small"><span>ONU (Total / On / Off)</span><strong id="kpiOnu">0 / 0 / 0</strong></div>
+                            <div class="d-flex justify-content-between small mt-1 pt-1 border-top"><span>Perangkat Bermasalah</span><strong class="text-danger" id="kpiDevIssues">0</strong></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6 col-xl-3">
+                        <div class="noc-kpi">
+                            <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-people text-success me-1"></i>Ringkasan Pelanggan</div>
+                            <div class="d-flex justify-content-between small"><span>Pelanggan Aktif</span><strong id="kpiCustActive">0</strong></div>
+                            <div class="d-flex justify-content-between small"><span>PPPoE Online / Offline</span><strong id="kpiPppoe">0 / 0</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Terdampak Gangguan</span><strong class="text-warning" id="kpiCustAffected">0</strong></div>
+                            <div class="d-flex justify-content-between small mt-1 pt-1 border-top"><span>Terdampak Mass Outage</span><strong class="text-danger" id="kpiMassAffected">0</strong></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6 col-xl-3">
+                        <div class="noc-kpi">
+                            <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-globe2 text-info me-1"></i>Ringkasan Jaringan</div>
+                            <div class="d-flex justify-content-between small"><span>Status Metro/Upstream</span><strong id="kpiMetroStatus">Not Configured</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Latency / Packet Loss</span><strong id="kpiLatLoss">- / -</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Traffic RX/TX &amp; Utilisasi</span><strong id="kpiTraffic">-</strong></div>
+                            <div class="d-flex justify-content-between small mt-1 pt-1 border-top"><span>Interface Down</span><strong class="text-danger" id="kpiIfDown">0</strong></div>
+                        </div>
+                    </div>
+                    <div class="col-md-6 col-xl-3">
+                        <div class="noc-kpi">
+                            <div class="small fw-bold text-uppercase text-muted mb-2"><i class="bi bi-exclamation-triangle text-danger me-1"></i>Ringkasan Incident</div>
+                            <div class="d-flex justify-content-between small"><span>Critical / High</span><strong class="text-danger" id="kpiIncCritHigh">0 / 0</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Medium / Low</span><strong id="kpiIncMedLow">0 / 0</strong></div>
+                            <div class="d-flex justify-content-between small"><span>Open / Investigating</span><strong id="kpiIncOpenInv">0 / 0</strong></div>
+                            <div class="d-flex justify-content-between small mt-1 pt-1 border-top"><span>Resolved / Approval Pending</span><strong id="kpiIncResApp">0 / 0</strong></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3">
+                    <div class="col-lg-7">
+                        <div class="noc-card p-3 h-100">
+                            <div class="fw-bold mb-2">Grafik Monitoring Jaringan (Snapshot Tersimpan)</div>
+                            <div id="nocChartEmptyState" class="alert alert-light border text-center text-muted my-4 py-4 d-none">
+                                <i class="bi bi-info-circle fs-4 d-block mb-2 text-primary"></i>
+                                Belum tersedia data monitoring. Pastikan worker dan koneksi perangkat sudah dikonfigurasi.
+                            </div>
+                            <div id="nocChartWrap" style="height:260px;"><canvas id="nocTrafficChart"></canvas></div>
+                        </div>
+                    </div>
+                    <div class="col-lg-5">
+                        <div class="noc-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold">Alert Aktif Terbaru</span>
+                                <% if (hasPerm('noc.alert.view')) { %><button class="btn btn-xs btn-sm btn-outline-secondary py-0" data-noc-section="alerts">Lihat Semua</button><% } %>
+                            </div>
+                            <div id="dashAlertsList" class="small" style="max-height:260px;overflow-y:auto;"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 2. NETWORK MONITORING (Status Worker, Semua Perangkat & Histori Snapshot) -->
+            <section class="noc-section d-none" id="sec-monitoring">
+                <div class="noc-card p-3 mb-3">
+                    <div class="fw-bold mb-2">Status Background Monitoring Worker</div>
+                    <div id="nocMonitoringWorkerBox" class="row g-2 small"></div>
+                </div>
+                <div class="noc-card p-3 mb-3">
+                    <div class="fw-bold mb-2">Inventaris &amp; Status Seluruh Perangkat Jaringan</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Perangkat</th><th>Tipe</th><th>Host</th><th>Status</th><th>CPU / RAM</th><th>Latency</th><th>Cek Terakhir</th><th>Keterangan</th></tr>
+                            </thead>
+                            <tbody id="nocMonDevicesBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3">
+                    <div class="fw-bold mb-2">Histori Snapshot Monitoring Terbaru</div>
+                    <div class="table-responsive" style="max-height:280px;">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr><th>Waktu Snapshot</th><th>Perangkat</th><th>Status</th><th>CPU / RAM</th><th>Latency</th><th>RX / TX</th></tr>
+                            </thead>
+                            <tbody id="nocMonSnapshotsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 3. MIKROTIK MANAGEMENT -->
+            <section class="noc-section d-none" id="sec-routers">
+                <div class="noc-card p-3 mb-3">
+                    <div class="fw-bold mb-2">MikroTik Management</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Router</th><th>Host</th><th>Status</th><th>RouterOS / Uptime</th><th>CPU / RAM</th><th>PPPoE Aktif</th><th>If Down</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocRoutersBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3 d-none" id="nocRouterDetailCard"></div>
+            </section>
+
+            <!-- 4. OLT & ONU MONITORING -->
+            <section class="noc-section d-none" id="sec-olts">
+                <div class="noc-card p-3 mb-3">
+                    <div class="fw-bold mb-2">OLT ZTE C300 &amp; ONU Monitoring (OLT → Board → PON → ONU → Pelanggan)</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Nama OLT</th><th>IP</th><th>Model</th><th>Status</th><th>ONU (Total / On / Off)</th><th>Cek Terakhir</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocOltsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3 d-none" id="nocOltDetailCard"></div>
+            </section>
+
+            <!-- 5. GENIEACS -->
+            <section class="noc-section d-none" id="sec-genieacs">
+                <div class="noc-card p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="fw-bold">GenieACS Device Inventory</div>
+                        <div class="input-group input-group-sm" style="max-width:340px;">
+                            <input type="text" class="form-control" id="nocGenieSearch" placeholder="Cari SN, PPPoE, tag...">
+                            <button class="btn btn-primary" id="nocGenieSearchBtn"><i class="bi bi-search"></i></button>
+                        </div>
+                    </div>
+                    <div id="nocGenieStatusBanner" class="alert alert-info small d-none"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Serial Number</th><th>Vendor / Model</th><th>SW Version</th><th>Inform Status</th><th>Last Inform</th><th>RX Power</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocGenieBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3 d-none" id="nocGenieDetailCard"></div>
+            </section>
+
+            <!-- 6. CUSTOMER & PPPoE TROUBLESHOOTING -->
+            <section class="noc-section d-none" id="sec-customers">
+                <div class="noc-card p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div>
+                            <div class="fw-bold">Pencarian Pelanggan &amp; Troubleshooting PPPoE</div>
+                            <small class="text-muted">Cari berdasarkan nama, ID, username PPPoE, telepon, IP, SN ONU, atau MAC (tanpa akses ubah billing).</small>
+                        </div>
+                        <div class="input-group input-group-sm" style="max-width:380px;">
+                            <input type="text" class="form-control" id="nocCustSearchInput" placeholder="Nama / PPPoE / IP / SN ONU / Telepon...">
+                            <button class="btn btn-primary" id="nocCustSearchBtn"><i class="bi bi-search me-1"></i>Cari</button>
+                        </div>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Pelanggan</th><th>Paket</th><th>PPPoE &amp; IP</th><th>Status PPPoE</th><th>Router / OLT / Area</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocCustBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3 d-none" id="nocCustDetailCard"></div>
+            </section>
+
+            <!-- 7. METRO & UPSTREAM -->
+            <section class="noc-section d-none" id="sec-upstreams">
+                <div class="noc-card p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="fw-bold">Metro &amp; Upstream Multi-Target Monitoring</div>
+                        <% if (canAdmin) { %>
+                            <button class="btn btn-sm btn-primary rounded-pill" data-bs-toggle="collapse" data-bs-target="#nocAddUpstreamForm"><i class="bi bi-plus-lg me-1"></i>Tambah Target</button>
+                        <% } %>
+                    </div>
+                    <% if (canAdmin) { %>
+                    <div class="collapse mb-3" id="nocAddUpstreamForm">
+                        <form id="nocUpstreamCreateForm" class="p-3 border rounded-3 bg-light row g-2">
+                            <div class="col-md-3"><input class="form-control form-control-sm" name="name" placeholder="Nama Link *" required></div>
+                            <div class="col-md-2"><input class="form-control form-control-sm" name="provider" placeholder="Provider"></div>
+                            <div class="col-md-2"><input class="form-control form-control-sm" name="gateway_ip" placeholder="IP Gateway"></div>
+                            <div class="col-md-3"><input class="form-control form-control-sm" name="target_ips" placeholder="Target IP (pisah koma, mis: 1.1.1.1,8.8.8.8)"></div>
+                            <div class="col-md-2"><input class="form-control form-control-sm" name="bandwidth_mbps" type="number" placeholder="Kapasitas Mbps"></div>
+                            <div class="col-md-3">
+                                <select class="form-select form-select-sm" name="router_id">
+                                    <option value="">Router Terkait (opsional)</option>
+                                    <% (routers || []).forEach(r => { %><option value="<%= r.id %>"><%= r.name %></option><% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-3"><input class="form-control form-control-sm" name="interface_name" placeholder="Interface Router (opsional)"></div>
+                            <div class="col-md-4"><input class="form-control form-control-sm" name="location" placeholder="Keterangan Lokasi"></div>
+                            <div class="col-md-2"><button class="btn btn-sm btn-success w-100 fw-bold" type="submit">Simpan</button></div>
+                        </form>
+                    </div>
+                    <% } %>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Nama Link / Provider</th><th>Status</th><th>Target Reachable</th><th>Latency / Loss</th><th>Trafik &amp; Utilisasi</th><th>Lokasi</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocUpstreamsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 8. TOPOLOGY -->
+            <section class="noc-section d-none" id="sec-topology">
+                <div class="noc-card p-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="fw-bold">Topologi Jaringan</div>
+                        <div class="d-flex gap-2">
+                            <select class="form-select form-select-sm" id="nocTopoAreaFilter" style="width:170px;">
+                                <option value="">Semua Wilayah</option>
+                                <% (areas || []).forEach(a => { %><option value="<%= a.id %>"><%= a.name %></option><% }) %>
+                            </select>
+                            <% if (canAdmin) { %>
+                                <button class="btn btn-sm btn-primary rounded-pill" data-bs-toggle="collapse" data-bs-target="#nocTopoAdminForms"><i class="bi bi-plus-circle me-1"></i>Kelola Node/Link</button>
+                            <% } %>
+                        </div>
+                    </div>
+                    <% if (canAdmin) { %>
+                    <div class="collapse mb-3" id="nocTopoAdminForms">
+                        <div class="row g-2 p-3 bg-light border rounded-3">
+                            <div class="col-md-6">
+                                <form id="nocTopoNodeForm" class="row g-2">
+                                    <div class="col-12 small fw-bold">Tambah Node Topologi</div>
+                                    <div class="col-5"><input class="form-control form-control-sm" name="label" placeholder="Nama Node *" required></div>
+                                    <div class="col-4">
+                                        <select class="form-select form-select-sm" name="node_type">
+                                            <option value="upstream">Upstream / Metro</option>
+                                            <option value="core_router">Core Router</option>
+                                            <option value="distribution_router">Distribution Router</option>
+                                            <option value="olt">OLT</option>
+                                            <option value="odc">ODC</option>
+                                            <option value="odp">ODP</option>
+                                            <option value="onu">ONU</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-3"><button class="btn btn-sm btn-success w-100" type="submit">Tambah</button></div>
+                                </form>
+                            </div>
+                            <div class="col-md-6">
+                                <form id="nocTopoEdgeForm" class="row g-2">
+                                    <div class="col-12 small fw-bold">Hubungkan Induk → Turunan</div>
+                                    <div class="col-4"><select class="form-select form-select-sm" name="parent_node_id" id="nocTopoParentSel"></select></div>
+                                    <div class="col-4"><select class="form-select form-select-sm" name="child_node_id" id="nocTopoChildSel"></select></div>
+                                    <div class="col-4"><button class="btn btn-sm btn-primary w-100" type="submit">Hubungkan</button></div>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                    <% } %>
+                    <div id="nocTopoCanvas" class="p-3 border rounded-3 bg-light-subtle"></div>
+                </div>
+            </section>
+
+            <!-- 9. INCIDENTS & MASS OUTAGE -->
+            <section class="noc-section d-none" id="sec-incidents">
+                <div class="noc-card p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                        <div class="fw-bold">Incident &amp; Outage Management</div>
+                        <div class="d-flex gap-2">
+                            <button class="btn btn-sm btn-outline-danger rounded-pill" id="nocScanMassOutageBtn"><i class="bi bi-broadcast me-1"></i>Scan Mass Outage</button>
+                            <% if (hasPerm('noc.incident.manage')) { %>
+                            <button class="btn btn-sm btn-primary rounded-pill" data-bs-toggle="collapse" data-bs-target="#nocCreateIncidentWrap"><i class="bi bi-plus-lg me-1"></i>Buat Incident</button>
+                            <% } %>
+                        </div>
+                    </div>
+                    <% if (hasPerm('noc.incident.manage')) { %>
+                    <div class="collapse mb-3" id="nocCreateIncidentWrap">
+                        <form id="nocCreateIncidentForm" class="p-3 bg-light border rounded-3 row g-2">
+                            <div class="col-md-4"><input class="form-control form-control-sm" name="title" placeholder="Judul Gangguan *" required></div>
+                            <div class="col-md-2">
+                                <select class="form-select form-select-sm" name="category">
+                                    <% (incidentCategories || []).forEach(c => { %><option value="<%= c %>"><%= c %></option><% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <select class="form-select form-select-sm" name="priority">
+                                    <option value="critical">Critical</option>
+                                    <option value="high" selected>High</option>
+                                    <option value="medium">Medium</option>
+                                    <option value="low">Low</option>
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <select class="form-select form-select-sm" name="area_id">
+                                    <option value="">Area (opsional)</option>
+                                    <% (areas || []).forEach(a => { %><option value="<%= a.id %>"><%= a.name %></option><% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-2"><input class="form-control form-control-sm" name="affected_customers_count" type="number" min="0" placeholder="Terdampak"></div>
+                            <div class="col-md-3"><input class="form-control form-control-sm" name="assigned_to" placeholder="Petugas PJ (username)"></div>
+                            <div class="col-md-3">
+                                <select class="form-select form-select-sm" name="assigned_technician_id">
+                                    <option value="">Teknisi Lapangan (opsional)</option>
+                                    <% (technicians || []).forEach(t => { %><option value="<%= t.id %>"><%= t.name %></option><% }) %>
+                                </select>
+                            </div>
+                            <div class="col-md-4"><input class="form-control form-control-sm" name="chronology" placeholder="Kronologi awal"></div>
+                            <div class="col-md-2"><button class="btn btn-sm btn-danger w-100 fw-bold" type="submit">Buat Tiket</button></div>
+                        </form>
+                    </div>
+                    <% } %>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>No. Incident</th><th>Judul</th><th>Kategori</th><th>Prioritas</th><th>Status</th><th>PJ</th><th>Terdampak</th><th>Waktu</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocIncidentsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3 d-none" id="nocIncidentDetailCard"></div>
+            </section>
+
+            <!-- 10. ALERTS & RULES -->
+            <section class="noc-section d-none" id="sec-alerts">
+                <div class="noc-card p-3 mb-3">
+                    <div class="fw-bold mb-2">Alert Monitoring Aktual</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Prioritas</th><th>Judul &amp; Bukti Monitoring</th><th>Kategori</th><th>Status</th><th>Waktu</th><th class="text-end">Aksi</th></tr>
+                            </thead>
+                            <tbody id="nocAlertsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3">
+                    <div class="fw-bold mb-2">Aturan Threshold, Deduplikasi Cooldown &amp; Notifikasi WhatsApp</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Nama Aturan</th><th>Metrik</th><th>Threshold</th><th>Cooldown (dtk)</th><th>Notif WA</th><th>Aktif</th><% if (canAdmin) { %><th class="text-end">Simpan</th><% } %></tr>
+                            </thead>
+                            <tbody id="nocAlertRulesBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 11. MAINTENANCE & SHIFT HANDOVER -->
+            <section class="noc-section d-none" id="sec-maintenance">
+                <div class="row g-3">
+                    <div class="col-lg-6">
+                        <div class="noc-card p-3">
+                            <div class="fw-bold mb-2">Jadwal Maintenance</div>
+                            <form id="nocMaintForm" class="row g-2 mb-3 p-2 bg-light rounded-3 border">
+                                <div class="col-md-6"><input class="form-control form-control-sm" name="title" placeholder="Nama Pekerjaan *" required></div>
+                                <div class="col-md-6"><input class="form-control form-control-sm" name="target_label" placeholder="Perangkat / Area"></div>
+                                <div class="col-md-6"><input class="form-control form-control-sm" type="datetime-local" name="scheduled_start" required></div>
+                                <div class="col-md-6"><input class="form-control form-control-sm" type="datetime-local" name="scheduled_end" required></div>
+                                <div class="col-md-8"><input class="form-control form-control-sm" name="service_impact" placeholder="Dampak Layanan & Petugas"></div>
+                                <div class="col-md-4"><button class="btn btn-sm btn-primary w-100" type="submit">Jadwalkan</button></div>
+                            </form>
+                            <div id="nocMaintList" class="small"></div>
+                        </div>
+                    </div>
+                    <div class="col-lg-6">
+                        <div class="noc-card p-3">
+                            <div class="fw-bold mb-2">Shift Handover NOC</div>
+                            <form id="nocHandoverForm" class="row g-2 mb-3 p-2 bg-light rounded-3 border">
+                                <div class="col-md-6"><input class="form-control form-control-sm" name="outgoing_staff" placeholder="Petugas Shift Sebelumnya *" required></div>
+                                <div class="col-md-6"><input class="form-control form-control-sm" name="incoming_staff" placeholder="Petugas Shift Berikutnya *" required></div>
+                                <div class="col-12"><textarea class="form-control form-control-sm" name="ongoing_issues" rows="2" placeholder="Gangguan yang sedang ditangani & aktivitas selesai"></textarea></div>
+                                <div class="col-md-8"><input class="form-control form-control-sm" name="pending_tasks" placeholder="Pekerjaan yang harus dilanjutkan"></div>
+                                <div class="col-md-4"><button class="btn btn-sm btn-success w-100" type="submit">Catat Handover</button></div>
+                            </form>
+                            <div id="nocHandoverList" class="small"></div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 12. COMMANDS & HIGH-RISK APPROVAL -->
+            <section class="noc-section d-none" id="sec-commands">
+                <div class="noc-card p-3">
+                    <div class="fw-bold mb-2">Antrean Tindakan Perangkat &amp; Approval Berisiko Tinggi</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Waktu</th><th>Perangkat / Target</th><th>Perintah</th><th>Risiko</th><th>Pemohon &amp; Alasan</th><th>Status / Hasil Eksekusi</th><th class="text-end">Approval</th></tr>
+                            </thead>
+                            <tbody id="nocCommandsBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 13. REPORTS & AUDIT LOGS -->
+            <section class="noc-section d-none" id="sec-reports">
+                <div class="noc-card p-3 mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="fw-bold">Laporan Kinerja &amp; Uptime NOC</div>
+                        <select class="form-select form-select-sm" id="nocReportDays" style="width:150px;">
+                            <option value="7">7 Hari Terakhir</option>
+                            <option value="30" selected>30 Hari Terakhir</option>
+                            <option value="90">90 Hari Terakhir</option>
+                        </select>
+                    </div>
+                    <div id="nocReportSummary" class="row g-2 mb-3"></div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Perangkat</th><th>Tipe</th><th>Sample</th><th>Uptime %</th><th>Downtime %</th><th>Rata-rata Latency</th></tr>
+                            </thead>
+                            <tbody id="nocReportUptimeBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="noc-card p-3">
+                    <div class="fw-bold mb-2">Audit Log Operasional NOC (Bebas Password / Credential)</div>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr><th>Waktu</th><th>User / Role</th><th>Tindakan</th><th>Perangkat</th><th>Alasan</th><th>Hasil</th></tr>
+                            </thead>
+                            <tbody id="nocAuditBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+</div>
+
+<!-- Modal Konfirmasi & Alasan Tindakan Perangkat -->
+<div class="modal fade" id="nocActionModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h6 class="modal-title fw-bold" id="nocActionModalTitle">Konfirmasi Tindakan Perangkat</h6>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="nocActionForm">
+                <div class="modal-body">
+                    <div class="alert alert-warning small py-2">
+                        Tindakan ini memeriksa permission, dicatat ke Audit Log, dan tindakan berisiko tinggi memerlukan persetujuan Admin/Super Admin sebelum dieksekusi worker.
+                    </div>
+                    <input type="hidden" id="actDeviceType">
+                    <input type="hidden" id="actDeviceId">
+                    <input type="hidden" id="actTargetRef">
+                    <input type="hidden" id="actCommandKey">
+                    <div id="actExtraParamWrap" class="mb-2 d-none">
+                        <label class="form-label small fw-bold" id="actExtraParamLabel">Parameter</label>
+                        <input type="text" class="form-control form-control-sm" id="actExtraParamVal">
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-bold">Alasan Tindakan <span class="text-danger">*</span></label>
+                        <textarea class="form-control form-control-sm" id="actReason" rows="2" required placeholder="Jelaskan alasan operasional / nomor tiket..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-light border" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-danger fw-bold">Konfirmasi &amp; Kirim</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<script>
+    window.NOC_CONTEXT = {
+        actor: <%- JSON.stringify(actor || {}) %>,
+        permissions: <%- JSON.stringify(permissions || []) %>,
+        categories: <%- JSON.stringify(incidentCategories || []) %>,
+        technicians: <%- JSON.stringify(technicians || []) %>
+    };
+</script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="/js/noc-workspace.js"></script>
+</body>
+</html>

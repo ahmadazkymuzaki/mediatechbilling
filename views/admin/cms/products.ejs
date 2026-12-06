@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        
+        <div class="container-fluid py-4">
+    <div class="row">
+        <div class="col-12">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1">
+                        <i class="bi bi-box-seam me-2 text-primary"></i>Katalog Produk & Jasa
+                    </h3>
+                    <p class="text-secondary mb-0">Kelola perangkat keras dan layanan tambahan untuk landing page.</p>
+                </div>
+                <button class="btn btn-primary px-4 shadow-sm" onclick="openAddModal()">
+                    <i class="bi bi-plus-lg me-1"></i> Tambah Produk
+                </button>
+            </div>
+
+            <div class="card border-0 shadow-sm animate-fade">
+                <div class="card-body p-0">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0" id="productTable">
+                            <thead class="bg-light">
+                                <tr>
+                                    <th class="ps-4 py-3 text-uppercase small fw-bold text-secondary" style="width: 80px;">Foto</th>
+                                    <th class="py-3 text-uppercase small fw-bold text-secondary">Nama Produk</th>
+                                    <th class="py-3 text-uppercase small fw-bold text-secondary">Kategori</th>
+                                    <th class="py-3 text-uppercase small fw-bold text-secondary">Harga</th>
+                                    <th class="py-3 text-uppercase small fw-bold text-secondary">Status</th>
+                                    <th class="py-3 text-uppercase small fw-bold text-secondary text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (products.length === 0) { %>
+                                    <tr>
+                                        <td colspan="6" class="text-center py-5">
+                                            <i class="bi bi-box-seam display-4 text-light mb-3 d-block"></i>
+                                            <p class="text-secondary">Belum ada produk yang ditambahkan.</p>
+                                        </td>
+                                    </tr>
+                                <% } else { %>
+                                    <% products.forEach(product => { %>
+                                        <tr>
+                                            <td class="ps-4">
+                                                <% if (product.image_url) { %>
+                                                    <img src="<%= product.image_url %>" class="rounded shadow-sm" style="width: 50px; height: 50px; object-fit: cover;">
+                                                <% } else { %>
+                                                    <div class="rounded bg-light d-flex align-items-center justify-center text-muted shadow-sm" style="width: 50px; height: 50px;">
+                                                        <i class="bi bi-image"></i>
+                                                    </div>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <div class="fw-bold text-main"><%= product.name %></div>
+                                                <div class="small text-secondary text-truncate" style="max-width: 250px;"><%= product.description %></div>
+                                            </td>
+                                            <td><span class="badge bg-light text-dark"><%= product.category %></span></td>
+                                            <td class="fw-bold text-primary">Rp<%= product.price.toLocaleString('id-ID') %></td>
+                                            <td>
+                                                <span class="badge <%= product.is_active ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' %> px-3 rounded-pill">
+                                                    <%= product.is_active ? 'Aktif' : 'Non-aktif' %>
+                                                </span>
+                                            </td>
+                                            <td class="text-end pe-4">
+                                                <div class="btn-group">
+                                                    <button class="btn btn-sm btn-outline-primary" onclick='editProduct(<%- JSON.stringify(product).replace(/</g, "\\u003c").replace(/\'/g, "&#39;") %>)'>
+                                                        <i class="bi bi-pencil"></i>
+                                                    </button>
+                                                    <button class="btn btn-sm btn-outline-danger" onclick="deleteProduct(<%= product.id %>)">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Tambah/Edit -->
+<div class="modal fade" id="productModal" tabindex="-1">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content border-0 shadow">
+            <div class="modal-header border-bottom-0">
+                <h5 class="modal-title fw-bold" id="modalTitle">Tambah Produk Baru</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form id="productForm" enctype="multipart/form-data">
+                <input type="hidden" name="id" id="productId">
+                <div class="modal-body">
+                    <div class="row g-4">
+                        <div class="col-md-7">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Nama Produk</label>
+                                <input type="text" name="name" id="pName" class="form-control" required placeholder="Contoh: Router TP-Link Archer">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Kategori</label>
+                                <select name="category" id="pCategory" class="form-select" required>
+                                    <option value="Router">Router / Network</option>
+                                    <option value="CCTV">CCTV & Security</option>
+                                    <option value="STB">STB / Android Box</option>
+                                    <option value="Jasa">Jasa / Instalasi</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Harga (Rp)</label>
+                                <input type="number" name="price" id="pPrice" class="form-control" required placeholder="0">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold">Deskripsi Produk</label>
+                                <textarea name="description" id="pDesc" class="form-control" rows="4" placeholder="Jelaskan spesifikasi atau detail layanan..."></textarea>
+                            </div>
+                        </div>
+                        <div class="col-md-5">
+                            <div class="mb-4">
+                                <label class="form-label small fw-bold">Foto Produk</label>
+                                <div class="border rounded p-2 text-center bg-light" id="previewContainer" style="min-height: 200px; display: flex; align-items: center; justify-content: center;">
+                                    <img id="imgPreview" src="" class="img-fluid rounded d-none">
+                                    <div id="noImg" class="text-secondary"><i class="bi bi-image display-4 d-block"></i>Pilih file...</div>
+                                </div>
+                                <input type="file" name="product_image" id="pImageInput" class="form-control mt-3" accept="image/*" onchange="previewImage(this)">
+                            </div>
+                            <div class="form-check form-switch p-3 border rounded">
+                                <input class="form-check-input ms-0 me-2" type="checkbox" name="is_active" id="pActive" checked>
+                                <label class="form-check-label fw-bold small">Tampilkan di Landing Page</label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top-0">
+                    <button type="button" class="btn btn-light px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4" id="saveBtn">
+                        <span class="spinner-border spinner-border-sm d-none me-1" id="saveSpinner"></span> Simpan Produk
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+    </main>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+    const productModal = new bootstrap.Modal(document.getElementById('productModal'));
+    let isEdit = false;
+
+    function previewImage(input) {
+        if (input.files && input.files[0]) {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                $('#imgPreview').attr('src', e.target.result).removeClass('d-none');
+                $('#noImg').addClass('d-none');
+            }
+            reader.readAsDataURL(input.files[0]);
+        }
+    }
+
+    function openAddModal() {
+        isEdit = false;
+        $('#modalTitle').text('Tambah Produk Baru');
+        $('#productForm')[0].reset();
+        $('#productId').val('');
+        $('#imgPreview').addClass('d-none');
+        $('#noImg').removeClass('d-none');
+        productModal.show();
+    }
+
+    function editProduct(product) {
+        isEdit = true;
+        $('#modalTitle').text('Edit Produk');
+        $('#productId').val(product.id);
+        $('#pName').val(product.name);
+        $('#pCategory').val(product.category);
+        $('#pPrice').val(product.price);
+        $('#pDesc').val(product.description);
+        $('#pActive').prop('checked', product.is_active === 1);
+        
+        if(product.image_url) {
+            $('#imgPreview').attr('src', product.image_url).removeClass('d-none');
+            $('#noImg').addClass('d-none');
+        } else {
+            $('#imgPreview').addClass('d-none');
+            $('#noImg').removeClass('d-none');
+        }
+        productModal.show();
+    }
+
+    $('#productForm').on('submit', async function(e) {
+        e.preventDefault();
+        const id = $('#productId').val();
+        const url = isEdit ? `/admin/cms/products/update/${id}` : '/admin/cms/products/add';
+        
+        const formData = new FormData(this);
+        $('#saveBtn').prop('disabled', true);
+        $('#saveSpinner').removeClass('d-none');
+
+        try {
+            const res = await fetch(url, {
+                method: 'POST',
+                body: formData
+            });
+            const result = await res.json();
+            
+            if(result.success) {
+                Swal.fire('Berhasil', result.message, 'success').then(() => location.reload());
+            } else {
+                Swal.fire('Gagal', result.message, 'error');
+            }
+        } catch (err) {
+            Swal.fire('Error', 'Gangguan jaringan atau server', 'error');
+        } finally {
+            $('#saveBtn').prop('disabled', false);
+            $('#saveSpinner').addClass('d-none');
+        }
+    });
+
+    async function deleteProduct(id) {
+        const confirm = await Swal.fire({
+            title: 'Hapus Produk?',
+            text: "Produk akan dihapus permanen dari sistem.",
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#d33',
+            confirmButtonText: 'Ya, Hapus!',
+            cancelButtonText: 'Batal'
+        });
+
+        if(confirm.isConfirmed) {
+            try {
+                const res = await fetch(`/admin/cms/products/delete/${id}`, { method: 'DELETE' });
+                const result = await res.json();
+                if(result.success) {
+                    Swal.fire('Terhapus', result.message, 'success').then(() => location.reload());
+                } else {
+                    Swal.fire('Gagal', result.message, 'error');
+                }
+            } catch (err) {
+                Swal.fire('Error', 'Gagal menghapus produk', 'error');
+            }
+        }
+    }
+</script>

@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title || 'Registrasi Pelanggan Baru' %> - MediaTechBilling</title>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .main-content {
+            padding: 1.5rem 2rem;
+        }
+        .content-container {
+            width: 100%;
+            max-width: 100%;
+            margin: 0;
+        }
+
+        /* Status & Autosave Pills */
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.42rem 0.9rem;
+            border-radius: 999px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+        }
+        .status-pill-ok {
+            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.28);
+            color: #059669;
+        }
+        .status-pill-error {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: rgba(239, 68, 68, 0.28);
+            color: #dc2626;
+        }
+        .autosave-idle {
+            background: var(--card-bg);
+            color: var(--text-muted);
+        }
+        .autosave-saving {
+            background: rgba(99, 102, 241, 0.1);
+            border-color: rgba(99, 102, 241, 0.25);
+            color: #4f46e5;
+        }
+        .autosave-saved {
+            background: rgba(16, 185, 129, 0.1);
+            border-color: rgba(16, 185, 129, 0.28);
+            color: #059669;
+        }
+        .autosave-restored {
+            background: rgba(59, 130, 246, 0.1);
+            border-color: rgba(59, 130, 246, 0.28);
+            color: #2563eb;
+        }
+        .autosave-error {
+            background: rgba(239, 68, 68, 0.1);
+            border-color: rgba(239, 68, 68, 0.3);
+            color: #dc2626;
+        }
+
+        /* Wizard Stepper */
+        .wizard-stepper-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            padding: 1.5rem 1.75rem;
+            box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
+            margin-bottom: 1.5rem;
+        }
+        .wizard-stepper-track {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            gap: 0.5rem;
+        }
+        .wizard-progress-line {
+            position: absolute;
+            top: 20px;
+            left: 10%;
+            right: 10%;
+            height: 3px;
+            background: var(--card-border);
+            border-radius: 999px;
+            z-index: 0;
+        }
+        .wizard-progress-fill {
+            height: 100%;
+            width: 0%;
+            background: linear-gradient(90deg, #6366f1, #4f46e5);
+            border-radius: 999px;
+            transition: width 0.35s ease;
+        }
+        .wizard-stepper-item {
+            position: relative;
+            z-index: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            cursor: pointer;
+            user-select: none;
+            padding: 0 0.25rem;
+        }
+        .wizard-step-circle {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 0.92rem;
+            background: var(--card-bg);
+            border: 2px solid var(--card-border);
+            color: var(--text-muted);
+            transition: all 0.25s ease;
+            margin-bottom: 0.55rem;
+        }
+        .wizard-stepper-item.active .wizard-step-circle {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            border-color: #6366f1;
+            color: #ffffff;
+            box-shadow: 0 0 0 5px rgba(99, 102, 241, 0.18);
+        }
+        .wizard-stepper-item.completed .wizard-step-circle {
+            background: #10b981;
+            border-color: #10b981;
+            color: #ffffff;
+        }
+        .wizard-stepper-item.completed .step-num { display: none; }
+        .wizard-stepper-item .step-check { display: none; }
+        .wizard-stepper-item.completed .step-check { display: inline; }
+
+        .wizard-step-label {
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: var(--text-muted);
+            line-height: 1.25;
+        }
+        .wizard-stepper-item.active .wizard-step-label {
+            color: var(--primary-color);
+            font-weight: 700;
+        }
+        .wizard-stepper-item.completed .wizard-step-label {
+            color: var(--text-main);
+        }
+
+        /* Wizard Main Card */
+        .wizard-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            box-shadow: 0 6px 22px rgba(15, 23, 42, 0.05);
+            overflow: hidden;
+        }
+        .wizard-card-header {
+            padding: 1.5rem 2rem;
+            border-bottom: 1px solid var(--card-border);
+            background: linear-gradient(180deg, rgba(99, 102, 241, 0.04) 0%, transparent 100%);
+        }
+        .wizard-card-body {
+            padding: 2rem;
+        }
+        .wizard-card-footer {
+            padding: 1.25rem 2rem;
+            border-top: 1px solid var(--card-border);
+            background: rgba(248, 250, 252, 0.7);
+        }
+        [data-theme="dark"] .wizard-card-footer {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .form-label {
+            font-weight: 600;
+            font-size: 0.82rem;
+            color: var(--text-light);
+            margin-bottom: 0.45rem;
+        }
+        .form-control, .form-select {
+            padding: 0.68rem 0.95rem;
+            border-radius: 10px;
+            border-color: var(--card-border);
+            background-color: var(--input-bg);
+            color: var(--input-color);
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14);
+        }
+        .input-group-text {
+            border-radius: 10px;
+            border-color: var(--card-border);
+            background-color: rgba(99, 102, 241, 0.05);
+            color: var(--text-muted);
+        }
+
+        /* Sub-section cards inside steps */
+        .sub-panel {
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 1.25rem 1.4rem;
+            background: rgba(248, 250, 252, 0.6);
+        }
+        [data-theme="dark"] .sub-panel {
+            background: rgba(255, 255, 255, 0.03);
+        }
+        .sub-panel-accent {
+            border-color: rgba(99, 102, 241, 0.25);
+            background: rgba(99, 102, 241, 0.04);
+        }
+
+        /* Draft File Preview Card */
+        .draft-file-card {
+            display: flex;
+            align-items: center;
+            gap: 0.9rem;
+            padding: 0.75rem;
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            background: var(--card-bg);
+            margin-top: 0.65rem;
+        }
+        .draft-file-thumb {
+            width: 72px;
+            height: 72px;
+            object-fit: cover;
+            border-radius: 8px;
+            border: 1px solid var(--card-border);
+            flex-shrink: 0;
+        }
+        .draft-file-pdf-icon {
+            width: 72px;
+            height: 72px;
+            border-radius: 8px;
+            background: rgba(239, 68, 68, 0.08);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .draft-file-meta {
+            min-width: 0;
+            flex: 1;
+        }
+        .btn-xs {
+            padding: 0.22rem 0.55rem;
+            font-size: 0.75rem;
+            border-radius: 6px;
+        }
+
+        /* Leaflet Map */
+        #locationMap {
+            height: 260px;
+            border-radius: 12px;
+            border: 1px solid var(--card-border);
+            z-index: 1;
+        }
+
+        /* Review Summary Cards */
+        .review-section-card {
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            background: var(--card-bg);
+            overflow: hidden;
+            height: 100%;
+        }
+        .review-section-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.9rem 1.2rem;
+            border-bottom: 1px solid var(--card-border);
+            background: rgba(99, 102, 241, 0.04);
+        }
+        .review-section-body {
+            padding: 0.9rem 1.2rem;
+        }
+        .review-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+            padding: 0.45rem 0;
+            border-bottom: 1px dashed var(--card-border);
+            font-size: 0.88rem;
+        }
+        .review-row:last-child {
+            border-bottom: none;
+        }
+        .review-row > span:first-child {
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+        .review-row > strong,
+        .review-row > div {
+            text-align: right;
+            color: var(--text-main);
+            word-break: break-word;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            .main-content {
+                padding: 1rem !important;
+            }
+            .wizard-stepper-card {
+                padding: 1rem 0.75rem;
+            }
+            .wizard-step-circle {
+                width: 32px;
+                height: 32px;
+                font-size: 0.8rem;
+                margin-bottom: 0.35rem;
+            }
+            .wizard-progress-line {
+                top: 16px;
+            }
+            .wizard-step-label {
+                font-size: 0.68rem;
+            }
+            .wizard-card-header,
+            .wizard-card-body,
+            .wizard-card-footer {
+                padding: 1.25rem !important;
+            }
+            .review-row {
+                flex-direction: column;
+                gap: 0.15rem;
+            }
+            .review-row > strong,
+            .review-row > div {
+                text-align: left;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="content-container">
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
+                <div>
+                    <nav aria-label="breadcrumb" class="mb-1">
+                        <ol class="breadcrumb mb-1 small">
+                            <li class="breadcrumb-item"><a href="/admin/billing/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item"><a href="/admin/billing/customers" class="text-decoration-none text-muted">Pelanggan</a></li>
+                            <li class="breadcrumb-item active text-primary fw-semibold" aria-current="page">Registrasi Baru</li>
+                        </ol>
+                    </nav>
+                    <h3 class="fw-bold text-main mb-1" style="letter-spacing: -0.6px;"><%= title || 'Registrasi Pelanggan Baru' %></h3>
+                    <p class="text-muted mb-0 small">Multi-Step Registration Wizard dengan penyimpanan draft otomatis terenkripsi</p>
+                </div>
+
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <% if (prefill && prefill.id) { %>
+                    <a href="/admin/billing/customers/<%= prefill.id %>/registration-form.pdf" class="btn btn-sm btn-outline-danger rounded-pill fw-bold" title="Unduh formulir pendaftaran PDF (tersedia walau belum disetujui)">
+                        <i class="bi bi-file-earmark-pdf me-1"></i> Formulir PDF
+                    </a>
+                    <a href="/admin/billing/customers/<%= prefill.id %>/registration-form.pdf?new=1" class="btn btn-sm btn-outline-secondary rounded-pill fw-bold" title="Buat versi terbaru dari data saat ini (versi lama tetap diarsipkan)">
+                        <i class="bi bi-arrow-repeat me-1"></i> Versi terbaru
+                    </a>
+                    <% } %>
+                    <span id="autosaveBadge" class="status-pill autosave-idle" title="Status penyimpanan draft otomatis">
+                        <i id="autosaveIcon" class="bi bi-cloud me-1"></i>
+                        <span id="autosaveText">Autosave aktif</span>
+                    </span>
+                    <button type="button" id="btnResetDraft" class="btn btn-outline-danger btn-sm rounded-pill px-3">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Draft
+                    </button>
+                    <a href="/admin/billing/customers" class="btn btn-outline-secondary btn-sm rounded-pill px-3">
+                        <i class="bi bi-arrow-left me-1"></i>Kembali
+                    </a>
+                </div>
+            </div>
+
+            <!-- Connection Status Bar -->
+            <div id="connectionStatusBar" class="d-flex flex-wrap gap-2 mb-3 align-items-center">
+                <span class="text-muted small fw-semibold me-1"><i class="bi bi-broadcast me-1"></i>Koneksi Layanan:</span>
+                <span id="waStatusBadge" class="status-pill status-pill-neutral">
+                    <i class="bi bi-whatsapp"></i><span id="waStatusText">Mengecek WA...</span>
+                </span>
+                <span id="mikrotikStatusBadge" class="status-pill status-pill-neutral">
+                    <i class="bi bi-router"></i><span id="mikrotikStatusText">Pilih Router untuk cek</span>
+                </span>
+            </div>
+
+            <!-- Draft Restored Banner -->
+            <div id="draftRestoredBanner" class="alert alert-primary border-0 shadow-sm rounded-4 d-none d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4" role="alert">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-cloud-arrow-down-fill fs-5 text-primary"></i>
+                    <div>
+                        <strong class="d-block">Draft registrasi berhasil dipulihkan!</strong>
+                        <span class="small text-muted">Terakhir disimpan: <span id="draftRestoredTime">-</span>. Anda dapat melanjutkan dari tahap terakhir tanpa mengisi ulang.</span>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" id="btnDiscardRestoredDraft" class="btn btn-sm btn-outline-primary rounded-pill">Mulai Baru</button>
+                    <button type="button" class="btn-close" aria-label="Tutup" onclick="document.getElementById('draftRestoredBanner').classList.add('d-none')"></button>
+                </div>
+            </div>
+
+            <!-- 5-Step Progress Indicator -->
+            <div class="wizard-stepper-card" aria-label="Progres Registrasi">
+                <div class="wizard-stepper-track">
+                    <div class="wizard-progress-line">
+                        <div class="wizard-progress-fill" id="wizardProgressFill"></div>
+                    </div>
+
+                    <div class="wizard-stepper-item active" data-step="1">
+                        <div class="wizard-step-circle">
+                            <span class="step-num">1</span>
+                            <i class="bi bi-check-lg step-check"></i>
+                        </div>
+                        <div class="wizard-step-label">Biodata Pelanggan</div>
+                    </div>
+
+                    <div class="wizard-stepper-item pending" data-step="2">
+                        <div class="wizard-step-circle">
+                            <span class="step-num">2</span>
+                            <i class="bi bi-check-lg step-check"></i>
+                        </div>
+                        <div class="wizard-step-label">Alamat &amp; Lokasi</div>
+                    </div>
+
+                    <div class="wizard-stepper-item pending" data-step="3">
+                        <div class="wizard-step-circle">
+                            <span class="step-num">3</span>
+                            <i class="bi bi-check-lg step-check"></i>
+                        </div>
+                        <div class="wizard-step-label">Paket &amp; Jaringan</div>
+                    </div>
+
+                    <div class="wizard-stepper-item pending" data-step="4">
+                        <div class="wizard-step-circle">
+                            <span class="step-num">4</span>
+                            <i class="bi bi-check-lg step-check"></i>
+                        </div>
+                        <div class="wizard-step-label">Keuangan &amp; Instalasi</div>
+                    </div>
+
+                    <div class="wizard-stepper-item pending" data-step="5">
+                        <div class="wizard-step-circle">
+                            <span class="step-num">5</span>
+                            <i class="bi bi-check-lg step-check"></i>
+                        </div>
+                        <div class="wizard-step-label">Review &amp; Konfirmasi</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Wizard Form -->
+            <form id="registrationForm" enctype="multipart/form-data" novalidate>
+                <input type="hidden" name="draft_token" id="draft_token_input" value="">
+                <% if (prefill) { %>
+                    <input type="hidden" name="pending_id" value="<%= prefill.id %>">
+                <% } %>
+                <% if (prefill && prefill.ktp_filename) { %>
+                    <input type="hidden" name="existing_ktp_filename" value="<%= prefill.ktp_filename %>">
+                <% } %>
+                <% if (prefill && prefill.foto_rumah) { %>
+                    <input type="hidden" name="existing_foto_rumah" value="<%= prefill.foto_rumah %>">
+                <% } %>
+                <% if (prefill && prefill.foto_modem) { %>
+                    <input type="hidden" name="existing_foto_modem" value="<%= prefill.foto_modem %>">
+                <% } %>
+                <input type="hidden" name="ktp_temp_filename" id="ktp_temp_filename" value="">
+
+                <div class="wizard-card">
+                    <!-- Active Step Header -->
+                    <div class="wizard-card-header d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                        <div>
+                            <span id="activeStepCounter" class="badge bg-primary-subtle text-primary rounded-pill px-3 py-1 mb-2 fw-semibold">Tahap 1 dari 5</span>
+                            <h5 id="activeStepTitle" class="fw-bold text-main mb-1">Biodata Pelanggan</h5>
+                            <p id="activeStepDesc" class="text-muted small mb-0">Lengkapi identitas pelanggan, nomor WhatsApp, username login, dan dokumen KTP.</p>
+                        </div>
+                    </div>
+
+                    <!-- Validation Error Summary Banner -->
+                    <div class="px-4 pt-3 d-none" id="wizardStepErrorBanner">
+                        <div class="alert alert-danger border-0 rounded-3 mb-0 py-2 px-3">
+                            <div class="fw-semibold small mb-1"><i class="bi bi-exclamation-octagon-fill me-1"></i>Perbaiki kesalahan berikut sebelum melanjutkan:</div>
+                            <ul id="wizardStepErrorList" class="mb-0 ps-3 small"></ul>
+                        </div>
+                    </div>
+
+                    <!-- Step Panels Container -->
+                    <div class="wizard-card-body">
+
+                        <!-- ======================================================
+                             STEP 1: BIODATA PELANGGAN
+                             ====================================================== -->
+                        <section class="wizard-step-panel" data-step="1">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="name">Nama Lengkap <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-person-circle"></i></span>
+                                        <input type="text" name="name" id="name" class="form-control" placeholder="Contoh: Ahmad Subardjo" value="<%= prefill ? prefill.name : '' %>" required>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="d-flex justify-content-between align-items-center">
+                                        <label class="form-label" for="nik">NIK (KTP) <span class="text-danger">*</span></label>
+                                        <span id="nikCounter" class="small text-muted">0/16 digit</span>
+                                    </div>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-card-text"></i></span>
+                                        <input type="text" name="nik" id="nik" class="form-control font-monospace" inputmode="numeric" placeholder="16 Digit NIK KTP" maxlength="16" value="<%= prefill ? prefill.nik : '' %>" required>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="phone">Nomor WhatsApp / No. HP <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-whatsapp"></i></span>
+                                        <input type="tel" name="phone" id="phone" class="form-control" placeholder="Contoh: 0812xxxxxxxx" pattern="\+?[0-9]{8,15}" value="<%= prefill ? prefill.phone : '' %>" required>
+                                    </div>
+                                    <small class="text-muted d-block mt-1"><i class="bi bi-info-circle me-1"></i>8-15 digit angka, digunakan untuk notifikasi tagihan WA.</small>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="username">Username Login <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-shield-lock"></i></span>
+                                        <input type="text" name="username" id="username" class="form-control font-monospace" placeholder="Tanpa spasi (huruf, angka, _ atau -)" value="<%= prefill ? prefill.username : '' %>" required>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="email">Email (Opsional)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-envelope"></i></span>
+                                        <input type="email" name="email" id="email" class="form-control" placeholder="pelanggan@mail.com" value="<%= prefill ? prefill.email : '' %>">
+                                    </div>
+                                </div>
+
+                                <div class="col-12 mt-2">
+                                    <div class="sub-panel">
+                                        <label class="form-label" for="ktp_file">Data KTP (Upload Gambar/Dokumen &amp; Scan OCR)</label>
+                                        <div class="input-group">
+                                            <span class="input-group-text"><i class="bi bi-card-image"></i></span>
+                                            <input type="file" name="ktp_file" id="ktp_file" class="form-control" accept="image/*,application/pdf">
+                                            <button class="btn btn-outline-primary fw-semibold" type="button" id="btnOpenCamera" title="Ambil Foto KTP dari Kamera">
+                                                <i class="bi bi-camera-fill"></i>
+                                            </button>
+                                            <button class="btn btn-primary fw-semibold" type="button" id="btnScanKtp">
+                                                <i class="bi bi-qr-code-scan me-1"></i>Scan KTP
+                                            </button>
+                                        </div>
+                                        <small class="text-muted d-block mt-1"><i class="bi bi-shield-lock me-1"></i>File KTP disimpan di penyimpanan privat terproteksi dan tetap tersimpan saat refresh.</small>
+
+                                        <div id="preview_ktp_file" class="d-none"></div>
+
+                                        <div id="ocrPreviewArea" class="mt-3 d-none">
+                                            <div class="p-3 rounded-3 border bg-white shadow-xs">
+                                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2 pb-2 border-bottom">
+                                                    <div class="d-flex align-items-center flex-wrap gap-2">
+                                                        <i class="bi bi-cpu-fill text-primary"></i>
+                                                        <span class="fw-bold small text-uppercase">Hasil Ekstraksi OCR KTP</span>
+                                                        <span id="ocrEngine" class="fw-semibold"></span>
+                                                        <span id="ocrTimingBadge" class="badge bg-light text-secondary border d-none"></span>
+                                                        <span id="ocrConfidenceBadge" class="badge d-none"></span>
+                                                    </div>
+                                                    <div class="d-flex align-items-center gap-2">
+                                                        <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2 d-none" id="btnApplyOcrFields" title="Terapkan ulang hasil OCR ke kolom formulir">
+                                                            <i class="bi bi-box-arrow-in-up-left me-1"></i>Isi ke Form
+                                                        </button>
+                                                        <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" id="btnRescanKtp" title="Pindai ulang gambar KTP dengan OCR Lokal">
+                                                            <i class="bi bi-arrow-clockwise me-1"></i>Scan Ulang
+                                                        </button>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Live Non-Blocking Stage Progress -->
+                                                <div id="ocrProgressWrap" class="mb-3 d-none">
+                                                    <div class="d-flex justify-content-between align-items-center small mb-1">
+                                                        <span id="ocrStageText" class="text-primary fw-semibold">
+                                                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                                                            Menyiapkan pemindaian KTP...
+                                                        </span>
+                                                        <span id="ocrStagePercent" class="text-muted font-monospace">0%</span>
+                                                    </div>
+                                                    <div class="progress" style="height: 6px;">
+                                                        <div id="ocrProgressBar" class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 15%"></div>
+                                                    </div>
+                                                </div>
+
+                                                <!-- Validation / Ambiguity Banner -->
+                                                <div id="ocrAlertBanner" class="alert py-2 px-3 small mb-3 d-none" role="alert"></div>
+
+                                                <div class="row align-items-start g-3">
+                                                    <div class="col-12 col-md-4 col-lg-3">
+                                                        <img id="ocrImgPreview" src="" class="img-fluid rounded border w-100" style="max-height: 180px; object-fit: contain; background: #f8fafc;" alt="KTP Scan Preview">
+                                                        <div class="small text-muted mt-1" id="ocrMeta">
+                                                            <i class="bi bi-shield-check text-success me-1"></i>Diproses di server lokal
+                                                        </div>
+                                                    </div>
+                                                    <div class="col-12 col-md-8 col-lg-9">
+                                                        <div id="ocrExtractedGrid" class="row g-2 small">
+                                                            <div class="col-12 text-muted fst-italic">Pilih atau foto KTP untuk mengekstrak identitas secara otomatis.</div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- ======================================================
+                             STEP 2: ALAMAT & LOKASI
+                             ====================================================== -->
+                        <section class="wizard-step-panel d-none" data-step="2">
+                            <div class="row g-3">
+                                <div class="col-12">
+                                    <label class="form-label" for="address">Alamat Pemasangan</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-geo-alt"></i></span>
+                                        <textarea name="address" id="address" rows="2" class="form-control" placeholder="Nama Jalan, Blok, No Rumah, RT/RW, Desa/Kelurahan"><%= prefill ? prefill.address : '' %></textarea>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="coverage_area_id">Wilayah / Coverage Area</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-map"></i></span>
+                                        <select name="coverage_area_id" id="coverage_area_id" class="form-select">
+                                            <option value="">Pilih Wilayah...</option>
+                                            <% (coverageAreas || []).forEach(area => { %>
+                                                <option value="<%= area.id %>" data-code="<%= area.code || '' %>" data-area-name="<%= area.name %>" <%= (prefill && prefill.coverage_area_id == area.id) ? 'selected' : '' %>><%= area.name %></option>
+                                            <% }) %>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <label class="form-label mb-0">Titik Koordinat GPS</label>
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2 fw-semibold" id="btnGetGps">
+                                            <i class="bi bi-geo-alt-fill me-1"></i>Ambil dari GPS
+                                        </button>
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-6">
+                                            <div class="input-group">
+                                                <span class="input-group-text">Lat</span>
+                                                <input type="text" name="latitude" id="lat" class="form-control font-monospace" placeholder="-6.208800" value="<%= prefill ? prefill.latitude : '' %>">
+                                            </div>
+                                        </div>
+                                        <div class="col-6">
+                                            <div class="input-group">
+                                                <span class="input-group-text">Lng</span>
+                                                <input type="text" name="longitude" id="lng" class="form-control font-monospace" placeholder="106.845600" value="<%= prefill ? prefill.longitude : '' %>">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 mt-2">
+                                    <label class="form-label">Peta Lokasi Pemasangan <span class="text-muted fw-normal">(Klik peta atau geser pin untuk menentukan koordinat)</span></label>
+                                    <div id="locationMap"></div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- ======================================================
+                             STEP 3: PAKET & JARINGAN
+                             ====================================================== -->
+                        <section class="wizard-step-panel d-none" data-step="3">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="packageSelect">Paket Internet <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-speedometer2"></i></span>
+                                        <select name="package_id" id="packageSelect" class="form-select" required onchange="handlePackageChange()">
+                                            <option value="">Pilih Kecepatan Paket...</option>
+                                            <% (packages || []).forEach(pkg => { %>
+                                                <option value="<%= pkg.id %>" data-price="<%= pkg.price %>" data-profile="<%= pkg.pppoe_profile %>" <%= (prefill && prefill.package_id == pkg.id) ? 'selected' : '' %>>
+                                                    <%= pkg.name %> - Rp <%= pkg.price.toLocaleString('id-ID') %>
+                                                </option>
+                                            <% }) %>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="routerSelect">Router MikroTik <span class="text-danger">*</span></label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-router"></i></span>
+                                        <select name="router_id" id="routerSelect" class="form-select" required>
+                                            <option value="">Pilih Router MikroTik...</option>
+                                            <% (routers || []).forEach(router => { %>
+                                                <option value="<%= router.id %>" <%= (prefill && prefill.router_id == router.id) ? 'selected' : '' %>><%= router.name %> (<%= router.ip_address %>)</option>
+                                            <% }) %>
+                                        </select>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label">Mapping ODP &amp; Port</label>
+                                    <div class="row g-2">
+                                        <div class="col-8">
+                                            <select name="odp_id" id="odp_id" class="form-select">
+                                                <option value="">Pilih Box ODP...</option>
+                                                <% (odps || []).forEach(odp => { %>
+                                                    <option value="<%= odp.id %>" <%= (prefill && prefill.odp_id == odp.id) ? 'selected' : '' %>><%= odp.name %> (<%= odp.code %>)</option>
+                                                <% }) %>
+                                            </select>
+                                        </div>
+                                        <div class="col-4">
+                                            <input type="number" name="port_number" id="port_number" class="form-control" min="1" placeholder="Port #" value="<%= prefill ? prefill.port_number : '' %>">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="join_date">Tanggal Bergabung / Aktivasi</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-calendar-check"></i></span>
+                                        <input type="date" name="join_date" id="join_date" class="form-control fw-semibold">
+                                    </div>
+                                    <small class="text-muted">Kosongkan untuk menggunakan tanggal hari ini secara otomatis.</small>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="cable_type">Tipe Koneksi</label>
+                                    <select name="cable_type" id="cable_type" class="form-select">
+                                        <option value="Fiber Optic">Fiber Optic (Dropcore)</option>
+                                        <option value="Wireless">Wireless PTP/PTMP</option>
+                                        <option value="UTP">Indoor UTP</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="cable_length">Panjang Kabel</label>
+                                    <div class="input-group">
+                                        <input type="number" name="cable_length" id="cable_length" class="form-control" min="0" placeholder="0">
+                                        <span class="input-group-text">Meter</span>
+                                    </div>
+                                </div>
+
+                                <!-- Foto Depan Rumah & Foto Modem -->
+                                <div class="col-md-6">
+                                    <label class="form-label" for="foto_rumah">Foto Depan Rumah</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-house-door"></i></span>
+                                        <input type="file" name="foto_rumah" id="foto_rumah" class="form-control" accept="image/*">
+                                        <button class="btn btn-outline-success" type="button" onclick="openCameraFor('foto_rumah')" title="Ambil Foto Depan Rumah">
+                                            <i class="bi bi-camera-fill"></i>
+                                        </button>
+                                    </div>
+                                    <div id="preview_foto_rumah" class="d-none"></div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <label class="form-label" for="foto_modem">Foto Modem / Redaman</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-router"></i></span>
+                                        <input type="file" name="foto_modem" id="foto_modem" class="form-control" accept="image/*">
+                                        <button class="btn btn-outline-success" type="button" onclick="openCameraFor('foto_modem')" title="Ambil Foto Modem">
+                                            <i class="bi bi-camera-fill"></i>
+                                        </button>
+                                    </div>
+                                    <div id="preview_foto_modem" class="d-none"></div>
+                                </div>
+
+                                <!-- Pengaturan PPPoE & Static IP -->
+                                <div class="col-12 mt-2">
+                                    <div class="sub-panel">
+                                        <div class="form-check form-switch mb-3">
+                                            <input class="form-check-input" type="checkbox" name="create_mikrotik" id="createMikrotik" checked onchange="toggleMikrotikSection()">
+                                            <label class="form-check-label text-main fw-bold" for="createMikrotik">Buat User MikroTik PPPoE</label>
+                                        </div>
+                                        <div id="mikrotikSection" class="row g-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="pppoe_username">PPPoE Username</label>
+                                                <div class="input-group">
+                                                    <input type="text" name="pppoe_username" id="pppoe_username" class="form-control font-monospace" placeholder="Otomatis mengikuti username jika kosong">
+                                                    <button class="btn btn-primary" type="button" id="btnCheckPppoe" title="Cek User di MikroTik">
+                                                        <i class="bi bi-search"></i>
+                                                    </button>
+                                                </div>
+                                                <div id="pppoeStatus" class="mt-1 small fw-semibold"></div>
+                                                <input type="hidden" name="pppoe_profile" id="pppoe_profile_hidden">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="pppoe_password">PPPoE Password</label>
+                                                <div class="input-group">
+                                                    <input type="text" name="pppoe_password" id="pppoe_password" class="form-control font-monospace" value="123456">
+                                                    <button class="btn btn-outline-secondary" type="button" id="btnTogglePppoePass" title="Tampilkan/Sembunyikan Password">
+                                                        <i class="bi bi-eye-slash"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div class="col-12">
+                                                <label class="form-label" for="static_ip">Static IP (Opsional)</label>
+                                                <div class="input-group">
+                                                    <span class="input-group-text"><i class="bi bi-hdd-network"></i></span>
+                                                    <input type="text" name="static_ip" id="static_ip" class="form-control font-monospace" placeholder="Contoh: 10.10.20.50">
+                                                    <button class="btn btn-outline-primary" type="button" id="btnCheckStaticIp">
+                                                        <i class="bi bi-shield-check me-1"></i>Cek Konflik IP
+                                                    </button>
+                                                </div>
+                                                <div id="staticIpStatus" class="mt-1 small"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Integrasi OLT ZTE -->
+                                <div class="col-12">
+                                    <div class="sub-panel sub-panel-accent">
+                                        <div class="form-check form-switch mb-3">
+                                            <input class="form-check-input" type="checkbox" name="enable_provisioning" id="enableProvisioning" onchange="toggleOltSection()" <%= (prefill && prefill.onu_sn) ? 'checked' : '' %>>
+                                            <label class="form-check-label text-main fw-bold" for="enableProvisioning">Integrasi OLT ZTE (Provisioning)</label>
+                                        </div>
+                                        <div id="oltSection" class="row g-3 <%= (prefill && prefill.onu_sn) ? '' : 'd-none' %>">
+                                            <div class="col-12">
+                                                <label class="form-label" for="oltSelect">Pilih OLT Target</label>
+                                                <select name="olt_id" id="oltSelect" class="form-select">
+                                                    <option value="">-- Pilih OLT --</option>
+                                                    <% (olts || []).forEach(olt => { %>
+                                                        <option value="<%= olt.id %>" data-brand="<%= olt.brand %>" <%= (prefill && prefill.olt_id == olt.id) ? 'selected' : '' %>><%= olt.name %> (<%= olt.ip_address %>)</option>
+                                                    <% }) %>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="onu_sn">Serial Number (SN)</label>
+                                                <input type="text" name="onu_sn" id="onu_sn" class="form-control font-monospace text-uppercase" placeholder="ZTEGC..." value="<%= prefill ? prefill.onu_sn : '' %>">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="onu_type_select">Tipe ONU</label>
+                                                <div class="input-group">
+                                                    <select id="onu_type_select" name="onu_type" class="form-select" onchange="toggleManualOnuType()">
+                                                        <option value="XPON" <%= (prefill && prefill.onu_type === 'XPON') || !prefill ? 'selected' : '' %>>XPON</option>
+                                                        <option value="ZTE-F609" <%= (prefill && prefill.onu_type === 'ZTE-F609') ? 'selected' : '' %>>ZTE-F609</option>
+                                                        <option value="ZTE-F660" <%= (prefill && prefill.onu_type === 'ZTE-F660') ? 'selected' : '' %>>ZTE-F660</option>
+                                                        <option value="F660V8" <%= (prefill && prefill.onu_type === 'F660V8') ? 'selected' : '' %>>F660V8</option>
+                                                        <option value="F601" <%= (prefill && prefill.onu_type === 'F601') ? 'selected' : '' %>>F601</option>
+                                                        <option value="custom">-- Input Manual --</option>
+                                                    </select>
+                                                    <input type="text" name="onu_type_custom" id="onu_type_custom" class="form-control d-none" placeholder="Tipe Manual">
+                                                </div>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="pon_port">PON Port (Rack/Shelf/Slot/Port)</label>
+                                                <input type="text" name="pon_port" id="pon_port" class="form-control font-monospace" placeholder="1/1/1/1" value="<%= prefill ? prefill.pon_port : '' %>">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="onu_index">ONU Index</label>
+                                                <input type="number" name="onu_index" id="onu_index" class="form-control" placeholder="1" value="<%= prefill ? prefill.onu_index : '' %>">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="tcont_profile">T-CONT Profile (Upload)</label>
+                                                <input type="text" name="tcont_profile" id="tcont_profile" class="form-control" value="1G" list="tcont_list">
+                                                <datalist id="tcont_list">
+                                                    <option value="default">
+                                                    <option value="1G">
+                                                    <option value="UP-50M">
+                                                    <option value="UP-100M">
+                                                </datalist>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="traffic_profile">Traffic Profile (Download)</label>
+                                                <input type="text" name="traffic_profile" id="traffic_profile" class="form-control" value="1G" list="traffic_list">
+                                                <datalist id="traffic_list">
+                                                    <option value="default">
+                                                    <option value="1G">
+                                                    <option value="DOWN-50M">
+                                                    <option value="DOWN-100M">
+                                                </datalist>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="vlan_id">VLAN ID</label>
+                                                <input type="number" name="vlan_id" id="vlan_id" class="form-control" value="200">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="service_port_id">Service Port ID</label>
+                                                <input type="number" name="service_port_id" id="service_port_id" class="form-control" value="1" placeholder="Otomatis">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- ======================================================
+                             STEP 4: KEUANGAN & INSTALASI
+                             ====================================================== -->
+                        <section class="wizard-step-panel d-none" data-step="4">
+                            <div class="row g-4">
+                                <div class="col-md-6">
+                                    <label class="form-label" for="billing_day">Tanggal Penagihan Bulanan (Billing Day)</label>
+                                    <div class="input-group">
+                                        <span class="input-group-text"><i class="bi bi-calendar-date"></i></span>
+                                        <input type="number" name="billing_day" id="billing_day" class="form-control" placeholder="1 - 28" min="1" max="28" value="<%= (prefill && prefill.billing_day) ? prefill.billing_day : (new Date().getDate() > 28 ? 28 : new Date().getDate()) %>">
+                                    </div>
+                                    <small class="text-muted d-block mt-1"><i class="bi bi-info-circle me-1"></i>Tanggal jatuh tempo tagihan bulanan (1-28).</small>
+                                </div>
+
+                                <div class="col-12">
+                                    <div class="sub-panel sub-panel-accent">
+                                        <div class="form-check form-switch mb-3">
+                                            <input class="form-check-input" type="checkbox" name="create_invoice" id="createInvoice" checked onchange="toggleInvoiceConfig()">
+                                            <label class="form-check-label text-main fw-bold" for="createInvoice">Tagih Biaya Registrasi Awal</label>
+                                        </div>
+                                        <div id="invoiceConfig">
+                                            <label class="form-label" for="invoiceAmount">Nominal Invoice Pertama (IDR)</label>
+                                            <div class="input-group mb-2">
+                                                <span class="input-group-text bg-primary text-white border-primary fw-bold">Rp</span>
+                                                <input type="number" name="invoice_amount" id="invoiceAmount" class="form-control fs-5 fw-bold" min="0" placeholder="0">
+                                            </div>
+                                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                                <small class="text-muted">Biaya pasang + tagihan bulan pertama</small>
+                                                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill fw-semibold" onclick="fillPriceFromPackage()">
+                                                    <i class="bi bi-magic me-1"></i>Apply Harga Paket
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <div class="sub-panel">
+                                        <h6 class="fw-bold text-main mb-3"><i class="bi bi-person-gear text-primary me-2"></i>Assign Teknisi Pasang</h6>
+                                        <div class="row g-3">
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="technician_id">Pilih Personil</label>
+                                                <select name="technician_id" id="technician_id" class="form-select">
+                                                    <option value="">-- Tanpa Teknisi --</option>
+                                                    <% (technicians || []).forEach(tech => { %>
+                                                        <option value="<%= tech.id %>"><%= tech.name %></option>
+                                                    <% }) %>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label" for="technician_fee">Upah / Jasa Teknisi (Expense)</label>
+                                                <div class="input-group">
+                                                    <span class="input-group-text">Rp</span>
+                                                    <input type="number" name="technician_fee" id="technician_fee" class="form-control" min="0" placeholder="Nominal fee teknisi">
+                                                </div>
+                                                <small class="text-muted d-block mt-1">Dicatat otomatis sebagai pengeluaran (Expense) saat registrasi berhasil.</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <div class="p-3 rounded-3 border bg-light-subtle">
+                                        <div class="d-flex align-items-center mb-1">
+                                            <i class="bi bi-megaphone-fill text-primary me-2"></i>
+                                            <span class="fw-bold small text-main">Automasi Pasca-Registrasi</span>
+                                        </div>
+                                        <ul class="small text-muted mb-0 ps-3">
+                                            <li>Seluruh proses bisnis (pelanggan aktif, invoice, expense, MikroTik, OLT, WA) hanya dijalankan setelah tombol <strong>Konfirmasi &amp; Aktivasi</strong> pada tahap akhir.</li>
+                                            <li>Draft tidak membuat tagihan atau akun jaringan sebelum dikonfirmasi.</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        <!-- ======================================================
+                             STEP 5: REVIEW & KONFIRMASI
+                             ====================================================== -->
+                        <section class="wizard-step-panel d-none" data-step="5">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <div class="review-section-card">
+                                        <div class="review-section-header">
+                                            <span class="fw-bold text-main"><i class="bi bi-person-vcard text-primary me-2"></i>1. Biodata Pelanggan</span>
+                                            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill" data-edit-step="1">
+                                                <i class="bi bi-pencil me-1"></i>Edit
+                                            </button>
+                                        </div>
+                                        <div class="review-section-body" id="reviewBiodata"></div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="review-section-card">
+                                        <div class="review-section-header">
+                                            <span class="fw-bold text-main"><i class="bi bi-geo-alt text-primary me-2"></i>2. Alamat &amp; Lokasi</span>
+                                            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill" data-edit-step="2">
+                                                <i class="bi bi-pencil me-1"></i>Edit
+                                            </button>
+                                        </div>
+                                        <div class="review-section-body" id="reviewAlamat"></div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="review-section-card">
+                                        <div class="review-section-header">
+                                            <span class="fw-bold text-main"><i class="bi bi-diagram-3 text-primary me-2"></i>3. Paket &amp; Jaringan</span>
+                                            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill" data-edit-step="3">
+                                                <i class="bi bi-pencil me-1"></i>Edit
+                                            </button>
+                                        </div>
+                                        <div class="review-section-body" id="reviewJaringan"></div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="review-section-card">
+                                        <div class="review-section-header">
+                                            <span class="fw-bold text-main"><i class="bi bi-cash-stack text-primary me-2"></i>4. Keuangan &amp; Instalasi</span>
+                                            <button type="button" class="btn btn-xs btn-outline-primary rounded-pill" data-edit-step="4">
+                                                <i class="bi bi-pencil me-1"></i>Edit
+                                            </button>
+                                        </div>
+                                        <div class="review-section-body" id="reviewKeuangan"></div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 mt-3">
+                                    <div class="sub-panel sub-panel-accent">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="confirmReviewCheck" name="confirm_review">
+                                            <label class="form-check-label fw-semibold text-main" for="confirmReviewCheck">
+                                                Saya telah memeriksa seluruh data biodata, lokasi, jaringan, dan keuangan pelanggan di atas dan memastikan data sudah benar.
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                    </div>
+
+                    <!-- Wizard Footer Navigation -->
+                    <div class="wizard-card-footer d-flex flex-column flex-sm-row justify-content-between align-items-stretch align-items-sm-center gap-3">
+                        <div class="d-flex gap-2">
+                            <button type="button" id="btnPrevStep" class="btn btn-outline-secondary rounded-pill px-4 fw-semibold d-none">
+                                <i class="bi bi-arrow-left me-1"></i>Sebelumnya
+                            </button>
+                            <button type="button" id="btnBackToEdit" class="btn btn-outline-secondary rounded-pill px-4 fw-semibold d-none">
+                                <i class="bi bi-pencil-square me-1"></i>Kembali ke Perbaikan Data
+                            </button>
+                        </div>
+
+                        <div class="d-flex gap-2 justify-content-end">
+                            <button type="button" id="btnNextStep" class="btn btn-primary rounded-pill px-4 py-2 fw-semibold shadow-sm">
+                                Berikutnya<i class="bi bi-arrow-right ms-2"></i>
+                            </button>
+                            <button type="submit" id="submitBtn" class="btn btn-primary rounded-pill px-5 py-2 fw-bold shadow-sm d-none">
+                                <span class="normal-state">
+                                    <i class="bi bi-rocket-takeoff-fill me-2"></i>Konfirmasi &amp; Aktivasi
+                                </span>
+                                <span class="loading-state d-none">
+                                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                                    Memproses Aktivasi...
+                                </span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <canvas id="ktpCanvas" class="d-none"></canvas>
+
+            <!-- Camera Modal -->
+            <div class="modal fade" id="cameraModal" data-bs-backdrop="static" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-lg modal-dialog-centered">
+                    <div class="modal-content bg-dark text-white border-secondary shadow-lg">
+                        <div class="modal-header border-secondary py-3">
+                            <h5 class="modal-title d-flex align-items-center">
+                                <div class="bg-primary bg-opacity-10 p-2 rounded-3 me-3">
+                                    <i class="bi bi-camera-fill text-primary"></i>
+                                </div>
+                                <span>Ambil Foto KTP</span>
+                            </h5>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" id="btnCloseCamera"></button>
+                        </div>
+                        <div class="modal-body p-0 position-relative bg-black overflow-hidden" style="min-height: 360px; display: flex; align-items: center; justify-content: center;">
+                            <video id="cameraVideo" class="w-100" autoplay playsinline style="max-height: 68vh; object-fit: cover;"></video>
+                            <div class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center" style="pointer-events: none;">
+                                <div class="text-center mb-3">
+                                    <span class="badge bg-primary bg-opacity-75 px-3 py-2 shadow-sm">Posisikan objek di dalam kotak</span>
+                                </div>
+                                <div class="border border-primary border-4 rounded-4 shadow" style="width: 85%; height: 60%; border-style: dashed !important; box-shadow: 0 0 0 1000px rgba(0,0,0,0.45) !important;"></div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-secondary justify-content-center py-3 bg-dark bg-opacity-50">
+                            <button type="button" class="btn btn-outline-light px-4 border-0" data-bs-dismiss="modal">Batal</button>
+                            <button type="button" class="btn btn-primary btn-lg px-5 py-2 fw-bold rounded-pill shadow" id="btnCapturePhoto">
+                                <i class="bi bi-camera-fill me-2"></i>JEPRET SEKARANG
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/customer-register-wizard.js"></script>
+</body>
+</html>

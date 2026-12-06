@@ -1,0 +1,787 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Service Suspension - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Custom Styles (Anti Gravity Theme) -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    
+    <style>
+        .btn-action-card {
+            background: rgba(255, 255, 255, 0.03);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 20px;
+            padding: 16px 20px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            cursor: pointer;
+            transition: all 0.4s cubic-bezier(0.165, 0.84, 0.44, 1);
+            position: relative;
+            overflow: hidden;
+            backdrop-filter: blur(10px);
+            height: 100%;
+        }
+        
+        @media (min-width: 768px) {
+            .w-md-auto {
+                width: auto !important;
+            }
+        }
+        
+        .btn-action-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: linear-gradient(45deg, rgba(255,255,255,0.05) 0%, rgba(255,255,255,0) 100%);
+            opacity: 0;
+            transition: opacity 0.4s ease;
+        }
+        
+        .btn-action-card:hover {
+            transform: translateY(-8px) scale(1.02);
+            border-color: rgba(255, 255, 255, 0.2);
+            box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+            background: rgba(255, 255, 255, 0.05);
+        }
+        
+        .btn-action-card:hover::before {
+            opacity: 1;
+        }
+        
+        .btn-action-card:active {
+            transform: translateY(-2px) scale(0.98);
+            transition: all 0.1s ease;
+        }
+        
+        .action-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.75rem;
+            flex-shrink: 0;
+            transition: all 0.4s ease;
+            box-shadow: 0 8px 16px rgba(0,0,0,0.2);
+        }
+        
+        .btn-action-card:hover .action-icon {
+            transform: rotate(-10deg) scale(1.1);
+            box-shadow: 0 12px 24px rgba(0,0,0,0.3);
+        }
+        
+        .btn-action-card.loading {
+            pointer-events: none;
+            opacity: 0.7;
+        }
+        
+        .btn-action-card.loading .action-icon {
+            animation: pulse-loading 1.5s infinite;
+        }
+        
+        @keyframes pulse-loading {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(0.9); opacity: 0.5; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        /* Light Mode Overrides */
+        [data-theme='light'] .btn-action-card {
+            background: rgba(255, 255, 255, 0.8);
+            border-color: rgba(0, 0, 0, 0.05);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+        }
+        
+        [data-theme='light'] .btn-action-card:hover {
+            background: #ffffff;
+            border-color: var(--primary-color);
+            box-shadow: 0 15px 30px rgba(0,0,0,0.08);
+        }
+        
+        [data-theme='light'] .btn-action-card h6 {
+            color: #1e293b !important;
+        }
+    </style>
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK -->
+    <% 
+        const safeAppSettings = typeof appSettings !== 'undefined' ? appSettings : {};
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Pengaturan Isolir</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Otomatisasi suspensi layanan untuk tagihan jatuh tempo</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                <button type="button" class="theme-toggle-btn d-none d-md-flex" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <button class="btn btn-outline-primary btn-sm rounded-pill px-4 shadow-sm fw-bold" id="refreshStatsBtn">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh Data
+                </button>
+            </div>
+        </div>
+
+        <!-- Info Alert -->
+        <div class="alert border-0 shadow-sm mb-4 animate-fade rounded-4 p-3" style="background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.2) !important; backdrop-filter: blur(5px); animation-delay: 0.2s;">
+            <div class="d-flex align-items-center p-2">
+                <i class="bi bi-shield-exclamation text-danger fs-3 me-3" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"></i>
+                <div>
+                    <h6 class="fw-bold mb-1 text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);">Sistem Auto-Isolir</h6>
+                    <p class="mb-0 small text-white fw-medium">
+                        Pelanggan yang melewati batas waktu pembayaran (+grace period) akan dialihkan ke profil isolir di Mikrotik secara otomatis.
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Stats Cards -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card h-100 mb-0">
+                    <div class="card-body d-flex flex-column align-items-center justify-content-center text-center p-4">
+                        <div class="stat-icon bg-indigo-subtle text-primary mb-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-people-fill"></i></div>
+                        <div class="w-100">
+                            <div class="stat-label">Pelanggan Aktif</div>
+                            <div class="stat-value text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);" id="activeCustomers">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card h-100 mb-0">
+                    <div class="card-body d-flex flex-column align-items-center justify-content-center text-center p-4">
+                        <div class="stat-icon bg-rose-subtle text-danger mb-3" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"><i class="bi bi-slash-circle"></i></div>
+                        <div class="w-100">
+                            <div class="stat-label">Terisolir</div>
+                            <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);" id="suspendedCustomers">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card h-100 mb-0">
+                    <div class="card-body d-flex flex-column align-items-center justify-content-center text-center p-4">
+                        <div class="stat-icon bg-amber-subtle text-warning mb-3" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"><i class="bi bi-exclamation-triangle"></i></div>
+                        <div class="w-100">
+                            <div class="stat-label">Tagihan Overdue</div>
+                            <div class="stat-value text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);" id="overdueInvoices">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-lg-3">
+                <div class="card stat-card h-100 mb-0">
+                    <div class="card-body d-flex flex-column align-items-center justify-content-center text-center p-4">
+                        <div class="stat-icon bg-cyan-subtle text-info mb-3" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"><i class="bi bi-hourglass-split"></i></div>
+                        <div class="w-100">
+                            <div class="stat-label">Grace Period</div>
+                            <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);" id="currentGracePeriod">
+                                <%= safeAppSettings.suspension_grace_period_days || '3' %> <span style="font-size: 0.9rem; font-weight: 600;">Hari</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Settings Cards -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.4s;">
+            
+            <!-- Mikrotik Profile Config -->
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent py-4 border-0">
+                        <h6 class="mb-0 fw-bold fs-5 text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bi bi-router me-2 text-primary"></i>Profil Isolir Mikrotik</h6>
+                    </div>
+                    <div class="card-body px-4 pb-4 pt-0 d-flex flex-column">
+                        <div class="mb-4 flex-grow-1">
+                            <label class="form-label">Pilih Profil Isolir</label>
+                            <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                <select class="form-select border-0 bg-transparent text-white" id="isolirProfileSelect" style="color: var(--text-main) !important;">
+                                    <option value="default">Loading...</option>
+                                </select>
+                                <button class="btn btn-outline-secondary border-0 text-primary fw-bold" style="background: rgba(255,255,255,0.05);" type="button" id="reloadIsolirProfilesBtn">
+                                    <i class="bi bi-arrow-clockwise"></i>
+                                </button>
+                            </div>
+                            <div class="form-text mt-2 text-secondary"><i class="bi bi-info-circle me-1"></i>Profil ini akan diterapkan ke user PPPoE yang menunggak. Pastikan profil ini sudah memiliki rule block/redirect di Mikrotik Anda.</div>
+                        </div>
+                        <button class="btn btn-primary w-100 py-2 shadow-sm fw-bold mt-auto" id="saveIsolirProfileBtn">
+                            <i class="bi bi-save me-1"></i> Simpan Profil
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Grace Period Config -->
+            <div class="col-lg-6">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent py-4 border-0">
+                        <h6 class="mb-0 fw-bold fs-5 text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bi bi-calendar-range me-2 text-info"></i>Tenggang Waktu (Grace Period)</h6>
+                    </div>
+                    <div class="card-body px-4 pb-4 pt-0 d-flex flex-column">
+                        <div class="mb-4 flex-grow-1">
+                            <label class="form-label">Jumlah Hari Toleransi</label>
+                            <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                <input type="number" class="form-control fw-bold border-0 bg-transparent text-white" id="gracePeriodInput" min="0" max="30" placeholder="Contoh: 3" style="color: var(--text-main) !important;">
+                                <span class="input-group-text border-0 fw-bold text-muted" style="background: rgba(255,255,255,0.05);">Hari</span>
+                            </div>
+                            <div class="form-text mt-2 text-secondary"><i class="bi bi-clock-history me-1"></i><strong>Jatuh Tempo + Grace Period = Tanggal Isolir.</strong> Jika diisi 0, pelanggan akan langsung terisolir pada hari H jatuh tempo jika belum lunas.</div>
+                        </div>
+                        <button class="btn btn-success w-100 py-2 shadow-sm fw-bold mt-auto" id="saveGracePeriodBtn">
+                            <i class="bi bi-save me-1"></i> Simpan Pengaturan
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Notification & Schedule Config -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.45s;">
+            <!-- Notif Toggle -->
+            <div class="col-md-4">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent py-4 border-0">
+                        <h6 class="mb-0 fw-bold fs-5 text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bi bi-bell me-2 text-info"></i>Notifikasi Admin</h6>
+                    </div>
+                    <div class="card-body px-4 pb-4 pt-0">
+                        <div class="form-check form-switch mb-3">
+                            <input class="form-check-input" type="checkbox" id="adminNotifToggle" style="width: 3.5rem; height: 1.75rem;">
+                            <label class="form-check-label ms-2 fw-medium text-white" for="adminNotifToggle">Aktifkan Notifikasi</label>
+                        </div>
+                        <p class="text-secondary small mb-0">Jika aktif, admin akan menerima notifikasi WhatsApp & Telegram saat ada isolir atau restore layanan.</p>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Schedule Config -->
+            <div class="col-md-8">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent py-4 border-0">
+                        <h6 class="mb-0 fw-bold fs-5 text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bi bi-clock-history me-2 text-warning"></i>Jadwal Pengecekan Otomatis (Auto-Isolir)</h6>
+                    </div>
+                    <div class="card-body px-4 pb-4 pt-0">
+                        <div class="row g-4">
+                            <div class="col-md-6">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <label class="form-label mb-0">Jam Pengecekan Isolir (Harian)</label>
+                                    <div class="form-check form-switch p-0 m-0">
+                                        <input class="form-check-input ms-0" type="checkbox" id="autoSuspensionEnabled" style="width: 2.5rem; height: 1.25rem;">
+                                    </div>
+                                </div>
+                                <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                    <span class="input-group-text border-0 bg-transparent text-secondary"><i class="bi bi-shield-lock"></i></span>
+                                    <input type="time" class="form-control fw-bold border-0 bg-transparent text-white" id="suspensionTimeInput" style="color: var(--text-main) !important;">
+                                </div>
+                                <div class="form-text mt-2 text-secondary small">Sistem akan memindai tagihan overdue dan melakukan isolir otomatis pada jam ini.</div>
+                            </div>
+                            <div class="col-md-6">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <label class="form-label mb-0">Jam Pengecekan Restore (Harian)</label>
+                                    <div class="form-check form-switch p-0 m-0">
+                                        <input class="form-check-input ms-0" type="checkbox" id="autoRestorationEnabled" style="width: 2.5rem; height: 1.25rem;">
+                                    </div>
+                                </div>
+                                <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                    <span class="input-group-text border-0 bg-transparent text-secondary"><i class="bi bi-shield-check"></i></span>
+                                    <input type="time" class="form-control fw-bold border-0 bg-transparent text-white" id="restorationTimeInput" style="color: var(--text-main) !important;">
+                                </div>
+                                <div class="form-text mt-2 text-secondary small">Sistem akan memindai pelanggan lunas dan memulihkan layanan secara otomatis pada jam ini.</div>
+                            </div>
+                        </div>
+                        <div class="mt-4">
+                            <button class="btn btn-warning w-100 py-2 shadow-sm fw-bold text-dark" id="saveScheduleBtn">
+                                <i class="bi bi-calendar-check me-1"></i> Simpan & Terapkan Jadwal
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Manual Actions -->
+        <h6 class="text-uppercase text-secondary fw-bold small mb-3 mt-2 animate-fade" style="letter-spacing: 1px; animation-delay: 0.5s;">Aksi Manual & Sinkronisasi</h6>
+        <div class="row g-4 mb-5 animate-fade" style="animation-delay: 0.6s;">
+            <div class="col-md-6">
+                <div class="btn-action-card" id="checkOverdueBtn">
+                    <div class="action-icon text-danger" style="background: rgba(244, 63, 94, 0.1); border: 1px solid rgba(244, 63, 94, 0.2);"><i class="bi bi-shield-lock-fill"></i></div>
+                    <div>
+                        <h6 class="fw-bold mb-1 text-white" style="text-shadow: var(--text-shadow);">Cek & Isolir Overdue</h6>
+                        <p class="small text-secondary mb-0">Pindai tagihan telat & isolir layanan pelanggan.</p>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6">
+                <div class="btn-action-card" id="checkPaidBtn">
+                    <div class="action-icon text-success" style="background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.2);"><i class="bi bi-shield-check-fill"></i></div>
+                    <div>
+                        <h6 class="fw-bold mb-1 text-white" style="text-shadow: var(--text-shadow);">Cek & Restore Pelanggan Lunas</h6>
+                        <p class="small text-secondary mb-0">Aktifkan kembali layanan pelanggan yang sudah lunas.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Suspended Table -->
+        <div class="card animate-fade" style="animation-delay: 0.7s;">
+            <div class="card-header bg-transparent py-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center border-bottom" style="border-color: var(--card-border) !important;">
+                <h6 class="mb-0 fw-bold fs-5 text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);">
+                    <div class="stat-icon bg-rose-subtle text-danger me-2" style="width: 32px; height: 32px; font-size: 1rem;">
+                        <i class="bi bi-slash-circle"></i>
+                    </div>
+                    Daftar Pelanggan Terisolir
+                </h6>
+                <button class="btn btn-sm btn-outline-secondary rounded-pill fw-bold px-4 shadow-sm w-100 w-md-auto mt-3 mt-md-0" id="refreshTableBtn">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh Data
+                </button>
+            </div>
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 mx-3 mb-3">
+                    <table class="table align-middle mb-0" id="suspendedTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Username</th>
+                                <th>Nama Pelanggan</th>
+                                <th>Kontak</th>
+                                <th>Paket</th>
+                                <th>Status</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr><td colspan="6" class="text-center py-5 text-secondary fw-medium"><span class="spinner-border spinner-border-sm me-2 text-primary"></span>Loading data...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1200;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        
+        function updateThemeIcons(theme) {
+            const icon = document.querySelector('.theme-icon');
+            if (!icon) return;
+            if (theme === 'light') {
+                icon.classList.replace('bi-moon-stars-fill', 'bi-sun-fill');
+            } else {
+                icon.classList.replace('bi-sun-fill', 'bi-moon-stars-fill');
+            }
+        }
+
+        window.toggleTheme = function() {
+            const html = document.documentElement;
+            const current = html.getAttribute('data-theme') || 'light';
+            const next = current === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-theme', next);
+            localStorage.setItem('dashboard-theme', next);
+            updateThemeIcons(next);
+        };
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                updateThemeIcons(savedTheme);
+            });
+        })();
+
+        // Init
+        document.addEventListener('DOMContentLoaded', () => {
+            loadIsolirProfiles();
+            loadGracePeriod();
+            loadSchedules();
+            loadAdminNotifStatus();
+            loadStats();
+            loadSuspendedCustomers();
+        });
+
+        // 1. Load Stats
+        function loadStats() {
+            $.get('/admin/billing/api/stats', res => {
+                const s = res.data || res;
+                $('#activeCustomers').text(s.active_customers || 0);
+            }).fail(() => $('#activeCustomers').text('Err'));
+
+            $.get('/admin/billing/api/customers', res => {
+                const c = res.customers || res;
+                const susp = c.filter(x => x.status === 'suspended').length;
+                $('#suspendedCustomers').text(susp);
+            }).fail(() => $('#suspendedCustomers').text('Err'));
+
+            $.get('/admin/billing/api/overdue', res => {
+                const count = Array.isArray(res) ? res.length : (res && res.data ? res.data.length : 0);
+                $('#overdueInvoices').text(count);
+            }).fail(() => $('#overdueInvoices').text('Err'));
+        }
+
+        // 2. Load Profiles
+        function loadIsolirProfiles() {
+            const sel = document.getElementById('isolirProfileSelect');
+            sel.innerHTML = '<option>Loading...</option>';
+            
+            // Get current active from settings first
+            fetch('/admin/billing/service-suspension/isolir-profile')
+                .then(r => r.json())
+                .then(settingData => {
+                    const activeProfile = (settingData.success) ? settingData.isolir_profile : 'isolir';
+                    
+                    // Get list from mikrotik
+                    return fetch('/admin/mikrotik/profiles/api')
+                        .then(r => r.json())
+                        .then(apiData => {
+                            const profiles = apiData.profiles || [];
+                            const names = Array.from(new Set(profiles.map(p => p.name).filter(Boolean)));
+                            
+                            // Ensure active profile is in list
+                            if(activeProfile && !names.includes(activeProfile)) names.unshift(activeProfile);
+                            
+                            sel.innerHTML = '';
+                            names.forEach(n => {
+                                const opt = document.createElement('option');
+                                opt.value = n;
+                                if(n === activeProfile) {
+                                    opt.textContent = `${n} (Aktif saat ini)`;
+                                    opt.selected = true;
+                                } else {
+                                    opt.textContent = n;
+                                }
+                                sel.appendChild(opt);
+                            });
+                        });
+                })
+                .catch(e => {
+                    console.error(e);
+                    sel.innerHTML = '<option value="isolir">isolir (Fallback - Gagal muat data router)</option>';
+                });
+        }
+        
+        $('#reloadIsolirProfilesBtn').click(function() {
+            const icon = $(this).find('i');
+            icon.addClass('bi-spin');
+            loadIsolirProfiles();
+            setTimeout(() => icon.removeClass('bi-spin'), 1000);
+        });
+
+        // 3. Save Profile
+        $('#saveIsolirProfileBtn').click(function() {
+            const val = $('#isolirProfileSelect').val();
+            const btn = $(this);
+            const oriHtml = btn.html();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...');
+            
+            $.post('/admin/billing/service-suspension/isolir-profile', { isolir_profile: val }, res => {
+                if(res.success) {
+                    showToast('success', 'Berhasil', `Profil isolir diubah ke: <b>${val}</b>`);
+                    loadIsolirProfiles(); // refresh UI
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).fail(() => showToast('danger', 'Gagal', 'Koneksi error ke server.'))
+              .always(() => btn.prop('disabled', false).html(oriHtml));
+        });
+
+        // 4. Grace Period
+        function loadGracePeriod() {
+            $.get('/admin/billing/service-suspension/grace-period', res => {
+                if(res.success) {
+                    $('#gracePeriodInput').val(res.grace_period_days);
+                    $('#currentGracePeriod').html(`${res.grace_period_days} <span style="font-size: 0.9rem; font-weight: 600;">Hari</span>`);
+                }
+            });
+        }
+
+        $('#saveGracePeriodBtn').click(function() {
+            const val = $('#gracePeriodInput').val();
+            if(val < 0) return showToast('warning', 'Validasi', 'Hari tidak boleh negatif');
+            
+            const btn = $(this);
+            const oriHtml = btn.html();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...');
+            
+            $.post('/admin/billing/service-suspension/grace-period', { grace_period_days: val }, res => {
+                if(res.success) {
+                    showToast('success', 'Berhasil', 'Grace period berhasil diperbarui');
+                    $('#currentGracePeriod').html(`${val} <span style="font-size: 0.9rem; font-weight: 600;">Hari</span>`);
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).always(() => btn.prop('disabled', false).html(oriHtml));
+        });
+
+        // 5. Actions (Check Overdue/Paid)
+        $('#checkOverdueBtn').click(function() {
+            if(!confirm('Jalankan proses pengecekan pelanggan yang telat bayar untuk diisolir?')) return;
+            
+            const btn = $(this);
+            const icon = btn.find('.action-icon');
+            const oriHtml = icon.html();
+            
+            btn.addClass('loading');
+            icon.html('<span class="spinner-border text-danger" style="width: 1.5rem; height: 1.5rem;"></span>');
+            showToast('info', 'Memproses', 'Sedang memindai tagihan overdue...');
+            
+            $.post('/admin/billing/service-suspension/check-overdue', res => {
+                if(res.success) {
+                    let checked = res.checked;
+                    let suspended = res.suspended;
+                    
+                    if (checked === undefined && res.data) {
+                        const data = Array.isArray(res.data) ? res.data[0] : res.data;
+                        if (data) {
+                            checked = data.checked;
+                            suspended = data.suspended;
+                        }
+                    }
+                    
+                    showToast('success', 'Selesai', `Diperiksa: ${checked !== undefined ? checked : '?'} akun. Diisolir: ${suspended !== undefined ? suspended : '?'} akun.`);
+                    loadStats();
+                    loadSuspendedCustomers();
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).fail(() => {
+                showToast('danger', 'Error', 'Terjadi kesalahan sistem.');
+            }).always(() => {
+                btn.removeClass('loading');
+                icon.html(oriHtml);
+            });
+        });
+
+        $('#checkPaidBtn').click(function() {
+            if(!confirm('Jalankan proses restore / aktifkan ulang pelanggan yang sudah lunas?')) return;
+            
+            const btn = $(this);
+            const icon = btn.find('.action-icon');
+            const oriHtml = icon.html();
+            
+            btn.addClass('loading');
+            icon.html('<span class="spinner-border text-success" style="width: 1.5rem; height: 1.5rem;"></span>');
+            showToast('info', 'Memproses', 'Sedang memindai pembayaran pelanggan...');
+            
+            $.post('/admin/billing/service-suspension/check-paid', res => {
+                if(res.success) {
+                    let checked = res.checked;
+                    let restored = res.restored;
+                    
+                    if (checked === undefined && res.data) {
+                        const data = Array.isArray(res.data) ? res.data[0] : res.data;
+                        if (data) {
+                            checked = data.checked;
+                            restored = data.restored;
+                        }
+                    }
+                    
+                    showToast('success', 'Selesai', `Diperiksa: ${checked !== undefined ? checked : '?'} akun. Direstore: ${restored !== undefined ? restored : '?'} akun.`);
+                    loadStats();
+                    loadSuspendedCustomers();
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).fail(() => {
+                showToast('danger', 'Error', 'Terjadi kesalahan sistem.');
+            }).always(() => {
+                btn.removeClass('loading');
+                icon.html(oriHtml);
+            });
+        });
+
+        // 5. Schedules
+        function loadSchedules() {
+            $.get('/admin/billing/service-suspension/schedule', res => {
+                if(res.success) {
+                    $('#suspensionTimeInput').val(res.auto_suspension_time);
+                    $('#restorationTimeInput').val(res.auto_restoration_time);
+                    $('#autoSuspensionEnabled').prop('checked', res.auto_suspension_enabled);
+                    $('#autoRestorationEnabled').prop('checked', res.auto_restoration_enabled);
+                }
+            });
+        }
+
+        $('#saveScheduleBtn').click(function() {
+            const suspension = $('#suspensionTimeInput').val();
+            const restoration = $('#restorationTimeInput').val();
+            const suspEnabled = $('#autoSuspensionEnabled').is(':checked');
+            const restEnabled = $('#autoRestorationEnabled').is(':checked');
+            
+            if(!suspension || !restoration) return showToast('warning', 'Validasi', 'Kedua jam harus diisi');
+            
+            const btn = $(this);
+            const oriHtml = btn.html();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...');
+            
+            $.post('/admin/billing/service-suspension/schedule', { 
+                auto_suspension_time: suspension,
+                auto_restoration_time: restoration,
+                auto_suspension_enabled: suspEnabled,
+                auto_restoration_enabled: restEnabled
+            }, res => {
+                if(res.success) {
+                    showToast('success', 'Berhasil', 'Jadwal otomatis berhasil diperbarui dan diterapkan.');
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).always(() => btn.prop('disabled', false).html(oriHtml));
+        });
+
+        // 6. Suspended Table
+        function loadSuspendedCustomers() {
+            $.get('/admin/billing/api/customers', res => {
+                const customers = res.customers || res;
+                const suspended = customers.filter(c => c.status === 'suspended');
+                const tbody = $('#suspendedTable tbody');
+                tbody.empty();
+
+                if(suspended.length === 0) {
+                    tbody.html('<tr><td colspan="6" class="text-center py-5 text-muted fst-italic"><i class="bi bi-emoji-smile fs-2 d-block mb-2 opacity-50"></i>Luar biasa, tidak ada pelanggan terisolir saat ini.</td></tr>');
+                    return;
+                }
+
+                suspended.forEach(c => {
+                    const row = `
+                        <tr>
+                            <td data-label="Username" class="ps-md-4"><code class="px-2 py-1 rounded border" style="background: var(--input-bg); color: var(--primary-color); border-color: var(--card-border) !important;">${c.username}</code></td>
+                            <td data-label="Nama" class="fw-bold" style="color: var(--text-main);">${c.name}</td>
+                            <td data-label="Kontak" class="text-muted small fw-medium"><i class="bi bi-telephone me-1"></i>${c.phone || '-'}</td>
+                            <td data-label="Paket"><span class="badge border" style="background: rgba(255,255,255,0.05); color: var(--text-main); border-color: var(--card-border) !important; backdrop-filter: blur(5px);">${c.package_name || '-'}</span></td>
+                            <td data-label="Status"><span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1" style="backdrop-filter: blur(5px);"><i class="bi bi-slash-circle-fill me-1"></i>Terisolir</span></td>
+                            <td class="text-end pe-md-4" data-label="Aksi">
+                                <button class="btn btn-sm btn-success text-white fw-bold shadow-sm rounded-pill px-3" onclick="restoreCustomer('${c.username}')">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i>Restore
+                                </button>
+                            </td>
+                        </tr>
+                    `;
+                    tbody.append(row);
+                });
+            }).fail(() => {
+                $('#suspendedTable tbody').html('<tr><td colspan="6" class="text-center text-danger py-4">Gagal memuat data pelanggan dari server.</td></tr>');
+            });
+        }
+
+        $('#refreshTableBtn').click(function() {
+            const icon = $(this).find('i');
+            icon.addClass('bi-spin');
+            loadStats(); 
+            loadSuspendedCustomers();
+            setTimeout(() => icon.removeClass('bi-spin'), 1000);
+        });
+
+        // 6. Admin Notifications Toggle
+        function loadAdminNotifStatus() {
+            $.get('/admin/billing/service-suspension/admin-notif', res => {
+                if(res.success) {
+                    $('#adminNotifToggle').prop('checked', res.enabled);
+                }
+            });
+        }
+
+        $('#adminNotifToggle').change(function() {
+            const isChecked = $(this).is(':checked');
+            $.post('/admin/billing/service-suspension/admin-notif', { enabled: isChecked }, res => {
+                if(res.success) {
+                    showToast('success', 'Berhasil', `Notifikasi admin ${isChecked ? 'diaktifkan' : 'dinonaktifkan'}`);
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            });
+        });
+
+        window.restoreCustomer = function(username) {
+            if(!confirm(`Pulihkan layanan (Restore) untuk akun ${username} secara manual?`)) return;
+            const reason = prompt('Alasan (Opsional):', 'Manual restore dari admin');
+            if (reason === null) return; // User click cancel on prompt
+            
+            showToast('info', 'Memproses', `Membuka isolir untuk ${username}...`);
+            
+            $.post(`/admin/billing/service-suspension/restore/${username}`, { reason }, res => {
+                if(res.success) {
+                    showToast('success', 'Berhasil', `Layanan ${username} berhasil dipulihkan.`);
+                    loadSuspendedCustomers();
+                    loadStats();
+                } else {
+                    showToast('danger', 'Gagal', res.message);
+                }
+            }).fail(() => showToast('danger', 'Error', 'Terjadi kesalahan jaringan'));
+        };
+
+        // Modern Toast Helper Function
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') {
+                bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)';
+            } else if (type === 'danger' || type === 'error') {
+                bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)';
+            } else if (type === 'warning') {
+                bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)';
+            } else {
+                bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)';
+            }
+
+            const icon = type === 'success' ? 'bi-check-circle-fill' : type === 'warning' || type === 'info' ? 'bi-info-circle-fill' : 'bi-x-circle-fill';
+            const btnCloseClass = type === 'warning' ? '' : 'btn-close-white';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px); animation-duration: 0.3s;">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${icon} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${btnCloseClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

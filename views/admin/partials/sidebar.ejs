@@ -1,0 +1,845 @@
+<!-- ENTERPRISE SAAS APPLICATION SHELL: PERSISTENT SIDEBAR + STICKY TOPBAR + COMMAND PALETTE -->
+<%
+    const _lang = typeof currentLang !== 'undefined' && currentLang ? currentLang : 'id';
+    const _adminUser = typeof adminUser !== 'undefined' && adminUser ? adminUser : 'Admin';
+    const _adminInitial = String(_adminUser).trim().charAt(0).toUpperCase() || 'A';
+    const _pendingApproval = Number(typeof pendingApprovalCount !== 'undefined' ? pendingApprovalCount : 0) || 0;
+    const _pendingVerify = Number(typeof pendingVerificationCount !== 'undefined' ? pendingVerificationCount : 0) || 0;
+    const _pendingMutasi = Number(typeof pendingMutasiCount !== 'undefined' ? pendingMutasiCount : 0) || 0;
+    const _unreadNotif = Number(typeof unreadNotificationCount !== 'undefined' ? unreadNotificationCount : 0) || 0;
+    const _totalActionable = _unreadNotif + _pendingApproval + _pendingVerify + _pendingMutasi;
+%>
+<style>
+    :root,
+    [data-theme="light"] {
+        --sidebar-w: 272px;
+        --sidebar-bg: #ffffff;
+        --sidebar-border: #e2e8f0;
+        --nav-text: #475569;
+        --nav-text-active: #0f172a;
+        --nav-bg-hover: #f1f5f9;
+        --nav-bg-active: #eef2ff;
+        --heading-text: #94a3b8;
+    }
+
+    [data-theme="dark"] {
+        --sidebar-w: 272px;
+        --sidebar-bg: #0b1120;
+        --sidebar-border: rgba(148, 163, 184, 0.14);
+        --nav-text: #94a3b8;
+        --nav-text-active: #f8fafc;
+        --nav-bg-hover: rgba(255, 255, 255, 0.05);
+        --nav-bg-active: rgba(99, 102, 241, 0.18);
+        --heading-text: #64748b;
+    }
+
+    .sidebar {
+        position: fixed;
+        top: 0; bottom: 0; left: 0;
+        z-index: 1035;
+        width: var(--sidebar-w);
+        background: var(--sidebar-bg);
+        border-right: 1px solid var(--sidebar-border);
+        display: flex;
+        flex-direction: column;
+        transition: background-color 0.2s ease, border-color 0.2s ease;
+        box-shadow: none;
+    }
+
+    .sidebar-brand {
+        height: 60px;
+        padding: 0 1.15rem;
+        margin-bottom: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        border-bottom: 1px solid var(--sidebar-border);
+        flex-shrink: 0;
+    }
+
+    .brand-icon-box {
+        width: 34px; height: 34px;
+        border-radius: 9px;
+        background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
+        color: #ffffff !important;
+        display: flex; align-items: center; justify-content: center;
+        font-size: 1.05rem;
+        box-shadow: 0 2px 8px rgba(79, 70, 229, 0.25);
+        flex-shrink: 0;
+    }
+
+    .brand-title {
+        font-weight: 800;
+        font-size: 0.96rem;
+        letter-spacing: -0.02em;
+        color: var(--nav-text-active);
+        line-height: 1.15;
+    }
+
+    .brand-subtitle {
+        font-size: 0.68rem;
+        font-weight: 600;
+        color: var(--heading-text);
+        display: block;
+    }
+
+    .sidebar-filter-wrap {
+        padding: 0.7rem 0.9rem 0.35rem;
+        flex-shrink: 0;
+    }
+
+    .sidebar-filter-input {
+        width: 100%;
+        height: 34px;
+        padding: 0 0.75rem 0 2rem;
+        font-size: 0.8rem;
+        border-radius: 8px;
+        border: 1px solid var(--sidebar-border);
+        background: var(--nav-bg-hover);
+        color: var(--nav-text-active);
+        outline: none;
+        transition: all 0.15s ease;
+    }
+
+    .sidebar-filter-input:focus {
+        background: var(--sidebar-bg);
+        border-color: #4f46e5;
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+    }
+
+    .sidebar-scroller {
+        flex: 1;
+        overflow-y: auto; overflow-x: hidden;
+        padding: 0.5rem 0.75rem 1rem;
+    }
+    .sidebar-scroller::-webkit-scrollbar { width: 5px; }
+    .sidebar-scroller::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 10px; }
+
+    .nav-heading {
+        font-size: 0.65rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--heading-text);
+        padding: 1.1rem 0.65rem 0.4rem;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .nav-list { list-style: none; padding: 0; margin: 0; }
+
+    .nav-link-premium {
+        display: flex; align-items: center; gap: 10px;
+        padding: 0.56rem 0.75rem;
+        color: var(--nav-text);
+        text-decoration: none !important;
+        border-radius: 9px;
+        font-size: 0.84rem; font-weight: 600;
+        transition: background-color 0.15s ease, color 0.15s ease;
+        margin-bottom: 2px;
+        position: relative;
+    }
+    .nav-link-premium i.main-icon {
+        font-size: 1.05rem;
+        width: 20px;
+        text-align: center;
+        opacity: 0.85;
+        flex-shrink: 0;
+    }
+    .nav-link-premium:hover {
+        background: var(--nav-bg-hover);
+        color: var(--nav-text-active);
+    }
+    .nav-link-premium.active {
+        background: var(--nav-bg-active);
+        color: #4f46e5;
+    }
+    [data-theme="dark"] .nav-link-premium.active {
+        color: #818cf8;
+    }
+    .nav-link-premium .chevron-icon {
+        margin-left: auto;
+        font-size: 0.72rem;
+        transition: transform 0.2s ease;
+        opacity: 0.55;
+    }
+    .nav-link-premium[aria-expanded="true"] .chevron-icon {
+        transform: rotate(180deg);
+        opacity: 1;
+    }
+
+    .submenu-premium {
+        padding-left: 0.65rem;
+        margin: 0.2rem 0 0.45rem 1.35rem;
+        border-left: 1px solid var(--sidebar-border);
+        list-style: none;
+    }
+    .submenu-link {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0.42rem 0.7rem;
+        color: var(--nav-text);
+        font-size: 0.8rem;
+        font-weight: 500;
+        text-decoration: none !important;
+        transition: all 0.15s ease;
+        border-radius: 7px;
+        margin-bottom: 1px;
+    }
+    .submenu-link:hover {
+        color: var(--nav-text-active);
+        background: var(--nav-bg-hover);
+    }
+    .submenu-link.active {
+        color: #4f46e5;
+        font-weight: 700;
+        background: var(--nav-bg-active);
+    }
+    [data-theme="dark"] .submenu-link.active {
+        color: #818cf8;
+    }
+
+    .nav-count-pill {
+        font-size: 0.66rem;
+        font-weight: 700;
+        padding: 0.08rem 0.42rem;
+        border-radius: 999px;
+        background: rgba(225, 29, 72, 0.12);
+        color: #e11d48;
+    }
+
+    .sidebar-footer {
+        padding: 0.85rem 0.9rem;
+        border-top: 1px solid var(--sidebar-border);
+        flex-shrink: 0;
+    }
+    .btn-logout-premium {
+        width: 100%;
+        padding: 0.58rem 0.85rem;
+        background: rgba(225, 29, 72, 0.06);
+        border: 1px solid rgba(225, 29, 72, 0.18);
+        color: #e11d48;
+        border-radius: 9px;
+        font-size: 0.82rem;
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        text-decoration: none !important;
+        transition: all 0.18s ease;
+    }
+    .btn-logout-premium:hover {
+        background: #e11d48;
+        color: #ffffff !important;
+    }
+
+    .offcanvas-sidebar {
+        background: var(--sidebar-bg) !important;
+        width: 292px !important;
+        border-right: 1px solid var(--sidebar-border) !important;
+    }
+
+    .shell-dropdown-menu {
+        background: var(--sidebar-bg) !important;
+        border: 1px solid var(--sidebar-border) !important;
+        border-radius: 12px !important;
+        box-shadow: 0 12px 28px -6px rgba(15, 23, 42, 0.15) !important;
+        padding: 0.45rem !important;
+    }
+    .shell-dropdown-menu .dropdown-item {
+        color: var(--nav-text-active) !important;
+        font-size: 0.82rem;
+        font-weight: 500;
+        border-radius: 8px;
+        padding: 0.48rem 0.75rem;
+    }
+    .shell-dropdown-menu .dropdown-item:hover {
+        background: var(--nav-bg-hover) !important;
+    }
+
+    @media (max-width: 767.98px) {
+        .sidebar { display: none !important; }
+    }
+</style>
+
+<%
+    const menuContent = `
+        <ul class="nav-list mt-1" data-nav-group="Utama">
+            <li>
+                <a href="/admin/dashboard" data-group="Dashboard" class="nav-link-premium ${typeof page !== 'undefined' && page === 'dashboard' ? 'active' : ''}">
+                    <i class="bi bi-grid-1x2-fill main-icon text-primary"></i>
+                    <span>${__('admin_sidebar.dashboard')}</span>
+                </a>
+            </li>
+            <li>
+                <a href="#subUsersID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['users','admins','cashiers','collectors','technicians','agents','agent-registrations','voucher-pricing'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['users','admins','cashiers','collectors','technicians','agents','agent-registrations','voucher-pricing'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-person-gear main-icon text-primary"></i>
+                    <span>User Management</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['users','admins','cashiers','collectors','technicians','agents','agent-registrations','voucher-pricing'].includes(page)) ? 'show' : ''}" id="subUsersID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/users" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'users' ? 'active' : ''}"><span>Semua Pengguna & Role</span></a></li>
+                        <li><a href="/admin/security/admins" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'admins' ? 'active' : ''}"><span>Akun Admin</span></a></li>
+                        <li><a href="/admin/cashiers" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'cashiers' ? 'active' : ''}"><span>Akun Kasir</span></a></li>
+                        <li><a href="/admin/collectors" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'collectors' ? 'active' : ''}"><span>Akun Kolektor</span></a></li>
+                        <li><a href="/admin/technicians" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'technicians' ? 'active' : ''}"><span>Akun Teknisi</span></a></li>
+                        <li><a href="/admin/agents" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'agents' ? 'active' : ''}"><span>Akun Agen</span></a></li>
+                        <li><a href="/admin/agent-registrations" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'agent-registrations' ? 'active' : ''}"><span>Registrasi Agen</span></a></li>
+                        <li><a href="/admin/voucher-pricing" data-group="User Management" class="submenu-link ${typeof page !== 'undefined' && page === 'voucher-pricing' ? 'active' : ''}"><span>Harga Voucher Agen</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.customer_mgt')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subCustomerID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['customers','registration','registration-history','approval','service-suspension','finance_compensations'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['customers','registration','registration-history','approval','service-suspension','finance_compensations'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-people-fill main-icon text-info"></i>
+                    <span>${__('admin_sidebar.customer_center')}</span>
+                    ${_pendingApproval > 0 ? `<span class="nav-count-pill ms-auto me-1">${_pendingApproval}</span>` : ''}
+                    <i class="bi bi-chevron-down chevron-icon ${_pendingApproval > 0 ? 'ms-0' : ''}"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['customers','registration','registration-history','approval','service-suspension','finance_compensations'].includes(page)) ? 'show' : ''}" id="subCustomerID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/billing/customers" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'customers' ? 'active' : ''}"><span>${__('admin_sidebar.database_customer')}</span></a></li>
+                        <li><a href="/admin/billing/customers/register" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'registration' ? 'active' : ''}"><span>${__('admin_sidebar.new_registration')}</span></a></li>
+                        <li><a href="/admin/billing/customers/registration-history" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'registration-history' ? 'active' : ''}"><span>Riwayat Registrasi</span></a></li>
+                        <li><a href="/admin/billing/customers/approval" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'approval' ? 'active' : ''}"><span>${__('admin_sidebar.approval')}</span>${_pendingApproval > 0 ? `<span class="nav-count-pill">${_pendingApproval}</span>` : ''}</a></li>
+                        <li><a href="/admin/billing/service-suspension" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'service-suspension' ? 'active' : ''}"><span>${__('admin_sidebar.auto_suspension')}</span></a></li>
+                        <li><a href="/admin/finance/compensations" data-group="Customer Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_compensations' ? 'active' : ''}"><span>${__('admin_sidebar.compensation_history')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+            <li>
+                <a href="/admin/billing/whatsapp-settings" data-group="Customer Management" class="nav-link-premium ${typeof page !== 'undefined' && page === 'whatsapp-settings' ? 'active' : ''}">
+                    <i class="bi bi-whatsapp main-icon text-success"></i>
+                    <span>${__('admin_sidebar.whatsapp_config')}</span>
+                </a>
+            </li>
+            <li>
+                <a href="/admin/whatsapp/billing-broadcast" data-group="Customer Management" class="nav-link-premium ${typeof page !== 'undefined' && page === 'billing-broadcast' ? 'active' : ''}">
+                    <i class="bi bi-megaphone main-icon text-info"></i>
+                    <span>${__('admin_sidebar.billing_broadcast')}</span>
+                </a>
+            </li>
+            <li>
+                <a href="#subPushID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['push-billing-broadcast','push-templates'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['push-billing-broadcast','push-templates'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-bell-fill main-icon text-primary"></i>
+                    <span>Push Notification</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['push-billing-broadcast','push-templates'].includes(page)) ? 'show' : ''}" id="subPushID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/push" data-group="Push Notification" class="submenu-link ${typeof page !== 'undefined' && page === 'push-billing-broadcast' ? 'active' : ''}"><span>Push Broadcast</span></a></li>
+                        <li><a href="/admin/push/templates" data-group="Push Notification" class="submenu-link ${typeof page !== 'undefined' && page === 'push-templates' ? 'active' : ''}"><span>Template Notifikasi</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.invoice_mgt')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subInvoiceID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['billing_dashboard','invoices','auto-invoice','manual-create','invoice-list','invoices-by-type','confirmations','verify-payments','gateway_payments','payment-settings'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['billing_dashboard','invoices','auto-invoice','manual-create','invoice-list','invoices-by-type','confirmations','verify-payments','gateway_payments','payment-settings'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-receipt-cutoff main-icon text-primary"></i>
+                    <span>${__('admin_sidebar.invoice_center')}</span>
+                    ${_pendingVerify > 0 ? `<span class="nav-count-pill ms-auto me-1">${_pendingVerify}</span>` : ''}
+                    <i class="bi bi-chevron-down chevron-icon ${_pendingVerify > 0 ? 'ms-0' : ''}"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['billing_dashboard','invoices','auto-invoice','manual-create','invoice-list','invoices-by-type','confirmations','verify-payments','gateway_payments','payment-settings'].includes(page)) ? 'show' : ''}" id="subInvoiceID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/billing/dashboard" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'billing_dashboard' ? 'active' : ''}"><span>${__('admin_sidebar.overview_billing')}</span></a></li>
+                        <li><a href="/admin/billing/invoices" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'invoices' ? 'active' : ''}"><span>${__('admin_sidebar.invoice_page')}</span></a></li>
+                        <li><a href="/admin/billing/auto-invoice" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'auto-invoice' ? 'active' : ''}"><span>${__('admin_sidebar.auto_invoice')}</span></a></li>
+                        <li><a href="/admin/billing/invoices/manual-create" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'manual-create' ? 'active' : ''}"><span>${__('admin_sidebar.manual_invoice')}</span></a></li>
+                        <li><a href="/admin/billing/invoice-list" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'invoice-list' ? 'active' : ''}"><span>${__('admin_sidebar.all_invoice_history')}</span></a></li>
+                        <li><a href="/admin/billing/invoices-by-type" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'invoices-by-type' ? 'active' : ''}"><span>${__('admin_sidebar.invoice_type')}</span></a></li>
+                        <li><a href="/admin/billing/confirmations" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'confirmations' ? 'active' : ''}"><span>${__('admin_sidebar.verify_payment')}</span>${_pendingVerify > 0 ? `<span class="nav-count-pill">${_pendingVerify}</span>` : ''}</a></li>
+                        <li><a href="/admin/billing/gateway-payments" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'gateway_payments' ? 'active' : ''}"><span>Online Payment Monitor</span></a></li>
+                        <li><a href="/admin/billing/payment-settings" data-group="Invoice Center" class="submenu-link ${typeof page !== 'undefined' && page === 'payment-settings' ? 'active' : ''}"><span>${__('admin_sidebar.payment_gateway')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.finance')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subFinanceID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['finance_dashboard','finance_verifications','finance_invoices','finance_collectors','finance_expenses','finance_other_incomes','finance_transactions','payment-habits','finance_cash','finance_cashflow','finance_gold'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['finance_dashboard','finance_verifications','finance_invoices','finance_collectors','finance_expenses','finance_other_incomes','finance_transactions','payment-habits','finance_cash','finance_cashflow','finance_gold'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-wallet2 main-icon text-success"></i>
+                    <span>${__('admin_sidebar.financial_center')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['finance_dashboard','finance_verifications','finance_invoices','finance_collectors','finance_expenses','finance_other_incomes','finance_transactions','payment-habits','finance_cash','finance_cashflow','finance_gold'].includes(page)) ? 'show' : ''}" id="subFinanceID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/finance/" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_dashboard' ? 'active' : ''}"><span>${__('admin_sidebar.general_dashboard')}</span></a></li>
+                        <li><a href="/admin/finance/cashflow" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_cashflow' ? 'active' : ''}"><span>${__('admin_sidebar.cashflow')}</span></a></li>
+                        <li><a href="/admin/finance/gold" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_gold' ? 'active' : ''}"><span>${__('admin_sidebar.gold_vault')}</span></a></li>
+                        <li><a href="/admin/finance/collector-verifications" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_verifications' ? 'active' : ''}"><span>${__('admin_sidebar.remittance_verification')}</span></a></li>
+                        <li><a href="/admin/finance/invoices" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_invoices' ? 'active' : ''}"><span>${__('admin_sidebar.finance_bill')}</span></a></li>
+                        <li><a href="/admin/finance/collector-reports" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_collectors' ? 'active' : ''}"><span>${__('admin_sidebar.collector_report')}</span></a></li>
+                        <li><a href="/admin/finance/expenses" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_expenses' ? 'active' : ''}"><span>${__('admin_sidebar.expenses')}</span></a></li>
+                        <li><a href="/admin/finance/other-incomes" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_other_incomes' ? 'active' : ''}"><span>${__('admin_sidebar.other_income')}</span></a></li>
+                        <li><a href="/admin/finance/transactions" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_transactions' ? 'active' : ''}"><span>${__('admin_sidebar.all_transactions')}</span></a></li>
+                        <li><a href="/admin/finance/payment-habits" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'payment-habits' ? 'active' : ''}"><span>${__('admin_sidebar.payment_audit')}</span></a></li>
+                        <li><a href="/admin/finance/cash-book" data-group="Financial Center" class="submenu-link ${typeof page !== 'undefined' && page === 'finance_cash' ? 'active' : ''}"><span>${__('admin_sidebar.cash_book')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.services')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subLayananID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['packages','coverage_area','mutasi'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['packages','coverage_area','mutasi'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-patch-check-fill main-icon text-warning"></i>
+                    <span>${__('admin_sidebar.service_mgt')}</span>
+                    ${_pendingMutasi > 0 ? `<span class="nav-count-pill ms-auto me-1">${_pendingMutasi}</span>` : ''}
+                    <i class="bi bi-chevron-down chevron-icon ${_pendingMutasi > 0 ? 'ms-0' : ''}"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['packages','coverage_area','mutasi'].includes(page)) ? 'show' : ''}" id="subLayananID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/layanan/packages" data-group="Manajemen Layanan" class="submenu-link ${typeof page !== 'undefined' && page === 'packages' ? 'active' : ''}"><span>${__('admin_sidebar.internet_packages')}</span></a></li>
+                        <li><a href="/admin/layanan/coverage" data-group="Manajemen Layanan" class="submenu-link ${typeof page !== 'undefined' && page === 'coverage_area' ? 'active' : ''}"><span>${__('admin_sidebar.coverage_area')}</span></a></li>
+                        <li><a href="/admin/mutasi" data-group="Manajemen Layanan" class="submenu-link ${typeof page !== 'undefined' && page === 'mutasi' ? 'active' : ''}"><span>${__('admin_sidebar.service_mutation')}</span>${_pendingMutasi > 0 ? `<span class="nav-count-pill">${_pendingMutasi}</span>` : ''}</a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.mikrotik_mgt')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subMikrotikID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['routers','mikrotik-sync','mikrotik','mikrotik-profiles','hotspot','hotspot-profiles','voucher','mikrotik-backup','network_traffic'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['routers','mikrotik-sync','mikrotik','mikrotik-profiles','hotspot','hotspot-profiles','voucher','mikrotik-backup','network_traffic'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-router main-icon text-danger"></i>
+                    <span>${__('admin_sidebar.mikrotik_control')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['routers','mikrotik-sync','mikrotik','mikrotik-profiles','hotspot','hotspot-profiles','voucher','mikrotik-backup','network_traffic'].includes(page)) ? 'show' : ''}" id="subMikrotikID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/routers" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'routers' ? 'active' : ''}"><span>${__('admin_sidebar.manage_mikrotik')}</span></a></li>
+                        <li><a href="/admin/sync" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'mikrotik-sync' ? 'active' : ''}"><span>${__('admin_sidebar.sync_audit')}</span></a></li>
+                        <li><a href="/admin/mikrotik" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'mikrotik' ? 'active' : ''}"><span>${__('admin_sidebar.pppoe_user')}</span></a></li>
+                        <li><a href="/admin/network/traffic" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'network_traffic' ? 'active' : ''}"><span>${__('admin_sidebar.network_traffic')}</span></a></li>
+                        <li><a href="/admin/mikrotik/profiles" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'mikrotik-profiles' ? 'active' : ''}"><span>${__('admin_sidebar.pppoe_profile')}</span></a></li>
+                        <li><a href="/admin/hotspot" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'hotspot' ? 'active' : ''}"><span>${__('admin_sidebar.hotspot')}</span></a></li>
+                        <li><a href="/admin/mikrotik/hotspot-profiles" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'hotspot-profiles' ? 'active' : ''}"><span>${__('admin_sidebar.hotspot_profile')}</span></a></li>
+                        <li><a href="/admin/hotspot/voucher" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'voucher' ? 'active' : ''}"><span>${__('admin_sidebar.hotspot_voucher')}</span></a></li>
+                        <li><a href="/admin/mikrotik/backup" data-group="MikroTik Control" class="submenu-link ${typeof page !== 'undefined' && page === 'mikrotik-backup' ? 'active' : ''}"><span>${__('admin_sidebar.backup_restore')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.networking_cable')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subJaringanID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['cable-network-analytics','mapping','odp','cables','odp-connections','poles','ap_management'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['cable-network-analytics','mapping','odp','cables','odp-connections','poles','ap_management'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-diagram-3-fill main-icon text-warning"></i>
+                    <span>${__('admin_sidebar.infra_mapping')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['cable-network-analytics','mapping','odp','cables','odp-connections','poles','ap_management'].includes(page)) ? 'show' : ''}" id="subJaringanID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/cable-network/analytics" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'cable-network-analytics' ? 'active' : ''}"><span>${__('admin_sidebar.network_analysis')}</span></a></li>
+                        <li><a href="/admin/billing/mapping-new" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'mapping' ? 'active' : ''}"><span>${__('admin_sidebar.mapping_map')}</span></a></li>
+                        <li><a href="/admin/cable-network/odp" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'odp' ? 'active' : ''}"><span>${__('admin_sidebar.odp_data')}</span></a></li>
+                        <li><a href="/admin/cable-network/cables" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'cables' ? 'active' : ''}"><span>${__('admin_sidebar.cable_path')}</span></a></li>
+                        <li><a href="/admin/cable-network/odp-connections" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'odp-connections' ? 'active' : ''}"><span>${__('admin_sidebar.backbone_path')}</span></a></li>
+                        <li><a href="/admin/billing/poles" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'poles' ? 'active' : ''}"><span>${__('admin_sidebar.pole_data')}</span></a></li>
+                        <li><a href="/admin/network/ap" data-group="Infra & Mapping" class="submenu-link ${typeof page !== 'undefined' && page === 'ap_management' ? 'active' : ''}"><span>${__('admin_sidebar.access_point')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.olt_mgt')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subOltID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['olt_management','olt_all_onus','olt_discovery','genieacs'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['olt_management','olt_all_onus','olt_discovery','genieacs'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-cpu-fill main-icon text-secondary"></i>
+                    <span>${__('admin_sidebar.olt_center')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['olt_management','olt_all_onus','olt_discovery','genieacs'].includes(page)) ? 'show' : ''}" id="subOltID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/network/olt" data-group="OLT Management" class="submenu-link ${typeof page !== 'undefined' && page === 'olt_management' ? 'active' : ''}"><span>${__('admin_sidebar.olt_management')}</span></a></li>
+                        <li><a href="/admin/network/olt/all-onus" data-group="OLT Management" class="submenu-link ${typeof page !== 'undefined' && page === 'olt_all_onus' ? 'active' : ''}"><span>${__('admin_sidebar.all_onu_list')}</span></a></li>
+                        <li><a href="/admin/network/unconfigured" data-group="OLT Management" class="submenu-link ${typeof page !== 'undefined' && page === 'olt_discovery' ? 'active' : ''}"><span>${__('admin_sidebar.discovery_modem')}</span></a></li>
+                        <li><a href="/admin/genieacs" data-group="OLT Management" class="submenu-link ${typeof page !== 'undefined' && page === 'genieacs' ? 'active' : ''}"><span>${__('admin_sidebar.genieacs')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.hris_personnel')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subHrisID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['hris_schedules','hris_payrolls','hris_attendances','hris_settings'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['hris_schedules','hris_payrolls','hris_attendances','hris_settings'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-person-badge-fill main-icon text-success"></i>
+                    <span>${__('admin_sidebar.hr_payroll')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['hris_schedules','hris_payrolls','hris_attendances','hris_settings'].includes(page)) ? 'show' : ''}" id="subHrisID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/hris/attendances" data-group="SDM & Payroll" class="submenu-link ${typeof page !== 'undefined' && page === 'hris_attendances' ? 'active' : ''}"><span>${__('admin_sidebar.attendance_data')}</span></a></li>
+                        <li><a href="/admin/hris/schedules" data-group="SDM & Payroll" class="submenu-link ${typeof page !== 'undefined' && page === 'hris_schedules' ? 'active' : ''}"><span>${__('admin_sidebar.technician_schedule')}</span></a></li>
+                        <li><a href="/admin/hris/payrolls" data-group="SDM & Payroll" class="submenu-link ${typeof page !== 'undefined' && page === 'hris_payrolls' ? 'active' : ''}"><span>${__('admin_sidebar.payroll_system')}</span></a></li>
+                        <li><a href="/admin/hris/settings" data-group="SDM & Payroll" class="submenu-link ${typeof page !== 'undefined' && page === 'hris_settings' ? 'active' : ''}"><span>${__('admin_sidebar.hris_config')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.field_monitoring')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subTeknisiID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['technicians','installations','technician_activities'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['technicians','installations','technician_activities'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-tools main-icon text-muted"></i>
+                    <span>${__('admin_sidebar.tech_install')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['technicians','installations','technician_activities'].includes(page)) ? 'show' : ''}" id="subTeknisiID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/technicians" data-group="Teknisi & Instalasi" class="submenu-link ${typeof page !== 'undefined' && page === 'technicians' ? 'active' : ''}"><span>${__('admin_sidebar.manage_tech_db')}</span></a></li>
+                        <li><a href="/admin/installations" data-group="Teknisi & Instalasi" class="submenu-link ${typeof page !== 'undefined' && page === 'installations' ? 'active' : ''}"><span>${__('admin_sidebar.installation_schedule')}</span></a></li>
+                        <li><a href="/admin/technicians/activities" data-group="Teknisi & Instalasi" class="submenu-link ${typeof page !== 'undefined' && page === 'technician_activities' ? 'active' : ''}"><span>${__('admin_sidebar.activity_log')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.collector')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subKolektorID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['collectors','collector-reminders','collector-reports','collector-remittance'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['collectors','collector-reminders','collector-reports','collector-remittance'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-person-vcard-fill main-icon text-primary"></i>
+                    <span>${__('admin_sidebar.collector_services')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['collectors','collector-reminders','collector-reports','collector-remittance'].includes(page)) ? 'show' : ''}" id="subKolektorID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/collectors" data-group="Collector Services" class="submenu-link ${typeof page !== 'undefined' && page === 'collectors' ? 'active' : ''}"><span>${__('admin_sidebar.collector_data')}</span></a></li>
+                        <li><a href="/admin/collectors/reminders" data-group="Collector Services" class="submenu-link ${typeof page !== 'undefined' && page === 'collector-reminders' ? 'active' : ''}"><span>${__('admin_sidebar.billing_reminder')}</span></a></li>
+                        <li><a href="/admin/billing/collector-reports" data-group="Collector Services" class="submenu-link ${typeof page !== 'undefined' && page === 'collector-reports' ? 'active' : ''}"><span>${__('admin_sidebar.remittance_report')}</span></a></li>
+                        <li><a href="/admin/billing/collector-remittance" data-group="Collector Services" class="submenu-link ${typeof page !== 'undefined' && page === 'collector-remittance' ? 'active' : ''}"><span>${__('admin_sidebar.receive_remittance')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">Kasir Kantor</div>
+        <ul class="nav-list">
+            <li>
+                <a href="/admin/cashiers" data-group="Kasir Kantor" class="nav-link-premium ${typeof page !== 'undefined' && page === 'cashiers' ? 'active' : ''}">
+                    <i class="bi bi-cash-coin main-icon text-success"></i>
+                    <span>Manajemen Kasir</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.ai_automation')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subAIID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['whatsapp_settings','whatsapp_chats','whatsapp-help'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['whatsapp_settings','whatsapp_chats','whatsapp-help'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-robot main-icon text-success"></i>
+                    <span>${__('admin_sidebar.wa_intelligence')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['whatsapp_settings','whatsapp_chats','whatsapp-help'].includes(page)) ? 'show' : ''}" id="subAIID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/network/whatsapp-settings" data-group="AI & Automation" class="submenu-link ${typeof page !== 'undefined' && page === 'whatsapp_settings' ? 'active' : ''}"><span>${__('admin_sidebar.config_wa_bot')}</span></a></li>
+                        <li><a href="/admin/network/whatsapp-chats" data-group="AI & Automation" class="submenu-link ${typeof page !== 'undefined' && page === 'whatsapp_chats' ? 'active' : ''}"><span>${__('admin_sidebar.smart_inbox_ai')}</span></a></li>
+                        <li><a href="/admin/bot-replies" data-group="AI & Automation" class="submenu-link ${typeof page !== 'undefined' && page === 'bot_replies' ? 'active' : ''}"><span>Auto-Reply Bot</span></a></li>
+                        <li><a href="/admin/settings/whatsapp-help" data-group="AI & Automation" class="submenu-link ${typeof page !== 'undefined' && page === 'whatsapp-help' ? 'active' : ''}"><span>${__('admin_sidebar.whatsapp_help')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.public_relations')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subCMSID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['cms','cms_editor','cms_products'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['cms','cms_editor','cms_products'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-display-fill main-icon text-info"></i>
+                    <span>${__('admin_sidebar.cms_branding')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['cms','cms_editor','cms_products'].includes(page)) ? 'show' : ''}" id="subCMSID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/cms" data-group="CMS & Branding" class="submenu-link ${typeof page !== 'undefined' && page === 'cms' ? 'active' : ''}"><span>${__('admin_sidebar.landing_page_editor')}</span></a></li>
+                        <li><a href="/admin/cms/editor" data-group="CMS & Branding" class="submenu-link ${typeof page !== 'undefined' && page === 'cms_editor' ? 'active' : ''}"><span>Source Code Editor</span></a></li>
+                        <li><a href="/admin/cms/products" data-group="CMS & Branding" class="submenu-link ${typeof page !== 'undefined' && page === 'cms_products' ? 'active' : ''}"><span>${__('admin_sidebar.product_catalog')}</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.extra_tools')}</div>
+        <ul class="nav-list">
+            <li><a href="/admin/inventory" data-group="Operasional" class="nav-link-premium ${typeof page !== 'undefined' && page === 'inventory' ? 'active' : ''}"><i class="bi bi-box-seam-fill main-icon text-warning"></i><span>${__('admin_sidebar.inventory_warehouse')}</span></a></li>
+            <li><a href="/admin/broadcast" data-group="Operasional" class="nav-link-premium ${typeof page !== 'undefined' && page === 'broadcast' ? 'active' : ''}"><i class="bi bi-broadcast main-icon text-primary"></i><span>${__('admin_sidebar.broadcast_notif')}</span></a></li>
+            <li><a href="/admin/file-manager" data-group="Operasional" class="nav-link-premium ${typeof page !== 'undefined' && page === 'file_manager' ? 'active' : ''}"><i class="bi bi-folder-fill main-icon text-secondary"></i><span>${__('admin_sidebar.file_manager')}</span></a></li>
+            <li><a href="/admin/modem-proxy" data-group="Operasional" class="nav-link-premium ${typeof page !== 'undefined' && page === 'modem_viewer' ? 'active' : ''}"><i class="bi bi-router-fill main-icon text-info"></i><span>Modem Viewer</span></a></li>
+            <li><a href="/admin/trouble" data-group="Operasional" class="nav-link-premium ${typeof page !== 'undefined' && page === 'trouble' ? 'active' : ''}"><i class="bi bi-exclamation-octagon-fill main-icon text-danger"></i><span>${__('admin_sidebar.trouble_report')}</span></a></li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.monitoring_group')}</div>
+        <ul class="nav-list">
+            <li>
+                <a href="#subMonitoringCenterID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['monitoring_center','mc_activities','mc_system_logs','mc_security_events','mc_fcm_management'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['monitoring_center','mc_activities','mc_system_logs','mc_security_events','mc_fcm_management'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-activity main-icon text-info"></i>
+                    <span>${__('admin_sidebar.monitoring_center')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['monitoring_center','mc_activities','mc_system_logs','mc_security_events','mc_fcm_management'].includes(page)) ? 'show' : ''}" id="subMonitoringCenterID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/monitoring-center" data-group="Monitoring Center" class="submenu-link ${typeof page !== 'undefined' && page === 'monitoring_center' ? 'active' : ''}"><span>${__('admin_sidebar.mc_overview')}</span></a></li>
+                        <li><a href="/admin/monitoring-center/activities" data-group="Monitoring Center" class="submenu-link ${typeof page !== 'undefined' && page === 'mc_activities' ? 'active' : ''}"><span>${__('admin_sidebar.mc_activities')}</span></a></li>
+                        <li><a href="/admin/monitoring-center/system-logs" data-group="Monitoring Center" class="submenu-link ${typeof page !== 'undefined' && page === 'mc_system_logs' ? 'active' : ''}"><span>${__('admin_sidebar.mc_system_logs')}</span></a></li>
+                        <li><a href="/admin/monitoring-center/security-events" data-group="Monitoring Center" class="submenu-link ${typeof page !== 'undefined' && page === 'mc_security_events' ? 'active' : ''}"><span>${__('admin_sidebar.mc_security_events')}</span></a></li>
+                        <li><a href="/admin/monitoring-center/fcm" data-group="Monitoring Center" class="submenu-link ${typeof page !== 'undefined' && page === 'mc_fcm_management' ? 'active' : ''}"><span>Firebase FCM Management</span></a></li>
+                    </ul>
+                </div>
+            </li>
+        </ul>
+
+        <div class="nav-heading">Administrasi</div>
+        <ul class="nav-list">
+            <li>
+                <a href="/admin/noc-accounts" data-group="Administrasi" class="nav-link-premium ${typeof page !== 'undefined' && page === 'noc_accounts' ? 'active' : ''}">
+                    <i class="bi bi-hdd-network-fill main-icon text-primary"></i>
+                    <span>Akun &amp; Permission NOC</span>
+                </a>
+            </li>
+        </ul>
+
+        <div class="nav-heading">${__('admin_sidebar.system_config')}</div>
+        <ul class="nav-list mb-3">
+            <li>
+                <a href="#subSysID" data-bs-toggle="collapse" class="nav-link-premium ${(typeof page !== 'undefined' && ['setting','monitoring','auth_history','admins','security','cache','update','apk_builder','github_integration'].includes(page)) ? 'active' : ''}" aria-expanded="${(typeof page !== 'undefined' && ['setting','monitoring','auth_history','admins','security','cache','update','apk_builder','github_integration'].includes(page)) ? 'true' : 'false'}">
+                    <i class="bi bi-gear-fill main-icon text-muted"></i>
+                    <span>${__('admin_sidebar.advanced_settings')}</span>
+                    <i class="bi bi-chevron-down chevron-icon"></i>
+                </a>
+                <div class="collapse ${(typeof page !== 'undefined' && ['setting','monitoring','auth_history','admins','security','cache','update','apk_builder','github_integration'].includes(page)) ? 'show' : ''}" id="subSysID">
+                    <ul class="submenu-premium">
+                        <li><a href="/admin/settings" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'setting' ? 'active' : ''}"><span>${__('admin_sidebar.general_config')}</span></a></li>
+                        <li><a href="/admin/monitoring" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'monitoring' ? 'active' : ''}"><span>${__('admin_sidebar.server_monitoring')}</span></a></li>
+                        <li><a href="/admin/auth-history" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'auth_history' ? 'active' : ''}"><span>${__('admin_sidebar.login_history')}</span></a></li>
+                        <li><a href="/admin/security/admins" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'admins' ? 'active' : ''}"><span>${__('admin_sidebar.manage_admin')}</span></a></li>
+                        <li><a href="/admin/security" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'security' ? 'active' : ''}"><span>${__('admin_sidebar.security_logs')}</span></a></li>
+                        <li><a href="/admin/cache" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'cache' ? 'active' : ''}"><span>${__('admin_sidebar.cache_manager')}</span></a></li>
+                        <li><a href="/admin/update" data-group="Advanced Settings" class="submenu-link ${typeof page !== 'undefined' && page === 'update' ? 'active' : ''}"><span>${__('admin_sidebar.system_update')}</span></a></li>
+                        ${(typeof canAccessApkBuilder === 'undefined' || canAccessApkBuilder) ? `<li><a href="/admin/apk-builder" data-group="System Management" class="submenu-link ${typeof page !== 'undefined' && page === 'apk_builder' ? 'active' : ''}"><span>APK Builder</span></a></li>` : ''}
+                        ${(typeof canAccessGithubIntegration === 'undefined' || canAccessGithubIntegration) ? `<li><a href="/admin/github-integration" data-group="System Management" class="submenu-link ${typeof page !== 'undefined' && page === 'github_integration' ? 'active' : ''}"><span>GitHub Integration</span></a></li>` : ''}
+                    </ul>
+                </div>
+            </li>
+        </ul>
+    `;
+%>
+
+<!-- DESKTOP PERSISTENT SIDEBAR -->
+<aside class="sidebar d-none d-md-flex" id="mtbDesktopSidebar">
+    <div class="sidebar-brand">
+        <div class="brand-icon-box"><i class="bi bi-hdd-network-fill"></i></div>
+        <div class="overflow-hidden">
+            <div class="brand-title text-truncate">MediaTech</div>
+            <span class="brand-subtitle">ISP Enterprise SaaS</span>
+        </div>
+    </div>
+
+    <div class="sidebar-filter-wrap position-relative">
+        <i class="bi bi-search position-absolute" style="left: 1.45rem; top: 1.12rem; font-size: 0.75rem; color: var(--heading-text); pointer-events: none;"></i>
+        <input type="search" id="sidebarQuickFilter" class="sidebar-filter-input" placeholder="Filter menu..." autocomplete="off">
+    </div>
+
+    <div class="sidebar-scroller">
+        <%- menuContent.replace(/ID/g, '') %>
+    </div>
+
+    <div class="sidebar-footer">
+        <a href="/admin/logout" class="btn-logout-premium" data-no-pjax>
+            <i class="bi bi-box-arrow-right"></i> <span><%= __('admin_sidebar.logout_server') %></span>
+        </a>
+    </div>
+</aside>
+
+<!-- DESKTOP PERSISTENT TOP HEADER BAR -->
+<header class="saas-topbar d-none d-md-flex" id="saasTopbar">
+    <nav aria-label="Breadcrumb" class="saas-breadcrumb" id="saasTopbarBreadcrumb">
+        <a href="/admin/dashboard"><i class="bi bi-grid-1x2 me-1"></i>Admin</a>
+        <span class="crumb-sep">/</span>
+        <span id="saasCrumbGroup">Workspace</span>
+        <span class="crumb-sep" id="saasCrumbSep2">/</span>
+        <span class="crumb-current" id="saasCrumbPage">Dashboard Utama</span>
+    </nav>
+
+    <div class="d-flex align-items-center gap-2">
+        <!-- Global Search / Command Palette Trigger -->
+        <button type="button" class="saas-cmd-trigger" id="saasCmdOpenBtn" onclick="window.mtbOpenCommandPalette && window.mtbOpenCommandPalette()">
+            <i class="bi bi-search"></i>
+            <span>Cari menu, pelanggan, invoice...</span>
+            <kbd class="saas-kbd">Ctrl K</kbd>
+        </button>
+
+        <!-- Quick Create Action Dropdown -->
+        <div class="dropdown">
+            <button class="saas-topbar-icon-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Aksi Cepat">
+                <i class="bi bi-plus-lg"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shell-dropdown-menu" style="min-width: 220px;">
+                <li class="px-3 py-1 text-uppercase fw-bold" style="font-size: 0.65rem; color: var(--heading-text); letter-spacing: 0.06em;">Aksi Cepat</li>
+                <li><a class="dropdown-item" href="/admin/billing/customers/register"><i class="bi bi-person-plus me-2 text-primary"></i>Registrasi Pelanggan</a></li>
+                <li><a class="dropdown-item" href="/admin/billing/invoices/manual-create"><i class="bi bi-receipt me-2 text-success"></i>Buat Invoice Manual</a></li>
+                <li><a class="dropdown-item" href="/admin/finance/expenses"><i class="bi bi-cash-stack me-2 text-warning"></i>Catat Pengeluaran</a></li>
+                <li><a class="dropdown-item" href="/admin/installations"><i class="bi bi-tools me-2 text-info"></i>Jadwal Instalasi</a></li>
+                <li><a class="dropdown-item" href="/admin/trouble"><i class="bi bi-exclamation-octagon me-2 text-danger"></i>Tiket Gangguan</a></li>
+            </ul>
+        </div>
+
+        <!-- Notification Center Bell -->
+        <div class="dropdown">
+            <button class="saas-topbar-icon-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Pusat Notifikasi">
+                <i class="bi bi-bell"></i>
+                <% if (_totalActionable > 0) { %>
+                    <span class="saas-notif-dot"><%= _totalActionable > 99 ? '99+' : _totalActionable %></span>
+                <% } %>
+            </button>
+            <div class="dropdown-menu dropdown-menu-end shell-dropdown-menu" style="width: 310px;">
+                <div class="d-flex align-items-center justify-content-between px-2 py-1 border-bottom mb-1" style="border-color: var(--sidebar-border) !important;">
+                    <span class="fw-bold small" style="color: var(--nav-text-active);">Pusat Notifikasi</span>
+                    <a href="/admin/notifications" class="small text-decoration-none fw-semibold" style="color: #4f46e5;">Lihat Semua</a>
+                </div>
+                <a class="dropdown-item d-flex align-items-center justify-content-between" href="/admin/billing/customers/approval">
+                    <span><i class="bi bi-person-check me-2 text-primary"></i>Persetujuan Pelanggan</span>
+                    <span class="badge rounded-pill <%= _pendingApproval > 0 ? 'bg-danger' : 'bg-secondary-subtle text-secondary' %>"><%= _pendingApproval %></span>
+                </a>
+                <a class="dropdown-item d-flex align-items-center justify-content-between" href="/admin/billing/confirmations">
+                    <span><i class="bi bi-credit-card-2-front me-2 text-success"></i>Verifikasi Pembayaran</span>
+                    <span class="badge rounded-pill <%= _pendingVerify > 0 ? 'bg-danger' : 'bg-secondary-subtle text-secondary' %>"><%= _pendingVerify %></span>
+                </a>
+                <a class="dropdown-item d-flex align-items-center justify-content-between" href="/admin/mutasi">
+                    <span><i class="bi bi-arrow-left-right me-2 text-warning"></i>Permintaan Mutasi</span>
+                    <span class="badge rounded-pill <%= _pendingMutasi > 0 ? 'bg-warning text-dark' : 'bg-secondary-subtle text-secondary' %>"><%= _pendingMutasi %></span>
+                </a>
+                <a class="dropdown-item d-flex align-items-center justify-content-between" href="/admin/notifications">
+                    <span><i class="bi bi-inbox me-2 text-info"></i>Notifikasi Sistem Belum Dibaca</span>
+                    <span class="badge rounded-pill <%= _unreadNotif > 0 ? 'bg-primary' : 'bg-secondary-subtle text-secondary' %>"><%= _unreadNotif %></span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Language Switcher -->
+        <div class="dropdown">
+            <button class="saas-topbar-icon-btn fw-bold" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="font-size: 0.75rem;" title="Bahasa">
+                <%= _lang.toUpperCase() %>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shell-dropdown-menu" style="min-width: 130px;">
+                <li><a class="dropdown-item d-flex justify-content-between align-items-center" href="?lang=id" data-no-pjax><span>Indonesia (ID)</span><% if (_lang === 'id') { %><i class="bi bi-check2 text-primary"></i><% } %></a></li>
+                <li><a class="dropdown-item d-flex justify-content-between align-items-center" href="?lang=en" data-no-pjax><span>English (EN)</span><% if (_lang === 'en') { %><i class="bi bi-check2 text-primary"></i><% } %></a></li>
+            </ul>
+        </div>
+
+        <!-- Theme Toggle -->
+        <button class="saas-topbar-icon-btn" type="button" onclick="if(typeof toggleTheme === 'function') toggleTheme();" title="Ganti Tema">
+            <i class="bi bi-sun-fill theme-icon" style="color: #f59e0b;"></i>
+        </button>
+
+        <!-- User Profile Menu -->
+        <div class="dropdown">
+            <button class="saas-profile-pill" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <span class="saas-avatar-sm"><%= _adminInitial %></span>
+                <span class="text-truncate" style="max-width: 110px;"><%= _adminUser %></span>
+                <i class="bi bi-chevron-down" style="font-size: 0.7rem; opacity: 0.6;"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shell-dropdown-menu" style="min-width: 215px;">
+                <li class="px-3 py-2 border-bottom mb-1" style="border-color: var(--sidebar-border) !important;">
+                    <div class="fw-bold small" style="color: var(--nav-text-active);"><%= _adminUser %></div>
+                    <div style="font-size: 0.72rem; color: var(--heading-text);">Administrator Session</div>
+                </li>
+                <li><a class="dropdown-item" href="/admin/settings"><i class="bi bi-sliders me-2"></i>Pengaturan Sistem</a></li>
+                <li><a class="dropdown-item" href="/admin/security/admins"><i class="bi bi-shield-lock me-2"></i>Manajemen Admin</a></li>
+                <li><a class="dropdown-item" href="/admin/setup-2fa"><i class="bi bi-key me-2"></i>Keamanan 2FA</a></li>
+                <li><a class="dropdown-item" href="/admin/auth-history"><i class="bi bi-clock-history me-2"></i>Riwayat Login</a></li>
+                <li><hr class="dropdown-divider my-1"></li>
+                <li><a class="dropdown-item text-danger fw-semibold" href="/admin/logout" data-no-pjax><i class="bi bi-box-arrow-right me-2"></i>Keluar Server</a></li>
+            </ul>
+        </div>
+    </div>
+</header>
+
+<!-- MOBILE STICKY HEADER & OFFCANVAS -->
+<div class="d-flex d-md-none align-items-center px-3 fixed-top" style="height: 60px; z-index: 1040; background: var(--sidebar-bg); border-bottom: 1px solid var(--sidebar-border);">
+    <button class="saas-topbar-icon-btn me-2" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarOffcanvas" aria-label="Buka Navigasi">
+        <i class="bi bi-list fs-5"></i>
+    </button>
+    <div class="d-flex align-items-center gap-2 flex-grow-1 overflow-hidden">
+        <div class="brand-icon-box" style="width: 30px; height: 30px; font-size: 0.95rem;"><i class="bi bi-hdd-network-fill"></i></div>
+        <span class="brand-title text-truncate" style="font-size: 0.92rem;">MediaTech Admin</span>
+    </div>
+    <div class="d-flex align-items-center gap-1">
+        <button class="saas-topbar-icon-btn" type="button" onclick="window.mtbOpenCommandPalette && window.mtbOpenCommandPalette()" aria-label="Cari">
+            <i class="bi bi-search"></i>
+        </button>
+        <a href="/admin/notifications" class="saas-topbar-icon-btn" aria-label="Notifikasi">
+            <i class="bi bi-bell"></i>
+            <% if (_totalActionable > 0) { %>
+                <span class="saas-notif-dot"><%= _totalActionable > 9 ? '9+' : _totalActionable %></span>
+            <% } %>
+        </a>
+        <button class="saas-topbar-icon-btn" type="button" onclick="if(typeof toggleTheme === 'function') toggleTheme();" aria-label="Tema">
+            <i class="bi bi-sun-fill theme-icon" style="color: #f59e0b;"></i>
+        </button>
+    </div>
+</div>
+
+<div class="offcanvas offcanvas-start offcanvas-sidebar" tabindex="-1" id="sidebarOffcanvas">
+    <div class="sidebar-brand">
+        <div class="brand-icon-box"><i class="bi bi-hdd-network-fill"></i></div>
+        <span class="brand-title">Menu Navigasi</span>
+        <button type="button" class="btn-close ms-auto shadow-none" data-bs-dismiss="offcanvas" aria-label="Tutup"></button>
+    </div>
+    <div class="sidebar-scroller">
+        <%- menuContent.replace(/ID/g, 'Mob') %>
+    </div>
+    <div class="sidebar-footer">
+        <a href="/admin/logout" class="btn-logout-premium" data-no-pjax>
+            <i class="bi bi-box-arrow-right"></i> <span><%= __('admin_sidebar.logout_server') %></span>
+        </a>
+    </div>
+</div>
+
+<!-- GLOBAL COMMAND PALETTE MODAL (Ctrl+K) -->
+<div class="modal fade saas-cmd-modal" id="saasCommandModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered" style="max-width: 580px;">
+        <div class="modal-content">
+            <div class="saas-cmd-input-wrap">
+                <i class="bi bi-search text-primary fs-5"></i>
+                <input type="text" id="saasCmdInput" class="saas-cmd-input" placeholder="Ketik nama halaman, fitur, atau cari pelanggan/invoice..." autocomplete="off">
+                <kbd class="saas-kbd">ESC</kbd>
+            </div>
+            <ul class="saas-cmd-list" id="saasCmdResults"></ul>
+            <div class="px-3 py-2 border-top d-flex justify-content-between align-items-center" style="font-size: 0.72rem; color: var(--heading-text); background: var(--nav-bg-hover); border-color: var(--sidebar-border) !important;">
+                <span><kbd class="saas-kbd me-1">↑↓</kbd> Navigasi <kbd class="saas-kbd ms-2 me-1">Enter</kbd> Buka</span>
+                <span>MediaTech Quick Jump</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- GLOBAL TOAST STACK -->
+<div class="saas-toast-stack" id="saasToastStack"></div>
+
+<link rel="stylesheet" href="/vendor/intl-tel-input/css/intlTelInput.min.css">
+<link rel="stylesheet" href="/css/intl-phone.css">
+<script src="/vendor/intl-tel-input/js/intlTelInputWithUtils.min.js" defer></script>
+<script src="/js/intl-phone-init.js" defer></script>
+<script src="/js/persistent-nav.js" defer></script>
+<script src="/js/fcm-client-sync.js" defer></script>

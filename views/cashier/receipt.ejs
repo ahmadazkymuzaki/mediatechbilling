@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Struk Pembayaran | <%= appSettings.companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background: #F0FDF4; color: #1F2937; margin: 0; }
+
+        /* Screen styles */
+        .screen-wrapper { display: flex; justify-content: center; align-items: flex-start; min-height: 100vh; padding: 24px 16px; }
+        .action-bar { text-align: center; margin-bottom: 24px; }
+        .btn-print { background: linear-gradient(135deg,#059669,#10b981); color: white; border: none; border-radius: 14px; padding: 12px 28px; font-size: 15px; font-weight: 700; cursor: pointer; transition: all .2s; display: inline-flex; align-items: center; gap: 8px; }
+        .btn-print:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(5,150,105,.3); }
+        .btn-back { color: #6B7280; border: 1.5px solid #E5E7EB; background: white; border-radius: 14px; padding: 12px 22px; font-size: 14px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; margin-right: 8px; }
+
+        /* Receipt paper */
+        .receipt-paper {
+            width: 302px; /* 80mm receipt width */
+            background: white;
+            border-radius: 4px;
+            box-shadow: 0 8px 30px rgba(0,0,0,.12);
+            font-family: 'Courier New', Courier, monospace;
+            font-size: 12px;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Zigzag paper edge top */
+        .paper-edge-top {
+            width: 100%; height: 12px;
+            background: linear-gradient(135deg, white 25%, transparent 25%) -8px 0,
+                        linear-gradient(225deg, white 25%, transparent 25%) -8px 0,
+                        linear-gradient(315deg, white 25%, transparent 25%),
+                        linear-gradient(45deg, white 25%, transparent 25%);
+            background-size: 16px 16px;
+            background-color: #F0FDF4;
+        }
+        .paper-edge-bottom {
+            width: 100%; height: 14px;
+            background: linear-gradient(135deg, #F0FDF4 25%, transparent 25%) -8px 0,
+                        linear-gradient(225deg, #F0FDF4 25%, transparent 25%) -8px 0,
+                        linear-gradient(315deg, #F0FDF4 25%, transparent 25%),
+                        linear-gradient(45deg, #F0FDF4 25%, transparent 25%);
+            background-size: 16px 16px;
+            background-color: white;
+        }
+
+        .receipt-body { padding: 16px 18px; }
+        .receipt-header { text-align: center; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px dashed #ccc; }
+        .receipt-company { font-size: 14px; font-weight: bold; text-transform: uppercase; letter-spacing: 1px; }
+        .receipt-tagline { font-size: 10px; color: #555; margin-top: 2px; }
+        .receipt-address { font-size: 10px; color: #555; margin-top: 4px; line-height: 1.5; }
+
+        .receipt-title { text-align: center; font-size: 13px; font-weight: bold; margin: 10px 0; letter-spacing: 1px; text-transform: uppercase; }
+
+        .receipt-row { display: flex; justify-content: space-between; margin-bottom: 4px; }
+        .receipt-row .label { color: #666; }
+        .receipt-row .value { font-weight: bold; text-align: right; max-width: 60%; }
+
+        .receipt-divider { border-top: 1px dashed #ccc; margin: 10px 0; }
+
+        .invoice-table { width: 100%; margin-bottom: 8px; }
+        .invoice-table td { font-size: 11px; padding: 3px 0; }
+        .invoice-table .inv-period { font-weight: bold; }
+        .invoice-table .inv-amount { text-align: right; font-weight: bold; }
+
+        .receipt-total-box { background: #f5f5f5; border-radius: 4px; padding: 10px; margin: 10px 0; }
+        .receipt-total { display: flex; justify-content: space-between; font-size: 14px; font-weight: bold; }
+        .receipt-change { display: flex; justify-content: space-between; font-size: 12px; margin-top: 4px; }
+
+        .receipt-footer { text-align: center; padding-top: 10px; border-top: 1px dashed #ccc; font-size: 10px; color: #777; line-height: 1.8; }
+        .receipt-thanks { font-size: 13px; font-weight: bold; color: #059669; margin-bottom: 4px; }
+
+        /* STATUS PAID stamp */
+        .paid-stamp {
+            position: absolute; top: 80px; left: 50%; transform: translateX(-50%) rotate(-12deg);
+            border: 3px solid #059669; color: #059669; font-size: 22px; font-weight: 900;
+            padding: 4px 16px; border-radius: 6px; letter-spacing: 4px; opacity: 0.15;
+            pointer-events: none;
+        }
+
+        /* ========================= */
+        /* PRINT STYLES - 80mm roll  */
+        /* ========================= */
+        @media print {
+            @page { size: 80mm auto; margin: 0; }
+            html, body { margin: 0; padding: 0; background: white !important; }
+            .action-bar { display: none !important; }
+            .screen-wrapper { padding: 0; background: white; }
+            .receipt-paper { width: 100%; box-shadow: none; border-radius: 0; }
+            .paper-edge-top, .paper-edge-bottom { display: none; }
+            .paid-stamp { display: none; }
+        }
+    </style>
+</head>
+<body>
+<div class="screen-wrapper">
+    <div style="width:302px">
+        <!-- Action Buttons (hidden on print) -->
+        <div class="action-bar">
+            <a href="/cashier/payment" class="btn-back"><i class="bi bi-arrow-left"></i> Kembali</a>
+            <button class="btn-print" onclick="window.print()"><i class="bi bi-printer-fill"></i> Cetak Struk</button>
+        </div>
+        <div style="text-align:center;margin-bottom:8px">
+            <a href="/cashier/dashboard" class="text-muted text-decoration-none" style="font-size:12px;font-weight:600">← Ke Dashboard</a>
+        </div>
+
+        <!-- Receipt Paper -->
+        <div class="receipt-paper">
+            <div class="paper-edge-top"></div>
+            <div class="paid-stamp">LUNAS</div>
+
+            <div class="receipt-body">
+                <!-- Header -->
+                <div class="receipt-header">
+                    <div class="receipt-company"><%= appSettings.companyHeader %></div>
+                    <div class="receipt-tagline"><%= appSettings.company_slogan || 'Internet Cepat & Terpercaya' %></div>
+                    <div class="receipt-address">
+                        <% if (appSettings.contact_address) { %><%= appSettings.contact_address %><br><% } %>
+                        <% if (appSettings.contact_phone) { %>Telp: <%= appSettings.contact_phone %><br><% } %>
+                        <% if (appSettings.contact_whatsapp) { %>WA: <%= appSettings.contact_whatsapp %><% } %>
+                    </div>
+                </div>
+
+                <!-- Title -->
+                <div class="receipt-title">* BUKTI PEMBAYARAN *</div>
+
+                <!-- Info Struk -->
+                <div class="receipt-row"><span class="label">No. Struk</span><span class="value"><%= receiptNumber %></span></div>
+                <div class="receipt-row"><span class="label">Tanggal</span><span class="value"><%= new Date(payment.payment_date).toLocaleDateString('id-ID', {day:'2-digit',month:'2-digit',year:'numeric'}) %></span></div>
+                <div class="receipt-row"><span class="label">Jam</span><span class="value"><%= new Date(payment.payment_date).toLocaleTimeString('id-ID', {hour:'2-digit',minute:'2-digit'}) %></span></div>
+                <div class="receipt-row"><span class="label">Kasir</span><span class="value"><%= payment.cashier_name %></span></div>
+
+                <div class="receipt-divider"></div>
+
+                <!-- Info Pelanggan -->
+                <div class="receipt-row"><span class="label">Pelanggan</span><span class="value"><%= payment.customer_name %></span></div>
+                <div class="receipt-row"><span class="label">ID Pelanggan</span><span class="value">#<%= payment.cust_id || payment.customer_id %></span></div>
+                <% if (payment.package_name) { %>
+                <div class="receipt-row"><span class="label">Paket</span><span class="value"><%= payment.package_name %></span></div>
+                <% } %>
+
+                <div class="receipt-divider"></div>
+
+                <!-- Invoice / Billing Period -->
+                <div style="font-size:11px;font-weight:bold;text-transform:uppercase;color:#666;margin-bottom:6px">Detail Tagihan</div>
+                <table class="invoice-table">
+                    <tr>
+                        <td class="inv-period">
+                            <%
+                            const months = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+                            const mName = payment.month ? months[payment.month-1] : '-';
+                            %>
+                            Tagihan <%= mName %> <%= payment.year %>
+                        </td>
+                        <td class="inv-amount">Rp <%= Number(payment.invoice_amount).toLocaleString('id-ID') %></td>
+                    </tr>
+                </table>
+
+                <!-- Total Box -->
+                <div class="receipt-total-box">
+                    <div class="receipt-total">
+                        <span>Total Bayar</span>
+                        <span>Rp <%= Number(payment.amount).toLocaleString('id-ID') %></span>
+                    </div>
+                    <div class="receipt-change">
+                        <span>Metode</span>
+                        <span style="text-transform:capitalize"><%= payment.payment_method === 'cash' ? '💵 Tunai' : payment.payment_method === 'transfer' ? '🏦 Transfer' : '📱 QRIS' %></span>
+                    </div>
+                </div>
+
+                <!-- Footer -->
+                <div class="receipt-footer">
+                    <div class="receipt-thanks">Terima Kasih! 🙏</div>
+                    Simpan struk ini sebagai bukti pembayaran Anda.<br>
+                    <% if (appSettings.contact_whatsapp) { %>
+                    Komplain: <%= appSettings.contact_whatsapp %>
+                    <% } %>
+                    <br><br>
+                    <small style="font-size:9px;color:#aaa">*** <%= appSettings.companyName %> ***</small>
+                </div>
+            </div>
+
+            <div class="paper-edge-bottom"></div>
+        </div>
+
+        <div style="text-align:center;margin-top:16px" class="d-print-none">
+            <small class="text-muted">Cetak struk di printer thermal 80mm untuk hasil terbaik.</small>
+        </div>
+    </div>
+</div>
+
+<script>
+    // Auto-open print dialog on page load (after 600ms to allow render)
+    window.onload = function() {
+        setTimeout(() => window.print(), 600);
+    };
+</script>
+</body>
+</html>

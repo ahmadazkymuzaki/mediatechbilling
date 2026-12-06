@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penyetoran Kas - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Penyetoran uang tagihan kolektor ke admin MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        .rm-ledger {
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-lg);
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            margin-bottom: 20px;
+            overflow: hidden;
+            box-shadow: var(--shadow-xs);
+        }
+        .rm-ledger-item {
+            padding: 15px 18px;
+            border-right: 1px solid var(--col-border-subtle);
+        }
+        .rm-ledger-item:last-child { border-right: none; }
+        .rm-ledger-label {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--col-muted);
+            margin-bottom: 5px;
+        }
+        .rm-ledger-val {
+            font-family: var(--font-heading);
+            font-size: 19px;
+            font-weight: 800;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.2;
+            color: var(--col-ink);
+        }
+        .rm-ledger-sub {
+            font-size: 11.5px;
+            color: var(--col-muted);
+            margin-top: 3px;
+        }
+
+        .rm-layout {
+            display: grid;
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        /* Method Segmented Radio */
+        .rm-method-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px;
+        }
+        .rm-method-option {
+            position: relative;
+            cursor: pointer;
+        }
+        .rm-method-option input {
+            position: absolute;
+            opacity: 0;
+            pointer-events: none;
+        }
+        .rm-method-box {
+            height: 40px;
+            border: 1px solid var(--col-border-strong);
+            border-radius: var(--radius-md);
+            background: var(--col-surface);
+            color: var(--col-ink-secondary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            font-size: 13px;
+            font-weight: 600;
+            transition: all 0.14s;
+        }
+        .rm-method-option input:checked + .rm-method-box {
+            border-color: var(--col-primary);
+            background: var(--col-primary-soft);
+            color: var(--col-primary);
+            box-shadow: inset 0 0 0 1px var(--col-primary);
+        }
+
+        .rm-dropzone {
+            border: 1px dashed var(--col-border-strong);
+            border-radius: var(--radius-md);
+            background: var(--col-surface-subtle);
+            padding: 14px;
+            text-align: center;
+            cursor: pointer;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .rm-dropzone:hover {
+            border-color: var(--col-primary);
+            background: var(--col-primary-soft);
+        }
+
+        /* Filter Tabs */
+        .rm-tabs {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+        }
+        .rm-tab {
+            height: 30px;
+            padding: 0 11px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--col-border);
+            background: var(--col-surface);
+            color: var(--col-ink-secondary);
+            font-family: inherit;
+            font-size: 12px;
+            font-weight: 600;
+            white-space: nowrap;
+            cursor: pointer;
+        }
+        .rm-tab.active {
+            background: var(--col-primary);
+            border-color: var(--col-primary);
+            color: #ffffff;
+        }
+
+        /* Mobile Remittance History List */
+        .rm-mobile-list {
+            display: none;
+        }
+        .rm-mob-item {
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .rm-mob-item:last-child { border-bottom: none; }
+
+        @media (max-width: 1040px) {
+            .rm-layout {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .rm-ledger {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .rm-ledger-item {
+                padding: 12px 14px;
+                border-bottom: 1px solid var(--col-border-subtle);
+            }
+            .rm-ledger-item:nth-child(2n) { border-right: none; }
+            .rm-ledger-item:nth-child(3),
+            .rm-ledger-item:nth-child(4) { border-bottom: none; }
+            .rm-ledger-val { font-size: 16px; }
+
+            #rmDesktopTableWrap { display: none !important; }
+            .rm-mobile-list { display: block; }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <%
+        const verifiedAmt = (typeof remittanceStats !== 'undefined' && remittanceStats.totalVerified) ? remittanceStats.totalVerified : 0;
+        const pendingAmt  = (typeof remittanceStats !== 'undefined' && remittanceStats.totalPending) ? remittanceStats.totalPending : 0;
+        const netCollected = (typeof remittanceStats !== 'undefined' && remittanceStats.totalCollectedNet) ? remittanceStats.totalCollectedNet : (wajibSetor + verifiedAmt);
+        const historyList = Array.isArray(history) ? history : [];
+    %>
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <a href="/collector/dashboard" class="col-icon-btn col-only-mobile" style="width:32px;height:32px;" aria-label="Kembali">
+                    <i class="ph ph-arrow-left"></i>
+                </a>
+                <div>
+                    <h1 class="col-page-title">Penyetoran Kas</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right col-hide-mobile">
+                <a href="/collector/payments" class="col-btn col-btn-sm">
+                    <i class="ph ph-clock-counter-clockwise"></i>
+                    <span>Riwayat Tagihan</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main">
+
+            <div id="remitAlertBox"></div>
+
+            <!-- RINGKASAN UANG & KEWAJIBAN SETOR -->
+            <section class="rm-ledger" aria-label="Ringkasan Kewajiban Setoran">
+                <div class="rm-ledger-item">
+                    <div class="rm-ledger-label">Sisa Wajib Setor</div>
+                    <div class="rm-ledger-val" style="color:<%= wajibSetor > 0 ? 'var(--col-danger)' : 'var(--col-success)' %>;">
+                        Rp <%= Math.round(wajibSetor).toLocaleString('id-ID') %>
+                    </div>
+                    <div class="rm-ledger-sub">Dana di tangan kolektor</div>
+                </div>
+
+                <div class="rm-ledger-item">
+                    <div class="rm-ledger-label">Total Uang Diterima (Bersih)</div>
+                    <div class="rm-ledger-val">Rp <%= Math.round(netCollected).toLocaleString('id-ID') %></div>
+                    <div class="rm-ledger-sub">Setelah dikurangi hak komisi</div>
+                </div>
+
+                <div class="rm-ledger-item">
+                    <div class="rm-ledger-label">Total Setoran Disetujui</div>
+                    <div class="rm-ledger-val" style="color:var(--col-success);">Rp <%= Math.round(verifiedAmt).toLocaleString('id-ID') %></div>
+                    <div class="rm-ledger-sub">Telah diverifikasi kasir/admin</div>
+                </div>
+
+                <div class="rm-ledger-item">
+                    <div class="rm-ledger-label">Menunggu Verifikasi</div>
+                    <div class="rm-ledger-val" style="color:<%= pendingAmt > 0 ? 'var(--col-warning)' : 'var(--col-muted)' %>;">
+                        Rp <%= Math.round(pendingAmt).toLocaleString('id-ID') %>
+                    </div>
+                    <div class="rm-ledger-sub">Pengajuan sedang diperiksa</div>
+                </div>
+            </section>
+
+            <div class="rm-layout">
+
+                <!-- LEFT COLUMN: SUBMIT REMITTANCE FORM -->
+                <section class="col-card">
+                    <div class="col-card-header">
+                        <div>
+                            <h2 class="col-card-title">Form Pengajuan Setoran</h2>
+                            <div class="col-card-subtitle">Input nominal uang tunai atau transfer yang diserahkan</div>
+                        </div>
+                    </div>
+
+                    <div class="col-card-body">
+                        <form id="remittanceForm" novalidate>
+                            <div class="col-field">
+                                <label class="col-label" for="remitAmountInput">Nominal yang Disetorkan</label>
+                                <div class="col-input-wrap">
+                                    <span class="col-input-prefix" style="font-size:13.5px;font-weight:700;color:var(--col-ink-secondary);">Rp</span>
+                                    <input
+                                        type="number"
+                                        id="remitAmountInput"
+                                        name="amount"
+                                        class="col-input has-rp"
+                                        value="<%= Math.round(wajibSetor) %>"
+                                        min="1"
+                                        required
+                                    >
+                                </div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label">Metode Penyerahan</label>
+                                <div class="rm-method-grid">
+                                    <label class="rm-method-option">
+                                        <input type="radio" name="payment_method" value="cash" checked>
+                                        <span class="rm-method-box">
+                                            <i class="ph ph-money"></i>
+                                            <span>Tunai (Cash)</span>
+                                        </span>
+                                    </label>
+                                    <label class="rm-method-option">
+                                        <input type="radio" name="payment_method" value="transfer">
+                                        <span class="rm-method-box">
+                                            <i class="ph ph-bank"></i>
+                                            <span>Transfer Bank</span>
+                                        </span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label">Bukti Foto / Struk Setoran (Opsional)</label>
+                                <div id="dropZone" class="rm-dropzone" onclick="openCamera('proofInput', 'imagePreview')">
+                                    <i class="ph ph-camera" style="font-size:22px;color:var(--col-primary);display:block;margin-bottom:4px;"></i>
+                                    <div style="font-size:12.5px;font-weight:600;color:var(--col-ink-secondary);">Ambil Foto Bukti Setoran</div>
+                                    <input type="file" id="proofInput" name="proof_image" accept="image/*" style="display:none;" onchange="previewImage(this)">
+                                    <img id="imagePreview" alt="Pratinjau Bukti" style="display:none;margin:10px auto 0;max-height:84px;border-radius:6px;border:1px solid var(--col-border);">
+                                </div>
+                                <div style="margin-top:6px;text-align:right;">
+                                    <button type="button" onclick="document.getElementById('proofInput').click()" style="background:none;border:none;padding:0;color:var(--col-primary);font-size:12px;font-weight:600;cursor:pointer;">
+                                        Pilih gambar dari galeri
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="col-field" style="margin-bottom:18px;">
+                                <label class="col-label" for="remitNotes">Catatan Setoran (Opsional)</label>
+                                <textarea id="remitNotes" name="notes" class="col-textarea" rows="2" placeholder="Contoh: Setoran penagihan wilayah Kalisalak..."></textarea>
+                            </div>
+
+                            <button type="submit" id="submitBtn" class="col-btn col-btn-primary col-btn-lg col-btn-block">
+                                <i class="ph ph-paper-plane-tilt"></i>
+                                <span>Tinjau &amp; Kirim Setoran</span>
+                            </button>
+                        </form>
+                    </div>
+                </section>
+
+                <!-- RIGHT COLUMN: REMITTANCE HISTORY & VERIFICATION STATUS -->
+                <section class="col-card">
+                    <div class="col-card-header" style="flex-wrap:wrap;">
+                        <div>
+                            <h2 class="col-card-title">Riwayat Setoran &amp; Verifikasi</h2>
+                            <div class="col-card-subtitle">Status pemeriksaan admin atas laporan setoran Anda</div>
+                        </div>
+                        <div class="rm-tabs no-scrollbar">
+                            <button type="button" onclick="filterHistory('all')" id="tab-all" class="rm-tab history-tab active">
+                                Semua (<%= historyList.length %>)
+                            </button>
+                            <button type="button" onclick="filterHistory('verified')" id="tab-verified" class="rm-tab history-tab">
+                                Disetujui (<%= historyList.filter(h => h.status === 'verified').length %>)
+                            </button>
+                            <button type="button" onclick="filterHistory('pending')" id="tab-pending" class="rm-tab history-tab">
+                                Menunggu (<%= historyList.filter(h => h.status === 'pending').length %>)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div style="padding:12px 16px;border-bottom:1px solid var(--col-border);">
+                        <div class="col-input-wrap">
+                            <span class="col-input-prefix"><i class="ph ph-magnifying-glass"></i></span>
+                            <input
+                                type="search"
+                                id="searchRemittanceInput"
+                                onkeyup="searchRemittanceHistory()"
+                                placeholder="Cari tanggal, nominal, penerima admin, atau catatan..."
+                                class="col-input has-prefix"
+                                style="height:36px;font-size:13px;"
+                            >
+                        </div>
+                    </div>
+
+                    <!-- Desktop Table -->
+                    <div class="col-table-wrap" id="rmDesktopTableWrap">
+                        <table class="col-table" id="remittanceTable" aria-label="Tabel Riwayat Setoran">
+                            <thead>
+                                <tr>
+                                    <th>Tanggal</th>
+                                    <th>Nominal</th>
+                                    <th>Metode</th>
+                                    <th>Penerima</th>
+                                    <th>Status</th>
+                                    <th class="col-text-right">Bukti</th>
+                                </tr>
+                            </thead>
+                            <tbody id="historyTableBody">
+                                <% if (historyList.length > 0) { %>
+                                    <% historyList.forEach(item => {
+                                        const isVerified = item.status === 'verified';
+                                        const isPending = item.status === 'pending';
+                                        const badgeCls = isVerified ? 'col-badge-success' : (isPending ? 'col-badge-warning' : 'col-badge-danger');
+                                        const badgeTxt = isVerified ? 'Disetujui' : (isPending ? 'Menunggu' : 'Ditolak');
+                                        const formattedAmount = Number(item.amount || 0).toLocaleString('id-ID');
+                                        const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + item.payment_method).toLowerCase();
+                                    %>
+                                        <tr class="history-item" data-status="<%= item.status %>" data-search="<%= searchStr %>">
+                                            <td style="white-space:nowrap;">
+                                                <div style="font-weight:600;color:var(--col-ink);">
+                                                    <%= item.received_at ? new Date(item.received_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
+                                                </div>
+                                                <div style="font-size:11.5px;color:var(--col-muted);">
+                                                    <%= item.received_at ? new Date(item.received_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '' %>
+                                                </div>
+                                            </td>
+                                            <td class="tabular-nums" style="white-space:nowrap;">
+                                                <div style="font-weight:700;color:var(--col-ink);">Rp <%= formattedAmount %></div>
+                                                <% if (item.notes) { %>
+                                                    <div style="font-size:11.5px;color:var(--col-muted);max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="<%= item.notes %>"><%= item.notes %></div>
+                                                <% } %>
+                                            </td>
+                                            <td style="white-space:nowrap;">
+                                                <span class="col-badge col-badge-neutral"><%= item.payment_method === 'transfer' ? 'Transfer' : 'Tunai' %></span>
+                                            </td>
+                                            <td style="white-space:nowrap;font-size:12.5px;color:var(--col-ink-secondary);">
+                                                <%= item.admin_name || (isVerified ? 'Admin Kas' : '-') %>
+                                            </td>
+                                            <td style="white-space:nowrap;">
+                                                <span class="col-badge <%= badgeCls %>">
+                                                    <span class="col-badge-dot"></span>
+                                                    <span><%= badgeTxt %></span>
+                                                </span>
+                                            </td>
+                                            <td class="col-text-right" style="white-space:nowrap;">
+                                                <% if (item.proof_image) { %>
+                                                    <button type="button" class="col-btn col-btn-sm" onclick="openProofLightbox('<%= item.proof_image %>', 'Bukti Setoran Rp <%= formattedAmount %>')">
+                                                        <i class="ph ph-image"></i>
+                                                        <span>Bukti</span>
+                                                    </button>
+                                                <% } else { %>
+                                                    <span style="color:var(--col-muted);font-size:12px;">-</span>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr>
+                                        <td colspan="6" class="col-text-center" style="padding:36px 16px;color:var(--col-muted);">
+                                            Belum ada riwayat pengajuan setoran.
+                                        </td>
+                                    </tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <!-- Mobile Compact Remittance List -->
+                    <div class="rm-mobile-list" id="rmMobileHistoryList">
+                        <% if (historyList.length > 0) { %>
+                            <% historyList.forEach(item => {
+                                const isVerified = item.status === 'verified';
+                                const isPending = item.status === 'pending';
+                                const badgeCls = isVerified ? 'col-badge-success' : (isPending ? 'col-badge-warning' : 'col-badge-danger');
+                                const badgeTxt = isVerified ? 'Disetujui' : (isPending ? 'Menunggu' : 'Ditolak');
+                                const formattedAmount = Number(item.amount || 0).toLocaleString('id-ID');
+                                const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + item.payment_method).toLowerCase();
+                            %>
+                                <div class="rm-mob-item history-item-mob" data-status="<%= item.status %>" data-search="<%= searchStr %>">
+                                    <div style="min-width:0;flex:1;">
+                                        <div class="tabular-nums" style="font-size:14.5px;font-weight:700;color:var(--col-ink);">
+                                            Rp <%= formattedAmount %>
+                                        </div>
+                                        <div style="font-size:12px;color:var(--col-muted);margin-top:2px;">
+                                            <%= item.received_at ? new Date(item.received_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
+                                            · <%= item.payment_method === 'transfer' ? 'Transfer' : 'Tunai' %>
+                                        </div>
+                                        <% if (item.notes) { %>
+                                            <div style="font-size:11.5px;color:var(--col-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><%= item.notes %></div>
+                                        <% } %>
+                                    </div>
+                                    <div style="text-align:right;flex-shrink:0;display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                                        <span class="col-badge <%= badgeCls %>">
+                                            <span class="col-badge-dot"></span>
+                                            <span><%= badgeTxt %></span>
+                                        </span>
+                                        <% if (item.proof_image) { %>
+                                            <button type="button" class="col-btn col-btn-sm" style="height:26px;font-size:11.5px;" onclick="openProofLightbox('<%= item.proof_image %>', 'Bukti Setoran Rp <%= formattedAmount %>')">
+                                                Lihat Bukti
+                                            </button>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        <% } else { %>
+                            <div class="col-empty" style="padding:36px 16px;">
+                                <div class="col-empty-title">Belum Ada Riwayat Setoran</div>
+                                <p class="col-empty-desc" style="margin-bottom:0;">Laporan setoran yang Anda kirim akan muncul di sini.</p>
+                            </div>
+                        <% } %>
+                    </div>
+                </section>
+
+            </div>
+
+        </main>
+
+        <!-- CAMERA MODAL -->
+        <%- include('../partials/camera-modal') %>
+
+        <!-- PRE-SUBMIT CONFIRMATION MODAL -->
+        <div id="confirmRemitModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmRemitTitle" onclick="if(event.target===this)closeConfirmRemit()">
+            <div class="col-modal" style="max-width:410px;">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="confirmRemitTitle">Konfirmasi Pengiriman Setoran</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closeConfirmRemit()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body" id="confirmRemitBody"></div>
+                <div class="col-modal-footer">
+                    <button type="button" class="col-btn" onclick="closeConfirmRemit()">Batal</button>
+                    <button type="button" class="col-btn col-btn-primary" id="confirmRemitSubmitBtn" onclick="executeRemittanceSubmit()">
+                        <i class="ph ph-check"></i>
+                        <span>Ya, Kirim Setoran</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PROOF LIGHTBOX MODAL -->
+        <div id="proofLightbox" class="col-modal-backdrop" onclick="if(event.target===this)closeProofLightbox()">
+            <div class="col-modal" style="max-width:520px;">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="lightboxTitle">Bukti Setoran</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closeProofLightbox()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body" style="text-align:center;background:#0b1220;">
+                    <img id="lightboxImage" src="" alt="Bukti Setoran" style="max-width:100%;max-height:66vh;object-fit:contain;border-radius:6px;">
+                </div>
+                <div class="col-modal-footer">
+                    <a id="lightboxDownload" href="#" target="_blank" class="col-btn col-btn-sm">
+                        <i class="ph ph-arrow-square-out"></i>
+                        <span>Buka Ukuran Penuh</span>
+                    </a>
+                    <button type="button" class="col-btn col-btn-primary col-btn-sm" onclick="closeProofLightbox()">Tutup</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- NAVIGATION -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'remittance' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        let currentStatusTab = 'all';
+
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function escapeHtml(val) {
+            return String(val ?? '')
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+
+        function previewImage(input) {
+            const preview = document.getElementById('imagePreview');
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = e => {
+                    preview.src = e.target.result;
+                    preview.style.display = 'block';
+                };
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        function openProofLightbox(imageUrl, titleText) {
+            document.getElementById('lightboxImage').src = imageUrl;
+            document.getElementById('lightboxTitle').textContent = titleText || 'Bukti Setoran';
+            document.getElementById('lightboxDownload').href = imageUrl;
+            document.getElementById('proofLightbox').classList.add('open');
+        }
+
+        function closeProofLightbox() {
+            document.getElementById('proofLightbox').classList.remove('open');
+        }
+
+        function applyHistoryFilters() {
+            const query = (document.getElementById('searchRemittanceInput')?.value || '').trim().toLowerCase();
+            document.querySelectorAll('.history-item, .history-item-mob').forEach(el => {
+                const stMatch = currentStatusTab === 'all' || el.dataset.status === currentStatusTab;
+                const hay = ((el.dataset.search || '') + ' ' + el.textContent).toLowerCase();
+                const qMatch = !query || hay.includes(query);
+                el.style.display = (stMatch && qMatch) ? '' : 'none';
+            });
+        }
+
+        function searchRemittanceHistory() {
+            applyHistoryFilters();
+        }
+
+        function filterHistory(status) {
+            currentStatusTab = status;
+            document.querySelectorAll('.history-tab').forEach(t => t.classList.remove('active'));
+            const activeTab = document.getElementById('tab-' + status);
+            if (activeTab) activeTab.classList.add('active');
+            applyHistoryFilters();
+        }
+
+        // Step 1: Validate & Show Clean Confirmation Modal
+        document.getElementById('remittanceForm').addEventListener('submit', function (e) {
+            e.preventDefault();
+            const alertBox = document.getElementById('remitAlertBox');
+            alertBox.innerHTML = '';
+
+            const amt = Number(document.getElementById('remitAmountInput').value) || 0;
+            if (amt <= 0) {
+                alertBox.innerHTML = '<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>Masukkan nominal setoran yang valid (&gt; Rp 0).</span></div>';
+                document.getElementById('remitAmountInput').focus();
+                return;
+            }
+
+            const methodVal = document.querySelector('input[name="payment_method"]:checked')?.value || 'cash';
+            const methodLabel = methodVal === 'transfer' ? 'Transfer Bank' : 'Tunai (Cash)';
+            const notesVal = (document.getElementById('remitNotes').value || '').trim();
+            const hasProof = Boolean(document.getElementById('proofInput').files?.length);
+
+            document.getElementById('confirmRemitBody').innerHTML = `
+                <p style="margin:0 0 12px;font-size:13px;color:var(--col-muted);">
+                    Pastikan nominal setoran telah sesuai dengan dana yang diserahkan kepada admin:
+                </p>
+                <div style="border:1px solid var(--col-border);border-radius:8px;overflow:hidden;font-size:13px;">
+                    <div style="display:flex;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--col-border-subtle);background:var(--col-surface-subtle);">
+                        <span style="font-weight:600;">Nominal Disetorkan</span>
+                        <span style="font-weight:800;color:var(--col-primary);font-size:15px;">Rp ${Math.round(amt).toLocaleString('id-ID')}</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;padding:10px 14px;border-bottom:1px solid var(--col-border-subtle);">
+                        <span style="color:var(--col-muted);">Metode Penyerahan</span>
+                        <span style="font-weight:600;">${escapeHtml(methodLabel)}</span>
+                    </div>
+                    <div style="display:flex;justify-content:space-between;padding:10px 14px;${notesVal ? 'border-bottom:1px solid var(--col-border-subtle);' : ''}">
+                        <span style="color:var(--col-muted);">Lampiran Bukti</span>
+                        <span style="font-weight:500;">${hasProof ? 'Terlampir' : 'Tanpa foto'}</span>
+                    </div>
+                    ${notesVal ? `
+                    <div style="display:flex;justify-content:space-between;gap:12px;padding:10px 14px;">
+                        <span style="color:var(--col-muted);">Catatan</span>
+                        <span style="text-align:right;">${escapeHtml(notesVal)}</span>
+                    </div>` : ''}
+                </div>
+            `;
+
+            document.getElementById('confirmRemitModal').classList.add('open');
+        });
+
+        function closeConfirmRemit() {
+            document.getElementById('confirmRemitModal').classList.remove('open');
+        }
+
+        // Step 2: Execute POST /collector/api/remittance
+        async function executeRemittanceSubmit() {
+            closeConfirmRemit();
+            const formEl = document.getElementById('remittanceForm');
+            const btn = document.getElementById('submitBtn');
+            const alertBox = document.getElementById('remitAlertBox');
+            const originalHtml = btn.innerHTML;
+
+            btn.disabled = true;
+            btn.innerHTML = '<span class="col-spinner-sm"></span><span>Mengirim Setoran...</span>';
+
+            try {
+                const formData = new FormData(formEl);
+                const response = await fetch('/collector/api/remittance', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    },
+                    body: formData
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    alertBox.innerHTML = `<div class="col-alert col-alert-success"><i class="ph ph-check-circle"></i><span>${escapeHtml(result.message || 'Setoran berhasil dikirim.')}</span></div>`;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                    setTimeout(() => window.location.reload(), 900);
+                } else {
+                    alertBox.innerHTML = `<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>${escapeHtml(result.message || 'Gagal mengirim setoran.')}</span></div>`;
+                    btn.disabled = false;
+                    btn.innerHTML = originalHtml;
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            } catch (_) {
+                alertBox.innerHTML = '<div class="col-alert col-alert-danger"><i class="ph ph-wifi-slash"></i><span>Terjadi kesalahan koneksi jaringan.</span></div>';
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape') {
+                closeConfirmRemit();
+                closeProofLightbox();
+            }
+        });
+    </script>
+</body>
+</html>

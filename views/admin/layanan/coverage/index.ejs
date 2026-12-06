@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manajemen Coverage Area - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        #coverageMap {
+            height: 350px;
+            width: 100%;
+            border-radius: 12px;
+            border: 1px solid var(--sidebar-border);
+            margin-bottom: 15px;
+        }
+        [data-theme="light"] .modal-content { background: #fff; color: #333; }
+        [data-theme="light"] .form-control { background: #fff; border-color: #ddd; color: #333; }
+        [data-theme="light"] .modal-header { border-bottom: 1px solid #eee !important; }
+        [data-theme="light"] .modal-header .btn-close { filter: none; }
+    </style>
+</head>
+
+<body>
+    <%- include('../../partials/sidebar') %>
+
+    <main class="main-content">
+        <!-- Header Section -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 500;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">GIS Coverage Engine</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola wilayah jangkauan layanan dengan presisi geografis.</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                
+                <!-- Tools Dropdown -->
+                <div class="dropdown me-1">
+                    <button class="btn btn-light btn-sm px-3 dropdown-toggle shadow-sm border" type="button" id="toolsDropdown" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-tools me-1"></i> Alat
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0" aria-labelledby="toolsDropdown">
+                        <li><h6 class="dropdown-header">Export Data</h6></li>
+                        <li><a class="dropdown-item" href="/admin/layanan/coverage/export/xlsx"><i class="bi bi-file-earmark-excel me-2 text-success"></i>Export XLSX</a></li>
+                        <li><a class="dropdown-item" href="/admin/layanan/coverage/export/json"><i class="bi bi-filetype-json me-2 text-warning"></i>Export JSON</a></li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><h6 class="dropdown-header">Import Data</h6></li>
+                        <li><a class="dropdown-item" href="javascript:void(0)" onclick="document.getElementById('importXlsxInput').click()"><i class="bi bi-file-earmark-arrow-up me-2 text-primary"></i>Import XLSX</a></li>
+                        <li><a class="dropdown-item" href="javascript:void(0)" onclick="document.getElementById('importJsonInput').click()"><i class="bi bi-file-earmark-arrow-up me-2 text-info"></i>Import JSON</a></li>
+                    </ul>
+                </div>
+
+                <!-- Hidden Inputs -->
+                <input type="file" id="importXlsxInput" style="display: none;" accept=".xlsx, .xls" onchange="handleImport('xlsx')">
+                <input type="file" id="importJsonInput" style="display: none;" accept=".json" onchange="handleImport('json')">
+
+                <button id="bulkDeleteBtn" class="btn btn-danger btn-sm px-3 shadow-sm d-none me-2 animate-fade-in" onclick="bulkDeleteAreas()">
+                    <i class="bi bi-trash-fill me-1"></i> <span class="d-none d-md-inline">Hapus Terpilih</span> (<span id="selectedCount">0</span>)
+                </button>
+                <button class="btn btn-primary btn-sm px-4 shadow-sm w-100 w-md-auto" data-bs-toggle="modal" data-bs-target="#areaModal" onclick="prepareAdd()">
+                    <i class="bi bi-plus-lg me-1"></i> Tambah Area (GIS)
+                </button>
+            </div>
+        </div>
+
+        <!-- Data Table Section -->
+        <div class="card animate-fade" style="animation-delay: 0.2s;">
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 rounded-0 mx-3 mt-3">
+                    <table id="areaTable" class="table table-custom w-100 mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-4" style="width: 40px;">
+                                    <div class="form-check m-0">
+                                        <input class="form-check-input border-secondary shadow-sm form-check-input-lg" type="checkbox" id="selectAllAreas" style="cursor:pointer; transform: scale(1.2);">
+                                    </div>
+                                </th>
+                                <th class="ps-2">Nama Area</th>
+                                <th class="text-center">Koordinat & Radius</th>
+                                <th class="text-center">Pelanggan</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (areas && areas.length > 0) { %>
+                                <% areas.forEach(area => { %>
+                                    <tr>
+                                        <td class="ps-4">
+                                            <div class="form-check m-0">
+                                                <input class="form-check-input border-secondary shadow-sm area-checkbox" type="checkbox" value="<%= area.id %>" style="cursor:pointer; transform: scale(1.2);">
+                                            </div>
+                                        </td>
+                                        <td data-label="Nama Area" class="ps-md-2">
+                                            <div class="d-flex align-items-center">
+                                                <div class="rounded-3 shadow-sm bg-light me-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; border: 1px solid var(--card-border); flex-shrink: 0;">
+                                                    <i class="bi bi-geo-alt-fill text-primary fs-4"></i>
+                                                </div>
+                                                <div>
+                                                    <span class="fw-bold text-white d-block" style="font-size: 1.05rem; text-shadow: var(--text-shadow);"><%= area.name %></span>
+                                                    <small class="text-muted text-truncate d-block" style="max-width: 200px;"><%= area.description || 'Tidak ada deskripsi' %></small>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td data-label="Koordinat" class="text-center">
+                                            <% if (area.latitude && area.longitude) { %>
+                                                <div class="small text-primary fw-bold font-monospace">
+                                                    <%= area.latitude %>, <%= area.longitude %>
+                                                </div>
+                                                <div class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 mt-1">
+                                                    Radius: <%= area.radius_meters %>m
+                                                </div>
+                                            <% } else { %>
+                                                <span class="text-muted small italic">Sematkan di peta</span>
+                                            <% } %>
+                                        </td>
+                                        <td data-label="Pelanggan" class="text-center">
+                                            <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-2 py-1">
+                                                <i class="bi bi-people-fill me-1"></i> <%= area.customer_count || 0 %> Pelanggan
+                                            </span>
+                                        </td>
+                                        <td class="text-end pe-md-4" data-label="Aksi">
+                                            <div class="btn-group shadow-sm" role="group">
+                                                <button class="btn btn-sm btn-light border text-primary" onclick='prepareEdit(<%- JSON.stringify(area).replace(/</g, "\\u003c").replace(/\'/g, "&#39;") %>)' title="Edit">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                                <button class="btn btn-sm btn-light border text-warning" onclick='prepareBroadcast(<%= Number(area.id) %>, <%- JSON.stringify(String(area.name || "")).replace(/</g, "\\u003c").replace(/\'/g, "&#39;") %>, <%= Number(area.customer_count) || 0 %>)' title="Broadcast Info">
+                                                    <i class="bi bi-megaphone-fill"></i>
+                                                </button>
+                                                <button class="btn btn-sm btn-light border text-danger" onclick="deleteArea(<%= area.id %>)" title="Hapus">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Tambah/Edit (GIS Layout) -->
+    <div class="modal fade" id="areaModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                 <div class="modal-header bg-primary py-3">
+                    <h5 class="modal-title fw-bold text-white" id="modalTitle">GIS Coverage Editor</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div id="coverageMap"></div>
+                    <form id="areaForm">
+                        <input type="hidden" id="areaId">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Nama Area *</label>
+                                <input type="text" class="form-control bg-transparent text-white" id="areaName" placeholder="Contoh: Perumahan Indah" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label fw-semibold">Kode Area (Opsional)</label>
+                                <input type="text" class="form-control bg-transparent text-white" id="areaCode" placeholder="Contoh: PLO-001">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Latitude</label>
+                                <input type="number" step="any" class="form-control bg-transparent text-white" id="areaLat" oninput="manualCoordUpdate()">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Longitude</label>
+                                <input type="number" step="any" class="form-control bg-transparent text-white" id="areaLng" oninput="manualCoordUpdate()">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label fw-semibold">Radius Jangkauan (Meter)</label>
+                                <input type="number" class="form-control bg-transparent text-white" id="areaRadius" value="100" min="10" oninput="updateRadiusCircle()">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label fw-semibold">Deskripsi / Catatan</label>
+                                <textarea class="form-control bg-transparent text-white" id="areaDescription" rows="2" placeholder="Informasi tambahan wilayah..."></textarea>
+                                <small class="text-muted"><i class="bi bi-info-circle me-1"></i> Klik atau geser marker di peta untuk mengubah koordinat.</small>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary px-5 shadow" onclick="saveArea()">Simpan Wilayah</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Broadcast Maintenance -->
+    <div class="modal fade" id="broadcastModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                 <div class="modal-header bg-warning py-3">
+                    <h5 class="modal-title fw-bold text-dark"><i class="bi bi-megaphone-fill me-2"></i>Broadcast Wilayah</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="text-secondary small mb-3">Kirim pesan WhatsApp massal ke <strong id="bcCustomerCount" class="text-main">0</strong> pelanggan di area <strong id="bcAreaName" class="text-main">...</strong>.</p>
+                    
+                    <form id="broadcastForm">
+                        <input type="hidden" id="bcAreaId">
+                        
+                        <div class="mb-3">
+                            <label class="form-label fw-semibold">Pesan Teks</label>
+                            <textarea class="form-control bg-transparent text-white" id="bcMessage" rows="5" required placeholder="Ketik pesan info pengumuman / maintenance di sini..."></textarea>
+                            <div class="mt-2 text-muted small">
+                                Variabel didukung:<br>
+                                <code>{{nama}}</code> = Nama Pelanggan<br>
+                                <code>{{area}}</code> = Nama Wilayah
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" id="btnSendBroadcast" class="btn btn-warning px-4 shadow" onclick="sendBroadcast()">
+                        <i class="bi bi-send-fill me-1"></i> Kirim Pesan
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        let map, marker, radiusCircle;
+        const defaultPos = [-6.200000, 106.816666]; // Jakarta Default
+        
+        const areaModalEl = document.getElementById('areaModal');
+        const areaModal = new bootstrap.Modal(areaModalEl);
+
+        // Initialize Map
+        function initMap() {
+            if (map) return;
+            
+            map = L.map('coverageMap').setView(defaultPos, 15);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+
+            marker = L.marker(defaultPos, { draggable: true }).addTo(map);
+            radiusCircle = L.circle(defaultPos, {
+                color: '#6366f1',
+                fillColor: '#6366f1',
+                fillOpacity: 0.2,
+                radius: 100
+            }).addTo(map);
+
+            marker.on('dragend', function() {
+                const pos = marker.getLatLng();
+                updateCoords(pos.lat, pos.lng);
+            });
+
+            map.on('click', function(e) {
+                marker.setLatLng(e.latlng);
+                updateCoords(e.latlng.lat, e.latlng.lng);
+            });
+        }
+
+        function updateCoords(lat, lng) {
+            document.getElementById('areaLat').value = lat.toFixed(8);
+            document.getElementById('areaLng').value = lng.toFixed(8);
+            radiusCircle.setLatLng([lat, lng]);
+        }
+
+        function updateRadiusCircle() {
+            const r = parseInt(document.getElementById('areaRadius').value) || 100;
+            radiusCircle.setRadius(r);
+        }
+
+        function manualCoordUpdate() {
+            const lat = parseFloat(document.getElementById('areaLat').value);
+            const lng = parseFloat(document.getElementById('areaLng').value);
+            
+            if (!isNaN(lat) && !isNaN(lng)) {
+                const pos = [lat, lng];
+                if (marker) marker.setLatLng(pos);
+                if (radiusCircle) radiusCircle.setLatLng(pos);
+                if (map) map.panTo(pos);
+            }
+        }
+
+        areaModalEl.addEventListener('shown.bs.modal', function () {
+            initMap();
+            map.invalidateSize();
+        });
+
+        $(document).ready(function () {
+            $('#areaTable').DataTable({
+                language: { url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json', search: "", searchPlaceholder: "Cari area..." },
+                pageLength: 10,
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" + "<'row'<'col-sm-12'tr>>" + "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
+            });
+            
+            // Re-bind click events for custom checkboxes after DataTable sorting/paging
+            if ($.fn.DataTable.isDataTable('#areaTable')) {
+                $('#areaTable').DataTable().on('draw', function () {
+                    updateBulkDeleteButton();
+                });
+            }
+        });
+
+        function prepareAdd() {
+            document.getElementById('modalTitle').innerText = 'Tambah Area Jangkauan (GIS)';
+            document.getElementById('areaForm').reset();
+            document.getElementById('areaId').value = '';
+            
+            setTimeout(() => {
+                if (map) {
+                    map.setView(defaultPos, 15);
+                    marker.setLatLng(defaultPos);
+                    updateCoords(defaultPos[0], defaultPos[1]);
+                    updateRadiusCircle();
+                }
+            }, 200);
+        }
+
+        function prepareEdit(area) {
+            document.getElementById('modalTitle').innerText = 'Edit Area: ' + area.name;
+            document.getElementById('areaId').value = area.id;
+            document.getElementById('areaName').value = area.name;
+            document.getElementById('areaCode').value = area.code || '';
+            document.getElementById('areaDescription').value = area.description || '';
+            document.getElementById('areaRadius').value = area.radius_meters || 100;
+            
+            const lat = parseFloat(area.latitude) || defaultPos[0];
+            const lng = parseFloat(area.longitude) || defaultPos[1];
+            document.getElementById('areaLat').value = lat;
+            document.getElementById('areaLng').value = lng;
+
+            areaModal.show();
+            
+            setTimeout(() => {
+                if (map) {
+                    const pos = [lat, lng];
+                    map.setView(pos, 16);
+                    marker.setLatLng(pos);
+                    radiusCircle.setLatLng(pos);
+                    radiusCircle.setRadius(area.radius_meters || 100);
+                }
+            }, 500);
+        }
+
+        async function saveArea() {
+            const id = document.getElementById('areaId').value;
+            const data = {
+                name: document.getElementById('areaName').value,
+                code: document.getElementById('areaCode').value,
+                description: document.getElementById('areaDescription').value,
+                latitude: document.getElementById('areaLat').value,
+                longitude: document.getElementById('areaLng').value,
+                radius_meters: document.getElementById('areaRadius').value
+            };
+
+            if (!data.name) return Swal.fire('Gagal', 'Nama area wajib diisi', 'error');
+
+            const url = id ? `/admin/layanan/coverage/api/${id}` : '/admin/layanan/coverage/api';
+            const method = id ? 'PUT' : 'POST';
+
+            try {
+                const response = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await response.json();
+                if (result.success) {
+                    Swal.fire({ icon: 'success', title: 'Tersimpan', text: 'Area jangkauan berhasil diperbarui.'}).then(() => location.reload());
+                } else {
+                    Swal.fire('Gagal', result.message, 'error');
+                }
+            } catch (error) {
+                Swal.fire('Error', 'Gangguan server', 'error');
+            }
+        }
+
+        async function handleImport(type) {
+            const fileInput = document.getElementById(`import${type.charAt(0).toUpperCase() + type.slice(1)}Input`);
+            const file = fileInput.files[0];
+            if (!file) return;
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            Swal.fire({
+                title: 'Sedang mengimport...',
+                text: 'Harap tunggu sebentar',
+                allowOutsideClick: false,
+                didOpen: () => {
+                    Swal.showLoading();
+                }
+            });
+
+            try {
+                const response = await fetch(`/admin/layanan/coverage/import/${type}`, {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+                if (result.success) {
+                    Swal.fire('Berhasil', result.message, 'success').then(() => location.reload());
+                } else {
+                    Swal.fire('Gagal', result.message, 'error');
+                }
+            } catch (error) {
+                console.error('Import error:', error);
+                Swal.fire('Error', 'Terjadi kesalahan saat mengimport data', 'error');
+            } finally {
+                fileInput.value = ''; // Reset input
+            }
+        }
+
+        async function deleteArea(id) {
+            const confirm = await Swal.fire({
+                title: 'Hapus Area?',
+                text: "Pelanggan di area ini akan kehilangan zonasi mereka.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                confirmButtonText: 'Ya, Hapus!'
+            });
+
+            if (confirm.isConfirmed) {
+                try {
+                    const response = await fetch(`/admin/layanan/coverage/api/${id}`, { method: 'DELETE' });
+                    const result = await response.json();
+                    if (result.success) {
+                        Swal.fire('Terhapus', result.message, 'success').then(() => location.reload());
+                    } else {
+                        Swal.fire('Gagal', result.message, 'error');
+                    }
+                } catch (error) {
+                    Swal.fire('Error', 'Gangguan server', 'error');
+                }
+            }
+        }
+
+        // --- BULK DELETE LOGIC ---
+        $(document).on('change', '#selectAllAreas', function() {
+            const isChecked = $(this).prop('checked');
+            $('.area-checkbox').prop('checked', isChecked);
+            updateBulkDeleteButton();
+        });
+
+        $(document).on('change', '.area-checkbox', function() {
+            updateBulkDeleteButton();
+            // Update "Select All" state
+            const total = $('.area-checkbox').length;
+            const checked = $('.area-checkbox:checked').length;
+            $('#selectAllAreas').prop('checked', total > 0 && total === checked);
+            $('#selectAllAreas').prop('indeterminate', checked > 0 && checked < total);
+        });
+
+        function updateBulkDeleteButton() {
+            const checkedCount = $('.area-checkbox:checked').length;
+            if (checkedCount > 0) {
+                $('#selectedCount').text(checkedCount);
+                $('#bulkDeleteBtn').removeClass('d-none');
+            } else {
+                $('#bulkDeleteBtn').addClass('d-none');
+            }
+        }
+
+        async function bulkDeleteAreas() {
+            const selectedIds = [];
+            $('.area-checkbox:checked').each(function() {
+                selectedIds.push($(this).val());
+            });
+
+            if (selectedIds.length === 0) return;
+
+            const confirm = await Swal.fire({
+                title: 'Hapus Area Terpilih?',
+                text: "Sebagian atau area yang digunakan pelanggan tidak bisa dihapus. Yakin melanjutkan?",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                confirmButtonText: `Ya, Hapus ${selectedIds.length} Area!`
+            });
+
+            if (confirm.isConfirmed) {
+                try {
+                    const btn = $('#bulkDeleteBtn');
+                    const originalHtml = btn.html();
+                    btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menghapus...');
+
+                    const response = await fetch('/admin/layanan/coverage/api/bulk-delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: selectedIds })
+                    });
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        Swal.fire('Terhapus', result.message, 'success').then(() => location.reload());
+                    } else {
+                        btn.prop('disabled', false).html(originalHtml);
+                        Swal.fire('Gagal', result.message, 'error');
+                    }
+                } catch (error) {
+                    const btn = $('#bulkDeleteBtn');
+                    btn.prop('disabled', false).html('<i class="bi bi-trash-fill me-1"></i> <span class="d-none d-md-inline">Hapus Terpilih</span> (<span id="selectedCount">'+selectedIds.length+'</span>)');
+                    Swal.fire('Error', 'Gangguan server', 'error');
+                }
+            }
+        }
+
+        // --- BROADCAST LOGIC ---
+        const broadcastModalEl = document.getElementById('broadcastModal');
+        const broadcastModal = new bootstrap.Modal(broadcastModalEl);
+
+        function prepareBroadcast(id, name, count) {
+            if (count === 0) {
+                return Swal.fire('Perhatian', 'Tidak ada pelanggan aktif di area ini.', 'info');
+            }
+            document.getElementById('bcAreaId').value = id;
+            document.getElementById('bcAreaName').innerText = name;
+            document.getElementById('bcCustomerCount').innerText = count;
+            
+            // Set default template
+            const defaultMsg = `Halo {{nama}},\n\nKami menginformasikan bahwa saat ini sedang ada perbaikan/pemeliharaan jaringan di area {{area}}.\n\nMohon maaf atas ketidaknyamanan yang terjadi. Jaringan akan kembali normal secepatnya.\n\nTerima Kasih,\nAdmin`;
+            document.getElementById('bcMessage').value = defaultMsg;
+            
+            broadcastModal.show();
+        }
+
+        async function sendBroadcast() {
+            const id = document.getElementById('bcAreaId').value;
+            const message = document.getElementById('bcMessage').value.trim();
+            
+            if (!message) return Swal.fire('Gagal', 'Pesan tidak boleh kosong', 'warning');
+
+            const confirm = await Swal.fire({
+                title: 'Kirim Broadcast?',
+                text: `Pesan akan dikirim ke semua pelanggan di wilayah tersebut melalui WhatsApp.`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#f59e0b',
+                confirmButtonText: 'Ya, Kirim!'
+            });
+
+            if (confirm.isConfirmed) {
+                const btn = document.getElementById('btnSendBroadcast');
+                const origHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Mengirim...';
+
+                try {
+                    const response = await fetch(`/admin/layanan/coverage/api/${id}/broadcast`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ message })
+                    });
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        broadcastModal.hide();
+                        Swal.fire('Berhasil', result.message, 'success');
+                    } else {
+                        Swal.fire('Gagal', result.message, 'error');
+                    }
+                } catch (error) {
+                    Swal.fire('Error', 'Gangguan server saat mengirim', 'error');
+                } finally {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+            }
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

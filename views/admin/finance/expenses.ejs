@@ -1,0 +1,1369 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Manajemen Pengeluaran' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    
+    <!-- Chart.js & Export Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik (Diselaraskan dengan Cashbook & Other Incomes) */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float);
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+        
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #expensesTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #expensesTable thead {
+                display: table-header-group !important;
+            }
+            #expensesTable tbody {
+                display: table-row-group !important;
+            }
+            #expensesTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #expensesTable th,
+            #expensesTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #expensesTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Drag & Drop Upload Area */
+        .upload-drop-zone {
+            height: 180px;
+            border: 2px dashed var(--card-border);
+            border-radius: 12px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255, 255, 255, 0.02);
+            transition: all 0.3s ease;
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        .upload-drop-zone:hover, .upload-drop-zone.dragover {
+            border-color: var(--primary-color);
+            background: rgba(var(--primary-rgb), 0.05);
+        }
+        .upload-drop-zone .icon {
+            font-size: 2.5rem;
+            color: var(--text-muted);
+            margin-bottom: 10px;
+        }
+        .preview-container {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: none;
+            background: var(--card-bg);
+            z-index: 5;
+        }
+        .preview-container img {
+            width: 100%; height: 100%; object-fit: contain;
+        }
+        .clear-preview {
+            position: absolute;
+            top: 10px; right: 10px;
+            z-index: 10;
+            background: rgba(244, 63, 94, 0.9);
+            color: white;
+            border: none;
+            border-radius: 50%;
+            width: 30px; height: 30px;
+            display: flex; align-items: center; justify-content: center;
+        }
+
+        /* Adjusted for light mode */
+        [data-theme="light"] .upload-drop-zone { background: #f8fafc; }
+    </style>
+</head>
+
+<body>
+    <% 
+        const safeFilters = typeof filters !== 'undefined' ? filters : { start_date: '', end_date: '', category: '', purchase_source: '', payment_method: '', has_proof: '', collector_commission: '', q: '' };
+        const safeCollectors = typeof collectors !== 'undefined' ? collectors : [];
+        const safeExpenses = typeof expenses !== 'undefined' ? expenses : [];
+        const totalAmount = safeExpenses.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+        const commissionTotal = safeExpenses.reduce((sum, item) => {
+            const desc = (item.description || '').toLowerCase();
+            return (desc.startsWith('komisi kolektor') || desc.startsWith('komisi collector')) ? sum + (parseFloat(item.amount) || 0) : sum;
+        }, 0);
+        const cashTotal = safeExpenses.reduce((sum, item) => {
+            const pm = (item.payment_method || '').toLowerCase();
+            return (pm.includes('cash') || pm.includes('tunai')) ? sum + (parseFloat(item.amount) || 0) : sum;
+        }, 0);
+        const transferTotal = safeExpenses.reduce((sum, item) => {
+            const pm = (item.payment_method || '').toLowerCase();
+            return pm.includes('transfer') ? sum + (parseFloat(item.amount) || 0) : sum;
+        }, 0);
+        const withProofCount = safeExpenses.filter(item => item.proof_of_purchase && item.proof_of_purchase.trim() !== '').length;
+        const withoutProofCount = safeExpenses.length - withProofCount;
+        const totalCount = safeExpenses.length;
+
+        const getCatClass = (cat) => {
+            const map = {
+                'Operasional': 'bg-info-subtle text-info border border-info border-opacity-25',
+                'Gaji': 'bg-danger-subtle text-danger border border-danger border-opacity-25',
+                'Utilitas': 'bg-warning-subtle text-warning border border-warning border-opacity-25',
+                'Maintenance': 'bg-secondary-subtle text-secondary border border-secondary border-opacity-25',
+                'Marketing': 'bg-success-subtle text-success border border-success border-opacity-25',
+                'Lainnya': 'bg-primary-subtle text-primary border border-primary border-opacity-25'
+            };
+            return map[cat] || 'bg-light text-dark border border-secondary border-opacity-25';
+        };
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header -->
+            <div class="saas-page-header">
+                <div>
+                    <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Financial Center</div>
+                    <h1 class="saas-page-title"><%= title %></h1>
+                    <p class="saas-page-subtitle">Catat, filter, lampirkan bukti nota, dan analisis pengeluaran operasional bulanan.</p>
+                </div>
+                <div class="saas-page-actions">
+                    <button class="btn saas-btn-secondary" onclick="exportPDF(event)">
+                        <i class="bi bi-file-earmark-pdf text-danger"></i> Export PDF
+                    </button>
+                    <button class="btn saas-btn-secondary" onclick="exportExcel(event)">
+                        <i class="bi bi-file-earmark-excel text-success"></i> Export Excel
+                    </button>
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
+                        <i class="bi bi-plus-lg"></i> Catat Pengeluaran
+                    </button>
+                </div>
+            </div>
+
+            <!-- Dynamic Summary Cards (5 Cards) -->
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-xl-5 g-3 mb-4 animate-fade" style="animation-delay: 0.15s;">
+                <div class="col">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-danger-subtle text-danger mb-2">
+                            <i class="bi bi-wallet2"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label text-secondary small text-uppercase fw-bold mb-1">Total Pengeluaran</div>
+                            <div class="h5 fw-bold text-danger mb-0" id="summaryTotalExpense" style="letter-spacing: -0.5px;">Rp <%= Math.round(totalAmount).toLocaleString('id-ID') %></div>
+                            <small class="text-muted" style="font-size: 0.78rem;">Pengeluaran terfilter</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-primary-subtle text-primary mb-2">
+                            <i class="bi bi-person-badge"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label text-secondary small text-uppercase fw-bold mb-1">Komisi Kolektor</div>
+                            <div class="h5 fw-bold text-primary mb-0" id="summaryCommissionTotal" style="letter-spacing: -0.5px;">Rp <%= Math.round(commissionTotal).toLocaleString('id-ID') %></div>
+                            <small class="text-muted" style="font-size: 0.78rem;">Total komisi terfilter</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-success-subtle text-success mb-2">
+                            <i class="bi bi-cash-stack"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label text-secondary small text-uppercase fw-bold mb-1">Cash / Tunai</div>
+                            <div class="h6 fw-bold text-success mb-1" id="summaryCashTotal" style="letter-spacing: -0.5px;">Rp <%= Math.round(cashTotal).toLocaleString('id-ID') %></div>
+                            <small class="text-muted d-block" id="summaryTransferTotal" style="font-size: 0.78rem;">Transfer: Rp <%= Math.round(transferTotal).toLocaleString('id-ID') %></small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-info-subtle text-info mb-2">
+                            <i class="bi bi-paperclip"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label text-secondary small text-uppercase fw-bold mb-1">Bukti Nota</div>
+                            <div class="h6 fw-bold text-info mb-1" id="summaryWithProof" style="letter-spacing: -0.5px;"><%= withProofCount %> Ada Bukti</div>
+                            <small class="text-muted d-block" id="summaryWithoutProof" style="font-size: 0.78rem;"><%= withoutProofCount %> Tanpa Bukti</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="col">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-warning-subtle text-warning mb-2">
+                            <i class="bi bi-receipt"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label text-secondary small text-uppercase fw-bold mb-1">Jumlah Transaksi</div>
+                            <div class="h5 fw-bold text-warning mb-0" id="summaryTotalCount" style="letter-spacing: -0.5px;"><%= totalCount %> Item</div>
+                            <small class="text-muted" style="font-size: 0.78rem;">Jumlah transaksi terfilter</small>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Grafik Pengeluaran Terfilter</h6>
+                    <span class="badge bg-primary-subtle text-primary border px-2 py-1 rounded-pill small">Harian / Rentang Waktu</span>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container" style="position: relative; height: 260px;">
+                        <canvas id="expenseChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter & Quick Select Card -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.25s;">
+                <div class="card-body p-4">
+                    <!-- Quick Date Shortcuts -->
+                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-3 border-bottom">
+                        <div class="fw-bold text-main small"><i class="bi bi-calendar-range text-primary me-2"></i>Pilihan Periode Cepat:</div>
+                        <div class="btn-group btn-group-sm flex-wrap gap-1" role="group" id="quickPeriodBtns">
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('this_month')">Bulan Ini</button>
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('last_month')">Bulan Lalu</button>
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('last_3_months')">3 Bulan Terakhir</button>
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('this_year')">Tahun Ini</button>
+                        </div>
+                    </div>
+
+                    <form id="filterForm" class="row g-3 align-items-end" onsubmit="applyFilter(event)">
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Dari Tanggal</label>
+                            <input type="date" class="form-control form-control-sm" id="filter_start_date" name="start_date" value="<%= safeFilters.start_date %>" onchange="applyFilter()">
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Sampai Tanggal</label>
+                            <input type="date" class="form-control form-control-sm" id="filter_end_date" name="end_date" value="<%= safeFilters.end_date %>" onchange="applyFilter()">
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Kategori</label>
+                            <select class="form-select form-select-sm" id="filter_category" name="category" onchange="applyFilter()">
+                                <option value="">Semua Kategori</option>
+                                <option value="Bandwidth" <%= safeFilters.category === 'Bandwidth' ? 'selected' : '' %>>Bandwidth / Internet</option>
+                                <option value="Operasional" <%= safeFilters.category === 'Operasional' ? 'selected' : '' %>>Operasional</option>
+                                <option value="Gaji" <%= safeFilters.category === 'Gaji' ? 'selected' : '' %>>Gaji / Honor</option>
+                                <option value="Utilitas" <%= safeFilters.category === 'Utilitas' ? 'selected' : '' %>>Utilitas (Listrik/Air/Net)</option>
+                                <option value="Maintenance" <%= safeFilters.category === 'Maintenance' ? 'selected' : '' %>>Maintenance</option>
+                                <option value="Marketing" <%= safeFilters.category === 'Marketing' ? 'selected' : '' %>>Marketing</option>
+                                <option value="Lainnya" <%= safeFilters.category === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Komisi Kolektor</label>
+                            <select class="form-select form-select-sm" id="filter_collector_commission" name="collector_commission" onchange="applyFilter()">
+                                <option value="">Semua Transaksi</option>
+                                <option value="exclude" <%= safeFilters.collector_commission === 'exclude' ? 'selected' : '' %>>🚫 Kecualikan Komisi Kolektor</option>
+                                <option value="all_commission" <%= safeFilters.collector_commission === 'all_commission' ? 'selected' : '' %>>💸 Semua Komisi Kolektor</option>
+                                <% if (safeCollectors && safeCollectors.length > 0) { %>
+                                    <optgroup label="Spesifik Kolektor">
+                                        <% safeCollectors.forEach(col => { %>
+                                            <% const optVal = 'collector:' + col.name; %>
+                                            <option value="<%= optVal %>" <%= safeFilters.collector_commission === optVal ? 'selected' : '' %>>👤 Komisi: <%= col.name %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Sumber</label>
+                            <select class="form-select form-select-sm" id="filter_purchase_source" name="purchase_source" onchange="applyFilter()">
+                                <option value="">Semua Sumber</option>
+                                <option value="Manual / Offline" <%= safeFilters.purchase_source === 'Manual / Offline' ? 'selected' : '' %>>Manual / Offline</option>
+                                <option value="WhatsApp Bot" <%= safeFilters.purchase_source === 'WhatsApp Bot' ? 'selected' : '' %>>WhatsApp Bot</option>
+                                <option value="System / Automatic" <%= safeFilters.purchase_source === 'System / Automatic' ? 'selected' : '' %>>System / Automatic</option>
+                                <option value="Shopee" <%= safeFilters.purchase_source === 'Shopee' ? 'selected' : '' %>>Shopee</option>
+                                <option value="Tokopedia" <%= safeFilters.purchase_source === 'Tokopedia' ? 'selected' : '' %>>Tokopedia</option>
+                                <option value="TikTok Shop" <%= safeFilters.purchase_source === 'TikTok Shop' ? 'selected' : '' %>>TikTok Shop</option>
+                                <option value="Lainnya" <%= safeFilters.purchase_source === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Metode Bayar</label>
+                            <select class="form-select form-select-sm" id="filter_payment_method" name="payment_method" onchange="applyFilter()">
+                                <option value="">Semua Metode</option>
+                                <option value="Cash" <%= safeFilters.payment_method === 'Cash' ? 'selected' : '' %>>Cash / Tunai</option>
+                                <option value="Transfer Bank" <%= safeFilters.payment_method === 'Transfer Bank' ? 'selected' : '' %>>Transfer Bank</option>
+                                <option value="E-Wallet" <%= safeFilters.payment_method === 'E-Wallet' ? 'selected' : '' %>>E-Wallet</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3 col-lg-2">
+                            <label class="form-label small fw-bold">Status Bukti Nota</label>
+                            <select class="form-select form-select-sm" id="filter_has_proof" name="has_proof" onchange="applyFilter()">
+                                <option value="">Semua Status</option>
+                                <option value="yes" <%= safeFilters.has_proof === 'yes' ? 'selected' : '' %>>Ada Bukti Nota</option>
+                                <option value="no" <%= safeFilters.has_proof === 'no' ? 'selected' : '' %>>Tanpa Bukti Nota</option>
+                            </select>
+                        </div>
+                        <div class="col-12 d-flex gap-2 justify-content-end mt-3">
+                            <button type="button" class="btn btn-sm btn-outline-secondary px-3 fw-bold" onclick="resetFilters()"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset</button>
+                            <button type="submit" class="btn btn-sm btn-primary px-4 fw-bold shadow-sm"><i class="bi bi-filter me-1"></i>Terapkan Filter</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-header bg-transparent border-0 px-4 pt-4 d-flex justify-content-between align-items-center">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-list-task text-primary me-2"></i>Daftar Pengeluaran</h6>
+                    <div id="bulkActions" style="display: none;">
+                        <button class="btn btn-sm btn-danger fw-bold rounded-pill px-3 shadow-sm" onclick="bulkDeleteExpenses()">
+                            <i class="bi bi-trash-fill me-1"></i> Hapus Terpilih (<span id="selectedCount">0</span>)
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4 pt-0">
+                        <table class="table table-custom w-100 mb-0" id="expensesTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4" style="width: 40px;">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="selectAll">
+                                        </div>
+                                    </th>
+                                    <th>Tanggal</th>
+                                    <th>Deskripsi</th>
+                                    <th>Kategori</th>
+                                    <th>Sumber</th>
+                                    <th>Metode</th>
+                                    <th class="text-end">Jumlah</th>
+                                    <th class="text-center">Bukti</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- DIKOSONGKAN. Akan diisi secara dinamis oleh DataTables untuk mencegah Lag/Freeze -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Viewer Proof -->
+    <div class="modal fade" id="proofModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 bg-dark overflow-hidden">
+                <div class="modal-header border-0 pb-0 position-absolute w-100 p-3" style="z-index: 10;">
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-0 text-center">
+                    <img id="proofFullImage" src="" class="img-fluid" alt="Proof of purchase">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Add -->
+    <div class="modal fade" id="addExpenseModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+                <form id="addExpenseForm">
+                    <div class="modal-header border-0 pb-0">
+                        <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-dash-circle text-danger me-2"></i>Tambah Pengeluaran Baru</h5>
+                        <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label">Nama / Deskripsi Pengeluaran *</label>
+                            <input type="text" class="form-control" name="description" required placeholder="Contoh: Beli kabel LAN 1 Roll">
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Jumlah (Rp) *</label>
+                                <div class="input-group shadow-sm rounded-3">
+                                    <span class="input-group-text fw-bold border-end-0">Rp</span>
+                                    <input type="number" class="form-control border-start-0 ps-0" name="amount" required>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Tanggal *</label>
+                                <input type="date" class="form-control" name="expense_date" value="<%= new Date().toISOString().split('T')[0] %>" required>
+                            </div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Kategori *</label>
+                                <select class="form-select" name="category" required>
+                                    <option value="Bandwidth">Bandwidth / Internet</option>
+                                    <option value="Operasional">Operasional</option>
+                                    <option value="Gaji">Gaji / Honor</option>
+                                    <option value="Utilitas">Utilitas (Listrik/Air/Net)</option>
+                                    <option value="Maintenance">Maintenance</option>
+                                    <option value="Marketing">Marketing</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Metode Bayar</label>
+                                <select class="form-select" name="payment_method">
+                                    <option value="Cash">Cash / Tunai</option>
+                                    <option value="Transfer Bank">Transfer Bank</option>
+                                    <option value="E-Wallet">E-Wallet</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Sumber Pembelian / Toko</label>
+                            <select class="form-select" name="purchase_source">
+                                <option value="Offline / Cash">Offline / Cash</option>
+                                <option value="Shopee">Shopee</option>
+                                <option value="Tokopedia">Tokopedia</option>
+                                <option value="TikTok Shop">TikTok Shop</option>
+                                <option value="Bukalapak">Bukalapak</option>
+                                <option value="Lainnya">Lainnya</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Upload Bukti Nota (Opsional)</label>
+                            <input type="file" class="d-none" id="expenseProofInput" name="proof" accept="image/*">
+                            <div class="upload-drop-zone" id="expenseDropZone" onclick="document.getElementById('expenseProofInput').click()">
+                                <div class="icon"><i class="bi bi-cloud-arrow-up"></i></div>
+                                <div class="text-center px-3">
+                                    <div class="fw-bold text-main">Klik atau Drag Bukti di sini</div>
+                                    <div class="small text-muted">Mendukung Tempel (Paste) dari Clipboard</div>
+                                </div>
+                                <div class="preview-container" id="expensePreviewContainer">
+                                    <button type="button" class="clear-preview" onclick="clearExpensePreview(event)"><i class="bi bi-x"></i></button>
+                                    <img id="expenseImagePreview" src="" alt="Preview">
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Catatan Tambahan</label>
+                            <textarea class="form-control" name="notes" rows="2" placeholder="Informasi tambahan..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0 pt-0 mt-2 px-4 pb-4">
+                        <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-danger px-5 shadow-sm fw-bold">Simpan Pengeluaran</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script id="expensesData" type="application/json"><%- JSON.stringify(safeExpenses) %></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') {
+                    updateThemeIcons(savedTheme);
+                }
+            });
+        })();
+
+        let expenseChartInstance = null;
+
+        // Quick Period Shortcuts
+        function setQuickPeriod(type) {
+            const now = new Date();
+            let start = new Date();
+            let end = new Date();
+
+            if (type === 'this_month') {
+                start = new Date(now.getFullYear(), now.getMonth(), 1);
+                end = now;
+            } else if (type === 'last_month') {
+                start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+                end = new Date(now.getFullYear(), now.getMonth(), 0);
+            } else if (type === 'last_3_months') {
+                start = new Date(now.getFullYear(), now.getMonth() - 2, 1);
+                end = now;
+            } else if (type === 'this_year') {
+                start = new Date(now.getFullYear(), 0, 1);
+                end = now;
+            }
+
+            const formatDate = (d) => {
+                const year = d.getFullYear();
+                const month = String(d.getMonth() + 1).padStart(2, '0');
+                const day = String(d.getDate()).padStart(2, '0');
+                return `${year}-${month}-${day}`;
+            };
+
+            $('#filter_start_date').val(formatDate(start));
+            $('#filter_end_date').val(formatDate(end));
+
+            // Highlight active button
+            $('#quickPeriodBtns button').removeClass('btn-primary text-white').addClass('btn-outline-secondary');
+            if (event && event.currentTarget) {
+                $(event.currentTarget).removeClass('btn-outline-secondary').addClass('btn-primary text-white');
+            }
+
+            $('#expensesTable').DataTable().ajax.reload();
+        }
+
+        function applyFilter(e) {
+            if (e) e.preventDefault();
+            $('#expensesTable').DataTable().ajax.reload();
+        }
+
+        function resetFilters() {
+            $('#filterForm')[0].reset();
+            $('#filter_start_date').val('');
+            $('#filter_end_date').val('');
+            $('#filter_category').val('');
+            $('#filter_purchase_source').val('');
+            $('#filter_payment_method').val('');
+            $('#filter_has_proof').val('');
+            $('#filter_collector_commission').val('');
+            $('#quickPeriodBtns button').removeClass('btn-primary text-white').addClass('btn-outline-secondary');
+            $('#expensesTable').DataTable().ajax.reload();
+        }
+
+        function updateSummaryCards(summary, totalCount) {
+            if (!summary) return;
+            $('#summaryTotalExpense').text(`Rp ${Math.round(summary.totalAmount || 0).toLocaleString('id-ID')}`);
+            $('#summaryCommissionTotal').text(`Rp ${Math.round(summary.commissionTotal || 0).toLocaleString('id-ID')}`);
+            $('#summaryCashTotal').text(`Cash: Rp ${Math.round(summary.cashTotal || 0).toLocaleString('id-ID')}`);
+            $('#summaryTransferTotal').text(`Transfer: Rp ${Math.round(summary.transferTotal || 0).toLocaleString('id-ID')}`);
+            $('#summaryWithProof').text(`${summary.withProofCount || 0} Ada Bukti`);
+            $('#summaryWithoutProof').text(`${summary.withoutProofCount || 0} Tanpa Bukti`);
+            $('#summaryTotalCount').text(`${totalCount || 0} Item`);
+        }
+
+        function updateChart(chartData) {
+            if (!chartData) return;
+
+            const labels = chartData.map(item => {
+                const dateObj = new Date(item.day);
+                return dateObj.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+            });
+            const values = chartData.map(item => item.amount);
+
+            if (expenseChartInstance) {
+                expenseChartInstance.data.labels = labels;
+                expenseChartInstance.data.datasets[0].data = values;
+                expenseChartInstance.update();
+            } else {
+                const ctx = document.getElementById('expenseChart')?.getContext('2d');
+                if (!ctx) return;
+                Chart.defaults.color = '#64748b';
+                Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+
+                expenseChartInstance = new Chart(ctx, {
+                    type: 'bar',
+                    data: {
+                        labels: labels,
+                        datasets: [{
+                            label: 'Pengeluaran (Rp)',
+                            backgroundColor: '#f43f5e',
+                            borderRadius: 4,
+                            data: values
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { intersect: false, mode: 'index' },
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(context) {
+                                        return 'Rp ' + context.parsed.y.toLocaleString('id-ID');
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                grid: { color: 'rgba(100, 116, 139, 0.1)', drawBorder: false },
+                                ticks: {
+                                    callback: function(value) {
+                                        return 'Rp ' + (value >= 1000 ? (value/1000) + 'k' : value);
+                                    }
+                                }
+                            },
+                            x: { grid: { display: false, drawBorder: false } }
+                        }
+                    }
+                });
+            }
+        }
+
+        $(document).ready(function() {
+            // Checkbox logic (Delegated for DataTables compatibility)
+            $(document).on('change', '#selectAll', function() {
+                $('.expense-check').prop('checked', $(this).prop('checked'));
+                updateBulkActionsVisibility();
+            });
+
+            $(document).on('change', '.expense-check', function() {
+                updateBulkActionsVisibility();
+                const allChecked = $('.expense-check:checked').length === $('.expense-check').length;
+                $('#selectAll').prop('checked', allChecked);
+            });
+
+            function updateBulkActionsVisibility() {
+                const selectedCount = $('.expense-check:checked').length;
+                if (selectedCount > 0) {
+                    $('#bulkActions').fadeIn();
+                    $('#selectedCount').text(selectedCount);
+                } else {
+                    $('#bulkActions').fadeOut();
+                    $('#selectAll').prop('checked', false);
+                }
+            }
+
+            const getCatClass = (cat) => {
+                const map = {
+                    'Operasional': 'bg-info-subtle text-info border border-info border-opacity-25',
+                    'Gaji': 'bg-danger-subtle text-danger border border-danger border-opacity-25',
+                    'Utilitas': 'bg-warning-subtle text-warning border border-warning border-opacity-25',
+                    'Maintenance': 'bg-secondary-subtle text-secondary border border-secondary border-opacity-25',
+                    'Marketing': 'bg-success-subtle text-success border border-success border-opacity-25',
+                    'Lainnya': 'bg-primary-subtle text-primary border border-primary border-opacity-25'
+                };
+                return map[cat] || 'bg-light text-dark border border-secondary border-opacity-25';
+            };
+
+            // DataTables Server-Side Processing Config
+            $('#expensesTable').DataTable({
+                processing: true,
+                serverSide: true,
+                ajax: {
+                    url: '/admin/finance/api/expenses-datalist',
+                    data: function(d) {
+                        d.start_date = $('#filter_start_date').val();
+                        d.end_date = $('#filter_end_date').val();
+                        d.category = $('#filter_category').val();
+                        d.purchase_source = $('#filter_purchase_source').val();
+                        d.payment_method = $('#filter_payment_method').val();
+                        d.has_proof = $('#filter_has_proof').val();
+                        d.collector_commission = $('#filter_collector_commission').val();
+                    },
+                    dataSrc: function(json) {
+                        if (json.summary) {
+                            try { updateSummaryCards(json.summary, json.recordsFiltered); } catch(e) { console.error('Summary update error:', e); }
+                            try { updateChart(json.summary.chartData); } catch(e) { console.error('Chart update error:', e); }
+                        }
+                        return json.data || [];
+                    }
+                },
+                columns: [
+                    {
+                        data: null,
+                        orderable: false,
+                        className: 'ps-4',
+                        render: function(data, type, row) {
+                            return `
+                                <div class="form-check">
+                                    <input class="form-check-input expense-check" type="checkbox" data-id="${row.id}">
+                                </div>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'expense_date',
+                        render: function(data) {
+                            return `<div class="text-main fw-medium">${new Date(data).toLocaleDateString('id-ID', {day: '2-digit', month: 'short', year: 'numeric'})}</div>`;
+                        }
+                    },
+                    {
+                        data: 'description',
+                        render: function(data, type, row) {
+                            let html = `<span class="text-main fw-bold text-truncate d-block" style="max-width: 250px; text-shadow: var(--text-shadow);">${data}</span>`;
+                            if (row.notes) {
+                                html += `<small class="text-muted d-block fst-italic text-truncate" style="max-width: 250px;">${row.notes}</small>`;
+                            }
+                            return html;
+                        }
+                    },
+                    {
+                        data: 'category',
+                        render: function(data) {
+                            return `<span class="badge ${getCatClass(data)} px-2 py-1 rounded-pill">${data}</span>`;
+                        }
+                    },
+                    {
+                        data: 'purchase_source',
+                        render: function(data) {
+                            return `
+                                <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-10 px-2 py-1 rounded-pill small">
+                                    ${data || 'Manual / Offline'}
+                                </span>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'payment_method',
+                        render: function(data) {
+                            return `
+                                <span class="badge bg-slate-subtle text-secondary border border-light px-2 py-1 rounded-pill">
+                                    <i class="bi bi-wallet2 me-1"></i>${data || 'Cash'}
+                                </span>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'amount',
+                        className: 'text-end',
+                        render: function(data) {
+                            return `<span class="text-danger fw-bold fs-6">- Rp ${Math.round(parseFloat(data)).toLocaleString('id-ID')}</span>`;
+                        }
+                    },
+                    {
+                        data: 'proof_of_purchase',
+                        className: 'text-center',
+                        render: function(data) {
+                            if (data) {
+                                return `
+                                    <button class="btn btn-sm btn-outline-primary rounded-circle p-1" onclick="viewProof('${data}')" title="Lihat Bukti">
+                                        <i class="bi bi-image" style="font-size: 1.1rem;"></i>
+                                    </button>
+                                `;
+                            } else {
+                                return `<span class="text-muted small">-</span>`;
+                            }
+                        }
+                    },
+                    {
+                        data: null,
+                        className: 'text-end pe-4',
+                        orderable: false,
+                        render: function(data, type, row) {
+                            return `
+                                <div class="btn-group shadow-sm" role="group">
+                                    <button class="btn btn-sm btn-light border text-primary" onclick="editExpense('${row.id}')" title="Edit">
+                                        <i class="bi bi-pencil-square"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteExpense('${row.id}')" title="Hapus">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            `;
+                        }
+                    }
+                ],
+                order: [[1, 'desc']],
+                language: { 
+                    search: "",
+                    searchPlaceholder: "Cari data...",
+                    lengthMenu: "Tampilkan _MENU_ data",
+                    zeroRecords: "Tidak ada data pengeluaran ditemukan",
+                    info: "Menampilkan _START_ sampai _END_ dari _TOTAL_ data",
+                    infoEmpty: "Menampilkan 0 data",
+                    infoFiltered: "(difilter dari _MAX_ total data)",
+                    paginate: {
+                        first: "Pertama",
+                        last: "Terakhir",
+                        next: "Lanjut",
+                        previous: "Kembali"
+                    },
+                    processing: "<div class='spinner-border spinner-border-sm text-primary me-2'></div>Memuat data..."
+                },
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').css('width', '250px');
+                }
+            });
+
+            // Auto reload DataTables instantly on filter change (No page refresh needed)
+            $('#filter_start_date, #filter_end_date, #filter_category, #filter_purchase_source, #filter_payment_method, #filter_has_proof, #filter_collector_commission').on('change input', function() {
+                $('#expensesTable').DataTable().ajax.reload();
+            });
+
+            $('#addExpenseForm').on('submit', async function(e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const originalText = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+
+                const formData = new FormData(this);
+                
+                try {
+                    const res = await fetch('/admin/finance/api/expenses', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    const result = await res.json();
+                    if (result.success) {
+                        $('#addExpenseModal').modal('hide');
+                        Swal.fire('Berhasil', result.message, 'success').then(() => {
+                            $('#expensesTable').DataTable().ajax.reload();
+                        });
+                    } else {
+                        Swal.fire('Error', result.message, 'error');
+                        btn.prop('disabled', false).html(originalText);
+                    }
+                } catch (err) {
+                    Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
+                    btn.prop('disabled', false).html(originalText);
+                }
+            });
+
+            // --- FILE HANDLERS ---
+            const proofInput = document.getElementById('expenseProofInput');
+            const dropZone = document.getElementById('expenseDropZone');
+            const previewContainer = document.getElementById('expensePreviewContainer');
+            const previewImage = document.getElementById('expenseImagePreview');
+
+            function handleFile(file) {
+                if (!file || !file.type.startsWith('image/')) return;
+                const reader = new FileReader();
+                reader.onload = e => {
+                    previewImage.src = e.target.result;
+                    previewContainer.style.display = 'block';
+                };
+                reader.readAsDataURL(file);
+                
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                proofInput.files = dt.files;
+            }
+
+            ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(evt => {
+                dropZone?.addEventListener(evt, e => { e.preventDefault(); e.stopPropagation(); });
+            });
+            ['dragenter', 'dragover'].forEach(evt => {
+                dropZone?.addEventListener(evt, () => dropZone.classList.add('dragover'));
+            });
+            ['dragleave', 'drop'].forEach(evt => {
+                dropZone?.addEventListener(evt, () => dropZone.classList.remove('dragover'));
+            });
+            dropZone?.addEventListener('drop', e => handleFile(e.dataTransfer.files[0]));
+            if (proofInput) proofInput.onchange = e => handleFile(e.target.files[0]);
+
+            // Paste from clipboard
+            document.addEventListener('paste', e => {
+                const items = (e.clipboardData || e.originalEvent.clipboardData).items;
+                for (let i = 0; i < items.length; i++) {
+                    if (items[i].type.indexOf('image') !== -1) {
+                        handleFile(items[i].getAsFile());
+                        break;
+                    }
+                }
+            });
+
+            window.clearExpensePreview = function(e) {
+                e.preventDefault();
+                e.stopPropagation();
+                previewImage.src = '';
+                previewContainer.style.display = 'none';
+                proofInput.value = '';
+            };
+
+            window.viewProof = function(filename) {
+                if (!filename) return;
+                let imgUrl = filename;
+                if (!imgUrl.startsWith('/') && !imgUrl.startsWith('http')) {
+                    imgUrl = '/public/uploads/expenses/' + filename;
+                }
+                const imgEl = document.getElementById('proofFullImage');
+                imgEl.onerror = function() {
+                    if (this.src.includes('/public/uploads/expenses/')) {
+                        this.src = '/uploads/expenses/' + filename;
+                    }
+                };
+                imgEl.src = imgUrl;
+                new bootstrap.Modal(document.getElementById('proofModal')).show();
+            };
+        });
+
+        async function deleteExpense(id) {
+            const result = await Swal.fire({
+                title: 'Apakah anda yakin?',
+                text: "Data pengeluaran dan catatan di buku kas terkait akan dihapus permanen!",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Ya, Hapus!',
+                cancelButtonText: 'Batal'
+            });
+
+            if (result.isConfirmed) {
+                try {
+                    const res = await fetch(`/admin/finance/api/expenses/${id}`, { method: 'DELETE' });
+                    const data = await res.json();
+                    if (data.success) {
+                        Swal.fire('Terhapus!', data.message, 'success').then(() => {
+                            $('#expensesTable').DataTable().ajax.reload();
+                        });
+                    } else {
+                        Swal.fire('Gagal!', data.message, 'error');
+                    }
+                } catch (err) {
+                    Swal.fire('Gagal!', 'Terjadi kesalahan sistem', 'error');
+                }
+            }
+        }
+
+        async function bulkDeleteExpenses() {
+            const selectedIds = [];
+            $('.expense-check:checked').each(function() {
+                selectedIds.push($(this).data('id'));
+            });
+
+            if (selectedIds.length === 0) return;
+
+            const result = await Swal.fire({
+                title: 'Hapus Terpilih?',
+                text: `Anda yakin ingin menghapus ${selectedIds.length} pengeluaran terpilih? Tindakan ini juga akan menghapus data di Buku Kas Utama.`,
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#e74c3c',
+                cancelButtonColor: '#95a5a6',
+                confirmButtonText: 'Ya, Hapus Semua!',
+                cancelButtonText: 'Batal'
+            });
+
+            if (result.isConfirmed) {
+                try {
+                    Swal.fire({
+                        title: 'Memproses...',
+                        didOpen: () => { Swal.showLoading(); }
+                    });
+
+                    const response = await fetch('/admin/finance/api/expenses/bulk', {
+                        method: 'DELETE',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: selectedIds })
+                    });
+
+                    const data = await response.json();
+                    if (data.success) {
+                        Swal.fire('Berhasil', data.message, 'success').then(() => {
+                            $('#expensesTable').DataTable().ajax.reload();
+                        });
+                    } else {
+                        throw new Error(data.message);
+                    }
+                } catch (err) {
+                    Swal.fire('Error', err.message, 'error');
+                }
+            }
+        }
+
+        function editExpense(id) {
+            const table = $('#expensesTable').DataTable();
+            const rowData = table.rows().data().toArray();
+            const item = rowData.find(e => e.id == id);
+            if (!item) return;
+
+            Swal.fire({
+                title: 'Edit Pengeluaran',
+                html: `
+                    <div class="text-start mt-3">
+                        <label class="form-label small fw-bold">Deskripsi</label>
+                        <input id="edit_desc" class="form-control mb-3" value="${item.description}">
+                        
+                        <label class="form-label small fw-bold">Jumlah (Rp)</label>
+                        <input id="edit_amount" type="number" class="form-control mb-3" value="${item.amount}">
+                        
+                        <label class="form-label small fw-bold">Tanggal</label>
+                        <input id="edit_date" type="date" class="form-control mb-3" value="${item.expense_date.split('T')[0]}">
+
+                        <label class="form-label small fw-bold">Kategori</label>
+                        <select id="edit_category" class="form-select mb-3">
+                            <option value="Bandwidth" ${item.category === 'Bandwidth' ? 'selected' : ''}>Bandwidth / Internet</option>
+                            <option value="Operasional" ${item.category === 'Operasional' ? 'selected' : ''}>Operasional</option>
+                            <option value="Gaji" ${item.category === 'Gaji' ? 'selected' : ''}>Gaji / Honor</option>
+                            <option value="Utilitas" ${item.category === 'Utilitas' ? 'selected' : ''}>Utilitas (Listrik/Air/Net)</option>
+                            <option value="Maintenance" ${item.category === 'Maintenance' ? 'selected' : ''}>Maintenance</option>
+                            <option value="Marketing" ${item.category === 'Marketing' ? 'selected' : ''}>Marketing</option>
+                            <option value="Lainnya" ${item.category === 'Lainnya' ? 'selected' : ''}>Lainnya</option>
+                        </select>
+
+                        <label class="form-label small fw-bold">Metode Bayar</label>
+                        <select id="edit_payment_method" class="form-select mb-3">
+                            <option value="Cash" ${item.payment_method === 'Cash' ? 'selected' : ''}>Cash / Tunai</option>
+                            <option value="Transfer Bank" ${item.payment_method === 'Transfer Bank' ? 'selected' : ''}>Transfer Bank</option>
+                            <option value="E-Wallet" ${item.payment_method === 'E-Wallet' ? 'selected' : ''}>E-Wallet</option>
+                        </select>
+
+                        <label class="form-label small fw-bold">Sumber Pembelian</label>
+                        <select id="edit_source" class="form-select mb-3">
+                            <option value="Manual / Offline" ${item.purchase_source === 'Manual / Offline' || item.purchase_source === 'Offline / Cash' ? 'selected' : ''}>Manual / Offline</option>
+                            <option value="WhatsApp Bot" ${item.purchase_source === 'WhatsApp Bot' ? 'selected' : ''}>WhatsApp Bot</option>
+                            <option value="System / Automatic" ${item.purchase_source === 'System / Automatic' ? 'selected' : ''}>System / Automatic</option>
+                            <option value="Shopee" ${item.purchase_source === 'Shopee' ? 'selected' : ''}>Shopee</option>
+                            <option value="Tokopedia" ${item.purchase_source === 'Tokopedia' ? 'selected' : ''}>Tokopedia</option>
+                            <option value="TikTok Shop" ${item.purchase_source === 'TikTok Shop' ? 'selected' : ''}>TikTok Shop</option>
+                            <option value="Lainnya" ${item.purchase_source === 'Lainnya' ? 'selected' : ''}>Lainnya</option>
+                        </select>
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: 'Simpan Perubahan',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#0d6efd',
+                preConfirm: () => {
+                    return {
+                        description: document.getElementById('edit_desc').value,
+                        amount: document.getElementById('edit_amount').value,
+                        expense_date: document.getElementById('edit_date').value,
+                        category: document.getElementById('edit_category').value,
+                        payment_method: document.getElementById('edit_payment_method').value,
+                        purchase_source: document.getElementById('edit_source').value,
+                        notes: item.notes
+                    }
+                }
+            }).then(async (result) => {
+                if (result.isConfirmed) {
+                    try {
+                        const formData = new FormData();
+                        Object.keys(result.value).forEach(k => formData.append(k, result.value[k]));
+                        
+                        const res = await fetch(`/admin/finance/api/expenses/${id}`, {
+                            method: 'PUT',
+                            body: formData
+                        });
+                        const data = await res.json();
+                        if (data.success) {
+                            Swal.fire('Berhasil', data.message, 'success').then(() => {
+                                $('#expensesTable').DataTable().ajax.reload();
+                            });
+                        } else {
+                            Swal.fire('Gagal', data.message, 'error');
+                        }
+                    } catch (err) {
+                        Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
+                    }
+                }
+            });
+        }
+
+        async function getFilteredExpensesData() {
+            const table = $('#expensesTable').DataTable();
+            const searchVal = table ? table.search() : '';
+
+            const params = new URLSearchParams({
+                length: -1, // Get all filtered rows
+                start_date: $('#filter_start_date').val() || '',
+                end_date: $('#filter_end_date').val() || '',
+                category: $('#filter_category').val() || '',
+                purchase_source: $('#filter_purchase_source').val() || '',
+                payment_method: $('#filter_payment_method').val() || '',
+                has_proof: $('#filter_has_proof').val() || '',
+                collector_commission: $('#filter_collector_commission').val() || '',
+                search: searchVal
+            });
+
+            const res = await fetch(`/admin/finance/api/expenses-datalist?${params.toString()}`);
+            return await res.json();
+        }
+
+        async function exportExcel(e) {
+            if (e) e.preventDefault();
+            try {
+                Swal.fire({
+                    title: 'Menyiapkan Data Excel...',
+                    text: 'Mohon tunggu sejenak',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+
+                const result = await getFilteredExpensesData();
+                Swal.close();
+
+                if (!result || !result.data || result.data.length === 0) {
+                    Swal.fire('Informasi', 'Tidak ada data pengeluaran terfilter untuk diekspor.', 'info');
+                    return;
+                }
+
+                let totalAmount = 0;
+                const exportData = result.data.map((item, idx) => {
+                    const amt = Number(item.amount) || 0;
+                    totalAmount += amt;
+                    return {
+                        'No': idx + 1,
+                        'Tanggal': new Date(item.expense_date).toLocaleDateString('id-ID'),
+                        'Deskripsi': item.description,
+                        'Kategori': item.category,
+                        'Sumber': item.purchase_source || 'Manual / Offline',
+                        'Metode Bayar': item.payment_method || 'Cash',
+                        'Jumlah (Rp)': amt,
+                        'Ada Bukti Nota': item.proof_of_purchase ? 'Ya' : 'Tidak',
+                        'Catatan': item.notes || '-'
+                    };
+                });
+
+                // Add Total Summary row
+                exportData.push({
+                    'No': '',
+                    'Tanggal': 'TOTAL',
+                    'Deskripsi': `Total ${result.data.length} Transaksi`,
+                    'Kategori': '',
+                    'Sumber': '',
+                    'Metode Bayar': '',
+                    'Jumlah (Rp)': totalAmount,
+                    'Ada Bukti Nota': '',
+                    'Catatan': ''
+                });
+
+                const ws = XLSX.utils.json_to_sheet(exportData);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Laporan Pengeluaran");
+                XLSX.writeFile(wb, `Laporan_Pengeluaran_Terfilter_${new Date().toISOString().split('T')[0]}.xlsx`);
+
+                Swal.fire('Berhasil', 'Laporan Excel terfilter berhasil diunduh.', 'success');
+            } catch (err) {
+                Swal.fire('Error', 'Gagal mengekspor data Excel: ' + err.message, 'error');
+            }
+        }
+
+        async function exportPDF(e) {
+            if (e) e.preventDefault();
+            try {
+                if (!window.jspdf || !window.jspdf.jsPDF) {
+                    Swal.fire('Error', 'Library PDF belum siap, silakan coba beberapa saat lagi.', 'error');
+                    return;
+                }
+
+                Swal.fire({
+                    title: 'Menyiapkan Laporan PDF...',
+                    text: 'Sedang menyusun laporan terfilter',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+
+                const result = await getFilteredExpensesData();
+                Swal.close();
+
+                if (!result || !result.data || result.data.length === 0) {
+                    Swal.fire('Informasi', 'Tidak ada data pengeluaran terfilter untuk diekspor.', 'info');
+                    return;
+                }
+
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF('p', 'mm', 'a4');
+                const totalPagesExp = '{total_pages_count_string}';
+
+                // Metadata filter text (Strip emojis and non-ASCII to prevent PDF encoding artifacts)
+                const startDate = $('#filter_start_date').val() ? new Date($('#filter_start_date').val()).toLocaleDateString('id-ID') : 'Semua';
+                const endDate = $('#filter_end_date').val() ? new Date($('#filter_end_date').val()).toLocaleDateString('id-ID') : 'Semua';
+                const category = $('#filter_category').val() || 'Semua Kategori';
+                
+                const rawCollector = $('#filter_collector_commission').val() ? $('#filter_collector_commission option:selected').text() : 'Semua Transaksi';
+                const collector = rawCollector.replace(/[^\x00-\x7F]/g, '').trim() || 'Semua Transaksi';
+                
+                let totalAmount = 0;
+                const tableBody = result.data.map((item, idx) => {
+                    const amt = Number(item.amount) || 0;
+                    totalAmount += amt;
+                    const dateStr = new Date(item.expense_date).toLocaleDateString('id-ID');
+                    return [
+                        (idx + 1).toString(),
+                        dateStr,
+                        item.description || '-',
+                        item.category || '-',
+                        'Rp ' + Math.round(amt).toLocaleString('id-ID')
+                    ];
+                });
+
+                // Header Title
+                doc.setFont('helvetica', 'bold');
+                doc.setFontSize(16);
+                doc.setTextColor(30, 41, 59);
+                doc.text("MEDIATECH DIGITAL", 14, 15);
+
+                doc.setFontSize(11);
+                doc.setTextColor(15, 23, 42);
+                doc.text("LAPORAN PENGELUARAN OPERASIONAL", 14, 21);
+
+                doc.setLineWidth(0.5);
+                doc.setDrawColor(203, 213, 225);
+                doc.line(14, 24, 196, 24);
+
+                // Metadata Box (Neat 2-column layout)
+                doc.setFont('helvetica', 'normal');
+                doc.setFontSize(8.5);
+                doc.setTextColor(71, 85, 105);
+
+                const printDate = new Date().toLocaleString('id-ID', { dateStyle: 'long', timeStyle: 'short' });
+                doc.text(`Tanggal Cetak : ${printDate}`, 14, 29);
+                doc.text(`Periode          : ${startDate} s/d ${endDate}`, 14, 34);
+                
+                doc.text(`Filter Kategori  : ${category}`, 115, 29);
+                doc.text(`Filter Komisi    : ${collector}`, 115, 34);
+
+                // Table definition (Clean 5 Columns: NO, TANGGAL, DESKRIPSI, KATEGORI, JUMLAH)
+                doc.autoTable({
+                    startY: 38,
+                    head: [['NO', 'TANGGAL', 'DESKRIPSI', 'KATEGORI', 'JUMLAH']],
+                    body: tableBody,
+                    foot: [[
+                        '', 
+                        'TOTAL PENGELUARAN', 
+                        `${result.data.length} Item Transaksi`, 
+                        '', 
+                        'Rp ' + Math.round(totalAmount).toLocaleString('id-ID')
+                    ]],
+                    theme: 'striped',
+                    headStyles: {
+                        fillColor: [30, 41, 59],
+                        textColor: [255, 255, 255],
+                        fontSize: 8.5,
+                        fontStyle: 'bold',
+                        halign: 'left'
+                    },
+                    bodyStyles: {
+                        fontSize: 8.5,
+                        textColor: [51, 65, 85]
+                    },
+                    footStyles: {
+                        fillColor: [226, 232, 240],
+                        textColor: [15, 23, 42],
+                        fontSize: 8.5,
+                        fontStyle: 'bold'
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 12, halign: 'center' },
+                        1: { cellWidth: 26 },
+                        2: { cellWidth: 'auto' },
+                        3: { cellWidth: 35 },
+                        4: { cellWidth: 38, halign: 'right', fontStyle: 'bold' }
+                    },
+                    didDrawPage: function (data) {
+                        if (data.pageNumber > 1) {
+                            doc.setFontSize(8);
+                            doc.setTextColor(148, 163, 184);
+                            doc.text("Laporan Pengeluaran Operasional - MEDIATECH DIGITAL", 14, 10);
+                        }
+
+                        let str = "Halaman " + doc.internal.getNumberOfPages();
+                        if (typeof doc.putTotalPages === 'function') {
+                            str = str + " dari " + totalPagesExp;
+                        }
+                        doc.setFontSize(8);
+                        doc.setTextColor(148, 163, 184);
+                        doc.text(str, data.settings.margin.left, doc.internal.pageSize.height - 10);
+                    },
+                    margin: { top: 15, right: 14, bottom: 15, left: 14 }
+                });
+
+                if (typeof doc.putTotalPages === 'function') {
+                    doc.putTotalPages(totalPagesExp);
+                }
+
+                doc.save(`Laporan_Pengeluaran_Terfilter_${new Date().toISOString().split('T')[0]}.pdf`);
+                Swal.fire('Berhasil', 'Laporan PDF terfilter berhasil diunduh.', 'success');
+            } catch (err) {
+                Swal.fire('Error', 'Gagal membuat laporan PDF: ' + err.message, 'error');
+            }
+        }
+    </script>
+</body>
+</html>

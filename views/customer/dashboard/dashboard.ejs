@@ -1,0 +1,1201 @@
+<%
+    const dev = typeof customer !== 'undefined' && customer ? customer : {};
+    const bData = (typeof billingData !== 'undefined' && billingData) ? billingData : (dev.billingData || null);
+    const bCust = bData && bData.customer ? bData.customer : null;
+    const allInvs = bData && Array.isArray(bData.invoices) ? bData.invoices : [];
+    const cfg = typeof settings !== 'undefined' && settings ? settings : {};
+
+    const isOnline = dev.status === 'Online';
+    const deviceFound = Boolean(dev.deviceFound);
+
+    // Paket & Identitas Layanan Aktual
+    const custDisplayName = (bCust && bCust.name) ? bCust.name : (dev.name || 'Pelanggan');
+    const accountId = (bCust && bCust.username) ? bCust.username : (dev.phone || '-');
+    const pppoeUser = (dev.pppoeUsername && dev.pppoeUsername !== 'N/A' && dev.pppoeUsername !== '-')
+        ? dev.pppoeUsername
+        : (bCust && bCust.pppoe_username ? bCust.pppoe_username : '-');
+    const wanIp = typeof dev.pppoeIP === 'object' ? (dev.pppoeIP?._value || '-') : (dev.pppoeIP || '-');
+
+    const pkgName = (bCust && bCust.package_name) ? bCust.package_name : 'Belum Terhubung ke Paket';
+    const pkgSpeed = (bCust && bCust.package_speed) ? bCust.package_speed : '-';
+    const pkgPrice = (bCust && bCust.package_price !== undefined && bCust.package_price !== null)
+        ? ('Rp ' + Math.round(Number(bCust.package_price)).toLocaleString('id-ID'))
+        : '-';
+
+    const rawAccStatus = bCust && bCust.status ? String(bCust.status).toLowerCase() : 'active';
+    const accStatusLabel = rawAccStatus === 'active' ? 'Aktif'
+        : rawAccStatus === 'pending_approval' ? 'Menunggu Aktivasi'
+        : (rawAccStatus === 'suspended' || rawAccStatus === 'isolated') ? 'Terisolir Sementara'
+        : rawAccStatus === 'inactive' ? 'Nonaktif' : rawAccStatus;
+
+    // Kalkulasi Tagihan Aktual
+    const unpaidInvs = allInvs.filter(inv => inv.status === 'unpaid' || inv.status === 'partial' || inv.status === 'partially_paid');
+    const paidInvs = allInvs.filter(inv => inv.status === 'paid')
+        .slice()
+        .sort((a, b) => new Date(b.payment_date || b.created_at || 0) - new Date(a.payment_date || a.created_at || 0));
+
+    const calcRemaining = (inv) => {
+        const base = parseFloat(inv.amount || 0);
+        const arr = parseFloat(inv.arrears_amount || 0);
+        const disc = parseFloat(inv.discount || 0);
+        const paid = parseFloat(inv.amount_paid || 0);
+        return Math.max(0, base + arr - disc - paid);
+    };
+
+    const totalActiveBill = unpaidInvs.reduce((sum, inv) => sum + calcRemaining(inv), 0);
+    const primaryUnpaid = unpaidInvs[0] || null;
+    const lastPaidInv = paidInvs[0] || null;
+
+    const dueInfo = primaryUnpaid && primaryUnpaid.due_date
+        ? new Date(primaryUnpaid.due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' })
+        : (bCust && bCust.billing_day ? ('Setiap Tanggal ' + bCust.billing_day) : '-');
+
+    // Kalkulasi Kualitas Sinyal Optik berdasarkan Threshold Sistem Resmi
+    const warnDbm = Number(cfg.rx_power_warning !== undefined ? cfg.rx_power_warning : -25);
+    const critDbm = Number(cfg.rx_power_critical !== undefined ? cfg.rx_power_critical : -27);
+    const rawRx = (dev.rxPower !== undefined && dev.rxPower !== null) ? String(dev.rxPower).trim() : '-';
+    const rxNum = parseFloat(rawRx);
+    const hasRx = rawRx !== '-' && rawRx !== 'N/A' && !Number.isNaN(rxNum);
+
+    let rxState = 'unavailable';
+    let rxStatusText = 'Belum Tersedia';
+    let rxBarColor = '#94a3b8';
+    let rxBarPct = 0;
+
+    if (hasRx) {
+        if (rxNum <= critDbm) {
+            rxState = 'critical';
+            rxStatusText = 'Redaman Tinggi (Perlu Pemeriksaan)';
+            rxBarColor = '#dc2626';
+            rxBarPct = 25;
+        } else if (rxNum <= warnDbm) {
+            rxState = 'warning';
+            rxStatusText = 'Perlu Perhatian';
+            rxBarColor = '#d97706';
+            rxBarPct = 58;
+        } else {
+            rxState = 'normal';
+            rxStatusText = 'Normal / Optimal';
+            rxBarColor = '#059669';
+            rxBarPct = 88;
+        }
+    }
+
+    // Format Uptime Perangkat jika dalam satuan detik
+    function formatUptimeHuman(val) {
+        if (!val || val === '-' || val === 'N/A') return '-';
+        const n = Number(val);
+        if (!Number.isFinite(n) || n <= 0) return String(val);
+        const days = Math.floor(n / 86400);
+        const hours = Math.floor((n % 86400) / 3600);
+        const mins = Math.floor((n % 3600) / 60);
+        if (days > 0) return days + ' hari ' + hours + ' jam';
+        if (hours > 0) return hours + ' jam ' + mins + ' menit';
+        return mins + ' menit';
+    }
+
+    const formattedUptime = formatUptimeHuman(dev.uptime);
+    const deviceModel = (dev.model && dev.model !== '-') ? dev.model : (bCust && bCust.onu_type ? bCust.onu_type : '-');
+    const deviceSn = (dev.serialNumber && dev.serialNumber !== '-') ? dev.serialNumber : (bCust && bCust.onu_sn ? bCust.onu_sn : '-');
+    const supportWa = String(dev.adminNumberWA || cfg.contact_whatsapp || '6285161110211').replace(/^\+/, '').replace(/^0/, '62').replace(/\D/g, '');
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Pelanggan | <%= dev.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="manifest" href="/manifest.json">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="apple-touch-icon" href="/logo-192.png">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+    <style>
+        .wifi-progress-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(11, 18, 32, 0.58);
+            z-index: 10950;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .wifi-progress-card {
+            background: #ffffff;
+            border: 1px solid var(--cp-border);
+            border-radius: var(--radius-lg);
+            padding: 26px 22px;
+            max-width: 360px;
+            width: 100%;
+            text-align: center;
+            box-shadow: var(--elevation-3);
+        }
+        .cp-view-pane { display: none; }
+        .cp-view-pane.is-active { display: block; animation: cpFadeIn 0.14s ease-out; }
+    </style>
+</head>
+<body>
+
+    <!-- Overlay Sinkronisasi Konfigurasi GenieACS -->
+    <div id="wifiProgressOverlay" style="display: none;" class="wifi-progress-overlay" role="status" aria-live="polite">
+        <div class="wifi-progress-card">
+            <div class="spinner-border text-primary mb-3" style="width: 2.2rem; height: 2.2rem;" role="status"></div>
+            <h6 class="fw-800 text-dark mb-1">Sinkronisasi Perangkat Wi-Fi</h6>
+            <p id="wifiProgressMsg" class="text-muted small mb-3">Mengirimkan parameter konfigurasi ke modem Anda...</p>
+            <div class="progress" style="height: 5px; border-radius: 3px;">
+                <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 100%"></div>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'overview',
+        pageTitle: 'Beranda Layanan',
+        customer: dev,
+        billingCustomer: bCust,
+        customerName: custDisplayName,
+        unreadCount: typeof unreadNotifCount !== 'undefined' ? unreadNotifCount : 0
+    }) %>
+
+    <% if (typeof notif !== 'undefined' && notif) { %>
+        <div class="alert alert-info border rounded-2 py-2 px-3 small fw-600 mb-3 d-flex align-items-center justify-content-between" role="alert">
+            <span><i class="bi bi-info-circle me-2"></i><%= notif %></span>
+            <button type="button" class="btn-close btn-sm" data-bs-dismiss="alert" aria-label="Tutup"></button>
+        </div>
+    <% } %>
+
+    <% if (bCust && bCust.status === 'pending_approval') { %>
+        <div class="cp-card mb-4" style="border-left: 4px solid var(--cp-warning);">
+            <div class="d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3">
+                <div>
+                    <span class="cp-badge cp-badge-warn mb-2">Menunggu Jadwal Aktivasi</span>
+                    <h5 class="fw-800 mb-1">Pendaftaran Layanan Anda Sedang Diproses</h5>
+                    <p class="text-muted small mb-0">
+                        Halo <strong><%= custDisplayName %></strong>, data registrasi Anda telah diterima oleh tim MediaTech Digital. Anda tetap dapat mengunduh dokumen Formulir Pendaftaran resmi di bawah ini.
+                    </p>
+                </div>
+                <a href="https://wa.me/<%= supportWa %>" target="_blank" rel="noopener" class="btn btn-outline-primary-cp flex-shrink-0">
+                    <i class="bi bi-whatsapp text-success"></i><span>Konfirmasi Jadwal</span>
+                </a>
+            </div>
+        </div>
+    <% } %>
+
+    <!-- Sub-Navigation Tabs (Beranda / Modem & Wi-Fi / Penggunaan Internet) -->
+    <div class="cp-subnav" role="tablist" aria-label="Tampilan Layanan Internet">
+        <button type="button" class="cp-subnav-btn active" data-cp-tab="overview" role="tab" aria-selected="true">
+            <i class="bi bi-grid-1x2"></i><span>Ringkasan Utama</span>
+        </button>
+        <button type="button" class="cp-subnav-btn" data-cp-tab="modem" role="tab" aria-selected="false">
+            <i class="bi bi-router"></i><span>Modem &amp; Wi-Fi</span>
+        </button>
+        <button type="button" class="cp-subnav-btn" data-cp-tab="usage" role="tab" aria-selected="false">
+            <i class="bi bi-activity"></i><span>Penggunaan Internet</span>
+        </button>
+    </div>
+
+    <!-- ======================================================================
+         PANE 1: RINGKASAN UTAMA (CUSTOMER DASHBOARD — MAIN OVERVIEW)
+         ====================================================================== -->
+    <section id="pane-overview" class="cp-view-pane is-active" role="tabpanel">
+
+        <!-- B. Internet Connection Overview -->
+        <div class="cp-status-panel">
+            <div class="cp-status-panel__top">
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <% if (isOnline) { %>
+                            <span class="cp-status-indicator cp-status-indicator--online">
+                                <span class="cp-pulse-dot"></span>Koneksi Online
+                            </span>
+                        <% } else if (dev.status === 'Unknown') { %>
+                            <span class="cp-status-indicator cp-status-indicator--warn">
+                                <span class="cp-pulse-dot"></span>Status Belum Terdeteksi
+                            </span>
+                        <% } else { %>
+                            <span class="cp-status-indicator cp-status-indicator--offline">
+                                <span class="cp-pulse-dot"></span>Perangkat Offline
+                            </span>
+                        <% } %>
+
+                        <% if (dev.lastInform && dev.lastInform !== '-') { %>
+                            <span style="font-size:0.75rem;color:#94a3b8;">
+                                Pembaruan perangkat: <span class="cp-tabular text-white"><%= dev.lastInform %></span>
+                            </span>
+                        <% } %>
+                    </div>
+                    <h2 style="font-size:1.38rem;font-weight:800;letter-spacing:-0.02em;">
+                        <%= pkgName %>
+                    </h2>
+                    <div style="font-size:0.84rem;color:#cbd5e1;margin-top:3px;">
+                        Identitas PPPoE: <span class="font-monospace text-white"><%= pppoeUser %></span>
+                        <% if (wanIp && wanIp !== '-') { %>
+                            &middot; IP WAN: <span class="font-monospace text-white"><%= wanIp %></span>
+                        <% } %>
+                    </div>
+                </div>
+
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-light" style="border-color:rgba(255,255,255,0.28);font-size:0.82rem;" onclick="switchPortalView('modem')">
+                        <i class="bi bi-sliders me-1"></i>Kelola Wi-Fi &amp; Modem
+                    </button>
+                    <button type="button" class="btn btn-sm btn-primary" style="font-size:0.82rem;" onclick="window.location.reload()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Muat Ulang Status
+                    </button>
+                </div>
+            </div>
+
+            <div class="cp-status-panel__metrics">
+                <div class="cp-metric-cell">
+                    <div class="cp-metric-cell__label">Kapasitas Paket</div>
+                    <div class="cp-metric-cell__value cp-tabular"><%= pkgSpeed %></div>
+                    <div class="cp-metric-cell__sub">Download / Upload sesuai paket</div>
+                </div>
+                <div class="cp-metric-cell">
+                    <div class="cp-metric-cell__label">Kecepatan Saat Ini</div>
+                    <div class="cp-metric-cell__value cp-tabular" id="ovLiveSpeed"><%= isOnline ? 'Memuat...' : '-' %></div>
+                    <div class="cp-metric-cell__sub" id="ovLiveSub"><%= isOnline ? 'Trafik sesi aktif' : 'Menunggu perangkat online' %></div>
+                </div>
+                <div class="cp-metric-cell">
+                    <div class="cp-metric-cell__label">Jaringan Wi-Fi (SSID)</div>
+                    <div class="cp-metric-cell__value"><%= dev.ssid || '-' %></div>
+                    <div class="cp-metric-cell__sub cp-tabular"><%= dev.totalAssociations || 0 %> perangkat terhubung</div>
+                </div>
+                <div class="cp-metric-cell">
+                    <div class="cp-metric-cell__label">Sinyal Optik (RX)</div>
+                    <div class="cp-metric-cell__value cp-tabular"><%= hasRx ? (rxNum + ' dBm') : '-' %></div>
+                    <div class="cp-metric-cell__sub">
+                        <% if (rxState === 'normal') { %>
+                            <span class="text-success fw-600">Kondisi normal</span>
+                        <% } else if (rxState === 'warning') { %>
+                            <span class="text-warning fw-600">Perlu perhatian</span>
+                        <% } else if (rxState === 'critical') { %>
+                            <span class="text-danger fw-600">Redaman tinggi</span>
+                        <% } else { %>
+                            <span>Data tidak dilaporkan</span>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- E. Quick Actions (Strictly Verified Features) -->
+        <div class="cp-quick-actions" aria-label="Aksi Cepat Pelanggan">
+            <a href="<%= primaryUnpaid ? ('/customer/billing/invoices/' + primaryUnpaid.id) : '/customer/billing/invoices' %>" class="cp-action-tile">
+                <span class="cp-action-tile__icon"><i class="bi bi-credit-card"></i></span>
+                <span class="cp-action-tile__label">Bayar Tagihan</span>
+            </a>
+            <button type="button" class="cp-action-tile" onclick="switchPortalView('usage')">
+                <span class="cp-action-tile__icon"><i class="bi bi-graph-up"></i></span>
+                <span class="cp-action-tile__label">Detail Penggunaan</span>
+            </button>
+            <button type="button" class="cp-action-tile" onclick="switchPortalView('modem', 'wifiSettingsCard')">
+                <span class="cp-action-tile__icon"><i class="bi bi-wifi"></i></span>
+                <span class="cp-action-tile__label">Pengaturan Wi-Fi</span>
+            </button>
+            <button type="button" class="cp-action-tile" onclick="switchPortalView('modem')">
+                <span class="cp-action-tile__icon"><i class="bi bi-hdd-network"></i></span>
+                <span class="cp-action-tile__label">Informasi Modem</span>
+            </button>
+            <a href="/customer/trouble/report" class="cp-action-tile">
+                <span class="cp-action-tile__icon"><i class="bi bi-headset"></i></span>
+                <span class="cp-action-tile__label">Hubungi Support</span>
+            </a>
+        </div>
+
+        <div class="row g-4">
+            <!-- D. Billing Overview -->
+            <div class="col-12 col-lg-7">
+                <div class="cp-card h-100 mb-0">
+                    <div class="cp-section-header">
+                        <div>
+                            <h3 class="cp-section-title">Ringkasan Tagihan &amp; Pembayaran</h3>
+                            <p class="cp-section-subtitle">Status kewajiban pembayaran layanan internet Anda</p>
+                        </div>
+                        <a href="/customer/billing/invoices" class="link-item small">Semua Tagihan &rarr;</a>
+                    </div>
+
+                    <% if (primaryUnpaid) { %>
+                        <div class="p-3 rounded-2 mb-3" style="background:var(--cp-warning-bg);border:1px solid var(--cp-warning-border);">
+                            <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                                <div>
+                                    <div class="d-flex align-items-center gap-2 mb-1">
+                                        <span class="cp-badge cp-badge-unpaid">Menunggu Pembayaran</span>
+                                        <span class="extra-small text-muted font-monospace">#<%= primaryUnpaid.invoice_number %></span>
+                                    </div>
+                                    <div class="fw-800 fs-4 text-dark cp-tabular">
+                                        Rp <%= Math.round(totalActiveBill).toLocaleString('id-ID') %>
+                                    </div>
+                                    <div class="extra-small text-muted mt-1">
+                                        Jatuh tempo: <strong class="text-dark"><%= new Date(primaryUnpaid.due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) %></strong>
+                                        <% if (unpaidInvs.length > 1) { %>
+                                            &middot; (<%= unpaidInvs.length %> invoice aktif)
+                                        <% } %>
+                                    </div>
+                                </div>
+                                <a href="/customer/billing/invoices/<%= primaryUnpaid.id %>" class="btn btn-primary px-4 flex-shrink-0">
+                                    Bayar Sekarang
+                                </a>
+                            </div>
+                        </div>
+                    <% } else { %>
+                        <div class="p-3 rounded-2 mb-3 d-flex align-items-center gap-3" style="background:var(--cp-success-bg);border:1px solid var(--cp-success-border);">
+                            <div class="cp-kpi-icon" style="background:#ffffff;color:var(--cp-success);border-color:var(--cp-success-border);">
+                                <i class="bi bi-check2-circle"></i>
+                            </div>
+                            <div>
+                                <div class="fw-700 text-dark small">Tidak Ada Tagihan Tertunggak</div>
+                                <div class="extra-small text-muted">Seluruh tagihan layanan Anda yang telah terbit berstatus lunas.</div>
+                            </div>
+                        </div>
+                    <% } %>
+
+                    <div class="cp-spec-list">
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Total Tagihan Berjalan</span>
+                            <span class="cp-spec-val cp-tabular">Rp <%= Math.round(totalActiveBill).toLocaleString('id-ID') %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Status Pembayaran Saat Ini</span>
+                            <span class="cp-spec-val">
+                                <% if (primaryUnpaid) { %>
+                                    <span class="cp-badge cp-badge-unpaid">Belum Lunas</span>
+                                <% } else { %>
+                                    <span class="cp-badge cp-badge-paid">Lunas / Tertib</span>
+                                <% } %>
+                            </span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Pembayaran Terakhir</span>
+                            <span class="cp-spec-val cp-tabular">
+                                <% if (lastPaidInv) { %>
+                                    Rp <%= Math.round(parseFloat(lastPaidInv.amount_paid || lastPaidInv.amount || 0)).toLocaleString('id-ID') %>
+                                    <span class="text-muted fw-normal extra-small">
+                                        (<%= lastPaidInv.payment_date ? new Date(lastPaidInv.payment_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : lastPaidInv.invoice_number %>)
+                                    </span>
+                                <% } else { %>
+                                    <span class="text-muted fw-normal">Belum ada riwayat pembayaran</span>
+                                <% } %>
+                            </span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Invoice Terbit Tercatat</span>
+                            <span class="cp-spec-val cp-tabular"><%= allInvs.length %> dokumen (<a href="/customer/billing/payments" class="link-item">Riwayat Pembayaran</a>)</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- C. Subscription Information -->
+            <div class="col-12 col-lg-5">
+                <div class="cp-card h-100 mb-0 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="cp-section-header">
+                            <div>
+                                <h3 class="cp-section-title">Informasi Berlangganan</h3>
+                                <p class="cp-section-subtitle">Rincian paket aktif &amp; siklus layanan</p>
+                            </div>
+                            <span class="cp-badge <%= rawAccStatus === 'active' ? 'cp-badge-online' : 'cp-badge-warn' %>"><%= accStatusLabel %></span>
+                        </div>
+
+                        <div class="cp-spec-list mb-3">
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Nama Paket</span>
+                                <span class="cp-spec-val"><%= pkgName %></span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Kecepatan Paket</span>
+                                <span class="cp-spec-val cp-tabular"><%= pkgSpeed %></span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Biaya Bulanan</span>
+                                <span class="cp-spec-val cp-tabular text-primary"><%= pkgPrice %></span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Jadwal Jatuh Tempo</span>
+                                <span class="cp-spec-val cp-tabular"><%= dueInfo %></span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">ID Akun Pelanggan</span>
+                                <span class="cp-spec-val font-monospace"><%= accountId %></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="d-flex gap-2 pt-2 border-top">
+                        <a href="/customer/mutasi" class="btn btn-outline-primary-cp btn-sm flex-grow-1">Lihat / Ubah Paket</a>
+                        <a href="/customer/billing/profile" class="btn btn-outline-primary-cp btn-sm flex-grow-1">Detail Akun</a>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-4">
+            <%- include('../partials/registration-form-card') %>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         PANE 2: MODEM / ONU MANAGEMENT & WI-FI SETTINGS
+         ====================================================================== -->
+    <section id="pane-modem" class="cp-view-pane" role="tabpanel">
+        <div class="row g-4">
+            <!-- Left: A. Device Overview + B. Optical Signal + D. Connected Devices -->
+            <div class="col-12 col-lg-7">
+                <!-- A. Device Overview -->
+                <div class="cp-card">
+                    <div class="cp-section-header">
+                        <div>
+                            <h3 class="cp-section-title">Informasi Perangkat Modem / ONU</h3>
+                            <p class="cp-section-subtitle">Data telemetri aktual dari server manajemen perangkat (GenieACS)</p>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="cp-badge <%= isOnline ? 'cp-badge-online' : 'cp-badge-offline' %>">
+                                <%= isOnline ? 'Online' : (dev.status || 'Offline') %>
+                            </span>
+                            <button type="button" class="btn btn-sm btn-outline-primary-cp py-1 px-2" onclick="window.location.reload()" title="Segarkan informasi modem">
+                                <i class="bi bi-arrow-clockwise"></i><span>Refresh</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <% if (!deviceFound && dev.message) { %>
+                        <div class="p-3 rounded-2 mb-3 small" style="background:var(--cp-bg);border:1px solid var(--cp-border);color:var(--cp-ink-secondary);">
+                            <i class="bi bi-info-circle text-primary me-1"></i><%= dev.message %>
+                        </div>
+                    <% } %>
+
+                    <div class="cp-spec-list">
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Status Koneksi Perangkat</span>
+                            <span class="cp-spec-val"><%= isOnline ? 'Terhubung (Online)' : 'Tidak Terhubung / Belum Terdeteksi' %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Model / Tipe Perangkat</span>
+                            <span class="cp-spec-val"><%= deviceModel %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Serial Number / Device ID</span>
+                            <span class="cp-spec-val font-monospace"><%= deviceSn %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Versi Firmware</span>
+                            <span class="cp-spec-val font-monospace"><%= dev.softwareVersion || '-' %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Durasi Menyala (Uptime)</span>
+                            <span class="cp-spec-val cp-tabular"><%= formattedUptime %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Sinkronisasi Terakhir (Last Inform)</span>
+                            <span class="cp-spec-val cp-tabular"><%= dev.lastInform || '-' %></span>
+                        </div>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Alamat IP WAN / PPPoE</span>
+                            <span class="cp-spec-val font-monospace"><%= wanIp %></span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- B. Optical Signal -->
+                <div class="cp-card">
+                    <div class="cp-section-header">
+                        <div>
+                            <h3 class="cp-section-title">Kualitas Sinyal Fiber Optik</h3>
+                            <p class="cp-section-subtitle">Indikator redaman optik pada port penerima modem (RX Power)</p>
+                        </div>
+                        <% if (hasRx) { %>
+                            <span class="cp-badge <%= rxState === 'normal' ? 'cp-badge-online' : (rxState === 'warning' ? 'cp-badge-warn' : 'cp-badge-offline') %>">
+                                <%= rxStatusText %>
+                            </span>
+                        <% } %>
+                    </div>
+
+                    <% if (hasRx) { %>
+                        <div class="cp-signal-box">
+                            <div class="d-flex justify-content-between align-items-baseline">
+                                <span class="small text-muted fw-600">Optical RX Power</span>
+                                <span class="fw-800 fs-4 cp-tabular" style="color:<%= rxBarColor %>;"><%= rxNum %> dBm</span>
+                            </div>
+                            <div class="cp-signal-track">
+                                <div class="cp-signal-fill" style="width:<%= rxBarPct %>%;background:<%= rxBarColor %>;"></div>
+                            </div>
+                            <div class="d-flex justify-content-between extra-small text-muted cp-tabular">
+                                <span>Batas perhatian sistem: <%= warnDbm %> dBm</span>
+                                <span>Batas kritis: <%= critDbm %> dBm</span>
+                            </div>
+                        </div>
+                    <% } else { %>
+                        <div class="p-3 rounded-2 small text-muted" style="background:var(--cp-bg);border:1px solid var(--cp-border);">
+                            Data redaman sinyal optik (RX/TX Power) saat ini belum tersedia dari perangkat pelanggan. Jika internet mengalami kendala fisik seperti lampu indikator LOS menyala merah, silakan <a href="/customer/trouble/report" class="link-item">buat laporan bantuan teknis</a>.
+                        </div>
+                    <% } %>
+                </div>
+
+                <!-- D. Connected Devices -->
+                <div class="cp-card mb-0">
+                    <div class="cp-section-header">
+                        <div>
+                            <h3 class="cp-section-title">Perangkat yang Terhubung ke Wi-Fi</h3>
+                            <p class="cp-section-subtitle">Daftar klien aktif yang dilaporkan oleh router rumah Anda</p>
+                        </div>
+                        <span class="cp-badge cp-badge-neutral cp-tabular"><%= connectedUsers ? connectedUsers.length : 0 %> perangkat</span>
+                    </div>
+
+                    <% if (connectedUsers && connectedUsers.length > 0) { %>
+                        <div class="cp-table-wrap d-none d-md-block">
+                            <table class="cp-table">
+                                <thead>
+                                    <tr>
+                                        <th>Perangkat</th>
+                                        <th>Alamat IP</th>
+                                        <th>MAC Address</th>
+                                        <th>Koneksi</th>
+                                        <th>Status</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% connectedUsers.forEach(function(u) { %>
+                                        <tr>
+                                            <td class="fw-600"><%= u.hostname || u.name || 'Perangkat Terhubung' %></td>
+                                            <td class="font-monospace small"><%= u.ip || '-' %></td>
+                                            <td class="font-monospace small text-muted"><%= u.mac || '-' %></td>
+                                            <td class="small text-muted"><%= u.iface ? u.iface : 'WLAN / Wi-Fi' %></td>
+                                            <td><span class="cp-badge cp-badge-online">Aktif</span></td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="d-md-none vstack gap-2">
+                            <% connectedUsers.forEach(function(u) { %>
+                                <div class="setting-list-item mb-0">
+                                    <div class="setting-icon"><i class="bi bi-phone"></i></div>
+                                    <div class="setting-content">
+                                        <div class="fw-700 small text-dark"><%= u.hostname || u.name || 'Perangkat Terhubung' %></div>
+                                        <div class="extra-small text-muted font-monospace"><%= u.ip || '-' %> &middot; <%= u.mac || '-' %></div>
+                                    </div>
+                                    <span class="cp-badge cp-badge-online">Aktif</span>
+                                </div>
+                            <% }); %>
+                        </div>
+                    <% } else { %>
+                        <div class="text-center py-4 text-muted small">
+                            <i class="bi bi-hdd-network fs-3 d-block mb-2 opacity-50"></i>
+                            Belum ada rincian perangkat terhubung yang dilaporkan oleh modem saat ini.
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+            <!-- Right: C. Wi-Fi Management & E. Modem Actions -->
+            <div class="col-12 col-lg-5">
+                <% if (isOnline) { %>
+                    <div class="cp-card" id="wifiSettingsCard">
+                        <div class="cp-section-header">
+                            <div>
+                                <h3 class="cp-section-title">Pengaturan Jaringan Wi-Fi</h3>
+                                <p class="cp-section-subtitle">SSID aktif saat ini: <strong class="text-dark"><%= dev.ssid || '-' %></strong></p>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="cp-label" for="newSsid">Nama Wi-Fi Baru (SSID)</label>
+                            <input type="text"
+                                   class="form-control cp-input mb-2"
+                                   id="newSsid"
+                                   maxlength="32"
+                                   value="<%= (dev.ssid && dev.ssid !== '-' && dev.ssid !== 'Error') ? dev.ssid : '' %>"
+                                   placeholder="3–32 karakter (contoh: Rumah_Keluarga)">
+                            <div class="cp-help-text mb-2">Jika modem mendukung dual-band, jaringan 5GHz akan disesuaikan otomatis (<span class="font-monospace">NamaWiFi-5G</span>).</div>
+                            <button type="button" class="btn btn-primary w-100" id="changeSsidBtn">
+                                <i class="bi bi-broadcast"></i><span>Simpan Nama Wi-Fi</span>
+                            </button>
+                        </div>
+
+                        <hr class="my-4">
+
+                        <div>
+                            <label class="cp-label" for="newPassword">Kata Sandi Wi-Fi Baru</label>
+                            <div class="cp-input-icon-wrap mb-2">
+                                <i class="bi bi-key cp-leading-icon"></i>
+                                <input type="password"
+                                       class="form-control cp-input"
+                                       id="newPassword"
+                                       minlength="8"
+                                       maxlength="63"
+                                       style="padding-right:44px;"
+                                       placeholder="Minimal 8 karakter">
+                                <button type="button" class="cp-input-trailing-btn" id="toggleWifiPassBtn" aria-label="Tampilkan atau sembunyikan sandi Wi-Fi">
+                                    <i class="bi bi-eye" id="toggleWifiPassIcon"></i>
+                                </button>
+                            </div>
+                            <div class="cp-help-text mb-2">Seluruh ponsel dan laptop perlu dihubungkan ulang menggunakan sandi baru setelah disimpan.</div>
+                            <button type="button" class="btn btn-outline-primary-cp w-100" id="changePasswordBtn">
+                                <i class="bi bi-shield-check"></i><span>Perbarui Kata Sandi Wi-Fi</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- E. Modem Actions -->
+                    <div class="cp-card mb-0">
+                        <div class="cp-section-header">
+                            <div>
+                                <h3 class="cp-section-title">Tindakan Perangkat</h3>
+                                <p class="cp-section-subtitle">Mulai ulang jarak jauh apabila koneksi terasa melambat</p>
+                            </div>
+                        </div>
+                        <p class="small text-muted mb-3">
+                            Tindakan mulai ulang (reboot) akan memutus koneksi internet rumah selama kurang lebih 1–2 menit hingga modem selesai terhubung kembali ke jaringan pusat.
+                        </p>
+                        <button type="button" class="btn-danger-soft" id="restartDeviceBtn">
+                            <i class="bi bi-power"></i><span>Mulai Ulang (Reboot) Modem</span>
+                        </button>
+                    </div>
+                <% } else { %>
+                    <div class="cp-card mb-0" id="wifiSettingsCard">
+                        <div class="cp-section-header">
+                            <h3 class="cp-section-title">Pengaturan Wi-Fi &amp; Tindakan Modem</h3>
+                        </div>
+                        <p class="small text-muted mb-3">
+                            Pengaturan SSID, kata sandi Wi-Fi, dan perintah mulai ulang jarak jauh hanya dapat dijalankan ketika perangkat modem terdeteksi <strong>Online</strong> pada server manajemen.
+                        </p>
+                        <div class="d-grid gap-2">
+                            <button type="button" class="btn btn-outline-primary-cp" onclick="window.location.reload()">
+                                <i class="bi bi-arrow-clockwise"></i><span>Periksa Ulang Status Modem</span>
+                            </button>
+                            <a href="/customer/trouble/report" class="btn btn-primary">
+                                <i class="bi bi-headset"></i><span>Laporkan Kendala Koneksi</span>
+                            </a>
+                        </div>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </section>
+
+    <!-- ======================================================================
+         PANE 3: INTERNET USAGE STATISTICS (REAL-TIME SPEED VS DATA VOLUME)
+         ====================================================================== -->
+    <section id="pane-usage" class="cp-view-pane" role="tabpanel">
+        <div class="p-3 rounded-2 mb-4 small d-flex align-items-start gap-2" style="background:var(--cp-primary-soft);border:1px solid var(--cp-primary-border);color:var(--cp-ink-secondary);">
+            <i class="bi bi-info-circle-fill text-primary mt-1 flex-shrink-0"></i>
+            <div>
+                <strong class="text-dark">Panduan Membaca Statistik:</strong>
+                <strong>Kecepatan Real-Time (Mbps)</strong> menunjukkan laju arus data sesaat yang sedang aktif digunakan sekarang, sedangkan <strong>Volume Pemakaian Data (GB/MB)</strong> menunjukkan akumulasi total data yang telah diunduh dan diunggah sepanjang bulan berjalan.
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <!-- A & C. Real-Time Speed Chart -->
+            <div class="col-12 col-lg-8">
+                <div class="cp-card h-100 mb-0">
+                    <div class="cp-section-header">
+                        <div>
+                            <h3 class="cp-section-title">Kecepatan Trafik Real-Time (Mbps)</h3>
+                            <p class="cp-section-subtitle">
+                                Pembaruan terakhir: <span id="trafficUpdatedAt" class="cp-tabular fw-600 text-dark"><%= isOnline ? 'Menghubungkan...' : 'Perangkat tidak aktif' %></span>
+                            </p>
+                        </div>
+                        <div class="d-flex align-items-center gap-2">
+                            <label for="chartWindowSelect" class="visually-hidden">Rentang sampel waktu</label>
+                            <select id="chartWindowSelect" class="form-select form-select-sm" style="min-height:34px;font-size:0.8rem;width:auto;">
+                                <option value="20">Rentang 1 Menit</option>
+                                <option value="60">Rentang 3 Menit</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <% if (isOnline) { %>
+                        <div class="row g-3 mb-3">
+                            <div class="col-6">
+                                <div class="p-3 rounded-2 border" style="background:var(--cp-bg);">
+                                    <div class="d-flex align-items-center gap-2 extra-small text-muted fw-600 text-uppercase mb-1">
+                                        <span style="width:10px;height:3px;background:#0b5ed7;display:inline-block;"></span>Download Speed
+                                    </div>
+                                    <div class="fw-800 fs-4 cp-tabular text-dark" id="downValue">0.00 Mbps</div>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="p-3 rounded-2 border" style="background:var(--cp-bg);">
+                                    <div class="d-flex align-items-center gap-2 extra-small text-muted fw-600 text-uppercase mb-1">
+                                        <span style="width:10px;height:3px;background:#059669;display:inline-block;"></span>Upload Speed
+                                    </div>
+                                    <div class="fw-800 fs-4 cp-tabular text-dark" id="upValue">0.00 Mbps</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="trafficUnavailableNotice" class="alert alert-warning py-2 px-3 small d-none">
+                            Data trafik antarmuka PPPoE saat ini belum tersedia dari router distribusi.
+                        </div>
+
+                        <div style="height: 250px; width: 100%; position: relative;">
+                            <canvas id="trafficChart" aria-label="Grafik kecepatan download dan upload real-time"></canvas>
+                        </div>
+                    <% } else { %>
+                        <div class="text-center py-5 text-muted small">
+                            <i class="bi bi-activity fs-2 d-block mb-2 opacity-50"></i>
+                            Grafik kecepatan real-time aktif secara otomatis ketika koneksi PPPoE / perangkat Anda berstatus <strong>Online</strong>.
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+            <!-- B. Monthly Data Volume Usage -->
+            <div class="col-12 col-lg-4">
+                <div class="cp-card h-100 mb-0 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="cp-section-header">
+                            <div>
+                                <h3 class="cp-section-title">Volume Pemakaian Bulan Ini</h3>
+                                <p class="cp-section-subtitle" id="usagePeriodLabel">Periode <%= new Date().toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) %></p>
+                            </div>
+                        </div>
+
+                        <div class="p-3 rounded-2 border mb-3 text-center" style="background:var(--cp-bg);">
+                            <div class="extra-small text-muted fw-600 text-uppercase mb-1">Akumulasi Total Data</div>
+                            <div class="fw-800 fs-3 cp-tabular text-primary" id="monthlyTotalVol">Memuat...</div>
+                        </div>
+
+                        <div class="cp-spec-list mb-3">
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Total Download</span>
+                                <span class="cp-spec-val cp-tabular" id="monthlyDownload">0.00 GB</span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Total Upload</span>
+                                <span class="cp-spec-val cp-tabular" id="monthlyUpload">0.00 GB</span>
+                            </div>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Paket Aktif</span>
+                                <span class="cp-spec-val"><%= pkgName %> (<%= pkgSpeed %>)</span>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="d-flex justify-content-between extra-small text-muted mb-1">
+                                <span>Komposisi Unduh vs Unggah</span>
+                                <span id="dlRatioLabel" class="cp-tabular">0% / 0%</span>
+                            </div>
+                            <div class="progress" style="height: 8px; background: #e2e8f0; border-radius: 4px;">
+                                <div id="dlShareBar" class="progress-bar" style="width: 50%; background-color: #0b5ed7;"></div>
+                                <div id="ulShareBar" class="progress-bar" style="width: 50%; background-color: #059669;"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="extra-small text-muted pt-3 mt-3 border-top">
+                        Data volume bersumber langsung dari pencatatan trafik sesi pelanggan bulan berjalan tanpa estimasi fiktif.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- Modal Konfirmasi Reboot Modem -->
+    <div class="modal fade" id="restartModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 400px;">
+            <div class="modal-content p-4">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <div class="setting-icon" style="background:var(--cp-warning-bg);color:var(--cp-warning);border-color:var(--cp-warning-border);">
+                        <i class="bi bi-power"></i>
+                    </div>
+                    <h5 class="fw-800 mb-0">Mulai Ulang Modem?</h5>
+                </div>
+                <p class="text-muted small mb-4">
+                    Perintah mulai ulang akan memutus koneksi Wi-Fi dan internet di lokasi Anda selama sekitar 1–2 menit. Pastikan tidak ada aktivitas penting yang sedang berlangsung.
+                </p>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button type="button" class="btn btn-outline-primary-cp px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-danger px-4 fw-bold" id="confirmRestart">Ya, Reboot Modem</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'overview' }) %>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script>
+        let trafficChartInstance = null;
+
+        function formatVolumeFromMB(mbVal) {
+            const mb = parseFloat(mbVal) || 0;
+            if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
+            return mb.toFixed(0) + ' MB';
+        }
+
+        function formatVolumeFromGB(gbVal) {
+            const gb = parseFloat(gbVal) || 0;
+            if (gb >= 1) return gb.toFixed(2) + ' GB';
+            return (gb * 1024).toFixed(0) + ' MB';
+        }
+
+        function switchPortalView(viewName, scrollTargetId, pushUrl) {
+            const validViews = ['overview', 'modem', 'usage'];
+            const target = validViews.includes(viewName) ? viewName : 'overview';
+
+            document.querySelectorAll('.cp-view-pane').forEach(function(pane) {
+                pane.classList.toggle('is-active', pane.id === 'pane-' + target);
+            });
+
+            document.querySelectorAll('[data-cp-tab]').forEach(function(btn) {
+                const active = btn.getAttribute('data-cp-tab') === target;
+                btn.classList.toggle('active', active);
+                btn.setAttribute('aria-selected', active ? 'true' : 'false');
+            });
+
+            // Sinkronisasi highlight pada sidebar, offcanvas & bottom dock
+            document.querySelectorAll('[data-cp-view-link]').forEach(function(link) {
+                const linkView = link.getAttribute('data-cp-view-link');
+                link.classList.toggle('active', linkView === target);
+            });
+
+            const titleMap = {
+                overview: 'Beranda Layanan',
+                modem: 'Modem & Wi-Fi',
+                usage: 'Penggunaan Internet'
+            };
+            const topTitle = document.getElementById('cpTopbarTitle');
+            if (topTitle && titleMap[target]) topTitle.textContent = titleMap[target];
+
+            if (pushUrl !== false && window.history && window.history.replaceState) {
+                const nextUrl = target === 'overview' ? '/customer/dashboard' : ('/customer/dashboard?view=' + target);
+                window.history.replaceState({}, '', nextUrl);
+            }
+
+            if (target === 'usage' && trafficChartInstance) {
+                setTimeout(function() { trafficChartInstance.resize(); }, 60);
+            }
+
+            if (scrollTargetId) {
+                const el = document.getElementById(scrollTargetId);
+                if (el) setTimeout(function() { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 80);
+            } else {
+                window.scrollTo({ top: 0, behavior: 'auto' });
+            }
+        }
+
+        $(document).ready(function() {
+            // Inisialisasi tab berdasarkan query ?view=
+            const params = new URLSearchParams(window.location.search);
+            const initialView = params.get('view') || 'overview';
+            if (initialView !== 'overview') {
+                switchPortalView(initialView, null, false);
+            }
+
+            // Klik tombol tab
+            document.querySelectorAll('[data-cp-tab]').forEach(function(btn) {
+                btn.addEventListener('click', function() {
+                    switchPortalView(btn.getAttribute('data-cp-tab'));
+                });
+            });
+
+            // Intersep klik link sidebar/dock/offcanvas di halaman yang sama agar berpindah instan tanpa reload
+            document.querySelectorAll('[data-cp-view-link]').forEach(function(link) {
+                link.addEventListener('click', function(e) {
+                    e.preventDefault();
+                    const v = link.getAttribute('data-cp-view-link');
+                    const offcanvasEl = document.getElementById('sidebarMenu');
+                    if (offcanvasEl && window.bootstrap) {
+                        const inst = bootstrap.Offcanvas.getInstance(offcanvasEl);
+                        if (inst) inst.hide();
+                    }
+                    switchPortalView(v);
+                });
+            });
+
+            // Toggle visibilitas kata sandi Wi-Fi
+            const passInput = document.getElementById('newPassword');
+            const passBtn = document.getElementById('toggleWifiPassBtn');
+            const passIcon = document.getElementById('toggleWifiPassIcon');
+            if (passInput && passBtn && passIcon) {
+                passBtn.addEventListener('click', function() {
+                    const isHidden = passInput.type === 'password';
+                    passInput.type = isHidden ? 'text' : 'password';
+                    passIcon.className = isHidden ? 'bi bi-eye-slash' : 'bi bi-eye';
+                });
+            }
+
+            // Ambil ringkasan penggunaan data bulanan aktual (/customer/api/usage)
+            function applyVolumeUI(downGB, upGB) {
+                const d = Math.max(0, parseFloat(downGB) || 0);
+                const u = Math.max(0, parseFloat(upGB) || 0);
+                const tot = d + u;
+                $('#monthlyDownload').text(formatVolumeFromGB(d));
+                $('#monthlyUpload').text(formatVolumeFromGB(u));
+                $('#monthlyTotalVol').text(formatVolumeFromGB(tot));
+
+                if (tot > 0) {
+                    const dlPct = Math.round((d / tot) * 100);
+                    const ulPct = 100 - dlPct;
+                    $('#dlRatioLabel').text(dlPct + '% Unduh / ' + ulPct + '% Unggah');
+                    $('#dlShareBar').css('width', dlPct + '%');
+                    $('#ulShareBar').css('width', ulPct + '%');
+                } else {
+                    $('#dlRatioLabel').text('0% / 0%');
+                    $('#dlShareBar').css('width', '50%');
+                    $('#ulShareBar').css('width', '50%');
+                }
+            }
+
+            $.get('/customer/api/usage', function(res) {
+                if (res && res.success && res.data) {
+                    applyVolumeUI((res.data.download_mb || 0) / 1024, (res.data.upload_mb || 0) / 1024);
+                } else {
+                    $('#monthlyTotalVol').text('0 MB');
+                }
+            }).fail(function() {
+                $('#monthlyTotalVol').text('Belum Tersedia');
+            });
+
+            <% if (isOnline) { %>
+            let maxPoints = 20;
+            const downHistory = [];
+            const upHistory = [];
+            const timeLabels = [];
+
+            const canvasEl = document.getElementById('trafficChart');
+            if (canvasEl && window.Chart) {
+                trafficChartInstance = new Chart(canvasEl.getContext('2d'), {
+                    type: 'line',
+                    data: {
+                        labels: timeLabels,
+                        datasets: [
+                            {
+                                label: 'Download (Mbps)',
+                                data: downHistory,
+                                borderColor: '#0b5ed7',
+                                backgroundColor: 'rgba(11, 94, 215, 0.08)',
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.28,
+                                pointRadius: 2,
+                                pointHoverRadius: 4
+                            },
+                            {
+                                label: 'Upload (Mbps)',
+                                data: upHistory,
+                                borderColor: '#059669',
+                                backgroundColor: 'rgba(5, 150, 105, 0.06)',
+                                borderWidth: 2,
+                                fill: true,
+                                tension: 0.28,
+                                pointRadius: 2,
+                                pointHoverRadius: 4
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                display: true,
+                                position: 'top',
+                                align: 'end',
+                                labels: { boxWidth: 12, boxHeight: 3, usePointStyle: false, font: { size: 11, weight: '600' } }
+                            },
+                            tooltip: {
+                                callbacks: {
+                                    label: function(ctx) {
+                                        return ctx.dataset.label.replace(' (Mbps)', '') + ': ' + Number(ctx.parsed.y || 0).toFixed(2) + ' Mbps';
+                                    }
+                                }
+                            }
+                        },
+                        scales: {
+                            x: {
+                                grid: { display: false },
+                                ticks: { maxTicksLimit: 6, color: '#64748b', font: { size: 10 } }
+                            },
+                            y: {
+                                beginAtZero: true,
+                                grid: { color: '#e2e8f0' },
+                                ticks: {
+                                    color: '#64748b',
+                                    font: { size: 10 },
+                                    callback: function(v) { return v + ' Mbps'; }
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            $('#chartWindowSelect').on('change', function() {
+                maxPoints = parseInt($(this).val(), 10) || 20;
+                while (downHistory.length > maxPoints) {
+                    downHistory.shift();
+                    upHistory.shift();
+                    timeLabels.shift();
+                }
+                if (trafficChartInstance) trafficChartInstance.update('none');
+            });
+
+            function pollLiveTraffic() {
+                $.get('/customer/api/live-traffic', function(res) {
+                    if (res && res.success) {
+                        $('#trafficUnavailableNotice').addClass('d-none');
+                        const down = Math.max(0, parseFloat(res.downMbps) || 0);
+                        const up = Math.max(0, parseFloat(res.upMbps) || 0);
+                        const nowLabel = new Date(res.timestamp || Date.now()).toLocaleTimeString('id-ID', {
+                            hour: '2-digit', minute: '2-digit', second: '2-digit'
+                        });
+
+                        $('#ovLiveSpeed').text(down.toFixed(2) + ' / ' + up.toFixed(2) + ' Mbps');
+                        $('#ovLiveSub').text('Unduh / Unggah (' + nowLabel + ')');
+                        $('#downValue').text(down.toFixed(2) + ' Mbps');
+                        $('#upValue').text(up.toFixed(2) + ' Mbps');
+                        $('#trafficUpdatedAt').text(nowLabel);
+
+                        downHistory.push(Number(down.toFixed(2)));
+                        upHistory.push(Number(up.toFixed(2)));
+                        timeLabels.push(nowLabel);
+
+                        while (downHistory.length > maxPoints) {
+                            downHistory.shift();
+                            upHistory.shift();
+                            timeLabels.shift();
+                        }
+                        if (trafficChartInstance) trafficChartInstance.update('none');
+
+                        if (res.monthlyDownGB !== undefined || res.monthlyUpGB !== undefined) {
+                            applyVolumeUI(res.monthlyDownGB, res.monthlyUpGB);
+                        }
+                    }
+                }).fail(function(xhr) {
+                    $('#ovLiveSpeed').text('0.00 Mbps');
+                    $('#ovLiveSub').text('Data trafik belum aktif');
+                    if (xhr && xhr.status === 404) {
+                        $('#trafficUnavailableNotice').removeClass('d-none');
+                    }
+                });
+            }
+
+            pollLiveTraffic();
+            setInterval(pollLiveTraffic, 3000);
+
+            function pollWifiTask(taskId, successMsg) {
+                let attempts = 0;
+                const timer = setInterval(function() {
+                    attempts++;
+                    $.get('/customer/api/wifi-task-status/' + encodeURIComponent(taskId), function(res) {
+                        if (res && res.status === 'completed') {
+                            clearInterval(timer);
+                            $('#wifiProgressOverlay').fadeOut(160);
+                            if (window.CPUI) window.CPUI.toast('success', 'Konfigurasi Tersimpan', successMsg);
+                            setTimeout(function() { window.location.reload(); }, 1100);
+                        } else if (attempts >= 12) {
+                            clearInterval(timer);
+                            $('#wifiProgressOverlay').fadeOut(160);
+                            if (window.CPUI) window.CPUI.toast('info', 'Perintah Terkirim', 'Konfigurasi telah dikirim ke antrean modem dan akan diterapkan sesaat lagi.');
+                            setTimeout(function() { window.location.reload(); }, 1400);
+                        }
+                    }).fail(function() {
+                        if (attempts >= 6) {
+                            clearInterval(timer);
+                            $('#wifiProgressOverlay').fadeOut(160);
+                            window.location.reload();
+                        }
+                    });
+                }, 2500);
+            }
+
+            $('#changeSsidBtn').on('click', function() {
+                const ssid = ($('#newSsid').val() || '').trim();
+                if (ssid.length < 3 || ssid.length > 32) {
+                    if (window.CPUI) window.CPUI.toast('warning', 'Nama Wi-Fi Belum Sesuai', 'Nama SSID harus terdiri dari 3 hingga 32 karakter.');
+                    return;
+                }
+                $('#wifiProgressMsg').text('Memperbarui nama jaringan Wi-Fi (SSID) pada modem Anda...');
+                $('#wifiProgressOverlay').fadeIn(150);
+
+                $.post('/customer/api/change-ssid', { ssid: ssid }, function(res) {
+                    if (res && res.success) {
+                        if (res.taskId) {
+                            pollWifiTask(res.taskId, 'Nama Wi-Fi berhasil diperbarui. Hubungkan ulang perangkat Anda ke jaringan baru.');
+                        } else {
+                            $('#wifiProgressOverlay').fadeOut(150);
+                            if (window.CPUI) window.CPUI.toast('success', 'Berhasil', res.message || 'Nama Wi-Fi diperbarui.');
+                            setTimeout(function() { window.location.reload(); }, 1000);
+                        }
+                    } else {
+                        $('#wifiProgressOverlay').fadeOut(150);
+                        if (window.CPUI) window.CPUI.toast('error', 'Gagal Memperbarui SSID', (res && res.message) || 'Tidak dapat menghubungi perangkat.');
+                    }
+                }).fail(function(xhr) {
+                    $('#wifiProgressOverlay').fadeOut(150);
+                    const msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) || 'Gagal menghubungi server manajemen perangkat.';
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal Memperbarui SSID', msg);
+                });
+            });
+
+            $('#changePasswordBtn').on('click', function() {
+                const pass = $('#newPassword').val() || '';
+                if (pass.length < 8 || pass.length > 63) {
+                    if (window.CPUI) window.CPUI.toast('warning', 'Kata Sandi Terlalu Pendek', 'Kata sandi Wi-Fi wajib terdiri dari 8 hingga 63 karakter.');
+                    return;
+                }
+                $('#wifiProgressMsg').text('Menerapkan kata sandi baru ke perangkat Wi-Fi Anda...');
+                $('#wifiProgressOverlay').fadeIn(150);
+
+                $.post('/customer/api/change-password', { password: pass }, function(res) {
+                    if (res && res.success) {
+                        if (res.taskId) {
+                            pollWifiTask(res.taskId, 'Kata sandi Wi-Fi berhasil diperbarui.');
+                        } else {
+                            $('#wifiProgressOverlay').fadeOut(150);
+                            if (window.CPUI) window.CPUI.toast('success', 'Berhasil', res.message || 'Kata sandi Wi-Fi diperbarui.');
+                            setTimeout(function() { window.location.reload(); }, 1000);
+                        }
+                    } else {
+                        $('#wifiProgressOverlay').fadeOut(150);
+                        if (window.CPUI) window.CPUI.toast('error', 'Gagal Memperbarui Sandi', (res && res.message) || 'Tidak dapat memperbarui sandi perangkat.');
+                    }
+                }).fail(function(xhr) {
+                    $('#wifiProgressOverlay').fadeOut(150);
+                    const msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) || 'Terjadi kesalahan saat menyimpan kata sandi.';
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal Memperbarui Sandi', msg);
+                });
+            });
+
+            const rsModalEl = document.getElementById('restartModal');
+            const rsModal = rsModalEl ? new bootstrap.Modal(rsModalEl) : null;
+            $('#restartDeviceBtn').on('click', function() {
+                if (rsModal) rsModal.show();
+            });
+            $('#confirmRestart').on('click', function() {
+                const $btn = $(this);
+                $btn.prop('disabled', true).text('Mengirim Perintah...');
+                $.post('/customer/restart-device', function(res) {
+                    if (rsModal) rsModal.hide();
+                    $btn.prop('disabled', false).text('Ya, Reboot Modem');
+                    if (res && res.success) {
+                        if (window.CPUI) window.CPUI.toast('success', 'Perintah Reboot Dikirim', res.message || 'Modem akan mulai ulang dalam beberapa detik.');
+                    } else {
+                        if (window.CPUI) window.CPUI.toast('error', 'Gagal Reboot', (res && res.message) || 'Perintah tidak dapat dijalankan.');
+                    }
+                }).fail(function(xhr) {
+                    if (rsModal) rsModal.hide();
+                    $btn.prop('disabled', false).text('Ya, Reboot Modem');
+                    const msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) || 'Perangkat sedang tidak terjangkau.';
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal Reboot Modem', msg);
+                });
+            });
+            <% } %>
+        });
+    </script>
+</body>
+</html>

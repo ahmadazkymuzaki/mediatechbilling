@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Detail Tiket #<%= report.id %> | Portal Teknisi</title>
+    
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#ffffff">
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
+    <style>
+        :root {
+            --primary-color: #4F39F6; 
+            --primary-light: #F0EDFF;
+            --bg-color: #FAFBFC; 
+            --card-bg: #FFFFFF;
+            --text-dark: #1F2937;
+            --text-muted: #6B7280;
+            --border-color: #F3F4F6;
+            
+            --success-color: #10B981;
+            --success-light: #D1FAE5;
+            --warning-color: #F59E0B;
+            --warning-bg: #FEF3C7;
+            --danger-color: #EF4444;
+            --danger-light: #FEE2E2;
+            --info-color: #3B82F6;
+            --info-light: #DBEAFE;
+            
+            --card-radius: 20px;
+        }
+        
+        body {
+            font-size: 100% !important;
+            zoom: 1 !important;
+            background-color: var(--bg-color);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: var(--text-dark);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding-top: 75px; 
+            padding-bottom: 90px; 
+        }
+
+        /* --- TOP APP BAR --- */
+        .top-bar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 65px;
+            background: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 1030;
+            box-shadow: 0 1px 15px rgba(0,0,0,0.03);
+        }
+
+        .top-bar .title-wrapper { display: flex; align-items: center; gap: 12px; }
+        .top-bar .brand-title { font-weight: 700; color: #1F2937; font-size: 1.1rem; margin: 0; }
+        .top-bar .brand-title span { color: var(--primary-color); }
+
+        .user-avatar {
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);
+            color: white;
+            display: flex; justify-content: center; align-items: center;
+            font-weight: 700; font-size: 15px;
+            box-shadow: 0 4px 10px rgba(79, 57, 246, 0.3);
+            text-decoration: none;
+        }
+
+        /* --- SIDEBAR (OFFCANVAS) --- */
+        .offcanvas {
+            border-radius: 0 24px 24px 0;
+            border: none;
+            box-shadow: 4px 0 24px rgba(0,0,0,0.05);
+            max-width: 280px;
+        }
+        .offcanvas-header { border-bottom: 1px solid var(--border-color); padding: 24px; }
+        .offcanvas-body .list-group-item {
+            color: var(--text-muted); font-weight: 600; border-radius: 12px !important;
+            margin: 4px 12px; padding: 14px 16px; border: none; transition: all 0.2s;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .offcanvas-body .list-group-item i { font-size: 1.2rem; }
+        .offcanvas-body .list-group-item:hover, .offcanvas-body .list-group-item.active {
+            background-color: var(--primary-light); color: var(--primary-color);
+        }
+
+        /* --- UI COMPONENTS --- */
+        .main-container { padding: 0 16px; max-width: 1200px; margin: 0 auto; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: var(--card-radius);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.02);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        .avatar-circle {
+            width: 48px; height: 48px;
+            background: var(--primary-light); color: var(--primary-color);
+            border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-weight: 700; font-size: 18px;
+            flex-shrink: 0;
+        }
+
+        .detail-label { font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+        .detail-value { font-size: 15px; font-weight: 600; color: var(--text-dark); }
+
+        .badge-status {
+            padding: 6px 12px; border-radius: 50px; font-size: 11px; font-weight: 700; text-transform: uppercase;
+        }
+        .bg-status-open { background-color: var(--danger-light); color: var(--danger-color); }
+        .bg-status-progress { background-color: var(--warning-bg); color: #B45309; }
+        .bg-status-resolved { background-color: var(--success-light); color: var(--success-color); }
+        .bg-status-closed { background-color: #F3F4F6; color: var(--text-muted); }
+
+        /* --- TIMELINE --- */
+        .timeline { position: relative; padding-left: 24px; }
+        .timeline::before { content: ''; position: absolute; left: 7px; top: 0; bottom: 0; width: 2px; background: var(--border-color); }
+        .timeline-item { position: relative; margin-bottom: 24px; }
+        .timeline-dot {
+            position: absolute; left: -24px; top: 0; width: 16px; height: 16px; border-radius: 50%;
+            background: white; border: 3px solid var(--primary-color); z-index: 1;
+        }
+        .timeline-content {
+            background: #F9FAFB; border-radius: 16px; padding: 12px 16px; border: 1px solid var(--border-color);
+        }
+
+        /* --- UPDATE FORM --- */
+        .status-options { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 16px; }
+        .status-radio { position: relative; }
+        .status-radio input { position: absolute; opacity: 0; }
+        .status-label {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            padding: 12px 8px; border-radius: 12px; border: 2px solid var(--border-color);
+            cursor: pointer; transition: all 0.2s; font-size: 12px; font-weight: 700; text-align: center;
+        }
+        .status-radio input:checked + .status-label.open { border-color: var(--danger-color); background: var(--danger-light); color: var(--danger-color); }
+        .status-radio input:checked + .status-label.in-progress { border-color: var(--warning-color); background: var(--warning-bg); color: #B45309; }
+        .status-radio input:checked + .status-label.resolved { border-color: var(--success-color); background: var(--success-light); color: var(--success-color); }
+        .status-radio input:checked + .status-label.closed { border-color: var(--text-muted); background: #F3F4F6; color: var(--text-dark); }
+        
+        .form-control { border-radius: 12px; padding: 12px; border: 1px solid var(--border-color); font-weight: 500; }
+        .form-control:focus { border-color: var(--primary-color); box-shadow: 0 0 0 4px var(--primary-light); }
+
+        .btn-primary { background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%); border: none; border-radius: 50px; font-weight: 600; padding: 12px; color: white; }
+
+        /* --- BOTTOM NAVIGATION --- */
+        .custom-bottom-nav {
+            background-color: #FFFFFF !important; position: fixed !important; bottom: 0 !important; left: 0 !important; right: 0 !important;
+            height: 65px !important; display: flex !important; justify-content: space-between !important; align-items: center !important;
+            z-index: 1040 !important; border-top: 1px solid #E5E7EB !important; padding-bottom: env(safe-area-inset-bottom) !important;
+            padding-left: 8px; padding-right: 8px; box-shadow: 0 -4px 20px rgba(0,0,0,0.05) !important; margin: 0 !important;
+        }
+        .custom-bottom-nav .nav-item {
+            display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
+            text-decoration: none !important; color: #9CA3AF !important; font-size: 10px !important; font-weight: 600 !important;
+            flex: 1; min-width: 55px; height: 100% !important; transition: all 0.2s ease !important;
+        }
+        .custom-bottom-nav .nav-item i { font-size: 20px !important; margin-bottom: 2px !important; line-height: 1 !important; }
+        .custom-bottom-nav .nav-item.active { color: var(--primary-color) !important; }
+    </style>
+</head>
+<body>
+
+    <!-- Top App Bar -->
+    <header class="top-bar">
+        <div class="title-wrapper">
+            <a href="/technician/troubletickets" class="btn btn-link text-dark p-0 border-0">
+                <i class="bi bi-arrow-left fs-3"></i>
+            </a>
+            <h1 class="brand-title">Detail <span>Tiket</span></h1>
+        </div>
+        <a href="/technician/settings" class="user-avatar">
+            <%= typeof technician !== 'undefined' && technician.name ? technician.name.charAt(0).toUpperCase() : 'T' %>
+        </a>
+    </header>
+
+    <!-- Sidebar Offcanvas -->
+    <%- include('../partials/sidebar_offcanvas', { activePage: 'troubletickets' }) %>
+
+    <div class="main-container">
+        
+        <!-- Status Card -->
+        <div class="card p-3 mb-3 border-0 shadow-sm" style="background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);">
+            <div class="d-flex align-items-center justify-content-between text-white">
+                <div>
+                    <div class="small fw-bold opacity-75">ID TIKET</div>
+                    <div class="fs-4 fw-800">#<%= report.id %></div>
+                </div>
+                <span class="badge badge-status 
+                    <%= report.status === 'open' ? 'bg-status-open' : 
+                       report.status === 'in_progress' ? 'bg-status-progress' : 
+                       report.status === 'resolved' ? 'bg-status-resolved' : 'bg-status-closed' %> border-0 shadow-sm">
+                    <%= report.status.replace('_', ' ').toUpperCase() %>
+                </span>
+            </div>
+        </div>
+
+        <!-- Customer Card -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="d-flex align-items-center gap-3 mb-3">
+                    <div class="avatar-circle">
+                        <%= report.name.charAt(0).toUpperCase() %>
+                    </div>
+                    <div>
+                        <h6 class="fw-bold mb-0 text-dark"><%= report.name %></h6>
+                        <p class="small text-muted mb-0"><%= report.phone %></p>
+                    </div>
+                    <a href="tel:<%= report.phone %>" class="btn btn-light rounded-pill ms-auto" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
+                        <i class="bi bi-telephone-fill text-primary"></i>
+                    </a>
+                    <a href="https://wa.me/<%= report.phone.replace(/^0/, '62') %>" target="_blank" class="btn btn-light rounded-pill" style="width:40px;height:40px;display:flex;align-items:center;justify-content:center;">
+                        <i class="bi bi-whatsapp text-success"></i>
+                    </a>
+                </div>
+                
+                <hr class="my-3 opacity-5">
+                
+                <div class="row g-3">
+                    <div class="col-6">
+                        <div class="detail-label">Kategori</div>
+                        <div class="detail-value text-capitalize"><%= report.category %></div>
+                    </div>
+                    <div class="col-6">
+                        <div class="detail-label">Tanggal</div>
+                        <div class="detail-value small"><%= new Date(report.createdAt).toLocaleDateString('id-ID', {day:'numeric', month:'short', year:'numeric'}) %></div>
+                    </div>
+                    <div class="col-12">
+                        <div class="detail-label">Alamat</div>
+                        <div class="detail-value small"><i class="bi bi-geo-alt-fill text-danger me-1"></i><%= report.location %></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Problem Card -->
+        <div class="card mb-3">
+            <div class="card-body">
+                <div class="detail-label mb-2">Deskripsi Masalah</div>
+                <div class="p-3 rounded-4 bg-light border fw-medium small" style="white-space: pre-wrap; line-height: 1.5; color: #4B5563;"><%= report.description %></div>
+            </div>
+        </div>
+
+        <!-- Update Form Card -->
+        <div class="card mb-3">
+            <div class="card-header bg-transparent pt-3 border-0">
+                <h6 class="fw-bold mb-0"><i class="bi bi-pencil-square text-primary me-2"></i>Update Penanganan</h6>
+            </div>
+            <div class="card-body pt-0">
+                <form id="updateStatusForm">
+                    <div class="status-options">
+                        <div class="status-radio">
+                            <input type="radio" name="status" id="st_open" value="open" <%= report.status === 'open' ? 'checked' : '' %>>
+                            <label class="status-label open w-100" for="st_open">
+                                <i class="bi bi-exclamation-circle-fill mb-1 fs-5"></i> Baru
+                            </label>
+                        </div>
+                        <div class="status-radio">
+                            <input type="radio" name="status" id="st_prog" value="in_progress" <%= report.status === 'in_progress' ? 'checked' : '' %>>
+                            <label class="status-label in-progress w-100" for="st_prog">
+                                <i class="bi bi-gear-wide-connected mb-1 fs-5"></i> Proses
+                            </label>
+                        </div>
+                        <div class="status-radio">
+                            <input type="radio" name="status" id="st_res" value="resolved" <%= report.status === 'resolved' ? 'checked' : '' %>>
+                            <label class="status-label resolved w-100" for="st_res">
+                                <i class="bi bi-check-circle-fill mb-1 fs-5"></i> Selesai
+                            </label>
+                        </div>
+                        <div class="status-radio">
+                            <input type="radio" name="status" id="st_closed" value="closed" <%= report.status === 'closed' ? 'checked' : '' %>>
+                            <label class="status-label closed w-100" for="st_closed">
+                                <i class="bi bi-archive-fill mb-1 fs-5"></i> Tutup
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <textarea class="form-control" id="notes" name="notes" rows="3" placeholder="Tulis catatan tindakan teknisi di sini..." required></textarea>
+                    </div>
+
+                    <div class="form-check form-switch mb-3 p-0 d-flex align-items-center">
+                        <input class="form-check-input ms-0 me-2" type="checkbox" id="sendNotification" checked>
+                        <label class="form-check-label small fw-bold text-muted" for="sendNotification">Kirim Notifikasi WA ke Pelanggan</label>
+                    </div>
+
+                    <button type="submit" class="btn btn-primary w-100 shadow-sm">
+                        <i class="bi bi-send-fill me-2"></i> SIMPAN UPDATE
+                    </button>
+                </form>
+            </div>
+        </div>
+
+        <!-- History Card -->
+        <div class="card mb-4">
+            <div class="card-header bg-transparent pt-3 border-0">
+                <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Riwayat Status</h6>
+            </div>
+            <div class="card-body">
+                <div class="timeline">
+                    <!-- Initial -->
+                    <div class="timeline-item">
+                        <div class="timeline-dot"></div>
+                        <div class="timeline-content">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="small fw-bold">Tiket Dibuat</span>
+                                <span class="text-muted" style="font-size: 10px;"><%= new Date(report.createdAt).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) %></span>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Notes -->
+                    <% if (report.notes && report.notes.length > 0) { %>
+                        <% report.notes.sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp)).forEach(note => { %>
+                            <div class="timeline-item">
+                                <div class="timeline-dot" style="border-color: <%= note.status === 'resolved' ? 'var(--success-color)' : (note.status === 'open' ? 'var(--danger-color)' : 'var(--warning-color)') %>"></div>
+                                <div class="timeline-content">
+                                    <div class="d-flex justify-content-between align-items-center mb-1">
+                                        <span class="small fw-bold text-uppercase" style="font-size: 10px;"><%= note.status.replace('_', ' ') %></span>
+                                        <span class="text-muted" style="font-size: 10px;"><%= new Date(note.timestamp).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) %></span>
+                                    </div>
+                                    <p class="small mb-0 text-dark"><%= note.content %></p>
+                                    <% if(note.admin) { %>
+                                        <div class="mt-1" style="font-size: 9px; font-weight: 700; color: var(--primary-color);">Oleh: <%= note.admin %></div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }); %>
+                    <% } %>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Bottom Navigation -->
+    <%- include('../partials/bottom_nav', { activePage: 'troubletickets' }) %>
+
+    <!-- Toast -->
+    <div class="toast-container position-fixed top-0 start-50 translate-middle-x p-3" style="z-index: 1100;">
+        <div id="statusToast" class="toast align-items-center text-white border-0" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px;">
+            <div class="d-flex">
+                <div class="toast-body fw-bold"></div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        $(document).ready(function() {
+            $('#updateStatusForm').on('submit', function(e) {
+                e.preventDefault();
+                
+                const status = $('input[name="status"]:checked').val();
+                const notes = $('#notes').val();
+                const sendNotification = $('#sendNotification').is(':checked');
+
+                if (!notes.trim()) {
+                    showToast('Harap isi catatan tindakan!', 'bg-danger');
+                    return;
+                }
+
+                const btn = $(this).find('button[type="submit"]');
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span> MEMPROSES...');
+
+                $.ajax({
+                    url: '/technician/troubletickets/<%= report.id %>/update',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify({ status, technician_notes: notes, sendNotification }),
+                    success: function(data) {
+                        if (data.success) {
+                            showToast('Update berhasil disimpan!', 'bg-success');
+                            setTimeout(() => window.location.reload(), 1500);
+                        } else {
+                            showToast(data.message || 'Gagal menyimpan update', 'bg-danger');
+                            btn.prop('disabled', false).html('<i class="bi bi-send-fill me-2"></i> SIMPAN UPDATE');
+                        }
+                    },
+                    error: function() {
+                        showToast('Terjadi kesalahan pada server', 'bg-danger');
+                        btn.prop('disabled', false).html('<i class="bi bi-send-fill me-2"></i> SIMPAN UPDATE');
+                    }
+                });
+            });
+
+            function showToast(msg, bgClass) {
+                const toast = $('#statusToast');
+                toast.removeClass('bg-success bg-danger bg-warning').addClass(bgClass);
+                toast.find('.toast-body').text(msg);
+                new bootstrap.Toast(toast).show();
+            }
+        });
+    </script>
+</body>
+</html>

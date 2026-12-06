@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Invoice #<%= invoice.invoice_number %> - <%= appSettings.companyHeader %></title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <style>
+        :root {
+            --primary-color: #0b5ed7;
+            --font-main: 'Plus Jakarta Sans', sans-serif;
+            --text-dark: #0b1220;
+            --text-muted: #5b677a;
+        }
+
+        body {
+            font-family: var(--font-main);
+            color: var(--text-dark);
+            background-color: #f6f8fa;
+            -webkit-font-smoothing: antialiased;
+            margin: 0;
+            padding: 0;
+        }
+
+        /* --- STYLING UNTUK LAYAR (SCREEN) --- */
+        @media screen {
+            body {
+                padding: 40px 20px;
+            }
+            
+            /* Wrapper untuk mencegah kertas terkompresi di HP */
+            .invoice-wrapper {
+                width: 100%;
+                overflow-x: auto;
+                display: flex;
+                justify-content: center;
+                padding-bottom: 40px;
+            }
+
+            .invoice-container {
+                background: white;
+                /* Kunci Ukuran Kertas ke A4 */
+                width: 210mm !important;
+                min-width: 210mm !important;
+                max-width: 210mm !important;
+                min-height: 297mm !important;
+                padding: 15mm;
+                box-shadow: 0 8px 24px rgba(11, 18, 32, 0.08);
+                border: 1px solid #e2e8f0;
+                border-radius: 8px;
+                position: relative;
+                flex-shrink: 0;
+                margin: 0 auto;
+            }
+
+            .print-button-container {
+                position: fixed;
+                top: 20px;
+                right: 20px;
+                z-index: 1000;
+                display: flex;
+                gap: 10px;
+            }
+            .print-only { display: none; }
+
+            /* Optimalisasi khusus Mobile / Android */
+            @media (max-width: 800px) {
+                body {
+                    padding: 90px 10px 20px 10px;
+                }
+                .invoice-wrapper {
+                    justify-content: flex-start;
+                }
+                .invoice-container {
+                    margin: 0; 
+                }
+                .print-button-container {
+                    top: 15px;
+                    left: 50%;
+                    transform: translateX(-50%);
+                    right: auto;
+                    background: white;
+                    padding: 8px 10px;
+                    border-radius: 8px;
+                    border: 1px solid #e2e8f0;
+                    box-shadow: 0 4px 16px rgba(11,18,32,0.12);
+                    width: max-content;
+                }
+            }
+        }
+
+        /* --- STYLING UNTUK CETAK (PRINT) --- */
+        @page {
+            size: A4 portrait;
+            margin: 0;
+        }
+        @media print {
+            body {
+                background: white;
+                padding: 0;
+            }
+            .invoice-wrapper {
+                display: block;
+                overflow: visible;
+                padding: 0;
+            }
+            .invoice-container {
+                width: 100% !important;
+                min-width: 100% !important;
+                max-width: 100% !important;
+                padding: 15mm;
+                box-shadow: none;
+                border-radius: 0;
+                margin: 0;
+            }
+            .no-print { display: none !important; }
+            .print-only { display: block; }
+            
+            * {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                color-adjust: exact !important;
+            }
+        }
+
+        /* --- INVOICE ELEMENTS --- */
+        .invoice-header {
+            border-bottom: 2px solid var(--primary-color);
+            padding-bottom: 1rem;
+            margin-bottom: 1.5rem;
+        }
+        .company-logo {
+            max-height: 45px;
+            object-fit: contain;
+            margin-bottom: 8px;
+        }
+        .invoice-title {
+            font-size: 2rem;
+            font-weight: 800;
+            color: var(--primary-color);
+            line-height: 1;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .info-box {
+            background-color: #f8fafc;
+            border-radius: 12px;
+            padding: 1rem 1.25rem;
+            height: 100%;
+            border: 1px solid #e2e8f0;
+        }
+        .info-label {
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            font-weight: 700;
+            color: var(--text-muted);
+            margin-bottom: 2px;
+        }
+        .info-value {
+            font-size: 0.95rem;
+            font-weight: 600;
+            color: var(--text-dark);
+        }
+
+        .table-invoice {
+            width: 100%;
+            margin-bottom: 1.5rem;
+            border-collapse: separate;
+            border-spacing: 0;
+        }
+        .table-invoice th {
+            background-color: #f8fafc;
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            text-transform: uppercase;
+            font-weight: 700;
+            padding: 12px;
+            border-bottom: 2px solid #e2e8f0;
+        }
+        .table-invoice td {
+            padding: 12px;
+            font-size: 0.9rem;
+            border-bottom: 1px solid #f1f5f9;
+            vertical-align: middle;
+        }
+        .table-invoice tfoot th {
+            padding: 12px;
+            border-top: 2px solid #e2e8f0;
+            border-bottom: none;
+        }
+
+        .badge-status {
+            padding: 6px 12px;
+            border-radius: 50px;
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+        .badge-paid { background-color: rgba(16, 185, 129, 0.15); color: #059669; border: 1px solid rgba(16, 185, 129, 0.2); }
+        .badge-partial { background-color: rgba(14, 165, 233, 0.15); color: #0ea5e9; border: 1px solid rgba(14, 165, 233, 0.2); }
+        .badge-carried-over { background-color: rgba(100, 116, 139, 0.15); color: #64748b; border: 1px solid rgba(100, 116, 139, 0.2); }
+        .badge-unpaid { background-color: rgba(245, 158, 11, 0.15); color: #d97706; border: 1px solid rgba(245, 158, 11, 0.2); }
+        .badge-overdue { background-color: rgba(239, 68, 68, 0.15); color: #dc2626; border: 1px solid rgba(239, 68, 68, 0.2); }
+
+        .btn-float {
+            border-radius: 6px;
+            padding: 8px 18px;
+            font-weight: 600;
+            font-size: 0.875rem;
+            transition: background-color 0.15s ease;
+        }
+        .btn-primary-custom {
+            background: #0b5ed7;
+            color: white;
+            border: 1px solid #0b5ed7;
+        }
+        .btn-primary-custom:hover {
+            background: #094bb0;
+            color: white;
+        }
+        
+        .invoice-footer {
+            margin-top: 2rem;
+            padding-top: 1.5rem;
+            border-top: 1px dashed #cbd5e1;
+            font-size: 0.75rem;
+            color: var(--text-muted);
+        }
+
+        /* Watermark */
+        .watermark {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) rotate(-45deg);
+            font-size: 8rem;
+            font-weight: 900;
+            color: rgba(16, 185, 129, 0.08);
+            z-index: 0;
+            pointer-events: none;
+            text-transform: uppercase;
+            letter-spacing: 10px;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Tombol Aksi (Hanya tampil di layar) -->
+    <div class="no-print print-button-container">
+        <button onclick="window.print()" class="btn btn-primary-custom btn-float">
+            <i class="bi bi-printer-fill me-1 d-none d-sm-inline"></i> Cetak
+        </button>
+        <button onclick="downloadAsPDF()" class="btn btn-light border btn-float text-primary fw-bold">
+            <i class="bi bi-file-earmark-pdf-fill text-danger me-1"></i> PDF
+        </button>
+        <a href="/customer/billing/invoices/<%= invoice.id %>" class="btn btn-dark btn-float px-3 py-2 d-flex align-items-center justify-content-center" title="Kembali ke Detail Tagihan">
+            <i class="bi bi-x-lg"></i>
+        </a>
+    </div>
+
+    <!-- Wrapper untuk Scroll Horizontal di HP -->
+    <div class="invoice-wrapper">
+        <!-- Kertas Invoice Kunci A4 -->
+        <div class="invoice-container" id="invoiceArea">
+            
+            <% if (invoice.status === 'paid') { %>
+                <div class="watermark">LUNAS</div>
+            <% } %>
+
+            <!-- Header -->
+            <div class="invoice-header d-flex justify-content-between align-items-end" style="position: relative; z-index: 1;">
+                <div>
+                    <img src="/img/<%= appSettings.logoFilename || 'logo.png' %>" alt="Logo" class="company-logo" onerror="this.onerror=null;this.src='/public/logo-512.png'">
+                    <h5 class="mb-0 fw-extrabold text-dark"><%= appSettings.companyHeader %></h5>
+                    <div class="text-muted" style="font-size: 0.8rem;"><%= appSettings.company_slogan || 'Internet Service Provider' %></div>
+                </div>
+                <div class="text-end">
+                    <div class="invoice-title">INVOICE</div>
+                    <div class="fw-bold mt-1" style="font-size: 1.1rem; color: var(--text-dark);">#<%= invoice.invoice_number %></div>
+                </div>
+            </div>
+
+            <!-- Info Grid -->
+            <div class="row g-3 mb-4" style="position: relative; z-index: 1;">
+                <!-- Kepada -->
+                <div class="col-sm-6">
+                    <div class="info-box">
+                        <div class="info-label text-primary mb-2"><i class="bi bi-person-fill me-1"></i> Ditagihkan Kepada</div>
+                        <div class="fw-bold fs-6 text-dark"><%= invoice.customer_name %></div>
+                        <div class="text-muted" style="font-size: 0.85rem;">@<%= invoice.customer_username %></div>
+                        <div class="mt-2" style="font-size: 0.85rem; line-height: 1.4;">
+                            <i class="bi bi-telephone-fill text-muted me-1"></i> <%= invoice.customer_phone || '-' %><br>
+                            <i class="bi bi-geo-alt-fill text-muted me-1"></i> <%= invoice.customer_address || 'Alamat tidak tersedia' %>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Detail Tanggal & Status -->
+                <div class="col-sm-6">
+                    <div class="info-box">
+                        <div class="info-label text-primary mb-2"><i class="bi bi-receipt-cutoff me-1"></i> Detail Tagihan</div>
+                        
+                        <div class="row mb-2">
+                            <div class="col-6">
+                                <div class="info-label">Tanggal Terbit</div>
+                                <div class="info-value"><%= new Date(invoice.created_at).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) %></div>
+                            </div>
+                            <div class="col-6">
+                                <div class="info-label">Jatuh Tempo</div>
+                                <div class="info-value <%= (new Date(invoice.due_date) < new Date() && (invoice.status || '').toLowerCase() === 'unpaid') ? 'text-danger' : '' %>">
+                                    <%= new Date(invoice.due_date).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) %>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="mt-3">
+                            <div class="info-label">Status Pembayaran</div>
+                            <div class="mt-1">
+                                <% const invStatus = (invoice.status || '').toLowerCase(); %>
+                                <% if (invStatus === 'paid') { %>
+                                    <span class="badge-status badge-paid"><i class="bi bi-check-circle-fill me-1"></i> Lunas</span>
+                                <% } else if (invStatus === 'carried_over') { %>
+                                    <span class="badge-status badge-carried-over"><i class="bi bi-arrow-right-circle-fill me-1"></i> Dipindahkan</span>
+                                <% } else if (invStatus === 'partial' || invStatus === 'partially_paid') { %>
+                                    <span class="badge-status badge-partial"><i class="bi bi-pie-chart-fill me-1"></i> Cicilan</span>
+                                <% } else if (invStatus === 'overdue' || (new Date(invoice.due_date) < new Date() && invStatus === 'unpaid')) { %>
+                                    <span class="badge-status badge-overdue"><i class="bi bi-exclamation-circle-fill me-1"></i> Terlambat</span>
+                                <% } else { %>
+                                    <span class="badge-status badge-unpaid"><i class="bi bi-clock-fill me-1"></i> Belum Lunas</span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Rincian Layanan -->
+            <h6 class="fw-bold mb-3" style="color: var(--primary-color); position: relative; z-index: 1;">Rincian Layanan</h6>
+            <table class="table-invoice" style="position: relative; z-index: 1;">
+                <thead>
+                    <tr>
+                        <th class="text-start rounded-start">Deskripsi Item</th>
+                        <th class="text-end">Kecepatan</th>
+                        <th class="text-end">Harga Dasar</th>
+                        <th class="text-end">PPN</th>
+                        <th class="text-end rounded-end">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>
+                            <div class="fw-bold text-dark"><%= invoice.package_name %></div>
+                            <div class="text-muted" style="font-size: 0.8rem;">Langganan internet bulan ini</div>
+                        </td>
+                        <td class="text-end"><%= invoice.package_speed || '-' %></td>
+                        <td class="text-end">
+                            <% if (invoice.base_amount) { %>
+                                Rp <%= Math.round(parseFloat(invoice.base_amount)).toLocaleString('id-ID') %>
+                            <% } else { %>
+                                Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>
+                            <% } %>
+                        </td>
+                        <td class="text-end">
+                            <% if (invoice.tax_rate !== null && invoice.tax_rate !== undefined) { %>
+                                <% if (invoice.tax_rate === 0) { %>
+                                    <span class="text-muted">0%</span>
+                                <% } else { %>
+                                    <%= invoice.tax_rate.toFixed(2) %>%
+                                <% } %>
+                            <% } else { %>
+                                11.00%
+                            <% } %>
+                        </td>
+                        <td class="text-end fw-bold text-dark">
+                        Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>
+                    </td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="3" class="border-top-0 pt-0 pb-0"></th>
+                    <th class="text-end fw-bold text-muted align-middle pt-1 pb-1">Total Layanan</th>
+                    <th class="text-end fw-bold pt-1 pb-1" style="color: var(--text-dark);">
+                        Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>
+                    </th>
+                </tr>
+                <% if (invoice.arrears_amount && parseFloat(invoice.arrears_amount) > 0) { %>
+                <tr>
+                    <th colspan="3" class="border-top-0 pt-0 pb-0"></th>
+                    <th class="text-end fw-bold text-warning align-middle pt-1 pb-1">Tunggakan Bulan Lalu</th>
+                    <th class="text-end fw-bold text-warning pt-1 pb-1">
+                        + Rp <%= Math.round(parseFloat(invoice.arrears_amount)).toLocaleString('id-ID') %>
+                    </th>
+                </tr>
+                <% } %>
+                <% if (invoice.discount > 0) { %>
+                <tr>
+                    <th colspan="3" class="border-top-0 pt-0 pb-0"></th>
+                    <th class="text-end fw-bold text-danger align-middle pt-1 pb-1">Kompensasi</th>
+                    <th class="text-end fw-bold text-danger pt-1 pb-1">
+                        - Rp <%= Math.round(parseFloat(invoice.discount)).toLocaleString('id-ID') %>
+                    </th>
+                </tr>
+                <% } %>
+                <% if (invoice.amount_paid > 0) { %>
+                <tr>
+                    <th colspan="3" class="border-top-0 pt-0 pb-0"></th>
+                    <th class="text-end fw-bold text-success align-middle pt-1 pb-1">
+                        <%= (invoice.payment_method === 'Wallet Balance') ? 'Dibayar via Saldo' : 'Sudah Dibayar' %>
+                    </th>
+                    <th class="text-end fw-bold text-success pt-1 pb-1">
+                        - Rp <%= Math.round(parseFloat(invoice.amount_paid)).toLocaleString('id-ID') %>
+                    </th>
+                </tr>
+                <% } %>
+                <tr class="border-top" style="border-top: 2px solid #e2e8f0 !important;">
+                    <th colspan="3" class="border-top-0 pt-0 pb-0"></th>
+                    <th class="text-end fw-bold text-dark align-middle pt-2 pb-2">Total Sisa Tagihan</th>
+                    <th class="text-end fw-bold pt-2 pb-2" style="color: var(--primary-color); font-size: 1.1rem;">
+                        Rp <%= Math.max(0, Math.round(parseFloat(invoice.amount) + parseFloat(invoice.arrears_amount || 0) - (invoice.discount || 0) - (invoice.amount_paid || 0))).toLocaleString('id-ID') %>
+                    </th>
+                </tr>
+            </tfoot>
+        </table>
+
+        <!-- Catatan Tambahan -->
+        <div class="row mt-4" style="position: relative; z-index: 1;">
+                <div class="col-7">
+                    <% if (invoice.notes && invoice.notes.trim() !== '') { %>
+                        <div class="mb-3">
+                            <div class="info-label text-primary mb-1">Catatan Tambahan</div>
+                            <div class="p-2 bg-light rounded text-dark" style="font-size: 0.85rem; border-left: 3px solid var(--primary-color);">
+                                <%= invoice.notes %>
+                            </div>
+                        </div>
+                    <% } %>
+                    
+                    <% if (appSettings.invoice_notes && appSettings.invoice_notes.trim() !== '') { %>
+                        <div>
+                            <div class="info-label text-primary mb-1">Informasi Penting</div>
+                            <div class="text-muted" style="font-size: 0.8rem; line-height: 1.5;">
+                                <%= appSettings.invoice_notes %>
+                            </div>
+                        </div>
+                    <% } %>
+                </div>
+                
+                <!-- Cara Pembayaran -->
+                <div class="col-5">
+                    <div class="info-label text-primary mb-2">Metode Pembayaran</div>
+                    <div class="p-3 bg-light rounded-3 border" style="font-size: 0.8rem; line-height: 1.5;">
+                        <div class="fw-bold text-dark mb-1"><i class="bi bi-bank me-1"></i> Transfer Bank</div>
+                        Bank: <span class="fw-bold"><%= appSettings.payment_bank_name %></span><br>
+                        No. Rek: <span class="fw-bold"><%= appSettings.payment_account_number %></span><br>
+                        A.N: <span class="fw-bold"><%= appSettings.payment_account_holder %></span>
+                        
+                        <hr class="my-2 border-secondary opacity-25">
+                        
+                        <div class="fw-bold text-dark mb-1"><i class="bi bi-cash-coin me-1"></i> Tunai (Kantor)</div>
+                        <span class="text-muted"><%= appSettings.payment_cash_address %></span><br>
+                        Buka: <span class="text-muted"><%= appSettings.payment_cash_hours %></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Footer -->
+            <div class="invoice-footer" style="position: relative; z-index: 1;">
+                <div class="row align-items-center">
+                    <div class="col-7">
+                        <div class="fw-bold text-dark mb-1" style="font-size: 0.85rem;">Terima kasih atas kepercayaan Anda.</div>
+                        <div style="line-height: 1.4;">
+                            <i class="bi bi-telephone-fill me-1"></i> <%= appSettings.contact_phone %> &nbsp; | &nbsp;
+                            <i class="bi bi-envelope-fill me-1"></i> <%= appSettings.contact_email %>
+                            <br>
+                            <i class="bi bi-geo-alt-fill me-1"></i> <%= appSettings.contact_address %>
+                        </div>
+                    </div>
+                    <div class="col-5 text-end">
+                        <div class="fw-bold text-dark mb-1"><%= appSettings.company_website %></div>
+                        <div><i class="bi bi-whatsapp text-success me-1"></i> CS: <%= appSettings.contact_whatsapp %></div>
+                        <div class="mt-2 text-muted" style="font-size: 0.65rem; font-style: italic;">
+                            *Invoice ini dibuat secara otomatis oleh sistem
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    
+    <script>
+        function downloadAsPDF() {
+            const element = document.getElementById('invoiceArea');
+            const opt = {
+                margin:       [0, 0, 0, 0],
+                filename:     'Invoice_<%= invoice.invoice_number %>.pdf',
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+            
+            const buttons = document.querySelector('.print-button-container');
+            buttons.style.display = 'none';
+            
+            html2pdf().set(opt).from(element).save().then(() => {
+                buttons.style.display = 'flex';
+            });
+        }
+        
+        window.addEventListener('beforeprint', function() {
+            document.querySelector('.print-button-container').style.display = 'none';
+        });
+        
+        window.addEventListener('afterprint', function() {
+            document.querySelector('.print-button-container').style.display = 'flex';
+        });
+    </script>
+</body>
+</html>

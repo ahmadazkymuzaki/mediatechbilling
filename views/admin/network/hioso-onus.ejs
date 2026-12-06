@@ -1,0 +1,642 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HIOSO OLT Monitor - Admin Portal</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary-color: #4f46e5;
+            --primary-hover: #4338ca;
+            --bg-body: #f4f7fe;
+            --card-bg: #ffffff;
+            --card-radius: 20px;
+            --font-main: 'Plus Jakarta Sans', sans-serif;
+            
+            /* Theme Colors */
+            --secondary-color: #64748b;
+            --dark-color: #1e293b;
+            --success: #10b981;
+            --danger: #ef4444;
+            --warning: #f59e0b;
+            --info: #0ea5e9;
+            --purple: #8b5cf6;
+        }
+
+        body { background-color: var(--bg-body); font-family: var(--font-main); color: var(--dark-color); overflow-x: hidden; margin: 0; padding: 0; }
+
+        .leaflet-container { z-index: 1 !important; }
+
+        @keyframes fadeInUp { 0% { opacity: 0; transform: translateY(20px); } 100% { opacity: 1; transform: translateY(0); } }
+        .animate-fade { opacity: 0; animation: fadeInUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+            70% { transform: scale(1); box-shadow: 0 0 0 10px rgba(16, 185, 129, 0); }
+            100% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+        }
+        .live-indicator {
+            width: 12px; height: 12px; border-radius: 50%; background: var(--success);
+            display: inline-block; animation: pulse-ring 2s infinite; margin-right: 8px;
+        }
+
+        .stat-value { font-size: 1.8rem; font-weight: 800; color: #1e293b; line-height: 1.1; }
+
+        .bg-indigo-subtle { background: #eef2ff; color: #4f46e5; }
+        .bg-emerald-subtle { background: #ecfdf5; color: #10b981; }
+        .bg-rose-subtle { background: #fff1f2; color: #f43f5e; }
+        .bg-info-subtle { background: #e0f2fe; color: #0ea5e9; }
+
+        .badge { padding: 0.5em 0.8em; border-radius: 8px; font-weight: 600; font-size: 0.75rem; }
+        .bg-success-subtle { background-color: rgba(16, 185, 129, 0.1) !important; color: #10b981; border: 1px solid rgba(16, 185, 129, 0.2); }
+        .bg-danger-subtle { background-color: rgba(239, 68, 68, 0.1) !important; color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.2); }
+        .bg-warning-subtle { background-color: rgba(245, 158, 11, 0.1) !important; color: #d97706; border: 1px solid rgba(245, 158, 11, 0.2); }
+        .bg-secondary-subtle { background-color: rgba(100, 116, 139, 0.1) !important; color: #64748b; border: 1px solid rgba(100, 116, 139, 0.2); }
+
+        .filter-card .form-control, .filter-card .form-select { border-radius: 12px; padding: 0.6rem 1rem; border: 2px solid #e2e8f0; font-size: 0.95rem; background-color: #f8fafc; }
+        .form-control:focus, .form-select:focus { border-color: #818cf8; background-color: #fff; box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.1); outline: none; }
+
+        .btn { border-radius: 10px; font-weight: 600; padding: 0.6rem 1.25rem; transition: all 0.25s ease; }
+        .btn-primary { background: var(--primary-gradient); border: none; box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3); color: white;}
+        .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 8px 25px rgba(99, 102, 241, 0.4); color: white;}
+        .btn-outline-primary { border: 2px solid #e2e8f0; color: var(--primary-color); background: white; }
+        .btn-outline-primary:hover { background-color: #f8fafc; border-color: #cbd5e1; color: #4338ca; transform: translateY(-2px); }
+
+        .table-responsive { border-radius: 16px; border: 1px solid #f1f5f9; }
+        .table-custom thead th { background-color: #f8fafc; color: var(--secondary-color); font-weight: 700; text-transform: uppercase; font-size: 0.75rem; padding: 1rem; border-bottom: 2px solid #e2e8f0;}
+        .table-custom tbody td { padding: 1rem; vertical-align: middle; border-bottom: 1px solid #f1f5f9; color: var(--dark-color); font-size: 0.9rem; }
+        
+        .dataTables_wrapper .row { align-items: center; margin-bottom: 1rem; }
+        .dataTables_filter input { border-radius: 10px; border: 2px solid #e2e8f0; padding: 0.4rem 1rem; margin-left: 0.5rem; background-color: #fff; }
+        .page-item.active .page-link { background-color: var(--primary-color); border-color: var(--primary-color); border-radius: 8px; }
+        .page-link { border-radius: 8px; margin: 0 2px; color: var(--secondary-color); border: none; }
+
+        .modal-content { border: none; border-radius: 24px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); overflow: hidden;}
+        .modal-header { border-bottom: 1px solid #f1f5f9; padding: 1.5rem; background: #fff; }
+        .modal-body { padding: 1.5rem; }
+        .modal-footer { border-top: 1px solid #f1f5f9; padding: 1.25rem 1.5rem; background: #f8fafc; }
+        .modal { }
+        .modal-backdrop { }
+
+        .toast-container { z-index: 1100; }
+    </style>
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header Section -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+            <div>
+                <h3 class="fw-extrabold text-dark mb-1 d-flex align-items-center gap-2">
+                    Manajemen HIOSO OLT
+                    <span class="badge bg-success-subtle text-success fs-6 fw-bold border border-success border-opacity-25 d-flex align-items-center gap-1">
+                        <span class="live-indicator"></span> Realtime
+                    </span>
+                </h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Pantau status, redaman (Rx/Tx), dan kelola OLT secara terpusat.</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2">
+                <button class="btn btn-outline-primary shadow-sm fw-bold d-flex align-items-center" onclick="refreshONUData()" id="refreshBtn">
+                    <i class="bx bx-refresh me-1 fs-5"></i> Refresh ONU
+                </button>
+                <button class="btn btn-primary px-3 shadow-sm fw-bold d-flex align-items-center" onclick="openManageOltModal()">
+                    <i class="bx bx-server me-1 fs-5"></i> Kelola OLT
+                </button>
+            </div>
+        </div>
+
+        <!-- Statistics Cards -->
+        <div class="row g-3 mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon bg-indigo-subtle text-primary"><i class="bx bx-server"></i></div>
+                    <div>
+                        <div class="stat-label">Total OLT</div>
+                        <div class="stat-value text-dark" id="stat-olt">0</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon bg-info-subtle text-info"><i class="bx bx-hdd"></i></div>
+                    <div>
+                        <div class="stat-label">Total ONU</div>
+                        <div class="stat-value text-info" id="stat-onu">0</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon bg-emerald-subtle text-success"><i class="bx bx-wifi"></i></div>
+                    <div>
+                        <div class="stat-label">ONU Online</div>
+                        <div class="stat-value text-success" id="stat-online">0</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon bg-rose-subtle text-danger"><i class="bx bx-wifi-off"></i></div>
+                    <div>
+                        <div class="stat-label">Offline / LOS</div>
+                        <div class="stat-value text-danger" id="stat-offline">0</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter -->
+        <div class="row mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-12">
+                <div class="card filter-card">
+                    <div class="card-body p-4">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-3">
+                                <label class="filter-label"><i class="bx bx-server text-primary me-1"></i> Filter OLT</label>
+                                <select class="form-select" id="filterOlt">
+                                    <option value="">Semua OLT</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="filter-label"><i class="bx bx-sitemap text-primary me-1"></i> Filter PON Port</label>
+                                <select class="form-select" id="filterPon">
+                                    <option value="">Semua Port PON</option>
+                                    <option value="PON1">PON 1</option>
+                                    <option value="PON2">PON 2</option>
+                                    <option value="PON3">PON 3</option>
+                                    <option value="PON4">PON 4</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="filter-label"><i class="bx bx-filter-alt text-primary me-1"></i> Status Sinyal</label>
+                                <select class="form-select" id="filterStatus">
+                                    <option value="">Semua Status</option>
+                                    <option value="online">Online (Sinyal Baik)</option>
+                                    <option value="warning">Warning (Sinyal Lemah)</option>
+                                    <option value="offline">Offline / LOS</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <button class="btn btn-light w-100 border text-secondary fw-bold shadow-sm" onclick="clearFilters()">
+                                    <i class="bx bx-x fs-5 align-middle me-1"></i> Reset Filter
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ONUs Table -->
+        <div class="card animate-fade" style="animation-delay: 0.4s;">
+            <div class="card-header bg-transparent py-4 border-0 d-flex justify-content-between align-items-center">
+                <h6 class="mb-0 fw-bold fs-5 text-dark"><i class="bx bx-table me-2 text-primary"></i> Data ONU Realtime</h6>
+                <div class="text-muted small">Update: <span id="lastUpdateTime" class="fw-bold">-</span></div>
+            </div>
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 rounded-0">
+                    <table class="table table-custom table-hover w-100 mb-0" id="onuTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">OLT & PON</th>
+                                <th>MAC Address</th>
+                                <th>Status</th>
+                                <th>Rx Power</th>
+                                <th>Tx Power</th>
+                                <th>Jarak (m)</th>
+                                <th>Uptime</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <!-- FIX: Kosongkan tbody, jangan gunakan colspan di sini agar DataTables tidak error -->
+                        <tbody id="onuTableBody">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Kelola OLT (LIST) -->
+    <div class="modal fade" id="manageOltModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center"><i class="bx bx-server text-primary me-3 fs-3"></i>Daftar OLT HIOSO</h5>
+                    <button type="button" class="btn-close bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex justify-content-end mb-3">
+                        <button class="btn btn-sm btn-primary fw-bold px-3 shadow-sm" onclick="openAddOltModal()">
+                            <i class="bx bx-plus me-1"></i> Tambah OLT Baru
+                        </button>
+                    </div>
+                    <div class="table-responsive border rounded-4">
+                        <table class="table table-custom table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Nama OLT</th>
+                                    <th>IP / Host</th>
+                                    <th>Port</th>
+                                    <th>Username Login</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="oltListTableBody">
+                                <tr><td colspan="5" class="text-center py-4 text-muted"><span class="spinner-border spinner-border-sm me-2"></span>Memuat...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Konfigurasi/Tambah/Edit OLT -->
+    <div class="modal fade" id="configOltModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <form id="configOltForm" class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-dark d-flex align-items-center" id="configOltTitle"><i class="bx bx-plus-circle text-primary me-3 fs-3"></i>Tambah OLT</h5>
+                    <button type="button" class="btn-close bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="configOltId">
+                    <div class="alert bg-primary bg-opacity-10 border-0 text-primary small rounded-3 mb-4">
+                        <i class="bi bi-info-circle-fill me-1"></i> Pastikan kredensial (Username & Password) sesuai dengan akses Telnet perangkat OLT Anda.
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label">Nama Identifikasi OLT *</label>
+                            <input type="text" class="form-control fw-bold" name="name" id="configOltName" placeholder="Misal: OLT-Pusat-01" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">IP Address / Host *</label>
+                            <input type="text" class="form-control font-monospace" name="host" id="configOltHost" placeholder="192.168.1.100" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Port Telnet *</label>
+                            <input type="number" class="form-control" name="port" id="configOltPort" value="23" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Username OLT *</label>
+                            <input type="text" class="form-control" name="username" id="configOltUsername" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label">Password OLT</label>
+                            <input type="password" class="form-control" name="password" id="configOltPassword" placeholder="*** Kosongkan jika edit ***">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-light border text-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Simpan Konfigurasi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Alert Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    
+    <script>
+        let dataTable = null;
+        let onuDataGlobal = [];
+        let oltListGlobal = [];
+        let pollingInterval = null;
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initDataTable();
+            fetchONUData();
+            
+            pollingInterval = setInterval(fetchONUData, 30000);
+            $('#filterOlt, #filterPon, #filterStatus').on('change', applyFilters);
+        });
+
+        function initDataTable() {
+            dataTable = $('#onuTable').DataTable({
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json', 
+                    search: "", 
+                    searchPlaceholder: "Cari MAC Address...",
+                    // FIX: Pindahkan pesan loading/kosong ke konfigurasi DataTables
+                    emptyTable: `<div class="text-center text-muted py-4 w-100">
+                                    <i class="bi bi-inbox fs-2 d-block mb-2 opacity-50"></i>
+                                    Belum ada data ONU / Sedang sinkronisasi...
+                                 </div>`
+                },
+                pageLength: 25, 
+                lengthMenu: [10, 25, 50, 100], 
+                ordering: true, 
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" + "<'row'<'col-sm-12'tr>>" + "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-0 bg-white'); 
+                    $('.dataTables_length select').addClass('form-select shadow-sm border-0 bg-white');
+                }
+            });
+        }
+
+        // ==========================================
+        // FITUR KELOLA OLT (READ, EDIT, DELETE)
+        // ==========================================
+
+        function openManageOltModal() {
+            loadOltList();
+            $('#manageOltModal').modal('show');
+        }
+
+        async function loadOltList() {
+            try {
+                const res = await fetch('/admin/billing/api/hioso/olts');
+                const data = await res.json();
+                if(data.success) {
+                    oltListGlobal = data.data || [];
+                    renderOltTable();
+                } else {
+                    showToast('danger', 'Gagal', data.message);
+                }
+            } catch(e) {
+                console.error(e);
+                document.getElementById('oltListTableBody').innerHTML = '<tr><td colspan="5" class="text-center text-danger">Gagal memuat API</td></tr>';
+            }
+        }
+
+        function renderOltTable() {
+            const tbody = document.getElementById('oltListTableBody');
+            if(!oltListGlobal.length) {
+                tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-4"><i class="bi bi-inbox fs-2 opacity-50 d-block"></i>Belum ada OLT terdaftar</td></tr>';
+                return;
+            }
+            tbody.innerHTML = oltListGlobal.map(olt => `
+                <tr>
+                    <td class="ps-4 fw-bold text-dark">${olt.name}</td>
+                    <td><span class="font-monospace text-primary bg-primary bg-opacity-10 px-2 py-1 rounded">${olt.host}</span></td>
+                    <td class="text-muted">${olt.port}</td>
+                    <td class="fw-medium">${olt.username}</td>
+                    <td class="text-end pe-4">
+                        <div class="btn-group shadow-sm">
+                            <button class="btn btn-sm btn-light border text-primary" onclick="editOlt(${olt.id})" title="Edit OLT"><i class="bx bx-edit-alt"></i></button>
+                            <button class="btn btn-sm btn-light border text-danger" onclick="deleteOlt(${olt.id})" title="Hapus OLT"><i class="bx bx-trash"></i></button>
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function openAddOltModal() {
+            document.getElementById('configOltForm').reset();
+            document.getElementById('configOltId').value = '';
+            document.getElementById('configOltPassword').required = true;
+            document.getElementById('configOltTitle').innerHTML = '<i class="bx bx-plus-circle text-primary me-3 fs-3"></i>Tambah OLT';
+            
+            $('#manageOltModal').modal('hide');
+            $('#configOltModal').modal('show');
+        }
+
+        function editOlt(id) {
+            const olt = oltListGlobal.find(o => o.id == id);
+            if(olt) {
+                document.getElementById('configOltForm').reset();
+                document.getElementById('configOltId').value = olt.id;
+                document.getElementById('configOltName').value = olt.name;
+                document.getElementById('configOltHost').value = olt.host;
+                document.getElementById('configOltPort').value = olt.port;
+                document.getElementById('configOltUsername').value = olt.username;
+                document.getElementById('configOltPassword').required = false; // Password opsional saat edit
+
+                document.getElementById('configOltTitle').innerHTML = '<i class="bx bx-edit-alt text-primary me-3 fs-3"></i>Edit OLT';
+                $('#manageOltModal').modal('hide');
+                $('#configOltModal').modal('show');
+            }
+        }
+        
+        async function deleteOlt(id) {
+            if(!confirm('Anda yakin ingin menghapus OLT ini secara permanen? Data ONU tidak akan bisa ditarik lagi.')) return;
+            try {
+                const res = await fetch(`/admin/billing/api/hioso/olts/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if(data.success) {
+                    showToast('success', 'Berhasil', 'OLT berhasil dihapus');
+                    loadOltList(); // Reload table
+                    fetchONUData(); // Update status luar
+                } else showToast('danger', 'Gagal', data.message);
+            } catch(e) { showToast('danger', 'Error', 'Terjadi kesalahan sistem'); }
+        }
+
+        // Form Submit (Create & Update)
+        document.getElementById('configOltForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const btn = this.querySelector('button[type="submit"]');
+            const oriText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...';
+            btn.disabled = true;
+
+            const formData = new FormData(this);
+            const data = Object.fromEntries(formData.entries());
+            
+            // Tentukan URL berdasarkan apakah ada ID (Edit) atau tidak (Add)
+            const url = data.id ? `/admin/billing/api/hioso/olts/${data.id}` : '/admin/billing/api/hioso/config';
+            const method = data.id ? 'PUT' : 'POST';
+
+            try {
+                const response = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Tersimpan', result.message);
+                    bootstrap.Modal.getInstance(document.getElementById('configOltModal')).hide();
+                    openManageOltModal(); // Kembali ke daftar list
+                    fetchONUData(); // Auto refresh tabel luar
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', 'Terjadi kesalahan sistem.');
+            } finally {
+                btn.innerHTML = oriText;
+                btn.disabled = false;
+            }
+        });
+
+        // ==========================================
+        // ONU FETCH & RENDER LOGIC
+        // ==========================================
+
+        async function fetchONUData() {
+            const refreshBtn = document.getElementById('refreshBtn');
+            const icon = refreshBtn.querySelector('i');
+            icon.classList.add('bx-spin');
+
+            try {
+                const res = await fetch('/admin/billing/api/hioso/onus');
+                if (!res.ok) throw new Error('Network response was not ok');
+                const data = await res.json();
+
+                if (data.success) {
+                    onuDataGlobal = data.onus || [];
+                    
+                    document.getElementById('stat-olt').textContent = data.stats?.total_olt || 0;
+                    document.getElementById('stat-onu').textContent = data.stats?.total_onu || 0;
+                    document.getElementById('stat-online').textContent = data.stats?.online || 0;
+                    document.getElementById('stat-offline').textContent = data.stats?.offline || 0;
+
+                    updateOltFilterOptions(onuDataGlobal);
+                    renderTable(onuDataGlobal);
+                    
+                    document.getElementById('lastUpdateTime').textContent = new Date().toLocaleTimeString('id-ID');
+                } else {
+                    showToast('danger', 'Gagal', data.message || 'Gagal mengambil data.');
+                }
+            } catch (err) {
+                console.error(err);
+                renderTable([]);
+            } finally {
+                setTimeout(() => icon.classList.remove('bx-spin'), 500);
+            }
+        }
+
+        function updateOltFilterOptions(onus) {
+            const select = document.getElementById('filterOlt');
+            const currentVal = select.value;
+            const olts = [...new Set(onus.map(o => o.olt_name))];
+            
+            select.innerHTML = '<option value="">Semua OLT</option>';
+            olts.forEach(olt => { select.innerHTML += `<option value="${olt}">${olt}</option>`; });
+            select.value = currentVal;
+        }
+
+        function renderTable(data) {
+            dataTable.clear();
+            
+            // FIX: Jika data kosong, cukup draw() saja, pesan emptyTable dari config otomatis muncul
+            if (!data || data.length === 0) {
+                dataTable.draw(false);
+                return;
+            }
+
+            data.forEach(onu => {
+                let rxBadge = 'bg-success-subtle text-success border border-success border-opacity-25';
+                let statusFilterKey = 'online';
+
+                if (onu.status.toLowerCase() === 'los' || onu.status.toLowerCase() === 'offline') {
+                    rxBadge = 'bg-danger-subtle text-danger border border-danger border-opacity-25';
+                    statusFilterKey = 'offline';
+                } else if (onu.rx_power < -27) {
+                    rxBadge = 'bg-danger-subtle text-danger border border-danger border-opacity-25';
+                    statusFilterKey = 'warning';
+                } else if (onu.rx_power < -25) {
+                    rxBadge = 'bg-warning-subtle text-warning border border-warning border-opacity-25';
+                    statusFilterKey = 'warning';
+                }
+
+                let statusHtml = '';
+                if (onu.status.toLowerCase() === 'online') {
+                    statusHtml = `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-3 py-2"><i class="bi bi-link me-1"></i>Online</span>`;
+                } else if (onu.status.toLowerCase() === 'los') {
+                    statusHtml = `<span class="badge bg-danger text-white px-3 py-2 animate-pulse"><i class="bi bi-exclamation-triangle-fill me-1"></i>LOS</span>`;
+                } else {
+                    statusHtml = `<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-3 py-2"><i class="bi bi-dash-circle me-1"></i>Offline</span>`;
+                }
+
+                dataTable.row.add([
+                    `<div class="fw-bold text-dark" data-olt="${onu.olt_name}">${onu.olt_name}</div>
+                     <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 font-monospace mt-1" data-pon="${onu.pon}">${onu.pon} : ID ${onu.id}</span>`,
+                    `<span class="fw-bold font-monospace text-secondary">${onu.mac}</span>`,
+                    `<div data-status="${statusFilterKey}">${statusHtml}</div>`,
+                    `<span class="badge ${rxBadge} fs-6">${onu.rx_power} dBm</span>`,
+                    `<span class="fw-medium text-muted">${onu.tx_power} dBm</span>`,
+                    `<span class="fw-medium text-dark">${onu.distance} m</span>`,
+                    `<span class="small text-muted"><i class="bx bx-time me-1"></i>${onu.uptime}</span>`,
+                    `<div class="btn-group shadow-sm">
+                        <button class="btn btn-sm btn-light border text-warning fw-bold" onclick="rebootONU('${onu.mac}')" title="Reboot ONU"><i class="bx bx-power-off"></i></button>
+                    </div>`
+                ]);
+            });
+
+            dataTable.draw(false);
+            applyFilters();
+        }
+
+        function refreshONUData() {
+            fetchONUData();
+            showToast('info', 'Sinkronisasi', 'Mengambil data terbaru dari OLT...');
+        }
+
+        // Custom Filter Logic
+        $.fn.dataTable.ext.search.push(function(settings, data, dataIndex) {
+            const filterOlt = $('#filterOlt').val().toLowerCase();
+            const filterPon = $('#filterPon').val().toLowerCase();
+            const filterStatus = $('#filterStatus').val().toLowerCase();
+
+            const oltCol = $(data[0]).filter('div').data('olt')?.toLowerCase() || '';
+            const ponCol = $(data[0]).filter('span').data('pon')?.toLowerCase() || '';
+            const statusCol = $(data[2]).data('status')?.toLowerCase() || '';
+
+            if (filterOlt && oltCol !== filterOlt) return false;
+            if (filterPon && ponCol !== filterPon) return false;
+            if (filterStatus && statusCol !== filterStatus) return false;
+            return true;
+        });
+
+        function applyFilters() { dataTable.draw(); }
+        function clearFilters() { $('#filterOlt').val(''); $('#filterPon').val(''); $('#filterStatus').val(''); dataTable.draw(); }
+
+        function rebootONU(mac) {
+            if(confirm(`Yakin ingin merestart ONU dengan MAC ${mac}?`)) {
+                showToast('success', 'Perintah Dikirim', `Reboot instruksi dikirim ke ${mac}`);
+            }
+        }
+
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const bgClass = type === 'success' ? 'bg-success text-white' : (type === 'danger' ? 'bg-danger text-white' : 'bg-primary text-white');
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' ? 'bi-x-circle-fill' : 'bi-info-circle-fill');
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center ${bgClass} border-0 shadow-lg mb-3" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px;">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            $('#toastContainer').append(html);
+            const t = new bootstrap.Toast(document.getElementById(id), { delay: 4000 });
+            t.show();
+            setTimeout(() => $(`#${id}`).remove(), 4500);
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

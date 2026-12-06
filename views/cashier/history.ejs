@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Riwayat Transaksi | <%= appSettings.companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root { --primary:#059669; --primary-light:#D1FAE5; --sidebar-w:240px; }
+        * { box-sizing:border-box; }
+        body { font-family:'Plus Jakarta Sans',sans-serif; background:#F0FDF4; color:#1F2937; margin:0; }
+        .sidebar{position:fixed;top:0;left:0;height:100vh;width:var(--sidebar-w);background:white;border-right:1px solid #E5E7EB;display:flex;flex-direction:column;z-index:200;transition:transform .3s;}
+        .sidebar-brand{padding:20px 18px;border-bottom:1px solid #F3F4F6;}
+        .brand-pill{display:flex;align-items:center;gap:10px;}
+        .brand-icon{width:36px;height:36px;background:linear-gradient(135deg,#059669,#10b981);border-radius:10px;display:flex;align-items:center;justify-content:center;color:white;font-size:17px;}
+        .brand-name{font-size:13px;font-weight:800;color:#1F2937;}
+        .brand-sub{font-size:10px;font-weight:600;color:#6B7280;text-transform:uppercase;letter-spacing:2px;}
+        .sidebar-nav{flex:1;padding:12px 10px;overflow-y:auto;}
+        .nav-item a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:#6B7280;text-decoration:none;transition:all .15s;margin-bottom:2px;}
+        .nav-item a:hover,.nav-item a.active{background:var(--primary-light);color:var(--primary);}
+        .nav-item a i{font-size:16px;width:20px;text-align:center;}
+        .nav-section-label{font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:2px;padding:8px 12px 4px;}
+        .sidebar-footer{padding:14px 10px;border-top:1px solid #F3F4F6;}
+        .sidebar-footer a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:#EF4444;text-decoration:none;}
+        .sidebar-footer a:hover{background:#FEE2E2;}
+        .main-content{margin-left:var(--sidebar-w);min-height:100vh;}
+        .topbar{background:white;border-bottom:1px solid #E5E7EB;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100;}
+        .topbar-title{font-size:16px;font-weight:700;}
+        .content-area{padding:24px;}
+        .filter-card{background:white;border-radius:16px;border:1px solid #E5E7EB;padding:18px 20px;margin-bottom:16px;}
+        .form-label{font-size:12px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.5px;margin-bottom:5px;}
+        .form-control,.form-select{border:1.5px solid #E5E7EB;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:600;color:#1F2937;background:#FAFAFA;}
+        .form-control:focus,.form-select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(5,150,105,.12);outline:none;}
+        .btn-filter{background:var(--primary);color:white;border:none;border-radius:10px;padding:9px 18px;font-size:13px;font-weight:700;}
+        .summary-card{background:linear-gradient(135deg,#059669,#10b981);border-radius:14px;padding:18px 20px;color:white;margin-bottom:16px;}
+        .summary-label{font-size:11px;font-weight:600;opacity:.8;text-transform:uppercase;letter-spacing:.5px;}
+        .summary-value{font-size:22px;font-weight:800;letter-spacing:-0.5px;}
+        .section-card{background:white;border-radius:16px;border:1px solid #E5E7EB;overflow:hidden;}
+        .section-header{padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #F3F4F6;}
+        .section-title{font-size:14px;font-weight:700;}
+        .table-custom{margin:0;}
+        .table-custom thead th{font-size:11px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:.5px;background:#F9FAFB;border:none;padding:10px 16px;}
+        .table-custom tbody td{font-size:13px;padding:12px 16px;border-top:1px solid #F3F4F6;vertical-align:middle;}
+        .method-badge{display:inline-flex;align-items:center;gap:4px;padding:3px 10px;border-radius:20px;font-size:11px;font-weight:700;}
+        .method-cash{background:#D1FAE5;color:#065F46;}
+        .method-transfer{background:#DBEAFE;color:#1E40AF;}
+        .method-qris{background:#EDE9FE;color:#5B21B6;}
+        .hamburger{display:none;background:none;border:none;font-size:22px;color:#374151;padding:4px;}
+        .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:199;}
+        @media(max-width:768px){.sidebar{transform:translateX(-100%);}.sidebar.open{transform:translateX(0);box-shadow:4px 0 20px rgba(0,0,0,.15);}.main-content{margin-left:0;}.hamburger{display:block;}.sidebar-overlay.active{display:block;}}
+    </style>
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<nav class="sidebar" id="sidebar">
+    <div class="sidebar-brand"><div class="brand-pill"><div class="brand-icon"><i class="bi bi-cash-coin"></i></div><div><div class="brand-name"><%= appSettings.companyHeader %></div><div class="brand-sub">Portal Kasir</div></div></div></div>
+    <div class="sidebar-nav">
+        <div class="nav-section-label">Menu</div>
+        <div class="nav-item"><a href="/cashier/dashboard"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a></div>
+        <div class="nav-item"><a href="/cashier/payment"><i class="bi bi-credit-card-2-front-fill"></i> Input Pembayaran</a></div>
+        <div class="nav-item"><a href="/cashier/history" class="active"><i class="bi bi-clock-history"></i> Riwayat Transaksi</a></div>
+        <div class="nav-section-label mt-2">Akun</div>
+        <div class="nav-item"><a href="/cashier/profile"><i class="bi bi-person-fill"></i> Profil Saya</a></div>
+    </div>
+    <div class="sidebar-footer"><a href="#" onclick="doLogout()"><i class="bi bi-box-arrow-left"></i> Keluar</a></div>
+</nav>
+
+<div class="main-content">
+    <div class="topbar">
+        <div class="d-flex align-items-center gap-3">
+            <button class="hamburger" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+            <span class="topbar-title"><i class="bi bi-clock-history me-2" style="color:#059669"></i>Riwayat Transaksi</span>
+        </div>
+    </div>
+
+    <div class="content-area">
+        <!-- Filter -->
+        <div class="filter-card">
+            <form method="GET" action="/cashier/history">
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label">Dari Tanggal</label>
+                        <input type="date" name="date_from" class="form-control" value="<%= filters.date_from %>">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label">Sampai Tanggal</label>
+                        <input type="date" name="date_to" class="form-control" value="<%= filters.date_to %>">
+                    </div>
+                    <div class="col-md-4 d-flex gap-2">
+                        <button type="submit" class="btn-filter"><i class="bi bi-funnel-fill me-1"></i> Filter</button>
+                        <a href="/cashier/history" class="btn" style="background:white;border:1.5px solid #E5E7EB;border-radius:10px;font-size:13px;font-weight:700;padding:9px 14px">Reset</a>
+                    </div>
+                </div>
+            </form>
+        </div>
+
+        <!-- Summary -->
+        <div class="summary-card">
+            <div class="row">
+                <div class="col-6">
+                    <div class="summary-label">Total Transaksi</div>
+                    <div class="summary-value"><%= transactions.length %></div>
+                </div>
+                <div class="col-6 text-end">
+                    <div class="summary-label">Total Nominal</div>
+                    <div class="summary-value">Rp <%= Number(totalAmount).toLocaleString('id-ID') %></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Table -->
+        <div class="section-card">
+            <div class="section-header">
+                <span class="section-title">Daftar Transaksi</span>
+                <span class="text-muted" style="font-size:12px;font-weight:600"><%= transactions.length %> transaksi ditemukan</span>
+            </div>
+            <% if (transactions.length > 0) { %>
+            <div class="table-responsive">
+                <table class="table table-custom">
+                    <thead><tr><th>No. Struk</th><th>Pelanggan</th><th>Periode</th><th>Jumlah</th><th>Metode</th><th>Waktu</th><th>Aksi</th></tr></thead>
+                    <tbody>
+                    <% const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des']; %>
+                    <% transactions.forEach(tx => { %>
+                        <tr>
+                            <td><code style="font-size:11px;color:#059669">KSR-<%= tx.cashier_id %>-<%= tx.id %></code></td>
+                            <td>
+                                <div class="fw-bold" style="font-size:13px"><%= tx.customer_name || '-' %></div>
+                                <div class="text-muted" style="font-size:11px"><%= tx.customer_phone || '' %></div>
+                            </td>
+                            <td class="text-muted" style="font-size:12px">
+                                <%= tx.month ? months[tx.month-1] : '-' %> <%= tx.year || '' %>
+                            </td>
+                            <td><strong class="text-success">Rp <%= Number(tx.amount).toLocaleString('id-ID') %></strong></td>
+                            <td>
+                                <span class="method-badge <%= tx.payment_method === 'cash' ? 'method-cash' : tx.payment_method === 'qris' ? 'method-qris' : 'method-transfer' %>">
+                                    <% if (tx.payment_method === 'cash') { %><i class="bi bi-cash"></i> Tunai
+                                    <% } else if (tx.payment_method === 'qris') { %><i class="bi bi-qr-code"></i> QRIS
+                                    <% } else { %><i class="bi bi-bank"></i> Transfer<% } %>
+                                </span>
+                            </td>
+                            <td class="text-muted" style="font-size:12px;white-space:nowrap">
+                                <%= tx.payment_date ? new Date(tx.payment_date).toLocaleString('id-ID', {day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '-' %>
+                            </td>
+                            <td>
+                                <a href="/cashier/receipt/<%= tx.id %>" class="btn btn-sm" style="background:#D1FAE5;color:#059669;border:none;border-radius:8px;font-size:11px;font-weight:700" title="Cetak Struk"><i class="bi bi-printer-fill"></i></a>
+                            </td>
+                        </tr>
+                    <% }) %>
+                    </tbody>
+                </table>
+            </div>
+            <% } else { %>
+            <div class="text-center py-5 text-muted">
+                <i class="bi bi-inbox" style="font-size:40px;color:#E5E7EB"></i>
+                <p class="mt-2 fw-semibold mb-0">Belum ada transaksi pada periode ini</p>
+            </div>
+            <% } %>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    function toggleSidebar() {
+        const s = document.getElementById('sidebar'), o = document.getElementById('sidebarOverlay');
+        s.classList.toggle('open'); o.classList.toggle('active');
+    }
+    async function doLogout() { await fetch('/cashier/logout', { method: 'POST' }); window.location.href = '/cashier/login'; }
+</script>
+</body>
+</html>

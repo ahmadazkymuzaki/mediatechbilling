@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .ap-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            transition: all 0.3s ease;
+        }
+        .ap-card:hover {
+            transform: translateY(-5px);
+            border-color: var(--primary-color);
+        }
+        .brand-badge {
+            padding: 0.4rem 0.8rem;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.75rem;
+            text-transform: uppercase;
+        }
+        .brand-ubnt { background: rgba(59, 130, 246, 0.1); color: #3b82f6; }
+        .brand-mikrotik { background: rgba(244, 63, 94, 0.1); color: #f43f5e; }
+        .brand-mimosa { background: rgba(16, 185, 129, 0.1); color: #10b981; }
+        .brand-cambium { background: rgba(245, 158, 11, 0.1); color: #f59e0b; }
+        .brand-generic { background: rgba(107, 114, 128, 0.1); color: #6b7280; }
+
+        .password-field {
+            cursor: pointer;
+            font-family: monospace;
+            background: rgba(128, 128, 128, 0.05);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+        
+        .btn-remote {
+            background: var(--primary-gradient);
+            border: none;
+            color: white;
+            padding: 0.5rem 1rem;
+            border-radius: 10px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            transition: all 0.3s ease;
+        }
+        .btn-remote:hover {
+            box-shadow: 0 4px 15px rgba(59, 130, 246, 0.4);
+            transform: scale(1.02);
+            color: white;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../../partials/sidebar', { page: 'ap_management' }) %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-5 animate-slide-up">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= title %></h3>
+                <p class="text-secondary mb-0">Kelola daftar Wireless Access Point (PowerBeam, LiteBeam, Rocket, dll)</p>
+            </div>
+            <div class="mt-3 mt-md-0">
+                <button type="button" class="btn btn-primary btn-sm d-flex align-items-center gap-2 shadow-lg" data-bs-toggle="modal" data-bs-target="#apModal">
+                    <i class="bi bi-plus-circle"></i> Tambah Access Point
+                </button>
+            </div>
+        </div>
+
+        <!-- AP Table -->
+        <div class="card ap-card border-0 shadow-sm animate-fade">
+            <div class="table-responsive">
+                <table class="table table-custom mb-0">
+                    <thead>
+                        <tr>
+                            <th>Nama Perangkat</th>
+                            <th>Brand / Model</th>
+                            <th>IP Address & Port</th>
+                            <th>Credentials</th>
+                            <th>Status (Ping)</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (aps && aps.length > 0) { %>
+                            <% aps.forEach(ap => { %>
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold text-main"><%= ap.name %></div>
+                                        <div class="text-secondary smaller"><%= ap.description || '-' %></div>
+                                    </td>
+                                    <td>
+                                        <span class="brand-badge brand-<%= (ap.brand || 'generic').toLowerCase() %> d-inline-block">
+                                            <%= ap.brand || 'Generic' %>
+                                        </span>
+                                        <div class="text-secondary smaller mt-1"><%= ap.model || '-' %></div>
+                                    </td>
+                                    <td>
+                                        <code><%= ap.ip_address %></code>
+                                        <div class="text-secondary smaller">Port: <%= ap.web_port %></div>
+                                    </td>
+                                    <td>
+                                        <div class="mb-1"><i class="bi bi-person me-1"></i><%= ap.username || '-' %></div>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-key me-1"></i>
+                                            <span class="password-field" data-raw-pass="<%= ap.password %>" onclick="copyPassword(this)">
+                                                ••••••••
+                                            </span>
+                                            <button class="btn btn-link btn-sm p-0 text-secondary" onclick="togglePassword(this)">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill loading-status" data-ip="<%= ap.ip_address %>">
+                                            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span> Ping...
+                                        </span>
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <a href="/admin/network/ap/embedded/<%= ap.id %>" class="btn btn-outline-success btn-sm" title="Buka Tersemat (Iframe)">
+                                                <i class="bi bi-window-fullscreen"></i>
+                                            </a>
+                                            <a href="/admin/network/ap/remote/<%= ap.id %>" target="_blank" class="btn-remote btn-sm" title="Buka di Tab Baru">
+                                                <i class="bi bi-box-arrow-up-right"></i>
+                                            </a>
+                                            <button class="btn btn-outline-secondary btn-sm" onclick='editAP(<%- JSON.stringify(ap).replace(/</g, "\\u003c").replace(/\'/g, "&#39;") %>)' title="Edit">
+                                                <i class="bi bi-pencil"></i>
+                                            </button>
+                                            <button class="btn btn-outline-danger btn-sm" onclick="deleteAP(<%= ap.id %>)" title="Hapus">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <% }); %>
+                        <% } else { %>
+                            <tr>
+                                <td colspan="6" class="text-center py-5 text-secondary">
+                                    <i class="bi bi-hdd-network fs-1 d-block mb-3"></i>
+                                    Belum ada data Access Point terdaftar
+                                </td>
+                            </tr>
+                        <% } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- AP Modal (Add/Edit) -->
+    <div class="modal fade" id="apModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="apModalTitle">Tambah Access Point</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="apForm">
+                    <input type="hidden" id="apId" name="id">
+                    <div class="modal-body">
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold">Nama Perangkat</label>
+                            <input type="text" class="form-control" name="name" required placeholder="Contoh: AP-Tower1-PTP">
+                        </div>
+                        <div class="row">
+                            <div class="col-md-8 mb-3">
+                                <label class="form-label small fw-bold">IP Address</label>
+                                <input type="text" class="form-control" name="ip_address" required placeholder="192.168.x.x">
+                            </div>
+                            <div class="col-md-4 mb-3">
+                                <label class="form-label small fw-bold">Web Port</label>
+                                <input type="number" class="form-control" name="web_port" value="80">
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label small fw-bold">Username</label>
+                                <input type="text" class="form-control" name="username">
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label small fw-bold">Password</label>
+                                <input type="password" class="form-control" name="password">
+                            </div>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label small fw-bold">Brand</label>
+                                <select class="form-select" name="brand">
+                                    <option value="UBNT">Ubiquiti (UBNT)</option>
+                                    <option value="MikroTik">MikroTik</option>
+                                    <option value="Mimosa">Mimosa</option>
+                                    <option value="Cambium">Cambium</option>
+                                    <option value="Generic">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label small fw-bold">Model</label>
+                                <input type="text" class="form-control" name="model" placeholder="Contoh: PowerBeam M5">
+                            </div>
+                        </div>
+                        <div class="mb-0">
+                            <label class="form-label small fw-bold">Keterangan / Lokasi</label>
+                            <textarea class="form-control" name="description" rows="2"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary">Simpan Data</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        const apModal = new bootstrap.Modal(document.getElementById('apModal'));
+        const apForm = document.getElementById('apForm');
+        
+        function resetForm() {
+            apForm.reset();
+            document.getElementById('apId').value = '';
+            document.getElementById('apModalTitle').innerText = 'Tambah Access Point';
+        }
+
+        $('#apModal').on('hidden.bs.modal', resetForm);
+
+        function editAP(ap) {
+            document.getElementById('apModalTitle').innerText = 'Edit Access Point';
+            document.getElementById('apId').value = ap.id;
+            apForm.elements['name'].value = ap.name;
+            apForm.elements['ip_address'].value = ap.ip_address;
+            apForm.elements['web_port'].value = ap.web_port;
+            apForm.elements['username'].value = ap.username;
+            apForm.elements['password'].value = ap.password;
+            apForm.elements['brand'].value = ap.brand;
+            apForm.elements['model'].value = ap.model;
+            apForm.elements['description'].value = ap.description;
+            apModal.show();
+        }
+
+        apForm.onsubmit = async (e) => {
+            e.preventDefault();
+            const formData = new FormData(apForm);
+            const data = Object.fromEntries(formData.entries());
+            const id = data.id;
+            
+            const method = id ? 'PUT' : 'POST';
+            const url = id ? `/admin/network/ap/api/${id}` : '/admin/network/ap/api';
+
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                if (result.success) {
+                    location.reload();
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (err) {
+                alert('Gagal menyimpan data');
+            }
+        };
+
+        async function deleteAP(id) {
+            if (!confirm('Yakin ingin menghapus data Access Point ini?')) return;
+            try {
+                const res = await fetch(`/admin/network/ap/api/${id}`, { method: 'DELETE' });
+                const result = await res.json();
+                if (result.success) {
+                    location.reload();
+                } else {
+                    alert('Error: ' + result.message);
+                }
+            } catch (err) {
+                alert('Gagal menghapus data');
+            }
+        }
+
+        function togglePassword(btn) {
+            const span = $(btn).siblings('.password-field');
+            const icon = $(btn).find('i');
+            const raw = span.data('raw-pass');
+            
+            if (span.text().includes('••')) {
+                span.text(raw);
+                icon.removeClass('bi-eye').addClass('bi-eye-slash');
+            } else {
+                span.text('••••••••');
+                icon.removeClass('bi-eye-slash').addClass('bi-eye');
+            }
+        }
+
+        function copyPassword(el) {
+            const pass = $(el).data('raw-pass');
+            navigator.clipboard.writeText(pass).then(() => {
+                const originalText = $(el).text();
+                $(el).text('Copied!');
+                setTimeout(() => $(el).text(originalText), 1500);
+            });
+        }
+
+        // --- Ping Status ---
+        document.addEventListener('DOMContentLoaded', () => {
+            const statusBadges = document.querySelectorAll('.loading-status');
+            
+            statusBadges.forEach(async (badge) => {
+                const ip = badge.dataset.ip;
+                
+                try {
+                    // Using existing NMS route if available or a simple ping API
+                    // For now, let's assume we have /api/nms/ping/:ip
+                    const response = await fetch(`/api/nms/ping/${ip}`);
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        badge.className = "badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill";
+                        badge.innerHTML = `<i class="bi bi-check-circle-fill me-1"></i> Online (${result.ping_ms}ms)`;
+                    } else {
+                        badge.className = "badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill";
+                        badge.innerHTML = `<i class="bi bi-x-circle-fill me-1"></i> Offline`;
+                    }
+                } catch (error) {
+                    badge.className = "badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-2 py-1 rounded-pill";
+                    badge.innerHTML = `<i class="bi bi-exclamation-triangle-fill me-1"></i> Error`;
+                }
+            });
+        });
+    </script>
+</body>
+</html>

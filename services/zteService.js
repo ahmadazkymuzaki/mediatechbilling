@@ -1,0 +1,793 @@
+const net = require('net');
+const axios = require('axios');
+const logger = require('../config/logger');
+const { getSetting } = require('../config/settingsManager');
+
+function sanitizeTelnetArg(val, fallback = '', maxLen = 64) {
+    if (val === undefined || val === null) return fallback;
+    const cleaned = String(val).replace(/[\r\n\x00-\x1f;|`$&<>\\]/g, '').trim();
+    return cleaned ? cleaned.slice(0, maxLen) : fallback;
+}
+
+class ZteService {
+    /**
+     * Generates a ZTE OLT provisioning script (Telnet commands)
+     * @param {Object} params - Provisioning parameters
+     */
+    generateProvisioningScript(params) {
+        const shelf = sanitizeTelnetArg(params.shelf, '1', 8).replace(/[^0-9]/g, '') || '1';
+        const slot = sanitizeTelnetArg(params.slot, '1', 8).replace(/[^0-9]/g, '') || '1';
+        const port = sanitizeTelnetArg(params.port, '1', 8).replace(/[^0-9]/g, '') || '1';
+        const onu_index = sanitizeTelnetArg(params.onu_index, '1', 8).replace(/[^0-9]/g, '') || '1';
+        const sn = sanitizeTelnetArg(params.sn, '', 32).replace(/[^a-zA-Z0-9_-]/g, '');
+        const cleanName = sanitizeTelnetArg(params.name, '', 48).replace(/\s+/g, '_');
+        const pppoe_user = sanitizeTelnetArg(params.pppoe_user, '', 64).replace(/\s+/g, '');
+        const pppoe_pass = sanitizeTelnetArg(params.pppoe_pass, '', 64).replace(/\s+/g, '');
+        const vlan = sanitizeTelnetArg(params.vlan, '100', 8).replace(/[^0-9]/g, '') || '100';
+        const onu_type = sanitizeTelnetArg(params.onu_type, 'XPON', 24).replace(/[^a-zA-Z0-9_-]/g, '');
+        const service_port_id = sanitizeTelnetArg(params.service_port_id, '1', 8).replace(/[^0-9]/g, '') || '1';
+
+        const interfaceID = `gpon-olt_${shelf}/${slot}/${port}`;
+        const onuInterfaceID = `gpon-onu_${shelf}/${slot}/${port}:${onu_index}`;
+        const tcontIndex = '1';
+        const gemportIndex = '1';
+        const tcontProfile = sanitizeTelnetArg(params.tcont_profile, 'default', 32).replace(/\s+/g, '');
+        const trafficProfile = params.traffic_profile || 'default';
+
+        let g = `configure terminal\n`;
+        g += `! --- CONFIG: ${cleanName} (${sn}) ---\n`;
+        g += `interface ${interfaceID}\n`;
+        g += `onu ${onu_index} type ${onu_type} sn ${sn}\n`;
+        g += `exit\n`;
+        g += `!DELAY 2000\n`;
+
+        g += `interface ${onuInterfaceID}\n`;
+        if (cleanName) g += `name ${cleanName}\n`;
+        g += `description ${cleanName}\n`;
+        g += `tcont ${tcontIndex} name TCONT-${tcontIndex} profile ${tcontProfile}\n`;
+        g += `gemport ${gemportIndex} name GEM-${gemportIndex} tcont ${tcontIndex}\n`;
+        g += `gemport ${gemportIndex} traffic-limit upstream default downstream default\n`;
+        g += `service-port ${service_port_id} vport 1 user-vlan ${vlan} vlan ${vlan}\n`;
+        g += `exit\n`;
+        g += `!DELAY 500\n`;
+
+        g += `pon-onu-mng ${onuInterfaceID}\n`;
+        g += `service 1 gemport ${gemportIndex} vlan ${vlan}\n`;
+        g += `vlan port veip_1 mode trunk\n`;
+
+        if (pppoe_user && pppoe_pass) {
+            g += `wan-ip 1 mode pppoe username ${pppoe_user} password ${pppoe_pass} vlan-profile ${vlan} host 1\n`;
+        }
+        g += `exit\n`;
+        
+        g += `write\n`;
+
+        return g;
+    }
+
+    /**
+     * Sends provisioning request to external ZTE manager application
+     */
+    async provisionViaExternalApi(olt, params) {
+        try {
+            const apiUrl = await getSetting('zte_provisioning_url') || 'http://localhost:3003/provision';
+            const apiKey = await getSetting('zte_provisioning_key') || 'mediatech_secret_key';
+            const script = this.generateProvisioningScript(params);
+            
+            const payload = {
+                script,
+                meta: {
+                    sn: params.sn,
+                    name: params.name,
+                    servicePort: params.service_port_id,
+                    interface: `${params.rack}/${params.shelf}/${params.slot}/${params.port}:${params.onu_index}`,
+                    rack: params.rack,
+                    shelf: params.shelf,
+                    slot: params.slot,
+                    port: params.port,
+                    onuIndex: params.onu_index,
+                    vlan: params.vlan,
+                    pppoeUser: params.pppoe_user,
+                    pppoePass: params.pppoe_pass,
+                    pppoeProfile: params.pppoe_profile,
+                    customer_id: params.customer_id
+                }
+            };
+
+            logger.info(`[ZTE-PROVISION] Sending request to ${apiUrl} for SN: ${params.sn}`);
+            const response = await axios.post(apiUrl, payload, {
+                headers: {
+                    'x-api-key': apiKey
+                }
+            });
+            return response.data;
+        } catch (err) {
+            logger.error(`[ZTE-PROVISION] External API Error: ${err.message}`);
+            return { success: false, error: err.message };
+        }
+    }
+    /**
+     * Executes a set of commands over Telnet to a ZTE OLT
+     */
+    async executeTelnet(olt, commands) {
+        return new Promise((resolve, reject) => {
+            const { ip_address, username, password } = olt;
+            // Defaulting to port 23 if not specified, though the DB field is web_port
+            const port = 23; 
+            
+            logger.info(`[ZTE-TELNET] Connecting to ${ip_address}:${port}...`);
+            const socket = new net.Socket();
+            let outputData = '';
+            let stage = 'CONNECT';
+            let buffer = '';
+            let currentResolve = null;
+            let currentCmd = '';
+            let commandSentTime = 0;
+            
+            const globalTimeout = setTimeout(() => { 
+                logger.error(`[ZTE-TELNET] Timeout reached for ${ip_address}`);
+                socket.destroy(); 
+                reject(new Error("Telnet Timeout (90s)")); 
+            }, 90000);
+            
+            socket.connect(port, ip_address, () => { 
+                logger.info(`[ZTE-TELNET] Connected. Waiting for login...`);
+                setTimeout(() => { if(stage === 'CONNECT') socket.write('\r\n'); }, 1000); 
+            });
+            
+            socket.on('data', (data) => {
+                const chunk = data.toString(); 
+                outputData += chunk;
+                buffer += chunk;
+                
+                if (stage === 'CONNECT' && (chunk.match(/Username:|Login:/i) || buffer.match(/Username:|Login:/i))) { 
+                    socket.write(username + '\r\n'); 
+                    stage = 'USER'; 
+                    buffer = ''; 
+                }
+                else if (stage === 'USER' && (chunk.match(/Password:/i) || buffer.match(/Password:/i))) { 
+                    socket.write(password + '\r\n'); 
+                    stage = 'PASS'; 
+                    buffer = ''; 
+                }
+                else if (stage === 'PASS' && (chunk.match(/(?:>|#|sibango)/) || buffer.match(/(?:>|#|sibango)/))) { 
+                    socket.write('terminal length 0\r\n'); 
+                    stage = 'SHELL'; 
+                    buffer = ''; 
+                    setTimeout(() => runCommandsSequence(), 500); 
+                }
+                else if (stage === 'SHELL') {
+                    const fullText = (buffer + chunk).toLowerCase();
+                    if (fullText.includes('[yes/no]') || fullText.includes('confirm to reboot?')) {
+                        logger.info(`[ZTE-TELNET] Auto-responding to [yes/no] confirmation prompt: ${buffer.trim() || chunk.trim()}`);
+                        socket.write('yes\r\n');
+                        buffer = '';
+                    }
+                    else if (fullText.includes('[y/n]') || fullText.includes('(y/n)') || fullText.includes('y or n') || chunk.match(/\[y\/n\]|\(y\/n\)|y\s*or\s*n/i)) {
+                        logger.info(`[ZTE-TELNET] Auto-responding to [y/n] confirmation prompt: ${buffer.trim() || chunk.trim()}`);
+                        socket.write('y\r\n');
+                        buffer = '';
+                    }
+                    else if (buffer.match(/(?:sibango|#)\s*$/i)) {
+                        if (currentResolve) {
+                            const tempResolve = currentResolve;
+                            currentResolve = null;
+                            buffer = '';
+                            tempResolve();
+                        }
+                    }
+                }
+            });
+            
+            const runCommandsSequence = async () => {
+                try {
+                    for (let i = 0; i < commands.length; i++) {
+                        const cmd = commands[i];
+                        if (cmd.startsWith('!DELAY')) { 
+                            const ms = parseInt(cmd.split(' ')[1]) || 1000; 
+                            await new Promise(r => setTimeout(r, ms));
+                            continue;
+                        }
+                        if (cmd.trim() !== '' && !cmd.trim().startsWith('!')) { 
+                            const tStart = Date.now();
+                            logger.info(`[ZTE-TELNET] Sending command [${i+1}/${commands.length}]: "${cmd}"`);
+                            await new Promise((resolveCmd) => {
+                                currentResolve = resolveCmd;
+                                currentCmd = cmd.trim();
+                                commandSentTime = Date.now();
+                                buffer = ''; // Clear buffer before sending command
+                                socket.write(cmd + '\r\n');
+                            });
+                            logger.info(`[ZTE-TELNET] Command [${i+1}/${commands.length}] finished in ${Date.now() - tStart}ms`);
+                            // Extra 200ms padding for safety
+                            await new Promise(r => setTimeout(r, 200));
+                        }
+                    }
+                    // All commands processed, close the socket nicely
+                    setTimeout(() => socket.end(), 1000);
+                } catch (err) {
+                    logger.error(`[ZTE-TELNET] Sequence error: ${err.message}`);
+                    socket.destroy();
+                    reject(err);
+                }
+            };
+            
+            socket.on('close', () => { 
+                clearTimeout(globalTimeout); 
+                resolve({ success: true, raw: outputData || "Success" }); 
+            });
+            
+            socket.on('error', (err) => { 
+                clearTimeout(globalTimeout); 
+                resolve({ success: false, raw: `Error: ${err.message}` }); 
+            });
+        });
+    }
+
+    /**
+     * Scans for unconfigured ONUs on a given OLT
+     */
+    async findUnconfiguredOnus(olt) {
+        try {
+            const result = await this.executeTelnet(olt, ['show gpon onu uncfg']);
+            if (!result.success) return [];
+
+            const lines = result.raw.split('\n');
+            const parsed = [];
+            // Regex from MonitoringModule.jsx
+            const regex = /(?:gpon-onu_)?(\d{1,2})\/(\d{1,2})\/(\d{1,2}):(\d{1,3})\s+([A-Z0-9]+)/i;
+            
+            lines.forEach(line => {
+                const match = line.match(regex);
+                if (match) {
+                    parsed.push({
+                        olt_id: olt.id,
+                        olt_name: olt.name,
+                        olt_ip: olt.ip_address,
+                        rack: null, 
+                        shelf: match[1],
+                        slot: match[2],
+                        port: match[3],
+                        index: match[4],
+                        onu_index: match[4],
+                        sn: match[5],
+                        interface: `${match[1]}/${match[2]}/${match[3]}:${match[4]}`
+                    });
+                }
+            });
+            return parsed;
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] findUnconfiguredOnus error: ${error.message}`);
+            return [];
+        }
+    }
+
+    /**
+     * Registers an ONU with provided parameters
+     * @param {Object} olt - OLT database object
+     * @param {Object} params - Registration parameters (rack, shelf, slot, onu_index, sn, name, pppoe_user, pppoe_pass, vlan, etc.)
+     */
+    async registerOnu(olt, params) {
+        const {
+            rack, shelf, slot, port, onu_index, sn, name,
+            pppoe_user, pppoe_pass, vlan,
+            onu_type = 'XPON', // Default values
+            tcont_profile = 'default',
+            traffic_profile = 'default'
+        } = params;
+
+        const description = name || 'Auto-Provisioning';
+        const interfaceID = `gpon-olt_${shelf}/${slot}/${port}`;
+        const onuInterfaceID = `gpon-onu_${shelf}/${slot}/${port}:${onu_index}`;
+        const vlanService = vlan || '100'; 
+        const commands = [
+            'configure terminal',
+            `interface ${interfaceID}`,
+            `onu ${onu_index} type ${onu_type} sn ${sn}`,
+            'exit',
+            '!DELAY 2000',
+            `interface ${onuInterfaceID}`,
+            `name ${name}`,
+            `description ${description}`,
+            `tcont 1 name TCONT-1 profile ${tcont_profile}`,
+            `gemport 1 name GEM-1 tcont 1`,
+            `gemport 1 traffic-limit upstream default downstream default`,
+            `service-port 1 vport 1 user-vlan ${vlanService} vlan ${vlanService}`,
+            'exit',
+            `pon-onu-mng ${onuInterfaceID}`,
+            `service 1 gemport 1 vlan ${vlanService}`,
+            `vlan port veip_1 mode trunk`,
+            pppoe_user && pppoe_pass ? `wan-ip 1 mode pppoe username ${pppoe_user} password ${pppoe_pass} vlan-profile ${vlanService} host 1` : '! NO PPPOE',
+            'exit',
+            'exit',
+            'write'
+        ];
+
+        // Special handling for !DELAY in executeTelnet
+        // Keep !DELAY but remove other comment lines starting with !
+        const cleanCommands = commands.filter(cmd => !cmd.startsWith('!') || cmd.startsWith('!DELAY'));
+
+        logger.info(`[ZTE-SERVICE] Registering ONU ${sn} as ${name} on ${olt.name}`);
+        const result = await this.executeTelnet(olt, cleanCommands);
+        return result;
+    }
+
+    /**
+     * Deletes an ONU configuration from the OLT (for rollback)
+     */
+    async deleteOnu(olt, params) {
+        const { rack, shelf, slot, onu_index } = params;
+        const commands = [
+            'configure terminal',
+            `interface gpon-olt_${shelf}/${slot}/${port}`,
+            `no onu ${onu_index}`,
+            'exit',
+            'exit',
+            'write'
+        ];
+        logger.info(`[ZTE-SERVICE] Deleting ONU at ${rack}/${shelf}/${slot}:${onu_index} on ${olt.name} (Rollback)`);
+        return await this.executeTelnet(olt, commands);
+    }
+
+    /**
+     * Fetches all registered ONUs from ZTE OLT
+     * Combines 'show gpon onu state' for status and 'show running-config' for SNs
+     */
+    async fetchAllOnus(olt) {
+        try {
+            logger.info(`[ZTE-SERVICE] Fetching all ONUs for ${olt.name} (${olt.ip_address})...`);
+            
+            // 1. Get status for all ONUs
+            const stateResult = await this.executeTelnet(olt, ['show gpon onu state']);
+            if (!stateResult.success) {
+                throw new Error(`Failed to execute show gpon onu state: ${stateResult.raw}`);
+            }
+
+            const stateLines = stateResult.raw.split('\n');
+            const onuStatusMap = {};
+            const uniquePorts = new Set();
+
+            // Regex: 1/2/1:1     enable       enable      working      1(GPON)
+            // Some OLTs might have gpon-onu_ prefix
+            const stateRegex = /(?:gpon-onu_)?(\d{1,2}\/\d{1,2}\/\d{1,2}):(\d{1,3})\s+(\w+)\s+(\w+)\s+(\w+)/i;
+
+            stateLines.forEach(line => {
+                const match = line.match(stateRegex);
+                if (match) {
+                    const portPath = match[1]; // e.g. 1/2/1
+                    const index = match[2];    // e.g. 1
+                    const phaseState = match[5].toLowerCase();
+                    
+                    const fullIndex = `${portPath}:${index}`;
+                    onuStatusMap[fullIndex] = {
+                        index: fullIndex,
+                        status: phaseState === 'working' ? 'UP' : 'DOWN',
+                        phase_state: match[5],
+                        name: ''
+                    };
+                    uniquePorts.add(portPath);
+                }
+            });
+
+            logger.info(`[ZTE-SERVICE] Found ${Object.keys(onuStatusMap).length} configured ONUs across ${uniquePorts.size} ports.`);
+
+            // 2. Get SNs, RX Power, and Names
+            const powerCommands = Array.from(uniquePorts).map(port => `show pon power onu-rx gpon-olt_${port}`);
+            
+            const allCommands = [...powerCommands, 'show running-config | include gpon-olt_| type |gpon-onu_|  name '];
+            const configResult = await this.executeTelnet(olt, allCommands);
+            
+            if (configResult.success) {
+                const configLines = configResult.raw.split('\n');
+                let currentPort = null;
+                const portRegex = /interface gpon-olt_(\d{1,2}\/\d{1,2}\/\d{1,2})/i;
+                const snRegex = /onu\s+(\d+)\s+type\s+[^\s]+\s+sn\s+([A-Z0-9]+)/i;
+                
+                // Regex for rx power: gpon-onu_1/2/1:1    -21.022(dbm) or N/A
+                const rxRegex = /(?:gpon-onu_)?(\d{1,2}\/\d{1,2}\/\d{1,2}):(\d{1,3})\s+([-\d.]+|N\/A)(?:\(dbm\))?/i;
+
+                // Regex for onu names
+                let currentOnuIndex = null;
+                const onuIntRegex = /interface\s+gpon-onu_(\d{1,2}\/\d{1,2}\/\d{1,2}:\d{1,3})/i;
+                const onuNameRegex = /^\s*name\s+(.+)$/i;
+
+                configLines.forEach(line => {
+                    const cleanLine = line.replace(/[\r\n]+/g, '');
+                    
+                    const portMatch = cleanLine.match(portRegex);
+                    if (portMatch) {
+                        currentPort = portMatch[1];
+                    } else if (currentPort) {
+                        const snMatch = cleanLine.match(snRegex);
+                        if (snMatch) {
+                            const index = snMatch[1];
+                            const sn = snMatch[2];
+                            const fullIndex = `${currentPort}:${index}`;
+                            
+                            if (onuStatusMap[fullIndex]) {
+                                onuStatusMap[fullIndex].sn = sn;
+                            }
+                        }
+                    }
+                    
+                    const rxMatch = cleanLine.match(rxRegex);
+                    if (rxMatch) {
+                        const portPath = rxMatch[1];
+                        const index = rxMatch[2];
+                        const powerVal = rxMatch[3];
+                        const fullIndex = `${portPath}:${index}`;
+                        
+                        if (onuStatusMap[fullIndex]) {
+                            if (powerVal.toUpperCase() === 'N/A') {
+                                onuStatusMap[fullIndex].rx_power = 'N/A';
+                            } else {
+                                const num = parseFloat(powerVal);
+                                onuStatusMap[fullIndex].rx_power = isNaN(num) ? 'N/A' : num.toFixed(2);
+                            }
+                        }
+                    }
+
+                    // Parse ONU names
+                    const onuIntMatch = cleanLine.match(onuIntRegex);
+                    if (onuIntMatch) {
+                        currentOnuIndex = onuIntMatch[1];
+                    } else if (currentOnuIndex) {
+                        const nameMatch = cleanLine.match(onuNameRegex);
+                        if (nameMatch) {
+                            const nameVal = nameMatch[1].trim().replace(/^"|"$/g, '');
+                            if (onuStatusMap[currentOnuIndex]) {
+                                onuStatusMap[currentOnuIndex].name = nameVal;
+                            }
+                            currentOnuIndex = null;
+                        } else if (cleanLine.includes('interface ')) {
+                            currentOnuIndex = null;
+                        }
+                    }
+                });
+            }
+ 
+            // 3. Finalize list
+            const finalOnus = Object.values(onuStatusMap).map(onu => ({
+                index: onu.index,
+                sn: onu.sn || 'Unknown',
+                status: onu.status,
+                name: onu.name || '', 
+                rx_power: onu.rx_power || 'N/A', 
+                tx_power: 'N/A'
+            }));
+ 
+            return finalOnus;
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] fetchAllOnus error: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Fetches detailed information for a single ONU
+     */
+    async fetchOnuDetails(olt, interfaceName) {
+        try {
+            logger.info(`[ZTE-SERVICE] Fetching full details for ${interfaceName} on ${olt.name}`);
+            
+            // Sanitize & validate interfaceName (e.g. 1/1/1:1 or gpon-onu_1/1/1:1)
+            const cleanInterface = sanitizeTelnetArg(interfaceName, '', 32).replace('gpon-onu_', '').replace(/[^0-9\/:]/g, '');
+            const parts = cleanInterface.split(':');
+            if (parts.length < 2 || !/^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(parts[0]) || !/^\d{1,3}$/.test(parts[1])) {
+                throw new Error("Invalid interface format");
+            }
+            
+            const portPath = parts[0];
+            const onuIndex = parts[1];
+            const portParts = portPath.split('/');
+            const shelf = portParts[0] || '1';
+            const slot = portParts[1] || '1';
+            const port = portParts[2] || '1';
+
+            const commands = [
+                `show gpon onu detail-info gpon-onu_${cleanInterface}`,
+                `show pon power attenuation gpon-onu_${cleanInterface}`,
+                `show gpon remote-onu wan-ip gpon-onu_${cleanInterface}`,
+                `show run interface gpon-onu_${cleanInterface}`,
+                `show service-port port ${shelf}/${slot}/${port} onu ${onuIndex}`
+            ];
+
+            const result = await this.executeTelnet(olt, commands);
+            return result;
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] fetchOnuDetails error: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Updates an existing ONU configuration on the OLT (Name, VLAN, and WAN PPPoE)
+     * @param {Object} olt - OLT database object
+     * @param {Object} params - Update parameters (onu_index, name, pppoe_user, pppoe_pass, vlan)
+     */
+    async updateOnuHardware(olt, params) {
+        try {
+            const cleanInterface = sanitizeTelnetArg(params.onu_index, '', 32).replace('gpon-onu_', '').replace(/[^0-9\/:]/g, '');
+            const parts = cleanInterface.split(':');
+            if (parts.length < 2 || !/^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(parts[0]) || !/^\d{1,3}$/.test(parts[1])) {
+                throw new Error("Invalid ONU index format");
+            }
+            
+            const onuInterfaceID = `gpon-onu_${cleanInterface}`;
+            const cleanName = sanitizeTelnetArg(params.name, '', 48).replace(/\s+/g, '_');
+            const vlanVal = params.vlan ? sanitizeTelnetArg(params.vlan, '', 8).replace(/[^0-9]/g, '') : '';
+            const vlanService = vlanVal || '200';
+            const pppoeUser = sanitizeTelnetArg(params.pppoe_user, '', 64).replace(/\s+/g, '');
+            const pppoePass = sanitizeTelnetArg(params.pppoe_pass, '', 64).replace(/\s+/g, '');
+            
+            const commands = [
+                'configure terminal',
+                `interface ${onuInterfaceID}`
+            ];
+            
+            if (cleanName) {
+                commands.push(`name ${cleanName}`);
+                commands.push(`description ${cleanName}`);
+            }
+            
+            // If VLAN is specified, we update the service-port mapping
+            if (vlanVal) {
+                commands.push('no service-port 1');
+                commands.push(`service-port 1 vport 1 user-vlan ${vlanService} vlan ${vlanService}`);
+            }
+            
+            commands.push('exit');
+            
+            // Under pon-onu-mng
+            commands.push(`pon-onu-mng ${onuInterfaceID}`);
+            
+            if (vlanVal) {
+                commands.push('no service 1');
+                commands.push(`service 1 gemport 1 vlan ${vlanService}`);
+                commands.push('vlan port veip_1 mode trunk');
+            }
+            
+            if (pppoeUser && pppoePass) {
+                commands.push(`wan-ip 1 mode pppoe username ${pppoeUser} password ${pppoePass} vlan-profile ${vlanService} host 1`);
+            }
+            
+            commands.push('exit');
+            commands.push('exit');
+            commands.push('write');
+            
+            logger.info(`[ZTE-SERVICE] Updating ONU ${cleanInterface} hardware config on ${olt.name}`);
+            const result = await this.executeTelnet(olt, commands);
+            return result;
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] updateOnuHardware error: ${error.message}`);
+            return { success: false, raw: `Error: ${error.message}` };
+        }
+    }
+
+    /**
+     * Reboots a GPON ONU on ZTE OLT via Telnet CLI
+     * @param {Object} olt - OLT database object
+     * @param {string} onuIndex - ONU index identifier (e.g. 1/1/2:5)
+     */
+    async rebootOnu(olt, onuIndex) {
+        try {
+            const cleanInterface = sanitizeTelnetArg(onuIndex, '', 32).replace('gpon-onu_', '').replace(/[^0-9\/:]/g, '');
+            if (!/^\d{1,2}\/\d{1,2}\/\d{1,2}:\d{1,3}$/.test(cleanInterface)) {
+                return { success: false, message: 'Format ONU index tidak valid' };
+            }
+            const onuInterfaceID = `gpon-onu_${cleanInterface}`;
+            
+            const commands = [
+                'configure terminal',
+                `pon-onu-mng ${onuInterfaceID}`,
+                'reboot',
+                'exit'
+            ];
+            
+            logger.info(`[ZTE-SERVICE] Sending reboot command to ONU ${onuIndex} on ${olt.name}`);
+            const result = await this.executeTelnet(olt, commands);
+            
+            if (result.success) {
+                // Filter out OLT welcome banner lines to avoid false error detection
+                const lines = result.raw.split('\n');
+                const cleanLines = lines.filter(line => {
+                    const l = line.toLowerCase();
+                    return !l.includes('authentication failures') && !l.includes('last login time');
+                });
+                
+                const hasError = cleanLines.some(line => {
+                    const l = line.toLowerCase();
+                    return l.includes('%error') || l.includes('fail') || l.includes('invalid') || l.includes('not exist');
+                });
+
+                if (hasError) {
+                    const errorLine = cleanLines.find(line => {
+                        const l = line.toLowerCase();
+                        return l.includes('%error') || l.includes('fail') || l.includes('invalid') || l.includes('not exist');
+                    }) || 'OLT returned an error';
+                    return { success: false, message: errorLine.trim() };
+                }
+                return { success: true, message: 'Perintah reboot berhasil dikirim' };
+            }
+            return { success: false, message: result.raw || 'Gagal tersambung ke Telnet OLT' };
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] rebootOnu error: ${error.message}`);
+            return { success: false, message: error.message };
+        }
+    }
+
+    /**
+     * Deletes (deregisters) a GPON ONU from ZTE OLT via Telnet CLI
+     * @param {Object} olt - OLT database object
+     * @param {string} onuIndex - ONU index identifier (e.g. gpon-onu_1/2/11:1)
+     */
+    async deleteOnu(olt, onuIndex) {
+        try {
+            const cleanInterface = sanitizeTelnetArg(onuIndex, '', 32).replace('gpon-onu_', '');
+            const parts = cleanInterface.split(':');
+            if (parts.length < 2) throw new Error("Invalid ONU index format");
+            
+            const portPath = parts[0].replace(/[^0-9\/]/g, '');
+            const onuId = parts[1].replace(/[^0-9]/g, '');
+            if (!/^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(portPath) || !/^\d{1,3}$/.test(onuId)) {
+                throw new Error('Invalid ONU port/index format');
+            }
+            
+            const commands = [
+                'configure terminal',
+                `interface gpon-olt_${portPath}`,
+                `no onu ${onuId}`,
+                'exit',
+                'exit',
+                'write'
+            ];
+            
+            logger.info(`[ZTE-SERVICE] Deregistering/Deleting ONU ${onuIndex} on OLT ${olt.name}`);
+            const result = await this.executeTelnet(olt, commands);
+            
+            if (result.success) {
+                // Filter out OLT welcome banner lines to avoid false error detection
+                const lines = result.raw.split('\n');
+                const cleanLines = lines.filter(line => {
+                    const l = line.toLowerCase();
+                    return !l.includes('authentication failures') && !l.includes('last login time');
+                });
+                
+                const hasError = cleanLines.some(line => {
+                    const l = line.toLowerCase();
+                    return l.includes('%error') || l.includes('fail') || l.includes('invalid') || l.includes('not exist');
+                });
+
+                if (hasError) {
+                    const errorLine = cleanLines.find(line => {
+                        const l = line.toLowerCase();
+                        return l.includes('%error') || l.includes('fail') || l.includes('invalid') || l.includes('not exist');
+                    }) || 'OLT returned an error';
+                    return { success: false, message: errorLine.trim() };
+                }
+                return { success: true, message: 'ONU berhasil dihapus dari OLT' };
+            }
+            return { success: false, message: result.raw || 'Gagal tersambung ke Telnet OLT' };
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] deleteOnu error: ${error.message}`);
+            return { success: false, message: error.message };
+        }
+    }
+
+    /**
+     * Registers (provisions) a new GPON ONU on ZTE OLT via Telnet CLI
+     * @param {Object} olt - OLT database object
+     * @param {Object} params - Provisioning parameters
+     * @param {string} params.portPath - PON port path (e.g. 1/2/11)
+     * @param {string|number} params.onuId - ONU ID on the port (e.g. 1, 2)
+     * @param {string} params.sn - ONU Serial Number (e.g. ZTEGC89CC882)
+     * @param {string} params.name - Custom name for the ONU
+     * @param {number} params.vlan - VLAN ID (default 200)
+     * @param {string} params.onuType - ONU Type (default 'XPON')
+     * @param {string} params.tcontProfile - TCONT profile name (default '1G')
+     * @param {string} params.trafficLimit - Speed/traffic-limit profile name (default 'default')
+     * @param {string} params.pppoeUser - PPPoE Username
+     * @param {string} params.pppoePass - PPPoE Password
+     */
+    async registerOnuHardware(olt, params) {
+        try {
+            const portPath = sanitizeTelnetArg(params.portPath, '', 16).replace(/[^0-9\/]/g, '');
+            const onuId = sanitizeTelnetArg(params.onuId, '', 8).replace(/[^0-9]/g, '');
+            const sn = sanitizeTelnetArg(params.sn, '', 32).replace(/[^a-zA-Z0-9_-]/g, '');
+            const name = sanitizeTelnetArg(params.name, 'ONU', 48).replace(/\s+/g, '_');
+            const vlan = sanitizeTelnetArg(params.vlan, '200', 8).replace(/[^0-9]/g, '') || '200';
+            const onuType = sanitizeTelnetArg(params.onuType, 'XPON', 24).replace(/[^a-zA-Z0-9_-]/g, '');
+            const tcontProfile = sanitizeTelnetArg(params.tcontProfile, '1G', 32).replace(/\s+/g, '');
+            const trafficLimit = sanitizeTelnetArg(params.trafficLimit, 'default', 32).replace(/\s+/g, '');
+            const pppoeUser = sanitizeTelnetArg(params.pppoeUser, '', 64).replace(/\s+/g, '');
+            const pppoePass = sanitizeTelnetArg(params.pppoePass, '', 64).replace(/\s+/g, '');
+
+            if (!/^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(portPath) || !/^\d{1,3}$/.test(onuId) || !sn) {
+                return { success: false, message: 'Parameter portPath, onuId, atau SN tidak valid' };
+            }
+            
+            const finalOnuIndex = `gpon-onu_${portPath}:${onuId}`;
+            
+            logger.info(`[ZTE-SERVICE] Step 1: Registering ONU ${sn} on Port gpon-olt_${portPath} with ONU ID ${onuId} and Type ${onuType}`);
+            
+            // Step 1: Register ONU hardware
+            const regResult = await this.executeTelnet(olt, [
+                'configure terminal',
+                `interface gpon-olt_${portPath}`,
+                `onu ${onuId} type ${onuType} sn ${sn}`,
+                'exit'
+            ]);
+            
+            if (!regResult.success || regResult.raw.toLowerCase().includes('%error')) {
+                const lines = regResult.raw.split('\n');
+                const errorLine = lines.find(l => l.toLowerCase().includes('%error')) || 'Failed to register hardware';
+                return { success: false, message: `Hardware registration failed: ${errorLine.trim()}` };
+            }
+            
+            // Delay 2500ms for OLT to provision hardware
+            logger.info(`[ZTE-SERVICE] Waiting 2.5s for hardware registration to propagate...`);
+            await new Promise(resolve => setTimeout(resolve, 2500));
+            
+            // Step 2: Configure GPON ONU interface details
+            logger.info(`[ZTE-SERVICE] Step 2: Configuring ONU GPON Interface ${finalOnuIndex}`);
+            const ifResult = await this.executeTelnet(olt, [
+                'configure terminal',
+                `interface ${finalOnuIndex}`,
+                `name ${name}`,
+                `description ${name}`,
+                `tcont 1 name TCONT-1 profile ${tcontProfile}`,
+                `gemport 1 name GEM-1 tcont 1`,
+                `gemport 1 traffic-limit upstream ${trafficLimit} downstream ${trafficLimit}`,
+                `service-port 1 vport 1 user-vlan ${vlan} vlan ${vlan}`,
+                'exit'
+            ]);
+            
+            if (!ifResult.success || ifResult.raw.toLowerCase().includes('%error')) {
+                const lines = ifResult.raw.split('\n');
+                const errorLine = lines.find(l => l.toLowerCase().includes('%error')) || 'Failed to configure interface';
+                return { success: false, message: `Interface configuration failed: ${errorLine.trim()}` };
+            }
+            
+            // Delay 500ms
+            await new Promise(resolve => setTimeout(resolve, 500));
+            
+            // Step 3: Configure WAN PPPoE details under pon-onu-mng
+            logger.info(`[ZTE-SERVICE] Step 3: Configuring ONU WAN/PPPoE settings in pon-onu-mng`);
+            const mngCommands = [
+                'configure terminal',
+                `pon-onu-mng ${finalOnuIndex}`,
+                `service 1 gemport 1 vlan ${vlan}`,
+                `vlan port veip_1 mode trunk`
+            ];
+            
+            if (pppoeUser && pppoePass) {
+                mngCommands.push(`wan-ip 1 mode pppoe username ${pppoeUser} password ${pppoePass} vlan-profile ${vlan} host 1`);
+            }
+            
+            mngCommands.push('exit');
+            mngCommands.push('exit');
+            mngCommands.push('write');
+            
+            const mngResult = await this.executeTelnet(olt, mngCommands);
+            
+            if (!mngResult.success || mngResult.raw.toLowerCase().includes('%error')) {
+                const lines = mngResult.raw.split('\n');
+                const errorLine = lines.find(l => l.toLowerCase().includes('%error')) || 'Failed to configure WAN PPPoE';
+                logger.warn(`[ZTE-SERVICE] WAN Config warning (modem likely still booting): ${errorLine.trim()}`);
+                
+                return { 
+                    success: true, 
+                    warning: true, 
+                    message: 'ONU berhasil didaftarkan secara fisik! Konfigurasi WAN PPPoE tertunda karena modem masih proses booting (tunggu 30 detik).' 
+                };
+            }
+            
+            return { success: true, message: 'ONU berhasil didaftarkan dan dikonfigurasi ke OLT' };
+        } catch (error) {
+            logger.error(`[ZTE-SERVICE] registerOnuHardware error: ${error.message}`);
+            return { success: false, message: error.message };
+        }
+    }
+}
+
+module.exports = new ZteService();

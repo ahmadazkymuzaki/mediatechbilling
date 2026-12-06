@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Edit Profil - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Perbarui informasi profil petugas kolektor MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+    <%- include('../partials/intl-phone-assets') %>
+
+    <style>
+        .pe-pwd-box {
+            border: 1px solid var(--col-border);
+            background: var(--col-surface-subtle);
+            border-radius: var(--radius-md);
+            padding: 16px;
+            margin-top: 12px;
+            display: none;
+        }
+        .pe-pwd-box.open {
+            display: block;
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <a href="/collector/profile" class="col-icon-btn col-only-mobile" style="width:32px;height:32px;" aria-label="Kembali">
+                    <i class="ph ph-arrow-left"></i>
+                </a>
+                <div>
+                    <h1 class="col-page-title">Edit Profil</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right col-hide-mobile">
+                <a href="/collector/profile" class="col-btn col-btn-sm">
+                    <i class="ph ph-arrow-left"></i>
+                    <span>Kembali ke Profil</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main" style="max-width:680px;">
+
+            <div id="alertContainer"></div>
+
+            <section class="col-card">
+                <div class="col-card-header">
+                    <div>
+                        <h2 class="col-card-title">Data Diri &amp; Kontak</h2>
+                        <div class="col-card-subtitle">Perubahan akan langsung disinkronkan ke sistem</div>
+                    </div>
+                </div>
+
+                <div class="col-card-body">
+                    <form id="profileForm" novalidate>
+
+                        <div class="col-field">
+                            <label class="col-label" for="name">Nama Lengkap</label>
+                            <div class="col-input-wrap">
+                                <span class="col-input-prefix"><i class="ph ph-user"></i></span>
+                                <input type="text" class="col-input has-prefix" id="name" name="name" value="<%= collector.name %>" required placeholder="Nama lengkap Anda">
+                                <div class="col-error-text" id="nameError"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-field">
+                            <label class="col-label" for="phone">Nomor Telepon / WhatsApp</label>
+                            <div class="col-input-wrap">
+                                <span class="col-input-prefix"><i class="ph ph-phone"></i></span>
+                                <input type="tel" class="col-input has-prefix" id="phone" name="phone" value="<%= collector.phone || '' %>" placeholder="Contoh: 081234567890" pattern="\+?[0-9]{8,15}">
+                                <div class="col-error-text" id="phoneError"></div>
+                            </div>
+                        </div>
+
+                        <div class="col-field">
+                            <label class="col-label" for="email">Alamat Email (Opsional)</label>
+                            <div class="col-input-wrap">
+                                <span class="col-input-prefix"><i class="ph ph-envelope-simple"></i></span>
+                                <input type="email" class="col-input has-prefix" id="email" name="email" value="<%= collector.email || '' %>" placeholder="nama@perusahaan.com">
+                                <div class="col-error-text" id="emailError"></div>
+                            </div>
+                        </div>
+
+                        <div style="border-top:1px solid var(--col-border-subtle);margin:20px 0 16px;"></div>
+
+                        <button type="button" class="col-btn col-btn-block" onclick="togglePasswordSection()">
+                            <i class="ph ph-lock-key"></i>
+                            <span>Ubah Kata Sandi (Opsional)</span>
+                        </button>
+
+                        <div id="passwordSection" class="pe-pwd-box">
+                            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
+                                <strong style="font-size:13px;color:var(--col-ink);">Perbarui Kata Sandi</strong>
+                                <button type="button" onclick="togglePasswordSection()" style="background:none;border:none;color:var(--col-muted);cursor:pointer;font-size:15px;">
+                                    <i class="ph ph-x"></i>
+                                </button>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label" for="currentPassword">Kata Sandi Lama</label>
+                                <div class="col-input-wrap">
+                                    <input type="password" class="col-input" id="currentPassword" name="currentPassword" placeholder="Kata sandi saat ini" style="padding-right:38px;">
+                                    <button type="button" class="col-input-suffix" onclick="toggleVis('currentPassword', this)" aria-label="Tampilkan sandi">
+                                        <i class="ph ph-eye"></i>
+                                    </button>
+                                    <div class="col-error-text" id="currentPasswordError"></div>
+                                </div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label" for="newPassword">Kata Sandi Baru</label>
+                                <div class="col-input-wrap">
+                                    <input type="password" class="col-input" id="newPassword" name="newPassword" placeholder="Minimal 6 karakter" style="padding-right:38px;">
+                                    <button type="button" class="col-input-suffix" onclick="toggleVis('newPassword', this)" aria-label="Tampilkan sandi">
+                                        <i class="ph ph-eye"></i>
+                                    </button>
+                                    <div class="col-error-text" id="newPasswordError"></div>
+                                </div>
+                            </div>
+
+                            <div class="col-field" style="margin-bottom:0;">
+                                <label class="col-label" for="confirmPassword">Konfirmasi Kata Sandi Baru</label>
+                                <div class="col-input-wrap">
+                                    <input type="password" class="col-input" id="confirmPassword" name="confirmPassword" placeholder="Ulangi kata sandi baru">
+                                    <div class="col-error-text" id="confirmPasswordError"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div style="display:flex;gap:10px;margin-top:20px;">
+                            <a href="/collector/profile" class="col-btn" style="flex:1;">Batal</a>
+                            <button type="submit" class="col-btn col-btn-primary" id="submitBtn" style="flex:2;">
+                                <span class="col-spinner-sm" id="loading" style="display:none;"></span>
+                                <span id="submitText">Simpan Perubahan</span>
+                            </button>
+                        </div>
+
+                    </form>
+                </div>
+            </section>
+
+        </main>
+
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'profile' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function togglePasswordSection() {
+            const section = document.getElementById('passwordSection');
+            const isOpen = section.classList.toggle('open');
+            if (!isOpen) {
+                document.getElementById('currentPassword').value = '';
+                document.getElementById('newPassword').value = '';
+                document.getElementById('confirmPassword').value = '';
+                document.querySelectorAll('#passwordSection .is-invalid').forEach(el => el.classList.remove('is-invalid'));
+            }
+        }
+
+        function toggleVis(id, btnElement) {
+            const el = document.getElementById(id);
+            const icon = btnElement.querySelector('i');
+            if (el.type === 'password') {
+                el.type = 'text';
+                icon.className = 'ph ph-eye-slash';
+            } else {
+                el.type = 'password';
+                icon.className = 'ph ph-eye';
+            }
+        }
+
+        document.getElementById('phone').addEventListener('input', function (e) {
+            if (window.MTBPhone && window.MTBPhone.getInstance(this)) return;
+            const val = e.target.value;
+            const cleaned = val.replace(/(?!^\+)[^\d]/g, '');
+            if (cleaned !== val) e.target.value = cleaned;
+        });
+
+        function markInvalid(inputId, errorId, msg) {
+            const inp = document.getElementById(inputId);
+            const err = document.getElementById(errorId);
+            if (inp) inp.classList.add('is-invalid');
+            if (err) {
+                err.textContent = msg;
+                err.style.display = 'block';
+            }
+        }
+
+        document.getElementById('profileForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            document.querySelectorAll('.is-invalid').forEach(el => el.classList.remove('is-invalid'));
+            document.querySelectorAll('.col-error-text').forEach(el => { el.textContent = ''; el.style.display = 'none'; });
+            const alertContainer = document.getElementById('alertContainer');
+            alertContainer.innerHTML = '';
+
+            const nameVal = (document.getElementById('name').value || '').trim();
+            if (!nameVal) {
+                markInvalid('name', 'nameError', 'Nama lengkap wajib diisi.');
+                return;
+            }
+
+            const currentPass = document.getElementById('currentPassword').value;
+            const newPass = document.getElementById('newPassword').value;
+            const confirmPass = document.getElementById('confirmPassword').value;
+
+            if (currentPass || newPass || confirmPass) {
+                let valid = true;
+                if (!currentPass) {
+                    markInvalid('currentPassword', 'currentPasswordError', 'Kata sandi lama wajib diisi.');
+                    valid = false;
+                }
+                if (newPass.length < 6) {
+                    markInvalid('newPassword', 'newPasswordError', 'Kata sandi baru minimal 6 karakter.');
+                    valid = false;
+                }
+                if (newPass !== confirmPass) {
+                    markInvalid('confirmPassword', 'confirmPasswordError', 'Konfirmasi kata sandi tidak cocok.');
+                    valid = false;
+                }
+                if (!valid) return;
+            }
+
+            const btn = document.getElementById('submitBtn');
+            const loading = document.getElementById('loading');
+            const text = document.getElementById('submitText');
+
+            btn.disabled = true;
+            loading.style.display = 'inline-block';
+            text.textContent = 'Menyimpan...';
+
+            try {
+                const formData = new FormData(this);
+                const profileData = {
+                    name: formData.get('name'),
+                    phone: formData.get('phone'),
+                    email: formData.get('email')
+                };
+
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+
+                let response = await fetch('/collector/api/profile/update', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken
+                    },
+                    body: JSON.stringify(profileData)
+                });
+                let result = await response.json();
+                if (!result.success) throw new Error(result.message);
+
+                if (currentPass && newPass) {
+                    response = await fetch('/collector/api/profile/update-password', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRF-TOKEN': csrfToken
+                        },
+                        body: JSON.stringify({
+                            currentPassword: currentPass,
+                            newPassword: newPass
+                        })
+                    });
+                    result = await response.json();
+                    if (!result.success) throw new Error(result.message);
+                }
+
+                alertContainer.innerHTML = '<div class="col-alert col-alert-success"><i class="ph ph-check-circle"></i><span>Profil berhasil diperbarui. Mengalihkan...</span></div>';
+                setTimeout(() => { window.location.href = '/collector/profile'; }, 900);
+            } catch (err) {
+                alertContainer.innerHTML = `<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>${err.message || 'Gagal menyimpan perubahan profil.'}</span></div>`;
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            } finally {
+                btn.disabled = false;
+                loading.style.display = 'none';
+                text.textContent = 'Simpan Perubahan';
+            }
+        });
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+    </script>
+</body>
+</html>

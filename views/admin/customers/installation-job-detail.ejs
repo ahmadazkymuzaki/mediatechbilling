@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Panel</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        /* Card Styles */
+        .card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 20px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+            transition: all 0.3s ease;
+        }
+        .card-header {
+            background-color: transparent;
+            border-bottom: 1px solid var(--card-border) !important;
+            padding: 1.25rem 1.5rem;
+        }
+
+        /* Detail Rows */
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.8rem 0;
+            border-bottom: 1px dashed var(--card-border);
+            font-size: 0.95rem;
+        }
+        .detail-row:last-child {
+            border-bottom: none;
+        }
+        .detail-label {
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .detail-value {
+            color: var(--text-main);
+            font-weight: 700;
+            text-align: right;
+        }
+
+        /* Stats Box */
+        .stats-box {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            text-align: center;
+            height: 100%;
+        }
+        .stats-box p {
+            color: var(--text-muted);
+            font-size: 0.85rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            margin-bottom: 0.5rem;
+            letter-spacing: 0.5px;
+        }
+        .stats-box h3 {
+            margin: 0;
+            font-weight: 800;
+        }
+
+        /* Timeline History */
+        .history-timeline {
+            position: relative;
+            padding-left: 1.5rem;
+            border-left: 2px solid var(--card-border);
+            margin-left: 0.5rem;
+            margin-top: 0.5rem;
+        }
+        .history-item {
+            position: relative;
+            margin-bottom: 1.5rem;
+        }
+        .history-item:last-child {
+            margin-bottom: 0;
+        }
+        .history-item::before {
+            content: '';
+            position: absolute;
+            left: -1.9rem;
+            top: 0.25rem;
+            width: 14px;
+            height: 14px;
+            border-radius: 50%;
+            background: var(--primary);
+            border: 3px solid var(--card-bg);
+            box-shadow: 0 0 0 2px var(--primary);
+        }
+        .history-item.scheduled::before { background: var(--text-muted); box-shadow: 0 0 0 2px var(--text-muted); }
+        .history-item.assigned::before { background: #0dcaf0; box-shadow: 0 0 0 2px #0dcaf0; }
+        .history-item.in_progress::before { background: #0d6efd; box-shadow: 0 0 0 2px #0d6efd; }
+        .history-item.completed::before { background: #198754; box-shadow: 0 0 0 2px #198754; }
+        .history-item.cancelled::before { background: #dc3545; box-shadow: 0 0 0 2px #dc3545; }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header & Actions -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div class="d-flex align-items-center gap-3 mb-3 mb-md-0">
+                    <a href="/admin/installations" class="btn btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center shadow-sm" style="width: 42px; height: 42px; background: var(--card-bg); border-color: var(--card-border); color: var(--text-main);">
+                        <i class="bi bi-arrow-left fs-5"></i>
+                    </a>
+                    <div>
+                        <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">
+                            Job: <span class="font-monospace text-primary"><%= job.job_number || 'N/A' %></span>
+                        </h3>
+                        <p class="text-secondary mb-0 fw-medium" style="font-size: 0.95rem;">Detail pekerjaan instalasi pelanggan</p>
+                    </div>
+                </div>
+                
+                <div class="d-flex gap-2 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex shadow-sm me-1" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    
+                    <% 
+                        let bClass = 'bg-secondary-subtle text-secondary border-secondary';
+                        let bText = 'Terjadwal';
+                        let bIcon = 'bi-calendar-event';
+                        if(job.status === 'assigned') { bClass = 'bg-info-subtle text-info border-info'; bText = 'Ditugaskan'; bIcon = 'bi-person-check'; }
+                        else if(job.status === 'in_progress') { bClass = 'bg-primary-subtle text-primary border-primary'; bText = 'Proses'; bIcon = 'bi-gear-wide-connected bi-spin'; }
+                        else if(job.status === 'completed') { bClass = 'bg-success-subtle text-success border-success'; bText = 'Selesai'; bIcon = 'bi-check-circle-fill'; }
+                        else if(job.status === 'cancelled') { bClass = 'bg-danger-subtle text-danger border-danger'; bText = 'Batal'; bIcon = 'bi-x-circle-fill'; }
+                    %>
+                    <span class="badge <%= bClass %> border border-opacity-25 px-3 py-2 rounded-pill shadow-sm me-2 fs-6">
+                        <i class="bi <%= bIcon %> me-1"></i> <%= bText %>
+                    </span>
+                    
+                    <a href="/admin/installations/edit/<%= job.id %>" class="btn btn-primary rounded-pill px-4 shadow-sm fw-bold">
+                        <i class="bi bi-pencil-square me-1"></i> Edit
+                    </a>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <!-- Main Content Left -->
+                <div class="col-lg-8 animate-fade" style="animation-delay: 0.2s;">
+                    
+                    <!-- Customer Info -->
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header border-0 pt-4 pb-2 px-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center fs-5">
+                                <i class="bi bi-person-bounding-box me-3 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Informasi Pelanggan
+                            </h5>
+                        </div>
+                        <div class="card-body px-4 pt-2 pb-4">
+                            <div class="detail-row">
+                                <span class="detail-label">Nama Lengkap</span>
+                                <span class="detail-value text-primary fs-6"><%= job.customer_name || 'N/A' %></span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-label">Nomor WhatsApp</span>
+                                <a href="https://wa.me/62<%= (job.customer_phone || '').replace(/\D/g, '') %>" target="_blank" class="text-decoration-none detail-value text-success d-inline-flex align-items-center gap-2">
+                                    <i class="bi bi-whatsapp"></i> <%= job.customer_phone || 'N/A' %>
+                                </a>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-label">Alamat Lengkap</span>
+                                <span class="detail-value text-end" style="max-width: 70%; line-height: 1.4;"><%= job.customer_address || 'Alamat tidak tersedia' %></span>
+                            </div>
+                            <div class="detail-row">
+                                <span class="detail-label">Koordinat GPS</span>
+                                <% if (job.customer_latitude && job.customer_longitude) { %>
+                                    <div class="detail-value">
+                                        <span class="font-monospace fs-6 text-muted me-2"><%= job.customer_latitude %>, <%= job.customer_longitude %></span>
+                                        <a href="https://maps.google.com/?q=<%= job.customer_latitude %>,<%= job.customer_longitude %>" 
+                                           target="_blank" class="btn btn-sm btn-outline-danger rounded-pill shadow-sm fw-bold">
+                                            <i class="bi bi-geo-alt-fill me-1"></i> Buka Maps
+                                        </a>
+                                    </div>
+                                <% } else { %>
+                                    <span class="detail-value text-muted opacity-50">Tidak tersedia</span>
+                                <% } %>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Installation Details -->
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header border-0 pt-4 pb-2 px-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center fs-5">
+                                <i class="bi bi-tools me-3 text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i>Detail Instalasi
+                            </h5>
+                        </div>
+                        <div class="card-body px-4 pt-2 pb-4">
+                            <div class="detail-row">
+                                <span class="detail-label">Paket Internet</span>
+                                <span class="detail-value text-info fs-6"><%= job.package_name || 'N/A' %></span>
+                            </div>
+                            <% if (job.package_price) { %>
+                            <div class="detail-row">
+                                <span class="detail-label">Harga Paket</span>
+                                <span class="detail-value fw-bold text-main">Rp <%= new Intl.NumberFormat('id-ID').format(job.package_price) %></span>
+                            </div>
+                            <% } %>
+                            <div class="detail-row">
+                                <span class="detail-label">Tanggal Instalasi</span>
+                                <span class="detail-value text-main"><%= job.installation_date ? new Date(job.installation_date).toLocaleDateString('id-ID', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }) : 'TBD' %></span>
+                            </div>
+                            <div class="detail-row border-0">
+                                <span class="detail-label">Waktu Estimasi</span>
+                                <span class="detail-value text-main"><i class="bi bi-clock me-1 text-muted"></i> <%= job.installation_time || 'Tidak ditentukan' %></span>
+                            </div>
+                            
+                            <% if (job.equipment_needed) { %>
+                            <div class="detail-row border-top pt-3 mt-2" style="border-color: var(--card-border) !important;">
+                                <span class="detail-label">Peralatan</span>
+                                <span class="detail-value text-main"><%= job.equipment_needed %></span>
+                            </div>
+                            <% } %>
+                        </div>
+                        <% if (job.notes) { %>
+                        <div class="card-footer border-0 rounded-bottom-4 px-4 py-3" style="background: rgba(245, 158, 11, 0.05);">
+                            <h6 class="text-warning fw-bold small text-uppercase mb-1"><i class="bi bi-info-circle me-1"></i> Catatan Khusus:</h6>
+                            <p class="mb-0 text-main fw-medium"><%= job.notes %></p>
+                        </div>
+                        <% } %>
+                    </div>
+
+                    <!-- History -->
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header border-0 pt-4 pb-2 px-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center fs-5">
+                                <i class="bi bi-clock-history me-3 text-info" style="text-shadow: 0 0 10px rgba(14,165,233,0.5);"></i>Riwayat Status
+                            </h5>
+                        </div>
+                        <div class="card-body px-4 pt-3 pb-4">
+                            <% if (typeof statusHistory !== 'undefined' && statusHistory && statusHistory.length > 0) { %>
+                                <div class="history-timeline">
+                                    <% statusHistory.forEach(history => { %>
+                                        <div class="history-item <%= history.new_status %>">
+                                            <strong class="text-main d-block mb-1 fs-6">
+                                                Status: <span class="text-primary"><%= (history.new_status || 'N/A').replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) %></span>
+                                            </strong>
+                                            <small class="text-muted d-block fw-medium mb-1">
+                                                <i class="bi bi-clock me-1"></i>
+                                                <%= new Date(history.created_at).toLocaleString('id-ID', { dateStyle: 'full', timeStyle: 'short' }) %>
+                                                 by <span class="fw-bold text-main"><%= history.changed_by_type %></span>
+                                            </small>
+                                            <% if (history.notes) { %>
+                                                <div class="small text-secondary mt-2 p-3 rounded-3" style="background: var(--input-bg); border: 1px solid var(--card-border);">
+                                                    <i class="bi bi-quote me-1 text-muted"></i><%= history.notes %>
+                                                </div>
+                                            <% } %>
+                                        </div>
+                                    <% }); %>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-4">
+                                    <i class="bi bi-clock text-muted opacity-25 d-block mb-3" style="font-size: 3.5rem;"></i>
+                                    <h6 class="text-main fw-bold">Belum ada riwayat status</h6>
+                                    <p class="small text-secondary">Perubahan status pekerjaan akan dicatat di sini.</p>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right Column (Sidebar Actions) -->
+                <div class="col-lg-4 animate-fade" style="animation-delay: 0.3s;">
+                    
+                    <!-- Quick Actions -->
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header border-0 pt-4 pb-2 px-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center fs-5">
+                                <i class="bi bi-lightning-charge-fill me-3 text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i>Aksi Cepat
+                            </h5>
+                        </div>
+                        <div class="card-body px-4 pb-4 pt-3">
+                            <div class="d-grid gap-3">
+                                <% if (job.status === 'scheduled') { %>
+                                    <button class="btn btn-primary rounded-pill fw-bold shadow-sm py-2" onclick="assignTechnician('<%= job.id %>')"><i class="bi bi-person-plus me-2"></i>Tugaskan Teknisi</button>
+                                <% } %>
+                                <% if (job.status === 'assigned') { %>
+                                    <button class="btn btn-primary rounded-pill fw-bold shadow-sm py-2" onclick="startInstallation('<%= job.id %>')"><i class="bi bi-play-circle me-2"></i>Mulai Instalasi</button>
+                                <% } %>
+                                <% if (job.status === 'in_progress') { %>
+                                    <button class="btn btn-success rounded-pill fw-bold shadow-sm py-2" onclick="completeInstallation('<%= job.id %>')"><i class="bi bi-check-circle me-2"></i>Tandai Selesai</button>
+                                <% } %>
+                                <% if (job.status !== 'completed' && job.status !== 'cancelled') { %>
+                                <button class="btn btn-outline-danger rounded-pill fw-bold py-2 border-2" onclick="cancelJob('<%= job.id %>')"><i class="bi bi-x-circle me-2"></i>Batalkan Job</button>
+                                <% } %>
+                                <button class="btn btn-outline-danger rounded-pill fw-bold py-2 border-2" onclick="deleteJob('<%= job.id %>')"><i class="bi bi-trash3 me-2"></i>Hapus Job</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Technician Assignment Info -->
+                    <div class="card border-0 shadow-sm mb-4">
+                        <div class="card-header border-0 pt-4 pb-2 px-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center fs-5">
+                                <i class="bi bi-person-badge me-3 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Teknisi Bertugas
+                            </h5>
+                        </div>
+                        <div class="card-body px-4 pt-3 pb-4">
+                            <% if (job.assigned_technician_id) { %>
+                                <div class="detail-row">
+                                    <span class="detail-label">Nama</span>
+                                    <span class="detail-value text-main"><%= job.technician_name || 'N/A' %></span>
+                                </div>
+                                <div class="detail-row">
+                                    <span class="detail-label">Telepon</span>
+                                    <a href="tel:<%= job.technician_phone || '' %>" class="text-decoration-none detail-value text-primary fw-bold"><%= job.technician_phone || 'N/A' %></a>
+                                </div>
+                                <div class="detail-row">
+                                    <span class="detail-label">Ditugaskan pada</span>
+                                    <span class="detail-value text-main"><%= job.assigned_at ? new Date(job.assigned_at).toLocaleDateString('id-ID') : 'Tidak diketahui' %></span>
+                                </div>
+                                <div class="mt-4 d-grid">
+                                    <button class="btn btn-success rounded-pill fw-bold shadow-sm py-2" onclick="sendTechnicianNotification('<%= job.technician_phone %>', '<%= job.job_number %>')">
+                                        <i class="bi bi-whatsapp me-2"></i>Kirim Notifikasi WA
+                                    </button>
+                                </div>
+                            <% } else { %>
+                                <div class="text-center py-4 bg-input rounded-4 border" style="background: var(--input-bg); border-color: var(--card-border);">
+                                    <i class="bi bi-person-x text-muted opacity-50 d-block mb-3" style="font-size: 2.5rem;"></i>
+                                    <p class="small text-secondary fw-medium mb-0">Belum ada teknisi yang ditugaskan.</p>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                    
+                    <!-- Timestamps -->
+                    <div class="text-center text-muted small fw-medium opacity-75">
+                        <div class="mb-1"><i class="bi bi-calendar-plus me-1"></i> Dibuat: <%= job.created_at ? new Date(job.created_at).toLocaleString('id-ID') : '-' %></div>
+                        <div><i class="bi bi-pencil-square me-1"></i> Diperbarui: <%= job.updated_at ? new Date(job.updated_at).toLocaleString('id-ID') : '-' %></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // --- THEME TOGGLE ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+            document.addEventListener('DOMContentLoaded', () => updateThemeIcons(savedTheme));
+        })();
+
+        // --- LOGIC FUNCTIONS ---
+        function assignTechnician(jobId) {
+            // Redirect to main installations page with assignment modal
+            window.location.href = `/admin/installations?assign=${jobId}`;
+        }
+        
+        async function startInstallation(jobId) {
+            if (!confirm('Mulai instalasi untuk job ini sekarang?')) return;
+            try {
+                const res = await fetch(`/admin/installations/start/${jobId}`, { method: 'PUT' });
+                const data = await res.json();
+                if(data.success) { 
+                    alert('Status diperbarui ke Sedang Proses'); 
+                    window.location.reload(); 
+                } else {
+                    alert(data.message || 'Gagal update status');
+                }
+            } catch(e) { alert('Gagal menghubungi server'); }
+        }
+        
+        async function completeInstallation(jobId) {
+            const note = prompt('Masukkan catatan penyelesaian (opsional):', 'Selesai oleh admin');
+            if (note === null) return;
+            try {
+                const res = await fetch(`/admin/installations/complete/${jobId}`, { 
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ note })
+                });
+                const data = await res.json();
+                if(data.success) { 
+                    alert('Pekerjaan berhasil diselesaikan.'); 
+                    window.location.reload(); 
+                } else {
+                    alert(data.message || 'Gagal update status');
+                }
+            } catch(e) { alert('Gagal menghubungi server'); }
+        }
+        
+        function editJob(jobId) {
+            window.location.href = `/admin/installations/edit/${jobId}`;
+        }
+        
+        function deleteJob(jobId) {
+            if (!confirm('Hapus data pekerjaan ini secara permanen?')) return;
+            fetch(`/admin/installations/delete/${jobId}`, {
+                method: 'DELETE'
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    window.location.href = '/admin/installations';
+                } else {
+                    alert(res.message || 'Gagal menghapus job');
+                }
+            }).catch(() => alert('Gagal menghubungi server'));
+        }
+        
+        function cancelJob(jobId) {
+            if (!confirm('Apakah Anda yakin ingin membatalkan job instalasi ini?')) return;
+            const reason = prompt('Alasan pembatalan (opsional):', 'Dibatalkan oleh admin');
+            fetch(`/admin/installations/cancel/${jobId}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ reason })
+            }).then(r => r.json()).then(res => {
+                if (res.success) {
+                    window.location.reload();
+                } else {
+                    alert(res.message || 'Gagal membatalkan job');
+                }
+            }).catch(() => alert('Gagal membatalkan job'));
+        }
+        
+        function sendCustomerNotification(phone, jobNumber) {
+            const message = `🔧 *UPDATE JOB INSTALASI* 🔧\n\n` +
+                           `*Job Number:* ${jobNumber}\n` +
+                           `*Status:* Sedang dalam proses\n\n` +
+                           `Tim teknisi kami akan menghubungi Anda segera untuk konfirmasi jadwal instalasi.\n\n` +
+                           `_Message otomatis dari sistem GEMBOK_`;
+            
+            const whatsappUrl = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
+            window.open(whatsappUrl, '_blank');
+        }
+        
+        function sendTechnicianNotification(phone, jobNumber) {
+            const message = `🔧 *REMINDER JOB INSTALASI* 🔧\n\n` +
+                           `*Job Number:* ${jobNumber}\n` +
+                           `*Status:* <%= job.status === 'scheduled' ? 'Terjadwal' : job.status === 'assigned' ? 'Ditugaskan' : job.status === 'in_progress' ? 'Sedang Proses' : job.status === 'completed' ? 'Selesai' : 'Dibatalkan' %>\n\n` +
+                           `Mohon update status job ini sesuai progress instalasi.\n\n` +
+                           `_Message otomatis dari sistem GEMBOK_`;
+            
+            const whatsappUrl = `https://wa.me/${phone.replace(/\D/g, '')}?text=${encodeURIComponent(message)}`;
+            window.open(whatsappUrl, '_blank');
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

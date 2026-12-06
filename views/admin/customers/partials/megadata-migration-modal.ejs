@@ -1,0 +1,379 @@
+<!-- Modal Konfigurasi, Validasi, Preview & Riwayat Migrasi Megadata -->
+<div class="modal fade" id="megadataMigrationModal" tabindex="-1" aria-labelledby="megadataMigrationModalLabel" aria-hidden="true" data-bs-backdrop="static">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content border-0 shadow-lg" style="border-radius: 16px; background: var(--card-bg, #fff);">
+            <div class="modal-header border-bottom py-3 px-4">
+                <div>
+                    <h5 class="modal-title fw-bold mb-0 d-flex align-items-center gap-2" id="megadataMigrationModalLabel">
+                        <span class="badge bg-warning text-dark rounded-pill px-2 py-1"><i class="bi bi-database-up"></i></span>
+                        Konfigurasi Migrasi Megadata
+                    </h5>
+                    <small class="text-muted">Export pelanggan terpilih ke format resmi Import Pelanggan Megadata (30 kolom, Sheet1)</small>
+                </div>
+                <div class="d-flex align-items-center gap-2">
+                    <ul class="nav nav-pills nav-sm bg-light rounded-pill p-1 border" id="mgMainTabs" role="tablist">
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link active rounded-pill py-1 px-3 small fw-bold" id="mgTabProcessBtn" type="button" data-mg-tab="process">
+                                <i class="bi bi-sliders me-1"></i>Proses Migrasi
+                            </button>
+                        </li>
+                        <li class="nav-item" role="presentation">
+                            <button class="nav-link rounded-pill py-1 px-3 small fw-bold" id="mgTabHistoryBtn" type="button" data-mg-tab="history">
+                                <i class="bi bi-clock-history me-1"></i>Riwayat Export
+                            </button>
+                        </li>
+                    </ul>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+            </div>
+
+            <div class="modal-body p-4">
+                <!-- TAB 1: PROSES MIGRASI (3 LANGKAH) -->
+                <div id="mgPanelProcess">
+                    <!-- Stepper Indicator -->
+                    <div class="d-flex align-items-center justify-content-between gap-2 mb-4 p-2 rounded-3 border bg-light-subtle">
+                        <div class="d-flex align-items-center gap-2 flex-fill mg-step-pill active" data-mg-step-indicator="1">
+                            <span class="badge rounded-pill bg-primary">1</span>
+                            <span class="small fw-bold">Konfigurasi</span>
+                        </div>
+                        <i class="bi bi-chevron-right text-muted small"></i>
+                        <div class="d-flex align-items-center gap-2 flex-fill mg-step-pill text-muted" data-mg-step-indicator="2">
+                            <span class="badge rounded-pill bg-secondary">2</span>
+                            <span class="small fw-bold">Validasi Data</span>
+                        </div>
+                        <i class="bi bi-chevron-right text-muted small"></i>
+                        <div class="d-flex align-items-center gap-2 flex-fill mg-step-pill text-muted" data-mg-step-indicator="3">
+                            <span class="badge rounded-pill bg-secondary">3</span>
+                            <span class="small fw-bold">Preview &amp; Download</span>
+                        </div>
+                    </div>
+
+                    <!-- Loading State -->
+                    <div id="mgLoadingBox" class="text-center py-5 d-none">
+                        <div class="spinner-border text-primary mb-2" role="status"></div>
+                        <div class="small fw-semibold text-muted" id="mgLoadingText">Memuat data pelanggan terpilih...</div>
+                    </div>
+
+                    <!-- Alert Area -->
+                    <div id="mgAlertBox" class="alert d-none mb-3" role="alert"></div>
+
+                    <!-- ==================== STEP 1: KONFIGURASI ==================== -->
+                    <div id="mgStep1" class="d-none">
+                        <!-- 1. Identitas Mitra -->
+                        <div class="card border mb-3 shadow-sm">
+                            <div class="card-header bg-transparent py-2 px-3 fw-bold small text-uppercase text-primary">
+                                1. Identitas Mitra Megadata
+                            </div>
+                            <div class="card-body py-3 px-3">
+                                <div class="row g-3 align-items-center">
+                                    <div class="col-md-5">
+                                        <label for="mgKodeMitra" class="form-label fw-bold small mb-1">ID Mitra / Kode Mitra Megadata <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control font-monospace fw-bold" id="mgKodeMitra" placeholder="Contoh: 0857" maxlength="10" autocomplete="off">
+                                        <div class="form-text">Nilai ini mengisi kolom <code>kode_mitra</code> dan prefiks nomor pelanggan 14 digit. Angka nol di depan tetap dipertahankan.</div>
+                                    </div>
+                                    <div class="col-md-7">
+                                        <div class="p-2 px-3 rounded-3 bg-light border small text-muted">
+                                            <i class="bi bi-info-circle text-primary me-1"></i>
+                                            Default awal adalah <code>0857</code> dan dapat diubah sebelum export. Klik <strong>Simpan Konfigurasi</strong> agar pengaturan tersimpan untuk export berikutnya.
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 2. Mapping Paket Internet -->
+                        <div class="card border mb-3 shadow-sm">
+                            <div class="card-header bg-transparent py-2 px-3 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold small text-uppercase text-primary">2. Mapping ID Paket Megadata</span>
+                                <span class="badge bg-primary-subtle text-primary" id="mgUniquePkgCountBadge">0 Paket Unik</span>
+                            </div>
+                            <div class="card-body p-0">
+                                <div class="table-responsive">
+                                    <table class="table table-sm table-hover align-middle mb-0">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th class="ps-3">Paket MediaTech</th>
+                                                <th>Kecepatan</th>
+                                                <th class="text-center">Pelanggan</th>
+                                                <th style="width: 220px;">ID Paket Megadata <span class="text-danger">*</span></th>
+                                                <th class="pe-3">Status Mapping</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="mgPackageMappingBody"></tbody>
+                                    </table>
+                                </div>
+                                <div class="px-3 py-2 bg-light border-top small text-muted">
+                                    Mapping awal otomatis: <strong>30Mbps = 1674</strong>, <strong>10Mbps = 1673</strong>, <strong>20Mbps = 1649</strong>. Paket lain wajib diisi ID paket Megadata yang valid (tidak mengubah paket asli pelanggan).
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- 3, 4, 5: Pengaturan Jenis Koneksi, Jenis Layanan & Billing Group -->
+                        <div class="row g-3 mb-3">
+                            <!-- 3. Jenis Koneksi -->
+                            <div class="col-md-4">
+                                <div class="card border h-100 shadow-sm">
+                                    <div class="card-header bg-transparent py-2 px-3 fw-bold small text-uppercase text-primary">
+                                        3. Jenis Koneksi
+                                    </div>
+                                    <div class="card-body py-3 px-3">
+                                        <label for="mgDefaultConnection" class="form-label small fw-bold mb-1">Terapkan ke pelanggan yang belum diatur</label>
+                                        <div class="input-group input-group-sm mb-2">
+                                            <select class="form-select" id="mgDefaultConnection">
+                                                <option value="">-- Pilih Jenis Koneksi --</option>
+                                                <option value="FO">FO = Fiber Optic</option>
+                                                <option value="WO">WO = Wireless</option>
+                                            </select>
+                                            <button class="btn btn-outline-primary" type="button" id="mgApplyAllConnectionBtn" title="Terapkan ke semua pelanggan terpilih">Semua</button>
+                                        </div>
+                                        <small class="text-muted d-block" id="mgConnectionHint">Data kabel fiber di DB terdeteksi otomatis sebagai FO. Dapat diubah per pelanggan di tabel bawah.</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 4. Jenis Layanan -->
+                            <div class="col-md-4">
+                                <div class="card border h-100 shadow-sm">
+                                    <div class="card-header bg-transparent py-2 px-3 fw-bold small text-uppercase text-primary">
+                                        4. Jenis Layanan
+                                    </div>
+                                    <div class="card-body py-3 px-3">
+                                        <label for="mgDefaultServiceType" class="form-label small fw-bold mb-1">Terapkan ke pelanggan yang belum diatur</label>
+                                        <div class="input-group input-group-sm mb-2">
+                                            <select class="form-select" id="mgDefaultServiceType">
+                                                <option value="">-- Pilih Jenis Layanan --</option>
+                                                <option value="1">1 = DEDICATED</option>
+                                                <option value="2">2 = MITRA DEDICATED</option>
+                                                <option value="3">3 = BROADBAND SOHO</option>
+                                            </select>
+                                            <button class="btn btn-outline-primary" type="button" id="mgApplyAllServiceBtn" title="Terapkan ke semua pelanggan terpilih">Semua</button>
+                                        </div>
+                                        <small class="text-muted d-block">Pilih kode layanan Megadata sesuai kategori paket atau atur per pelanggan.</small>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- 5. Billing Group -->
+                            <div class="col-md-4">
+                                <div class="card border h-100 shadow-sm">
+                                    <div class="card-header bg-transparent py-2 px-3 fw-bold small text-uppercase text-primary">
+                                        5. Billing Group
+                                    </div>
+                                    <div class="card-body py-3 px-3">
+                                        <label for="mgDefaultBillingGroup" class="form-label small fw-bold mb-1">Terapkan ke pelanggan yang belum diatur</label>
+                                        <div class="input-group input-group-sm mb-2">
+                                            <select class="form-select" id="mgDefaultBillingGroup">
+                                                <option value="">-- Pilih Billing Group --</option>
+                                                <option value="11">11 = BC 1A</option>
+                                                <option value="1">1 = BC 1</option>
+                                                <option value="21">21 = BC 2A</option>
+                                                <option value="2">2 = BC 2</option>
+                                                <option value="31">31 = BC 3A</option>
+                                                <option value="3">3 = BC 3</option>
+                                            </select>
+                                            <button class="btn btn-outline-primary" type="button" id="mgApplyAllBillingGroupBtn" title="Terapkan ke semua pelanggan terpilih">Semua</button>
+                                        </div>
+                                        <small class="text-muted d-block">Jika pelanggan memiliki siklus berbeda, atur masing-masing di tabel per pelanggan.</small>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Pengaturan Per Pelanggan (untuk koneksi / layanan / billing group berbeda) -->
+                        <div class="card border mb-3 shadow-sm">
+                            <div class="card-header bg-transparent py-2 px-3 d-flex justify-content-between align-items-center">
+                                <span class="fw-bold small text-uppercase text-secondary">
+                                    <i class="bi bi-people me-1"></i>Pengaturan Per Pelanggan Terpilih
+                                </span>
+                                <span class="small text-muted">Setiap pelanggan dapat diatur secara individual jika berbeda</span>
+                            </div>
+                            <div class="table-responsive" style="max-height: 240px;">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th class="ps-3">Pelanggan</th>
+                                            <th>Paket / Tempo</th>
+                                            <th style="width: 155px;">Jenis Koneksi <span class="text-danger">*</span></th>
+                                            <th style="width: 185px;">Jenis Layanan <span class="text-danger">*</span></th>
+                                            <th class="pe-3" style="width: 155px;">Billing Group <span class="text-danger">*</span></th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mgPerCustomerBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <!-- 6. Ringkasan Konfigurasi -->
+                        <div class="card border-primary border-opacity-25 bg-primary-subtle bg-opacity-10">
+                            <div class="card-body py-3 px-3">
+                                <div class="fw-bold small text-uppercase text-primary mb-2">6. Ringkasan Konfigurasi</div>
+                                <div class="row g-2 small">
+                                    <div class="col-6 col-md-3">
+                                        <div class="text-muted">Pelanggan Terpilih</div>
+                                        <div class="fw-bold fs-6" id="mgSumSelected">0</div>
+                                    </div>
+                                    <div class="col-6 col-md-3">
+                                        <div class="text-muted">Paket Unik</div>
+                                        <div class="fw-bold fs-6" id="mgSumPackages">0</div>
+                                    </div>
+                                    <div class="col-6 col-md-3">
+                                        <div class="text-muted">ID Mitra</div>
+                                        <div class="fw-bold fs-6 font-monospace" id="mgSumMitra">-</div>
+                                    </div>
+                                    <div class="col-6 col-md-3">
+                                        <div class="text-muted">Kelengkapan Wajib</div>
+                                        <div class="fw-bold" id="mgSumReadiness">Belum lengkap</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== STEP 2: VALIDASI ==================== -->
+                    <div id="mgStep2" class="d-none">
+                        <div class="row g-3 mb-3">
+                            <div class="col-4">
+                                <div class="p-3 rounded-3 border bg-light text-center">
+                                    <div class="small text-muted fw-semibold">Pelanggan Dipilih</div>
+                                    <div class="fs-4 fw-bold" id="mgValSelected">0</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="p-3 rounded-3 border border-success border-opacity-25 bg-success-subtle text-center">
+                                    <div class="small text-success fw-semibold">Pelanggan Valid</div>
+                                    <div class="fs-4 fw-bold text-success" id="mgValValid">0</div>
+                                </div>
+                            </div>
+                            <div class="col-4">
+                                <div class="p-3 rounded-3 border border-danger border-opacity-25 bg-danger-subtle text-center">
+                                    <div class="small text-danger fw-semibold">Pelanggan Bermasalah</div>
+                                    <div class="fs-4 fw-bold text-danger" id="mgValInvalid">0</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div id="mgValidationAllGoodBox" class="alert alert-success d-none">
+                            <i class="bi bi-check-circle-fill me-2"></i>
+                            Seluruh pelanggan terpilih lolos validasi dan siap masuk ke tahap Preview &amp; Export.
+                        </div>
+
+                        <div id="mgValidationIssuesWrap" class="card border-danger border-opacity-25 d-none">
+                            <div class="card-header bg-danger-subtle text-danger fw-bold small py-2 px-3">
+                                <i class="bi bi-exclamation-triangle-fill me-1"></i>Daftar Pelanggan Bermasalah (Tidak Akan Masuk Jika Pilih Export Valid Saja)
+                            </div>
+                            <div class="table-responsive" style="max-height: 290px;">
+                                <table class="table table-sm table-hover align-middle mb-0">
+                                    <thead class="table-light sticky-top">
+                                        <tr>
+                                            <th class="ps-3">Nama Pelanggan</th>
+                                            <th>Paket</th>
+                                            <th>Field Belum Lengkap / Bermasalah</th>
+                                            <th class="pe-3">Alasan Kegagalan Validasi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="mgValidationIssuesBody"></tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ==================== STEP 3: PREVIEW & DOWNLOAD ==================== -->
+                    <div id="mgStep3" class="d-none">
+                        <div class="alert alert-warning d-flex align-items-start gap-2 mb-3">
+                            <i class="bi bi-shield-exclamation fs-5 mt-1"></i>
+                            <div class="small">
+                                <strong>Peringatan Data Sensitif:</strong> File Excel hasil export memuat data pribadi pelanggan (nomor telepon, NIK jika tersedia, alamat) serta kredensial PPPoE pelanggan. Simpan dan distribusikan file ini secara aman hanya untuk keperluan import resmi Megadata.
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <div class="fw-bold small text-uppercase text-primary">
+                                Preview Data Export (<span id="mgPreviewCount">0</span> Pelanggan Valid)
+                            </div>
+                            <span class="badge bg-light text-dark border">Sheet1 • 30 Kolom (A–AD) • Format Megadata</span>
+                        </div>
+
+                        <div class="table-responsive border rounded-3" style="max-height: 360px;">
+                            <table class="table table-sm table-striped table-hover align-middle mb-0" style="font-size: 0.82rem;">
+                                <thead class="table-dark sticky-top">
+                                    <tr>
+                                        <th class="ps-2">No. Pelanggan (14d)</th>
+                                        <th>Nama</th>
+                                        <th>Telepon</th>
+                                        <th>Paket MediaTech</th>
+                                        <th>ID Paket</th>
+                                        <th>ID Mitra</th>
+                                        <th>Status</th>
+                                        <th>Koneksi</th>
+                                        <th>Layanan</th>
+                                        <th>Billing Grp</th>
+                                        <th class="pe-2">PPPoE User</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="mgPreviewBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- TAB 2: RIWAYAT EXPORT -->
+                <div id="mgPanelHistory" class="d-none">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <div class="small text-muted">Daftar riwayat export migrasi Megadata tersimpan di arsip terproteksi server.</div>
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill" id="mgRefreshHistoryBtn">
+                            <i class="bi bi-arrow-clockwise me-1"></i>Muat Ulang
+                        </button>
+                    </div>
+                    <div class="table-responsive border rounded-3" style="max-height: 340px;">
+                        <table class="table table-sm table-hover align-middle mb-0">
+                            <thead class="table-light sticky-top">
+                                <tr>
+                                    <th class="ps-3">Waktu Export</th>
+                                    <th>Admin</th>
+                                    <th class="text-center">Diekspor</th>
+                                    <th>Nama File</th>
+                                    <th>Status</th>
+                                    <th class="text-end pe-3">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="mgHistoryBody">
+                                <tr><td colspan="6" class="text-center text-muted py-4">Memuat riwayat...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div id="mgHistoryDetailBox" class="card border mt-3 d-none">
+                        <div class="card-header bg-light py-2 px-3 d-flex justify-content-between align-items-center">
+                            <span class="fw-bold small" id="mgHistoryDetailTitle">Detail Riwayat Export</span>
+                            <button type="button" class="btn-close btn-sm" id="mgCloseHistoryDetailBtn"></button>
+                        </div>
+                        <div class="card-body py-2 px-3 small" id="mgHistoryDetailContent"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="modal-footer border-top py-3 px-4 d-flex justify-content-between align-items-center">
+                <div id="mgFooterLeft">
+                    <button type="button" class="btn btn-light border rounded-pill px-3 fw-semibold" data-bs-dismiss="modal" id="mgCancelBtn">Batal</button>
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold d-none" id="mgBackToConfigBtn">
+                        <i class="bi bi-arrow-left me-1"></i>Kembali ke Konfigurasi
+                    </button>
+                </div>
+                <div class="d-flex gap-2" id="mgFooterRight">
+                    <button type="button" class="btn btn-outline-primary rounded-pill px-3 fw-semibold" id="mgSaveConfigBtn">
+                        <i class="bi bi-save me-1"></i>Simpan Konfigurasi
+                    </button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" id="mgNextToValidateBtn" disabled>
+                        Lanjutkan ke Validasi <i class="bi bi-arrow-right ms-1"></i>
+                    </button>
+                    <button type="button" class="btn btn-success rounded-pill px-4 fw-bold d-none" id="mgProceedPreviewBtn">
+                        Lanjutkan ke Preview <i class="bi bi-eye ms-1"></i>
+                    </button>
+                    <button type="button" class="btn btn-warning text-dark rounded-pill px-4 fw-bold d-none" id="mgConfirmExportBtn">
+                        <i class="bi bi-file-earmark-excel me-1"></i>Generate &amp; Download Excel
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>

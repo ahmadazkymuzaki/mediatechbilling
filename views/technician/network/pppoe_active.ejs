@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Monitoring PPPoE Aktif | Portal Teknisi</title>
+    
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#ffffff">
+    
+    <!-- Fonts (Plus Jakarta Sans) -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
+    <!-- DataTables CSS -->
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary-color: #4F39F6; 
+            --primary-light: #F0EDFF;
+            --bg-color: #FAFBFC; 
+            --card-bg: #FFFFFF;
+            --text-dark: #1F2937;
+            --text-muted: #6B7280;
+            --border-color: #F3F4F6;
+            
+            --success-color: #10B981;
+            --success-light: #D1FAE5;
+            --warning-color: #F59E0B;
+            --warning-bg: #FEF3C7;
+            --danger-color: #EF4444;
+            --danger-light: #FEE2E2;
+            --info-color: #3B82F6;
+            --info-light: #DBEAFE;
+            
+            --card-radius: 20px;
+        }
+        
+        body {
+            background-color: var(--bg-color);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: var(--text-dark);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding-top: 75px; 
+            padding-bottom: 90px; 
+        }
+
+        /* --- TOP APP BAR --- */
+        .top-bar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 65px;
+            background: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 1030;
+            box-shadow: 0 1px 15px rgba(0,0,0,0.03);
+        }
+
+        .top-bar .title-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .top-bar .brand-title {
+            font-weight: 700;
+            color: #1F2937;
+            font-size: 1.1rem;
+            margin: 0;
+        }
+        
+        .top-bar .brand-title span { color: var(--primary-color); }
+
+        .user-avatar {
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);
+            color: white;
+            display: flex; justify-content: center; align-items: center;
+            font-weight: 700; font-size: 15px;
+            box-shadow: 0 4px 10px rgba(79, 57, 246, 0.3);
+            text-decoration: none;
+        }
+
+        /* --- SIDEBAR (OFFCANVAS) --- */
+        .offcanvas {
+            border-radius: 0 24px 24px 0;
+            border: none;
+            box-shadow: 4px 0 24px rgba(0,0,0,0.05);
+            max-width: 280px;
+        }
+        .offcanvas-header { border-bottom: 1px solid var(--border-color); padding: 24px; }
+        .offcanvas-body .list-group-item {
+            color: var(--text-muted); font-weight: 600; border-radius: 12px !important;
+            margin: 4px 12px; padding: 14px 16px; border: none; transition: all 0.2s;
+            display: flex; align-items: center; gap: 12px;
+            text-decoration: none;
+        }
+        .offcanvas-body .list-group-item i { font-size: 1.2rem; }
+        .offcanvas-body .list-group-item:hover, .offcanvas-body .list-group-item.active {
+            background-color: var(--primary-light); color: var(--primary-color);
+        }
+
+        /* --- UI COMPONENTS --- */
+        .main-container { padding: 0 16px; max-width: 1200px; margin: 0 auto; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid rgba(0,0,0,0.04);
+            border-radius: var(--card-radius);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.02);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        /* --- DATA TABLES --- */
+        .table-responsive { padding: 0 16px 16px; }
+        table.dataTable { border-collapse: collapse !important; width: 100% !important; margin-top: 0 !important; }
+        table.dataTable thead th {
+            background-color: var(--bg-color);
+            color: var(--text-muted);
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+            border-bottom: none !important;
+            padding: 16px 10px !important;
+        }
+        table.dataTable tbody td {
+            padding: 16px 10px !important;
+            vertical-align: middle;
+            border-color: var(--border-color);
+            font-size: 14px;
+            color: var(--text-dark);
+        }
+
+        /* --- BADGES --- */
+        .badge { padding: 6px 12px; border-radius: 50px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; display: inline-block;}
+        .badge-pppoe { background-color: var(--primary-light); color: var(--primary-color); }
+        .badge-uptime { background-color: var(--info-light); color: var(--info-color); }
+        .badge-ip { background-color: #F3F4F6; color: var(--text-muted); border: 1px solid #E5E7EB; }
+        
+        .badge-online { background-color: var(--success-light); color: var(--success-color); }
+        .badge-offline { background-color: #F3F4F6; color: var(--text-muted); }
+
+        /* --- LOADING OVERLAY --- */
+        .loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center;
+            z-index: 9999;
+        }
+
+        @media (min-width: 992px) {
+            .custom-bottom-nav { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top App Bar -->
+    <header class="top-bar">
+        <div class="title-wrapper">
+            <button class="btn btn-link text-dark p-0 border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu">
+                <i class="bi bi-list fs-2"></i>
+            </button>
+            <h1 class="brand-title">PPPoE <span>Client</span></h1>
+        </div>
+        <a href="/technician/settings" class="user-avatar">
+            <%= typeof technician !== 'undefined' && technician.name ? technician.name.charAt(0).toUpperCase() : 'T' %>
+        </a>
+    </header>
+
+    <!-- Sidebar Offcanvas -->
+    <%- include('../partials/sidebar_offcanvas', { activePage: 'pppoe_active' }) %>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="text-center">
+            <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;"></div>
+            <div class="mt-3 fw-bold text-dark">Sinkronisasi Data...</div>
+            <div class="small text-muted">Mengambil status dari MikroTik</div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div class="main-container">
+        
+        <div class="mb-4 px-1 d-flex justify-content-between align-items-end">
+            <div>
+                <h5 class="fw-bold text-dark mb-1">Monitoring Server PPPoE</h5>
+                <p class="text-muted small mb-0">Status pelanggan real-time (Area Penugasan)</p>
+            </div>
+        </div>
+
+        <!-- Summary Statistics -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm p-3 mb-0 h-100 bg-primary text-white">
+                    <div class="small fw-bold text-uppercase mb-1 opacity-75">Tersambung</div>
+                    <div class="h3 fw-800 mb-0" id="statOnlineCount">0</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="card border-0 shadow-sm p-3 mb-0 h-100">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Terputus</div>
+                    <div class="h3 fw-800 mb-0 text-danger" id="statOfflineCount">0</div>
+                </div>
+            </div>
+            <div class="col-12 col-md-6">
+                <div class="card border-0 shadow-sm p-3 mb-0 h-100">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Pembaruan Terakhir</div>
+                    <div class="d-flex align-items-center gap-2 mt-1">
+                        <div class="h5 fw-bold mb-0 text-dark" id="statLastUpdate">-</div>
+                        <span class="badge bg-light text-muted border" id="statTotalClients">0 Total</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter & Search Section -->
+        <div class="card border-0 mb-4 p-3 shadow-sm">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-4">
+                    <div class="position-relative">
+                        <i class="bi bi-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%);"></i>
+                        <input type="text" class="form-control ps-5" id="searchInput" placeholder="Cari pelanggan...">
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <div class="input-group">
+                        <span class="input-group-text bg-white border-end-0 text-muted small"><i class="bi bi-funnel"></i></span>
+                        <select class="form-select border-start-0 ps-0" id="statusFilter">
+                            <option value="">Semua Status</option>
+                            <option value="online">Online</option>
+                            <option value="offline">Offline</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <button class="btn btn-primary w-100 rounded-3 h-100" onclick="loadPppoeData()">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Refresh Data
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PPPoE Table -->
+        <div class="card border-0 shadow-sm mb-5">
+            <div class="table-responsive mt-2">
+                <table id="pppoeTable" class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th>Pelanggan</th>
+                            <th>Status</th>
+                            <th>Username</th>
+                            <th>IP Address</th>
+                            <th>Uptime</th>
+                            <th>Router</th>
+                        </tr>
+                    </thead>
+                    <tbody id="pppoeTableBody">
+                        <!-- Data loaded via AJAX -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Bottom Navigation -->
+    <%- include('../partials/bottom_nav', { activePage: 'pppoe_active' }) %>
+
+    <!-- JS Libs -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
+
+    <script>
+        let pppoeTable;
+        let autoRefreshInterval;
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            initDataTable();
+            loadPppoeData();
+            
+            // Set up search
+            $('#searchInput').on('keyup', function() {
+                pppoeTable.search(this.value).draw();
+            });
+
+            // Set up status filter
+            $('#statusFilter').on('change', function() {
+                pppoeTable.column(1).search(this.value).draw();
+            });
+            
+            // Start auto refresh every 45 seconds
+            autoRefreshInterval = setInterval(loadPppoeData, 45000);
+        });
+        
+        function initDataTable() {
+            pppoeTable = $('#pppoeTable').DataTable({
+                responsive: true,
+                pageLength: 25,
+                order: [[1, 'asc'], [4, 'desc']], // Sort by Status (Online first) then Uptime
+                language: {
+                    search: "Cari:",
+                    lengthMenu: "Tampilkan _MENU_",
+                    info: "_START_ - _END_ dari _TOTAL_",
+                    paginate: { first: "«", last: "»", next: "›", previous: "‹" },
+                    emptyTable: "Tidak ada data pelanggan"
+                },
+                dom: 'rt<"row p-3"<"col-sm-12 col-md-5"i><"col-sm-12 col-md-7"p>>',
+                columnDefs: [
+                    { targets: 1, visible: false } // Hide the actual status text column used for filtering
+                ]
+            });
+        }
+        
+        async function loadPppoeData() {
+            try {
+                showLoading();
+                const response = await fetch('/technician/api/monitoring/pppoe-active');
+                const result = await response.json();
+                
+                if (result.success) {
+                    updateTable(result.data);
+                    document.getElementById('statOnlineCount').textContent = result.onlineCount || 0;
+                    document.getElementById('statOfflineCount').textContent = result.offlineCount || 0;
+                    document.getElementById('statTotalClients').textContent = `${result.count || 0} Total`;
+                    document.getElementById('statLastUpdate').textContent = new Date().toLocaleTimeString('id-ID');
+                } else {
+                    console.error('Error:', result.message);
+                }
+            } catch (error) {
+                console.error('Connection error:', error);
+            } finally {
+                hideLoading();
+            }
+        }
+        
+        function updateTable(data) {
+            pppoeTable.clear();
+            
+            data.forEach(item => {
+                const statusBadge = item.status === 'online' 
+                    ? `<span class="badge badge-online"><i class="bi bi-circle-fill me-1" style="font-size: 6px;"></i>Online</span>`
+                    : `<span class="badge badge-offline">Offline</span>`;
+
+                pppoeTable.row.add([
+                    `<div class="fw-bold text-dark">${item.customer_name}</div><div class="small text-muted">${item.customer_address || '-'}</div>`,
+                    item.status, // Hidden status column for filtering
+                    `<span class="badge badge-pppoe">${item.name}</span> <div class="mt-1">${statusBadge}</div>`,
+                    `<code class="badge badge-ip">${item.address || '-'}</code>`,
+                    item.status === 'online' ? `<span class="badge badge-uptime"><i class="bi bi-clock-history me-1"></i>${item.uptime}</span>` : `<span class="text-muted small">-</span>`,
+                    `<span class="small fw-medium">${item.router_name || '-'}</span>`
+                ]);
+            });
+            
+            pppoeTable.draw();
+        }
+        
+        function showLoading() { document.getElementById('loadingOverlay').style.display = 'flex'; }
+        function hideLoading() { document.getElementById('loadingOverlay').style.display = 'none'; }
+    </script>
+</body>
+</html>

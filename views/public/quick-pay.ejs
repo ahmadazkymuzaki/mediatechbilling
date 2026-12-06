@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick Payment Portal - <%= companyHeader %></title>
+    
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --primary-light: #818cf8;
+            --secondary: #10b981;
+            --dark: #0f172a;
+            --glass: rgba(255, 255, 255, 0.95);
+            --border-glass: rgba(0, 0, 0, 0.05);
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #f8fafc;
+            min-height: 100vh;
+            color: var(--dark);
+            margin: 0;
+            padding: 0;
+        }
+
+        .payment-container {
+            max-width: 500px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+
+        .glass-card {
+            background: var(--glass);
+            border: 1px solid var(--border-glass);
+            border-radius: 24px;
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.05);
+            padding: 24px;
+        }
+
+        .text-center { text-align: center; }
+        .mb-4 { margin-bottom: 1.5rem; }
+        .mb-3 { margin-bottom: 1rem; }
+        .mb-2 { margin-bottom: 0.5rem; }
+        .fw-bold { font-weight: bold; }
+        .w-100 { width: 100%; }
+        .small { font-size: 0.875rem; }
+        .text-muted { color: #64748b; }
+        .text-primary { color: var(--primary); }
+
+        .btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            text-align: center;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 12px;
+            font-weight: 700;
+            transition: 0.2s;
+            text-decoration: none;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+        .btn-primary-custom {
+            background: var(--primary);
+            color: white;
+        }
+        .btn-primary-custom:hover { background: var(--primary-light); }
+        
+        .form-control {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            font-size: 16px;
+            box-sizing: border-box;
+        }
+
+        .invoice-item {
+            cursor: pointer;
+            padding: 15px;
+            border-radius: 16px;
+            border: 2px solid #f1f5f9;
+            margin-bottom: 10px;
+            background: white;
+            transition: 0.2s;
+        }
+        .invoice-item:hover { background: #f8fafc; }
+        .invoice-item.selected {
+            border-color: var(--primary);
+            background: rgba(79, 70, 229, 0.05);
+        }
+
+        .method-card {
+            cursor: pointer;
+            padding: 15px;
+            border: 2px solid #f1f5f9;
+            border-radius: 16px;
+            margin-bottom: 10px;
+            background: white;
+            transition: 0.2s;
+        }
+        .method-card:hover { background: #f8fafc; }
+        .method-card.selected {
+            border-color: var(--primary);
+            background: rgba(79, 70, 229, 0.05);
+        }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(255,255,255,0.8);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 9999;
+        }
+
+        .spinner {
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .alert-info {
+            background: #e0f2fe;
+            color: #0369a1;
+            padding: 15px;
+            border-radius: 12px;
+            margin-bottom: 20px;
+        }
+        
+        .d-flex { display: flex; }
+        .justify-between { justify-content: space-between; }
+        .align-center { align-items: center; }
+    </style>
+</head>
+<body>
+
+<div id="loadingOverlay" class="loading-overlay">
+    <div class="spinner"></div>
+</div>
+
+<div class="payment-container">
+    <div class="glass-card">
+        <div class="text-center mb-4">
+            <h2 class="fw-bold" style="margin-bottom: 8px;">Portal Pembayaran</h2>
+            <p class="text-muted small">Cari dan bayar tagihan Anda tanpa login</p>
+        </div>
+        
+        <!-- Step 1: Search -->
+        <div id="stepSearch">
+            <div id="cnaWarning" class="alert-info" style="display:none; margin-bottom: 20px; background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; padding: 15px; border-radius: 12px;">
+                <p class="small fw-bold mb-1">⚠️ Browser Terbatas Terdeteksi</p>
+                <p class="small mb-2">Browser bawaan WiFi ini mungkin tidak mendukung upload file. Jika tombol upload tidak berfungsi, silakan salin link dan buka di <b>Chrome</b> atau <b>Safari</b>.</p>
+                <button onclick="copyCurrentLink()" class="btn" style="padding: 6px 12px; font-size: 12px; background: #fb923c; color: white; border: none; border-radius: 6px; cursor: pointer;">Salin Link Portal</button>
+            </div>
+
+            <p class="small fw-bold mb-2">ID Pelanggan / Nomor HP</p>
+            <input type="text" id="searchInput" class="form-control mb-3" placeholder="Masukkan ID atau No HP..." value="<%= customerId || '' %>">
+            <button onclick="searchInvoices()" class="btn btn-primary-custom w-100">Cari Tagihan</button>
+        </div>
+
+        <!-- Step 2: Results -->
+        <div id="stepResults" style="display:none;">
+            <div id="customerInfo" class="mb-3" style="background: #f1f5f9; padding: 12px; border-radius: 12px;"></div>
+            <p class="small fw-bold mb-2">Pilih Tagihan:</p>
+            <div id="invoiceList" class="mb-4"></div>
+            <button onclick="backToSearch()" class="btn w-100" style="background:#f1f5f9; color:#475569; font-size: 14px;">Kembali Cari</button>
+        </div>
+
+        <!-- Step 3: Methods -->
+        <div id="stepMethods" style="display:none; margin-top: 20px; border-top: 2px dashed #f1f5f9; padding-top: 20px;">
+            <p class="small fw-bold mb-3">Metode Pembayaran:</p>
+            <div id="methodList"></div>
+            
+            <!-- Manual Details Area -->
+            <div id="manualDetails" style="display:none; margin-top: 20px; animation: fadeIn 0.3s;">
+                <div id="cnaManualWarning" class="alert-info" style="display:none; margin-bottom: 15px; background: #fff7ed; color: #9a3412; border: 1px solid #fed7aa; padding: 10px; border-radius: 8px;">
+                    <p class="small mb-0"><b>Penting:</b> Jika tidak bisa pilih file, silakan buka di Chrome/Safari.</p>
+                </div>
+                <div class="alert-info">
+                    <p class="small mb-1">Total Pembayaran:</p>
+                    <h2 id="displayTotal" class="fw-bold mb-2" style="margin: 0;"></h2>
+                    <p class="small" style="margin: 0;">Mohon transfer tepat hingga 3 digit terakhir (<span id="displayUniqueCode" class="fw-bold"></span>) agar verifikasi otomatis.</p>
+                </div>
+                
+                <div style="background: white; padding: 15px; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 20px;">
+                    <p class="small text-muted mb-1">Transfer ke Bank BRI:</p>
+                    <div class="d-flex justify-between align-center">
+                        <code style="font-size: 20px; font-weight: bold; color: var(--primary);">682201036927535</code>
+                        <button onclick="copyText('682201036927535')" class="btn" style="padding: 6px 12px; font-size: 12px; background: #f1f5f9;">Salin</button>
+                    </div>
+                    <p class="small fw-bold" style="margin-top: 5px;">a.n AHMAD AZKY MUZAKI</p>
+                </div>
+
+                <form id="uploadForm" enctype="multipart/form-data">
+                    <div class="mb-3">
+                        <p class="small fw-bold mb-2">Upload Bukti Transfer (Max 10MB)</p>
+                        <input type="file" id="fileInput" name="payment_proof" class="form-control" accept="image/*,application/pdf">
+                        <p class="small text-muted" style="margin-top: 4px;">Format: JPG, PNG, WEBP, PDF</p>
+                    </div>
+                    <button type="submit" class="btn btn-primary-custom w-100">Konfirmasi Pembayaran</button>
+                </form>
+            </div>
+        </div>
+
+        <!-- Debug Info -->
+        <div style="margin-top: 30px; border-top: 1px solid #eee; padding-top: 10px; text-align: center; opacity: 0.5;">
+            <p style="font-size: 10px; color: #94a3b8;">Detected IP: <%= detectedIp %></p>
+        </div>
+    </div>
+</div>
+
+<script>
+    let selectedInvoice = null;
+    let selectedMethod = null;
+    let uniqueCode = 0;
+
+    // Detect if inside a mini-browser/captive portal
+    const isCNA = /CaptiveNetwork|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent) || 
+                  (navigator.userAgent.includes('Android') && navigator.userAgent.includes('Version/'));
+
+    <% if (customerId) { %>
+        window.onload = () => {
+            if (isCNA) document.getElementById('cnaWarning').style.display = 'block';
+            searchInvoices();
+        };
+    <% } else { %>
+        window.onload = () => {
+            if (isCNA) document.getElementById('cnaWarning').style.display = 'block';
+        };
+    <% } %>
+
+    function copyCurrentLink() {
+        copyTextToClipboard(window.location.href);
+        alert('Link portal berhasil disalin. Silakan buka di Chrome atau Safari.');
+    }
+
+    function copyTextToClipboard(text) {
+        const el = document.createElement('textarea');
+        el.value = text;
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+    }
+
+    function toggleLoading(show) {
+        document.getElementById('loadingOverlay').style.display = show ? 'flex' : 'none';
+    }
+
+    async function searchInvoices() {
+        const input = document.getElementById('searchInput').value.trim();
+        if (!input) return alert('Masukkan ID Pelanggan / No HP');
+
+        toggleLoading(true);
+        try {
+            const res = await fetch('/pay/check-bill', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ searchTerm: input })
+            });
+            const data = await res.json();
+            
+            if (data.success && data.invoices.length > 0) {
+                renderInvoices(data.customer, data.invoices);
+            } else {
+                alert(data.message || 'Tagihan tidak ditemukan atau sudah lunas.');
+            }
+        } catch (e) {
+            alert('Gagal mencari tagihan.');
+        } finally {
+            toggleLoading(false);
+        }
+    }
+
+    function getMonthName(dateStr) {
+        if (!dateStr) return 'N/A';
+        const date = new Date(dateStr);
+        const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+        return months[date.getMonth()] + ' ' + date.getFullYear();
+    }
+
+    function renderInvoices(customer, invoices) {
+        document.getElementById('stepSearch').style.display = 'none';
+        document.getElementById('stepResults').style.display = 'block';
+        
+        const info = document.getElementById('customerInfo');
+        info.innerHTML = `<div class="fw-bold">${customer.name}</div><div class="small text-muted">ID: ${customer.id}</div>`;
+        
+        const list = document.getElementById('invoiceList');
+        list.innerHTML = '';
+        invoices.forEach(inv => {
+            const div = document.createElement('div');
+            div.className = 'invoice-item';
+            div.innerHTML = `
+                <div class="d-flex justify-between align-center">
+                    <div>
+                        <div class="fw-bold">Bulan ${getMonthName(inv.due_date)}</div>
+                        <div class="small text-muted">${inv.status.toUpperCase()}</div>
+                    </div>
+                    <div class="fw-bold text-primary">Rp ${inv.amount.toLocaleString('id-ID')}</div>
+                </div>
+            `;
+            div.onclick = () => selectInvoice(inv, div);
+            list.appendChild(div);
+        });
+    }
+
+    function selectInvoice(inv, el) {
+        document.querySelectorAll('.invoice-item').forEach(x => x.classList.remove('selected'));
+        el.classList.add('selected');
+        selectedInvoice = inv;
+        loadMethods();
+    }
+
+    async function loadMethods() {
+        document.getElementById('stepMethods').style.display = 'block';
+        const container = document.getElementById('methodList');
+        container.innerHTML = '<p class="text-center py-3 small">Memuat metode pembayaran...</p>';
+        
+        try {
+            const res = await fetch('/pay/methods');
+            const data = await res.json();
+            
+            container.innerHTML = '';
+            
+            // Manual Transfer Option
+            const manualDiv = document.createElement('div');
+            manualDiv.className = 'method-card';
+            manualDiv.innerHTML = `
+                <div class="d-flex align-center">
+                    <div style="font-size: 24px; margin-right: 15px;">🏦</div>
+                    <div>
+                        <div class="fw-bold">Transfer Bank Manual</div>
+                        <div class="small text-muted">Verifikasi manual oleh admin</div>
+                    </div>
+                </div>
+            `;
+            manualDiv.onclick = () => {
+                document.querySelectorAll('.method-card').forEach(x => x.classList.remove('selected'));
+                manualDiv.classList.add('selected');
+                handleManual();
+            };
+            container.appendChild(manualDiv);
+
+            if (data.success && data.methods) {
+                data.methods.forEach(m => {
+                    const div = document.createElement('div');
+                    div.className = 'method-card';
+                    div.innerHTML = `
+                        <div class="d-flex align-center">
+                            <div class="icon-placeholder" style="width:40px; height:40px; margin-right:15px; border-radius:8px; background:#f1f5f9; display:flex; align-items:center; justify-content:center; overflow:hidden;">
+                                <img src="${m.icon_url}" style="width:100%; height:auto;" onerror="this.style.display='none'; this.parentElement.innerHTML='🏦';">
+                            </div>
+                            <div>
+                                <div class="fw-bold">${m.name}</div>
+                                <div class="small text-muted">Otomatis (Fee: Rp ${m.fee_customer.toLocaleString('id-ID')})</div>
+                            </div>
+                        </div>
+                    `;
+                    div.onclick = () => {
+                        document.querySelectorAll('.method-card').forEach(x => x.classList.remove('selected'));
+                        div.classList.add('selected');
+                        redirectToGateway(m.code);
+                    };
+                    container.appendChild(div);
+                });
+            }
+        } catch (e) {
+            container.innerHTML = '<div style="color:red; font-size:12px;">Gagal memuat metode pembayaran otomatis.</div>';
+        }
+    }
+
+    async function handleManual() {
+        toggleLoading(true);
+        try {
+            const res = await fetch('/pay/generate-unique-code', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ invoice_id: selectedInvoice.id })
+            });
+            const data = await res.json();
+            if (data.success) {
+                uniqueCode = data.unique_code;
+                const total = selectedInvoice.amount + uniqueCode;
+                document.getElementById('displayTotal').innerText = 'Rp ' + total.toLocaleString('id-ID');
+                document.getElementById('displayUniqueCode').innerText = uniqueCode;
+                document.getElementById('manualDetails').style.display = 'block';
+                if (isCNA) document.getElementById('cnaManualWarning').style.display = 'block';
+                document.getElementById('manualDetails').scrollIntoView({ behavior: 'smooth' });
+            }
+        } catch (e) {
+            alert('Gagal memuat rincian manual');
+        } finally {
+            toggleLoading(false);
+        }
+    }
+
+    document.getElementById('uploadForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fileInput = document.getElementById('fileInput');
+        if (!fileInput.files.length) return alert('Pilih file bukti transfer dahulu');
+        
+        const file = fileInput.files[0];
+        if (file.size > 10 * 1024 * 1024) return alert('Ukuran file terlalu besar (Maksimal 10MB)');
+
+        const formData = new FormData();
+        formData.append('invoice_id', selectedInvoice.id);
+        formData.append('payment_proof', file);
+
+        toggleLoading(true);
+        try {
+            const res = await fetch('/pay/confirm-manual', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await res.json();
+            if (data.success) {
+                alert('Berhasil! ' + data.message);
+                location.reload();
+            } else {
+                alert('Gagal: ' + data.message);
+            }
+        } catch (e) {
+            alert('Terjadi kesalahan sistem');
+        } finally {
+            toggleLoading(false);
+        }
+    }
+
+    function backToSearch() {
+        document.getElementById('stepResults').style.display = 'none';
+        document.getElementById('stepMethods').style.display = 'none';
+        document.getElementById('stepSearch').style.display = 'block';
+        selectedInvoice = null;
+    }
+
+    function copyText(text) {
+        if (navigator.clipboard) {
+            navigator.clipboard.writeText(text);
+            alert('Nomor rekening disalin!');
+        } else {
+            alert('Nomor rekening: ' + text);
+        }
+    }
+
+    async function redirectToGateway(method) {
+        toggleLoading(true);
+        try {
+            const res = await fetch('/payment/create', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ 
+                    invoice_id: selectedInvoice.id,
+                    gateway: 'tripay', 
+                    method: method
+                })
+            });
+            const data = await res.json();
+            if (data.success && data.data && data.data.payment_url) {
+                window.location.href = data.data.payment_url;
+            } else {
+                alert('Gagal: ' + (data.message || 'Gagal membuat pembayaran otomatis'));
+            }
+        } catch (e) {
+            alert('Terjadi kesalahan sistem');
+        } finally {
+            toggleLoading(false);
+        }
+    }
+</script>
+
+</body>
+</html>

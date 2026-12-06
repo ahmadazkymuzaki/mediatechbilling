@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <%- include('./_header', { range: overview.range }) %>
+
+            <!-- Integrity & Anomaly Status Strip -->
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4 mc-card p-3">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <span class="mc-badge <%= integritySnapshot.allValid ? 'mc-badge-verified' : 'mc-badge-critical' %>">
+                        <i class="bi <%= integritySnapshot.allValid ? 'bi-shield-check' : 'bi-exclamation-octagon' %>"></i>
+                        Integritas SHA-256 Chain: <%= integritySnapshot.allValid ? 'TERVERIFIKASI UTUH' : 'ANOMALI TERDETEKSI' %>
+                    </span>
+                    <span class="small text-muted">
+                        Retensi: Activity <strong><%= retentionConfig.activity_days %>h</strong> |
+                        System <strong><%= retentionConfig.system_days %>h</strong> |
+                        Security <strong><%= retentionConfig.security_days %>h</strong>
+                    </span>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <div class="dropdown">
+                        <button class="btn btn-outline-info btn-sm dropdown-toggle" data-bs-toggle="dropdown">
+                            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export Laporan CSV
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/export/activity?preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Export Activity Logs CSV</a></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/export/system?preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Export System Logs CSV</a></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/export/security?preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Export Security Events CSV</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/report/user?format=csv&preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Laporan Aktivitas per Pengguna</a></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/report/role?format=csv&preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Laporan Aktivitas per Role</a></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/report/module?format=csv&preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Laporan Aktivitas per Modul</a></li>
+                            <li><a class="dropdown-item" href="/admin/monitoring-center/api/report/errors?format=csv&preset=<%= encodeURIComponent(overview.range.preset) %>&from=<%= encodeURIComponent(overview.range.startDate) %>&to=<%= encodeURIComponent(overview.range.endDate) %>">Laporan Error per Periode</a></li>
+                        </ul>
+                    </div>
+                    <a href="/admin/monitoring-center/api/audit-backup" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-download me-1"></i> Backup Hash Proof
+                    </a>
+                </div>
+            </div>
+
+            <!-- 11 Summary KPI Cards (Actual SQLite DB Counts) -->
+            <% const s = overview.stats; %>
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Total Aktivitas</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.totalActivities.toLocaleString('id-ID') %></div>
+                        <div class="small text-info"><i class="bi bi-calendar-range me-1"></i>Dalam periode</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Aktivitas Hari Ini</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.activitiesToday.toLocaleString('id-ID') %></div>
+                        <div class="small text-success"><i class="bi bi-clock-history me-1"></i>WIB Today</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Pengguna Aktif</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.activeUsers.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Lintas semua role</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Admin Aktif</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.activeAdmins.toLocaleString('id-ID') %></div>
+                        <div class="small text-primary">Operator interaktif</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Login Gagal</div>
+                        <div class="fs-3 fw-bold mt-1 text-warning"><%= s.failedLogins.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Autentikasi gagal</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Event Keamanan</div>
+                        <div class="fs-3 fw-bold mt-1 text-danger"><%= s.securityEvents.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Insiden / Blokir</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">System Error</div>
+                        <div class="fs-3 fw-bold mt-1 text-danger"><%= s.systemErrors.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">ERROR & CRITICAL</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Aktivitas MikroTik</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.mikrotikActions.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">API & PPPoE/Hotspot</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Aktivitas WhatsApp</div>
+                        <div class="fs-3 fw-bold mt-1 text-success"><%= s.whatsappActivities.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Baileys & Broadcast</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Perubahan Tagihan</div>
+                        <div class="fs-3 fw-bold mt-1"><%= s.billingChanges.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Billing & Pelanggan</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-semibold">Aktivitas Pembayaran</div>
+                        <div class="fs-3 fw-bold mt-1 text-info"><%= s.paymentActivities.toLocaleString('id-ID') %></div>
+                        <div class="small text-muted">Manual, Kasir, Gateway</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Active Anomaly Alerts Panel -->
+            <div class="mc-card p-3 mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-bell-fill text-warning me-2"></i>Peringatan & Deteksi Anomali Aktif</h5>
+                    <a href="/admin/monitoring-center/security-events#alertRulesSection" class="btn btn-sm btn-outline-warning">
+                        <i class="bi bi-sliders me-1"></i> Konfigurasi Threshold Alert
+                    </a>
+                </div>
+                <% if (!overview.activeAlerts || overview.activeAlerts.length === 0) { %>
+                    <div class="text-muted small py-2"><i class="bi bi-check-circle text-success me-1"></i> Tidak ada alert anomali aktif saat ini.</div>
+                <% } else { %>
+                    <div class="table-responsive">
+                        <table class="table mc-table mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Severity</th>
+                                    <th>Judul Anomali</th>
+                                    <th>Ringkasan Penyebab</th>
+                                    <th>Jumlah Event</th>
+                                    <th>Waktu Terakhir</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% overview.activeAlerts.forEach(a => { %>
+                                    <tr>
+                                        <td><span class="mc-badge mc-badge-<%= String(a.severity).toLowerCase() %>"><%= a.severity %></span></td>
+                                        <td class="fw-bold"><%= a.title %></td>
+                                        <td><%= a.cause_summary %></td>
+                                        <td><span class="badge bg-secondary"><%= a.event_count %>x</span></td>
+                                        <td class="mc-mono"><%= a.last_seen_at %></td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-warning me-1" onclick="mcAlertAction(<%= a.id %>, 'acknowledge')">Tinjau</button>
+                                            <button class="btn btn-sm btn-outline-success" onclick="mcAlertAction(<%= a.id %>, 'resolve')">Selesai</button>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+
+            <!-- Live Health Checks Panel (9 Services) -->
+            <div class="mc-card p-3 mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <div>
+                        <h5 class="fw-bold mb-0"><i class="bi bi-heart-pulse-fill text-danger me-2"></i>Health Check Layanan & Integrasi Real-Time</h5>
+                        <div class="small text-muted">Status aktual berdasarkan probe konektivitas, bukan asumsi konfigurasi statis.</div>
+                    </div>
+                    <button class="btn btn-sm btn-outline-info" id="mcRefreshHealthBtn" onclick="mcRefreshHealthChecks()">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Jalankan Health Check Sekarang
+                    </button>
+                </div>
+                <div class="row g-3" id="mcHealthGrid">
+                    <% healthServices.forEach(svc => { %>
+                        <% const stLower = String(svc.status || 'Unknown').toLowerCase(); %>
+                        <div class="col-md-6 col-xl-4">
+                            <div class="p-3 rounded-4 border" style="border-color: var(--mc-card-border) !important; background: var(--mc-surface);">
+                                <div class="d-flex justify-content-between align-items-start mb-2">
+                                    <div>
+                                        <div class="fw-bold"><%= svc.service_name %></div>
+                                        <div class="small text-muted"><%= svc.category %></div>
+                                    </div>
+                                    <span class="mc-badge mc-badge-<%= stLower %>"><%= svc.status %></span>
+                                </div>
+                                <div class="small mb-2"><%= svc.status_message || '-' %></div>
+                                <div class="d-flex flex-wrap justify-content-between gap-2 small text-muted mc-mono">
+                                    <span>Latency: <%= svc.latency_ms !== null && svc.latency_ms !== undefined ? svc.latency_ms + ' ms' : '-' %></span>
+                                    <span>Cek: <%= svc.last_checked_at || '-' %></span>
+                                </div>
+                                <% if (svc.downtime_started_at || (svc.last_downtime_duration_sec && svc.last_downtime_duration_sec > 0)) { %>
+                                    <div class="mt-2 small text-warning">
+                                        <i class="bi bi-exclamation-triangle me-1"></i>
+                                        Downtime: <strong><%= svc.last_downtime_duration_sec || 0 %> detik</strong>
+                                        <% if (svc.downtime_started_at) { %>(sejak <%= svc.downtime_started_at %>)<% } %>
+                                    </div>
+                                <% } %>
+                            </div>
+                        </div>
+                    <% }) %>
+                </div>
+            </div>
+
+            <!-- 8 Activity Analytics Charts -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-clock me-2 text-info"></i>1. Aktivitas Per Jam (24 Jam - <%= overview.range.endDate %>)</h6>
+                        <div id="chartHourly"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-graph-up me-2 text-primary"></i>2. Tren Aktivitas Harian</h6>
+                        <div id="chartDaily"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-bar-chart-fill me-2 text-success"></i>3. Aktivitas Bulanan (12 Bulan)</h6>
+                        <div id="chartMonthly"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-grid-fill me-2 text-warning"></i>4. Aktivitas Per Modul</h6>
+                        <div id="chartModule"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-people-fill me-2 text-info"></i>5. Aktivitas Per Role (7 Role + Sistem/Scheduler)</h6>
+                        <div id="chartRole"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart-fill me-2 text-danger"></i>6. Rasio Aktivitas Berhasil vs Gagal / Diblokir</h6>
+                        <div id="chartStatus"></div>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-trophy-fill me-2 text-warning"></i>7. Top Pengguna Paling Aktif</h6>
+                        <% if (!overview.charts.topActiveUsers.length) { %>
+                            <div class="text-muted small py-3">Belum ada aktivitas pengguna pada periode ini.</div>
+                        <% } else { %>
+                            <div class="table-responsive">
+                                <table class="table mc-table mb-0">
+                                    <thead>
+                                        <tr><th>Pengguna</th><th>Role</th><th class="text-end">Aksi</th><th class="text-end">Terakhir Aktif</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <% overview.charts.topActiveUsers.forEach(u => { %>
+                                            <tr>
+                                                <td class="fw-semibold"><%= u.actor_name %></td>
+                                                <td><span class="mc-badge mc-badge-info"><%= u.actor_role %></span></td>
+                                                <td class="text-end fw-bold"><%= u.total %></td>
+                                                <td class="text-end mc-mono text-muted"><%= u.last_seen %></td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-layers-fill me-2 text-primary"></i>8. Modul Paling Sering Diubah</h6>
+                        <% if (!overview.charts.topModules.length) { %>
+                            <div class="text-muted small py-3">Belum ada data modul pada periode ini.</div>
+                        <% } else { %>
+                            <div class="table-responsive">
+                                <table class="table mc-table mb-0">
+                                    <thead>
+                                        <tr><th>Modul</th><th class="text-end">Total Aktivitas</th><th class="text-end">Gagal / Error</th></tr>
+                                    </thead>
+                                    <tbody>
+                                        <% overview.charts.topModules.forEach(m => { %>
+                                            <tr>
+                                                <td class="fw-bold"><%= m.module %></td>
+                                                <td class="text-end"><%= m.total %></td>
+                                                <td class="text-end"><span class="mc-badge <%= m.errors > 0 ? 'mc-badge-error' : 'mc-badge-success' %>"><%= m.errors %></span></td>
+                                            </tr>
+                                        <% }) %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
+            <!-- System Error Analytics + Trend -->
+            <% const sa = overview.systemAnalytics; const qsRange = `preset=${encodeURIComponent(overview.range.preset)}&from=${encodeURIComponent(overview.range.startDate)}&to=${encodeURIComponent(overview.range.endDate)}`; %>
+            <div class="mc-card p-3 mb-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-bug-fill text-danger me-2"></i>Analitik Error & Stabilitas Sistem</h5>
+                    <a href="/admin/monitoring-center/system-logs?<%= qsRange %>" class="btn btn-sm btn-outline-primary">Buka System Logs</a>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">Errors</div><div class="fw-bold fs-5 text-danger"><%= sa.errorsCount %></div></div></div>
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">Warnings</div><div class="fw-bold fs-5 text-warning"><%= sa.warningsCount %></div></div></div>
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">Critical</div><div class="fw-bold fs-5 text-danger"><%= sa.criticalCount %></div></div></div>
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">WA Reconnect</div><div class="fw-bold fs-5"><%= sa.whatsappReconnects %></div></div></div>
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">MikroTik Issues</div><div class="fw-bold fs-5"><%= sa.mikrotikDisconnects %></div></div></div>
+                    <div class="col-6 col-md-4 col-xl-2"><div class="p-2 rounded border text-center" style="border-color: var(--mc-card-border) !important;"><div class="small text-muted">DB / Cron / Worker Err</div><div class="fw-bold fs-5"><%= sa.databaseErrors + sa.schedulerFailures + sa.workerFailures %></div></div></div>
+                </div>
+                <div id="chartSystemTrend"></div>
+            </div>
+
+            <!-- Recent Timeline -->
+            <div class="mc-card p-3">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="fw-bold mb-0"><i class="bi bi-clock-history text-info me-2"></i>Timeline Kejadian Terbaru</h5>
+                    <a href="/admin/monitoring-center/activities?<%= qsRange %>" class="btn btn-sm btn-outline-secondary">Lihat Semua Aktivitas</a>
+                </div>
+                <% if (!overview.recentTimeline.length) { %>
+                    <div class="text-muted small py-2">Belum ada kejadian tercatat pada rentang waktu ini.</div>
+                <% } else { %>
+                    <div class="table-responsive">
+                        <table class="table mc-table mb-0">
+                            <thead>
+                                <tr><th>Waktu (WIB)</th><th>Tipe</th><th>Actor / Service</th><th>Aksi & Modul</th><th>Deskripsi</th><th>Status</th><th>Request ID</th></tr>
+                            </thead>
+                            <tbody>
+                                <% overview.recentTimeline.forEach(ev => { %>
+                                    <tr>
+                                        <td class="mc-mono"><%= ev.timestamp %></td>
+                                        <td><span class="mc-badge mc-badge-<%= ev.feed_type === 'SECURITY' ? 'critical' : ev.feed_type === 'SYSTEM' ? 'warning' : 'info' %>"><%= ev.feed_type %></span></td>
+                                        <td><strong><%= ev.actor_name || '-' %></strong> <span class="small text-muted">(<%= ev.actor_role %>)</span></td>
+                                        <td><span class="mc-mono"><%= ev.action %></span> <span class="small text-muted">/ <%= ev.module %></span></td>
+                                        <td><%= ev.description %></td>
+                                        <td><span class="mc-badge mc-badge-<%= String(ev.status || '').toLowerCase() === 'success' || ev.status === 'OK' ? 'success' : String(ev.severity).toLowerCase() %>"><%= ev.status %></span></td>
+                                        <td class="mc-mono text-muted"><%= ev.request_id || '-' %></td>
+                                    </tr>
+                                <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <script id="mcOverviewPayload" type="application/json"><%- jsonSafe(overview) %></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        (function () {
+            const payloadEl = document.getElementById('mcOverviewPayload');
+            if (!payloadEl || typeof ApexCharts === 'undefined') return;
+            const data = JSON.parse(payloadEl.textContent || '{}');
+            const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+            const fgColor = isLight ? '#475569' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.06)';
+            const baseChart = { background: 'transparent', toolbar: { show: false }, foreColor: fgColor, height: 250 };
+
+            new ApexCharts(document.getElementById('chartHourly'), {
+                chart: { ...baseChart, type: 'area' },
+                series: [{ name: 'Aktivitas', data: data.charts?.hourly24h?.counts || [] }],
+                xaxis: { categories: data.charts?.hourly24h?.labels || [], labels: { rotate: -45 } },
+                stroke: { curve: 'smooth', width: 2 },
+                colors: ['#38bdf8'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+
+            new ApexCharts(document.getElementById('chartDaily'), {
+                chart: { ...baseChart, type: 'area' },
+                series: [{ name: 'Aktivitas', data: data.charts?.dailyTrend?.counts || [] }],
+                xaxis: { categories: data.charts?.dailyTrend?.labels || [] },
+                stroke: { curve: 'smooth', width: 2 },
+                colors: ['#6366f1'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+
+            new ApexCharts(document.getElementById('chartMonthly'), {
+                chart: { ...baseChart, type: 'bar' },
+                series: [{ name: 'Total Aktivitas', data: data.charts?.monthlyTrend?.counts || [] }],
+                xaxis: { categories: data.charts?.monthlyTrend?.labels || [] },
+                colors: ['#10b981'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+
+            const modData = data.charts?.byModule || [];
+            new ApexCharts(document.getElementById('chartModule'), {
+                chart: { ...baseChart, type: 'bar' },
+                plotOptions: { bar: { horizontal: true, borderRadius: 4 } },
+                series: [{ name: 'Aksi', data: modData.map(x => x.total) }],
+                xaxis: { categories: modData.map(x => x.module) },
+                colors: ['#f59e0b'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+
+            const roleData = data.charts?.byRole || [];
+            new ApexCharts(document.getElementById('chartRole'), {
+                chart: { ...baseChart, type: 'bar' },
+                series: [{ name: 'Aktivitas', data: roleData.map(x => x.total) }],
+                xaxis: { categories: roleData.map(x => x.role) },
+                colors: ['#8b5cf6'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+
+            const stData = data.charts?.statusBreakdown || [];
+            new ApexCharts(document.getElementById('chartStatus'), {
+                chart: { ...baseChart, type: 'donut' },
+                series: stData.length ? stData.map(x => x.total) : [0],
+                labels: stData.length ? stData.map(x => x.status) : ['No Data'],
+                colors: ['#10b981', '#ef4444', '#f59e0b', '#6366f1'],
+                legend: { position: 'bottom' }
+            }).render();
+
+            const sysTrend = data.systemAnalytics?.trend || { labels: [], errors: [], warnings: [], critical: [] };
+            new ApexCharts(document.getElementById('chartSystemTrend'), {
+                chart: { ...baseChart, type: 'bar', stacked: true, height: 240 },
+                series: [
+                    { name: 'Warning', data: sysTrend.warnings || [] },
+                    { name: 'Error', data: sysTrend.errors || [] },
+                    { name: 'Critical', data: sysTrend.critical || [] }
+                ],
+                xaxis: { categories: sysTrend.labels || [] },
+                colors: ['#f59e0b', '#ef4444', '#be123c'],
+                grid: { borderColor: gridColor },
+                dataLabels: { enabled: false }
+            }).render();
+        })();
+
+        async function mcRefreshHealthChecks() {
+            const btn = document.getElementById('mcRefreshHealthBtn');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Memeriksa...';
+            try {
+                const res = await fetch('/admin/monitoring-center/api/health?refresh=1');
+                const json = await res.json();
+                if (json.success && Array.isArray(json.data)) {
+                    const grid = document.getElementById('mcHealthGrid');
+                    grid.innerHTML = json.data.map(svc => {
+                        const stLower = String(svc.status || 'Unknown').toLowerCase();
+                        const dt = svc.downtime_started_at || (svc.last_downtime_duration_sec > 0)
+                            ? `<div class="mt-2 small text-warning"><i class="bi bi-exclamation-triangle me-1"></i>Downtime: <strong>${Number(svc.last_downtime_duration_sec || 0)} detik</strong></div>`
+                            : '';
+                        return `
+                            <div class="col-md-6 col-xl-4">
+                                <div class="p-3 rounded-4 border" style="border-color: var(--mc-card-border) !important; background: var(--mc-surface);">
+                                    <div class="d-flex justify-content-between align-items-start mb-2">
+                                        <div>
+                                            <div class="fw-bold">${mcEscapeHtml(svc.service_name)}</div>
+                                            <div class="small text-muted">${mcEscapeHtml(svc.category)}</div>
+                                        </div>
+                                        <span class="mc-badge mc-badge-${mcEscapeHtml(stLower)}">${mcEscapeHtml(svc.status)}</span>
+                                    </div>
+                                    <div class="small mb-2">${mcEscapeHtml(svc.status_message || '-')}</div>
+                                    <div class="d-flex flex-wrap justify-content-between gap-2 small text-muted mc-mono">
+                                        <span>Latency: ${svc.latency_ms !== null && svc.latency_ms !== undefined ? Number(svc.latency_ms) + ' ms' : '-'}</span>
+                                        <span>Cek: ${mcEscapeHtml(svc.last_checked_at || '-')}</span>
+                                    </div>
+                                    ${dt}
+                                </div>
+                            </div>`;
+                    }).join('');
+                }
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-arrow-clockwise me-1"></i> Jalankan Health Check Sekarang';
+            }
+        }
+
+        async function mcAlertAction(id, action) {
+            const res = await fetch(`/admin/monitoring-center/api/alerts/${encodeURIComponent(id)}/${action}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            });
+            const json = await res.json();
+            if (json.success) location.reload();
+            else alert(json.message || 'Gagal memproses alert');
+        }
+    </script>
+</body>
+</html>

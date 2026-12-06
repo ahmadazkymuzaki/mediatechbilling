@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %></title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body { font-family: 'Poppins', sans-serif; background: #fff; overflow-x: hidden; }
+        .gradient-text { background: linear-gradient(90deg, #f43f5e, #fb923c); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .gradient-bg { background: linear-gradient(135deg, #f43f5e 0%, #fb923c 100%); }
+        .wave-container { position: relative; width: 100%; height: 100px; background: #f43f5e; }
+        .wave { position: absolute; bottom: 0; left: 0; width: 100%; height: 100px; background: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320"><path fill="%23ffffff" fill-opacity="1" d="M0,160L48,176C96,192,192,224,288,224C384,224,480,192,576,165.3C672,139,768,117,864,128C960,139,1056,181,1152,197.3C1248,213,1344,203,1392,197.3L1440,192L1440,320L1392,320C1344,320,1248,320,1152,320C1056,320,960,320,864,320C768,320,672,320,576,320C480,320,384,320,288,320C192,320,96,320,48,320L0,320Z"></path></svg>'); background-size: 1440px 100px; }
+        #checkMap { height: 350px; width: 100%; border-radius: 2rem; border: 4px solid #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.1); }
+        @media (max-height: 700px) { #checkMap { height: 250px; } }
+        .card-animate:hover { transform: scale(1.03) rotate(1deg); transition: all 0.3s ease; }
+    </style>
+</head>
+<body>
+    <nav class="bg-white py-6 px-10 flex justify-between items-center fixed w-full top-0 z-50 shadow-sm">
+        <div class="flex items-center gap-2">
+            <div class="w-10 h-10 gradient-bg rounded-full flex items-center justify-center text-white">
+                <i data-lucide="waves"></i>
+            </div>
+            <span class="text-2xl font-black gradient-text tracking-tighter"><%= webSettings.hero_title || 'MediaTech' %></span>
+        </div>
+        <div class="hidden md:flex gap-10 font-bold text-gray-400 items-center">
+            <a href="#home" class="hover:text-rose-500 transition">Beranda</a>
+            <a href="#packages" class="hover:text-rose-500 transition">Paket</a>
+            <a href="/customer/login" class="px-6 py-2 gradient-bg text-white rounded-full">Portal Pelanggan</a>
+        </div>
+
+        <!-- Mobile Navbar Actions -->
+        <div class="flex md:hidden items-center gap-4">
+            <a href="/customer/login" class="w-10 h-10 border-2 border-rose-100 rounded-full flex items-center justify-center text-rose-500">
+                <i data-lucide="user" class="w-5 h-5"></i>
+            </a>
+            <button onclick="toggleMobileMenu()" class="text-rose-500">
+                <i data-lucide="menu" id="menuIcon" class="w-8 h-8"></i>
+            </button>
+        </div>
+
+        <!-- Mobile Menu Overlay -->
+        <div id="mobileMenu" class="hidden md:hidden absolute top-full left-0 w-full bg-white shadow-2xl border-b-4 border-rose-100 z-[60]">
+            <div class="flex flex-col px-6 py-2 divide-y divide-rose-50 font-bold text-gray-700">
+                <a href="#home" onclick="toggleMobileMenu()" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="home" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> BERANDA
+                </a>
+                <a href="#packages" onclick="toggleMobileMenu()" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="package" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> PAKET INTERNET
+                </a>
+                <a href="/pay" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="credit-card" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> BAYAR TAGIHAN
+                </a>
+                <a href="/voucher" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="ticket" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> BELI VOUCHER
+                </a>
+                <a href="/status" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="activity" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> STATUS SISTEM
+                </a>
+                <a href="/tools" class="flex items-center gap-3 py-2.5 hover:text-rose-500 transition">
+                    <i data-lucide="wrench" class="w-5 h-5 text-rose-400 flex-shrink-0"></i> ALAT JARINGAN
+                </a>
+                <div class="py-3">
+                    <a href="/customer/login" class="flex items-center justify-center gap-3 py-3 gradient-bg text-white rounded-2xl font-black italic shadow-lg">
+                        PORTAL PELANGGAN
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <header id="home" class="gradient-bg pt-40 pb-20 relative text-white">
+        <div class="container mx-auto px-6 text-center">
+            <h1 class="text-5xl md:text-7xl font-extrabold mb-8 drop-shadow-lg">
+                <%= webSettings.hero_title %>
+            </h1>
+            <p class="text-xl md:text-2xl opacity-90 max-w-3xl mx-auto mb-12 font-medium">
+                <%= webSettings.hero_subtitle %>
+            </p>
+            <div class="flex flex-col md:flex-row gap-6 justify-center">
+                <a href="#packages" class="px-10 py-5 bg-white text-rose-500 rounded-full font-black text-lg shadow-2xl hover:bg-rose-50 transition">
+                    Mulai Berlangganan
+                </a>
+                <button onclick="openMapModal()" class="px-10 py-5 bg-rose-600/30 text-white rounded-full font-black text-lg backdrop-blur-md border border-white/30 flex items-center gap-2 hover:bg-rose-600/50 transition">
+                    <i data-lucide="locate"></i> Cek Area
+                </button>
+            </div>
+        </div>
+        <div class="wave"></div>
+    </header>
+
+    <section id="packages" class="py-24">
+        <div class="container mx-auto px-6">
+            <div class="text-center mb-20">
+                <h2 class="text-4xl font-black mb-4 h-16"><span class="gradient-text">Pilih Paket</span> Anda</h2>
+                <div class="w-20 h-2 gradient-bg mx-auto rounded-full"></div>
+            </div>
+
+            <div class="grid lg:grid-cols-3 md:grid-cols-2 gap-10">
+                <% packages.forEach(pkg => { %>
+                    <div class="bg-white p-10 rounded-[3rem] shadow-xl border border-gray-50 flex flex-col items-center text-center card-animate relative overflow-hidden group">
+                        <div class="absolute -top-10 -right-10 w-24 h-24 gradient-bg opacity-10 rounded-full group-hover:scale-[10] transition-all duration-700 -z-10"></div>
+                        <div class="p-4 gradient-bg rounded-3xl text-white mb-8 shadow-lg">
+                            <i data-lucide="infinity" class="w-8 h-8"></i>
+                        </div>
+                        <h3 class="text-2xl font-bold mb-2"><%= pkg.name %></h3>
+                        <p class="text-rose-500 font-black text-3xl mb-10">Rp<%= (pkg.price / 1000).toFixed(0) %>k</p>
+                        <ul class="space-y-4 mb-10 text-gray-500 font-medium w-full">
+                            <li class="flex items-center justify-between pb-2 border-b border-gray-100">
+                                <span>Speed</span> <strong><%= pkg.speed %> Mbps</strong>
+                            </li>
+                            <li class="flex items-center justify-between pb-2 border-b border-gray-100">
+                                <span>Device</span> <strong>Up to 5 Devices</strong>
+                            </li>
+                            <li class="flex items-center justify-between">
+                                <span>Status</span> <strong class="text-green-500">Ready</strong>
+                            </li>
+                        </ul>
+                        <a href="/register?package_id=<%= pkg.id %>" class="w-full py-4 gradient-bg text-white rounded-2xl font-black shadow-lg shadow-rose-200">LANGGANAN</a>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </section>
+
+    <!-- Products Section -->
+    <% if (typeof products !== 'undefined' && products.length > 0) { %>
+    <section id="products" class="py-24 bg-gray-50">
+        <div class="container mx-auto px-6">
+            <div class="text-center mb-16">
+                <h2 class="text-4xl font-black mb-4"><span class="gradient-text">Layanan</span> Tambahan</h2>
+                <p class="text-gray-500 font-medium">Perangkat hardware dan jasa pendukung terbaik untuk Anda.</p>
+            </div>
+            
+            <div class="grid lg:grid-cols-4 md:grid-cols-2 gap-8">
+                <% products.forEach(product => { %>
+                    <div class="bg-white shadow-xl shadow-gray-200/50 rounded-[2.5rem] overflow-hidden group border border-gray-50 flex flex-col h-100">
+                        <div class="relative h-56 overflow-hidden">
+                            <% if (product.image_url) { %>
+                                <img src="<%= product.image_url %>" alt="<%= product.name %>" class="w-full h-full object-cover group-hover:scale-110 transition duration-500">
+                            <% } else { %>
+                                <div class="w-full h-full flex items-center justify-center bg-gray-100">
+                                    <i data-lucide="package" class="w-16 h-16 text-gray-200"></i>
+                                </div>
+                            <% } %>
+                            <div class="absolute top-4 left-4 px-4 py-1.5 gradient-bg text-white rounded-full text-[10px] font-black uppercase shadow-lg">
+                                <%= product.category %>
+                            </div>
+                        </div>
+                        <div class="p-8 flex flex-col flex-grow text-center">
+                            <h3 class="text-xl font-bold mb-3 text-gray-800"><%= product.name %></h3>
+                            <p class="text-gray-400 text-sm mb-6 line-clamp-2 leading-relaxed"><%= product.description %></p>
+                            <div class="mt-auto">
+                                <p class="text-2xl font-black text-rose-500 mb-6">Rp <%= product.price.toLocaleString('id-ID') %></p>
+                                <a href="https://wa.me/<%= webSettings.contact_wa || '628123456789' %>?text=Halo%20MediaTech,%20saya%20tertarik%20membeli%20produk%20<%= encodeURIComponent(product.name) %>" 
+                                   target="_blank"
+                                   class="block w-full py-4 gradient-bg text-white rounded-2xl font-black shadow-lg shadow-rose-200 transition-all hover:brightness-110 flex items-center justify-center gap-2">
+                                    <i data-lucide="shopping-basket" class="w-5 h-5"></i>
+                                    PESAN WA
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </section>
+    <% } %>
+
+    <!-- Map Modal -->
+    <div id="mapModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 bg-rose-900/40 backdrop-blur-xl">
+        <div class="bg-white w-full max-w-2xl max-h-[90vh] rounded-[3rem] p-10 shadow-2xl relative flex flex-col overflow-hidden">
+            <button onclick="closeMapModal()" class="absolute top-8 right-8 text-gray-400 hover:text-rose-500 z-50 p-2">
+                <i data-lucide="circle-x" class="w-8 h-8"></i>
+            </button>
+            <div class="overflow-y-auto flex-grow pr-2">
+                <h3 class="text-3xl font-black gradient-text mb-8">Pengecekan Lokasi</h3>
+                <div id="checkMap"></div>
+                <div class="mt-10 flex flex-col gap-4">
+                    <button id="btnCheckAction" onclick="performCheck()" class="w-full py-5 gradient-bg text-white rounded-full font-black text-xl shadow-xl">
+                        CEK SEKARANG
+                    </button>
+                    <div id="resultBox" class="hidden p-6 rounded-3xl text-center font-black text-lg border-4"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="bg-gray-950 text-white py-24 mt-20">
+        <div class="container mx-auto px-10">
+            <div class="grid lg:grid-cols-4 md:grid-cols-2 gap-16 mb-20 text-left">
+                <div class="md:col-span-1">
+                    <div class="flex items-center gap-3 mb-8">
+                        <div class="w-10 h-10 gradient-bg rounded-full flex items-center justify-center text-white">
+                            <i data-lucide="waves" class="w-5 h-5"></i>
+                        </div>
+                        <span class="text-2xl font-black gradient-text tracking-tighter"><%= webSettings.hero_title || 'MediaTech' %></span>
+                    </div>
+                    <p class="text-gray-500 text-sm leading-relaxed max-w-xs">
+                        <%= webSettings.about_us || 'Menghubungkan masa depan dengan konektivitas fiber optik tanpa batas.' %>
+                    </p>
+                </div>
+
+                <div>
+                    <h4 class="text-white font-black uppercase text-xs tracking-widest mb-8 text-rose-500">Layanan_Utama</h4>
+                    <ul class="space-y-4 text-sm font-bold text-gray-400">
+                        <li><a href="/pay" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="credit-card" class="w-4 h-4"></i> Bayar Tagihan</a></li>
+                        <li><a href="/voucher" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="ticket" class="w-4 h-4"></i> Beli Voucher</a></li>
+                        <li><a href="/register" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="user-plus" class="w-4 h-4"></i> Daftar Baru</a></li>
+                        <li><a href="/status" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="activity" class="w-4 h-4"></i> Cek Status</a></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="text-white font-black uppercase text-xs tracking-widest mb-8 text-rose-500">Pusat_Data</h4>
+                    <ul class="space-y-4 text-sm font-bold text-gray-400">
+                        <li><a href="/tools" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="wrench" class="w-4 h-4"></i> Alat Mikrotik</a></li>
+                        <li><a href="/privacy" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="shield" class="w-4 h-4"></i> Privasi Data</a></li>
+                        <li><a href="/terms" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="file-text" class="w-4 h-4"></i> Syarat Operasi</a></li>
+                        <li><a href="https://wa.me/<%= webSettings.contact_wa %>" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="message-circle" class="w-4 h-4"></i> Support HQ</a></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="text-white font-black uppercase text-xs tracking-widest mb-8 text-rose-500">Portal_Staf</h4>
+                    <ul class="space-y-4 text-sm font-bold text-gray-400">
+                        <li><a href="/admin/login" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="lock" class="w-4 h-4"></i> Admin Root</a></li>
+                        <li><a href="/agent/login" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="users" class="w-4 h-4"></i> Hub Agen</a></li>
+                        <li><a href="/teknisi/login" class="hover:text-rose-400 flex items-center gap-3"><i data-lucide="hard-hat" class="w-4 h-4"></i> Kru Teknisi</a></li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="pt-10 border-t border-gray-900 flex flex-col md:flex-row justify-between items-center gap-8 text-gray-600 font-bold uppercase tracking-[0.3em] text-[10px]">
+                <div>&copy; 2026 <%= webSettings.hero_title %> // WAVE_NETWORK</div>
+                <div class="flex gap-8">
+                    <a href="/privacy" class="hover:text-rose-500">Privacy</a>
+                    <a href="/terms" class="hover:text-rose-500">Terms</a>
+                    <a href="#" class="hover:text-rose-500">Help</a>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        lucide.createIcons();
+        let map, marker;
+        const defaultPos = [-6.200000, 106.816666];
+
+        function openMapModal() {
+            document.getElementById('mapModal').classList.remove('hidden');
+            if (!map) {
+                map = L.map('checkMap').setView(defaultPos, 13);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+                marker = L.marker(defaultPos, { draggable: true }).addTo(map);
+            }
+            setTimeout(() => map.invalidateSize(), 100);
+        }
+
+        function closeMapModal() {
+            document.getElementById('mapModal').classList.add('hidden');
+        }
+
+        async function performCheck() {
+            const pos = marker.getLatLng();
+            const btn = document.getElementById('btnCheckAction');
+            const resBox = document.getElementById('resultBox');
+            
+            btn.disabled = true;
+            btn.innerHTML = 'WAIT...';
+
+            try {
+                const response = await fetch('/api/check-coverage', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_lat: pos.lat, user_lng: pos.lng })
+                });
+                const result = await response.json();
+
+                resBox.classList.remove('hidden', 'border-green-500', 'text-green-500', 'border-rose-500', 'text-rose-500');
+                if (result.status === 'covered') {
+                    resBox.classList.add('border-green-500', 'text-green-500');
+                    resBox.innerHTML = `LOKASI ANDA TERCOVER: ${result.area_name.toUpperCase()}`;
+                } else {
+                    resBox.classList.add('border-rose-500', 'text-rose-500');
+                    resBox.innerHTML = `LOKASI ANDA BELUM TERCOVER`;
+                }
+            } catch (e) {
+                btn.innerHTML = 'ERROR';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'CEK SEKARANG';
+            }
+        }
+
+        // Mobile Menu Toggle
+        function toggleMobileMenu() {
+            const menu = document.getElementById('mobileMenu');
+            const icon = document.getElementById('menuIcon');
+            const isHidden = menu.classList.contains('hidden');
+            
+            if (isHidden) {
+                menu.classList.remove('hidden');
+                icon.setAttribute('data-lucide', 'x');
+            } else {
+                menu.classList.add('hidden');
+                icon.setAttribute('data-lucide', 'menu');
+            }
+            lucide.createIcons();
+        }
+    </script>
+</body>
+</html>

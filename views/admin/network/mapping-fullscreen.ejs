@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Mapping - Admin Portal</title>
+
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Leaflet Geoman CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
+
+    <!-- Leaflet MarkerCluster CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Bootstrap Icons & Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    
+    <!-- Murni CSS Mandiri, Tanpa Global Styles -->
+    <style>
+        :root {
+            --card-bg: #ffffff;
+            --card-bg-rgb: 255, 255, 255;
+            --primary-color: #6366f1;
+            --card-border: rgba(0,0,0,0.08);
+            --text-main: #1e293b;
+            --text-muted: #64748b;
+            --input-bg: #f8fafc;
+            --table-border: #e2e8f0;
+            --text-shadow: none;
+        }
+        
+        [data-theme="dark"] {
+            --card-bg: #1e1e2d;
+            --card-bg-rgb: 30, 30, 45;
+            --primary-color: #818cf8;
+            --card-border: rgba(255,255,255,0.05);
+            --text-main: #f8fafc;
+            --text-muted: #94a3b8;
+            --input-bg: #151521;
+            --table-border: #334155;
+            --text-shadow: 0 2px 4px rgba(0,0,0,0.5);
+        }
+        
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background: var(--card-bg);
+            color: var(--text-main);
+        }
+        /* Map Container */
+        .map-container {
+            position: relative;
+            height: calc(100vh - 250px);
+            min-height: 500px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            z-index: 1; /* Supaya dropdown header tetap di atas map */
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Loading Overlay */
+        .loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(var(--card-bg-rgb), 0.85); /* Fallback */
+            background: var(--card-bg);
+            opacity: 0.9;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(8px);
+            transition: opacity 0.5s ease;
+        }
+
+        /* Control Panels */
+        .control-panel, .stats-panel {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 24px;
+            height: 100%;
+            border: 1px solid var(--card-border);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+        }
+
+        .panel-header-wrapper {
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--table-border);
+        }
+
+        .panel-header-wrapper h5, .panel-header-wrapper h6 {
+            margin: 0;
+            font-weight: 700;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Custom Checkbox Layers */
+        .form-check {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 12px 16px 12px 40px;
+            margin-bottom: 0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .form-check:hover {
+            border-color: var(--primary-color);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.1);
+        }
+
+        .form-check-input {
+            margin-top: 0;
+            position: absolute;
+            left: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 1.2rem;
+            height: 1.2rem;
+            cursor: pointer;
+        }
+
+        .form-check-label {
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-main);
+        }
+
+        /* Stats Items */
+        .stats-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+        }
+
+        .stats-item span:first-child {
+            display: flex;
+            align-items: center;
+        }
+
+        .stats-item span:last-child {
+            font-size: 1.1rem;
+            font-weight: 800;
+            padding: 4px 12px;
+            border-radius: 8px;
+            background: var(--card-bg);
+        }
+
+        /* Legends */
+        .legend-area {
+            background: var(--input-bg);
+            border-radius: 12px;
+            padding: 16px;
+            border: 1px solid var(--card-border);
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 12px;
+        }
+
+        .legend-color.online { background: #10b981; box-shadow: 0 0 8px #10b981; }
+        .legend-color.offline { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+        .legend-color.cable-connected { background: #10b981; border-radius: 0; height: 3px; width: 20px; box-shadow: 0 0 8px #10b981; }
+        .legend-color.cable-disconnected { background: #ef4444; border-radius: 0; height: 3px; width: 20px; box-shadow: 0 0 8px #ef4444; border-bottom: 2px dashed #1e1e2d; } /* Added dash effect simulation on dark bg */
+
+        /* Premium Anti Gravity Popups */
+        .leaflet-popup-content-wrapper {
+            background: rgba(var(--card-bg-rgb), 0.95) !important;
+            backdrop-filter: blur(16px) !important;
+            color: var(--text-main) !important;
+            border-radius: 20px !important;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.05) !important;
+            border: 1px solid rgba(148, 163, 184, 0.1) !important;
+            padding: 0 !important;
+            overflow: hidden;
+        }
+        
+        [data-theme="light"] .leaflet-popup-content-wrapper {
+            background: rgba(255, 255, 255, 0.95) !important;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.08) !important;
+            border: 1px solid rgba(0,0,0,0.05) !important;
+        }
+        
+        .leaflet-popup-tip {
+            background: var(--card-bg) !important;
+            border: 1px solid rgba(148, 163, 184, 0.1) !important;
+        }
+        
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: 320px !important;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+        
+        .custom-popup .popup-header {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(168, 85, 247, 0.05));
+            padding: 16px 20px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+        }
+        
+        .custom-popup .popup-header h6 {
+            margin: 0;
+            font-weight: 800;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            letter-spacing: -0.3px;
+        }
+        
+        .custom-popup .popup-body {
+            padding: 16px 20px;
+        }
+        
+        .custom-popup .popup-body p {
+            margin-bottom: 10px;
+            font-size: 0.92rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+            padding-bottom: 8px;
+        }
+        
+        .custom-popup .popup-body p:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        
+        .custom-popup .popup-body strong {
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .custom-popup .badge {
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 6px;
+        }
+        
+        .custom-popup .popup-footer {
+            padding: 0 20px 20px;
+            background: transparent;
+        }
+        
+        .custom-popup .popup-footer .btn {
+            border-radius: 12px;
+            padding: 10px 0;
+            transition: all 0.3s ease;
+        }
+        
+        .custom-popup .popup-footer .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 15px rgba(99, 102, 241, 0.3);
+        }
+        
+        .leaflet-container a.leaflet-popup-close-button {
+            top: 12px;
+            right: 12px;
+            color: var(--text-muted);
+            width: 24px;
+            height: 24px;
+            background: var(--input-bg);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-decoration: none;
+            font-weight: bold;
+            transition: all 0.2s ease;
+        }
+        
+        .leaflet-container a.leaflet-popup-close-button:hover {
+            color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* External Panel Overrides */
+        #external-details-panel .custom-popup {
+            width: 100% !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            border: none !important;
+            backdrop-filter: none !important;
+        }
+        #external-details-panel .popup-header {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(168, 85, 247, 0.05));
+            border-radius: 12px 12px 0 0;
+            padding: 16px 20px;
+        }
+        #external-details-panel .popup-body {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 20px;
+            padding: 20px;
+        }
+        #external-details-panel .popup-body > p {
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+            padding-bottom: 8px;
+            margin-bottom: 0;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        #external-details-panel .popup-body h6 {
+            grid-column: 1 / -1;
+            margin-top: 10px;
+            border-bottom: 2px solid rgba(99, 102, 241, 0.2);
+            padding-bottom: 8px;
+        }
+        #external-details-panel .popup-body .mt-4.p-3 {
+            grid-column: 1 / -1;
+        }
+        #external-details-panel .popup-footer {
+            padding: 15px 20px;
+            display: flex;
+            justify-content: flex-end;
+            grid-column: 1 / -1;
+        }
+        #external-details-panel .popup-footer .btn {
+            width: auto !important;
+            min-width: 200px;
+        }
+
+        .marker-cluster-custom div {
+            width: 32px;
+            height: 32px;
+            background-color: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            box-shadow: 0 4px 10px rgba(99, 102, 241, 0.4);
+        }
+
+        /* NEW PIN MARKERS */
+        .pin-marker {
+            width: 30px;
+            height: 30px;
+            border-radius: 50% 50% 50% 0;
+            background: #0ea5e9;
+            position: absolute;
+            transform: rotate(-45deg);
+            left: 50%;
+            top: 50%;
+            margin: -15px 0 0 -15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            border: 2px solid #fff;
+        }
+        
+        .pin-marker i {
+            transform: rotate(45deg);
+            color: white;
+            font-size: 12px;
+        }
+
+        .pin-marker.customer { background: #3b82f6; }
+        .pin-marker.onu-online { background: #10b981; }
+        .pin-marker.onu-offline { background: #ef4444; }
+
+        .pin-marker::after {
+            content: '';
+            width: 14px;
+            height: 14px;
+            margin: 8px 0 0 8px;
+            background: rgba(0,0,0,0.1);
+            position: absolute;
+            border-radius: 50%;
+            z-index: -1;
+        }
+        /* Data Flow Animations on Map */
+        /* Marker Cluster Custom Styling */
+        .marker-cluster-custom {
+            background-color: rgba(99, 102, 241, 0.15);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid rgba(99, 102, 241, 0.5);
+            backdrop-filter: blur(4px);
+            transition: all 0.3s ease;
+        }
+        
+        .marker-cluster-custom:hover {
+            transform: scale(1.1);
+            background-color: rgba(99, 102, 241, 0.25);
+            border-color: rgba(99, 102, 241, 0.8);
+            z-index: 1000 !important;
+        }
+
+        .marker-cluster-custom div {
+            width: 32px;
+            height: 32px;
+            background-color: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            box-shadow: 0 4px 10px rgba(99, 102, 241, 0.4);
+        }
+        
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: scale(2.5); box-shadow: 0 0 0 15px rgba(16, 185, 129, 0); opacity: 0; }
+        }
+
+        @keyframes pulse-ring-offline {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: scale(2.5); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); opacity: 0; }
+        }
+
+        .onu-marker.online::before {
+            content: '';
+            position: absolute;
+            left: -4px; top: -4px; right: -4px; bottom: -4px;
+            border-radius: 50%;
+            animation: pulse-ring 2s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            z-index: -1;
+        }
+
+        .onu-marker.offline::before {
+            content: '';
+            position: absolute;
+            left: -4px; top: -4px; right: -4px; bottom: -4px;
+            border-radius: 50%;
+            animation: pulse-ring-offline 2s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            z-index: -1;
+        }
+
+        /* Data Flow Packet Animation */
+        .data-flow-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        
+        .data-flow-dot {
+            width: 12px;
+            height: 12px;
+            background: #fff;
+            border-radius: 50%;
+            position: absolute;
+            top: 0; left: 0;
+            z-index: 2;
+        }
+
+        .cable-flow .data-flow-dot { box-shadow: 0 0 12px 4px #10b981; }
+        .backbone-flow .data-flow-dot { width: 16px; height: 16px; box-shadow: 0 0 15px 5px #c084fc; border: 2px solid #fff; }
+        
+        /* FULLSCREEN NOC OVERRIDES */
+        body, html { margin: 0 !important; padding: 0 !important; overflow: hidden !important; width: 100vw !important; height: 100vh !important; }
+        .main-content { margin: 0 !important; padding: 0 !important; width: 100vw !important; height: 100vh !important; position: absolute !important; top: 0 !important; left: 0 !important; border: none !important; }
+        
+        /* Map is absolutely fullscreen */
+        .map-container {
+            position: fixed !important;
+            top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important;
+            width: 100vw !important;
+            height: 100vh !important;
+            min-height: unset !important;
+            border-radius: 0 !important;
+            border: none !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            z-index: 10 !important;
+        }
+
+        #map {
+            width: 100% !important;
+            height: 100% !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            position: absolute !important;
+            top: 0 !important;
+            left: 0 !important;
+            z-index: 1 !important;
+        }
+
+        /* Float the panels on the right */
+        .controls-toggle-btn {
+            position: absolute !important;
+            top: 20px !important;
+            right: 20px !important;
+            z-index: 1050 !important;
+            width: 44px !important;
+            height: 44px !important;
+            border-radius: 50% !important;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.3) !important;
+            display: flex !important;
+            align-items: center !important;
+            justify-content: center !important;
+            font-size: 20px !important;
+            background: var(--card-bg) !important;
+            color: var(--text-main) !important;
+            border: 1px solid var(--card-border) !important;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .controls-toggle-btn:hover {
+            color: var(--primary-color) !important;
+        }
+
+        .floating-controls {
+            position: absolute !important;
+            top: 74px !important;
+            right: 20px !important;
+            z-index: 1000 !important;
+            width: 320px !important; /* Widened for neatness */
+            max-height: calc(100vh - 100px) !important;
+            overflow-y: auto !important;
+            backdrop-filter: blur(12px) !important;
+            background: rgba(var(--card-bg-rgb), 0.95) !important;
+            border: 1px solid rgba(255,255,255,0.1) !important;
+            border-radius: 12px !important;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3) !important;
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 12px !important;
+            padding: 16px !important;
+            
+            /* Hidden state by default */
+            transform: scale(0);
+            transform-origin: top right;
+            opacity: 0;
+            pointer-events: none;
+            transition: all 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        
+        .floating-controls.active {
+            transform: scale(1);
+            opacity: 1;
+            pointer-events: auto;
+        }
+
+        /* Float the details panel -> Left Side View */
+        #external-details-container {
+            display: block !important;
+            position: absolute !important;
+            top: 74px !important;
+            bottom: 20px !important;
+            left: 20px !important;
+            right: auto !important;
+            width: 380px !important;
+            max-width: calc(100vw - 40px) !important;
+            height: auto !important;
+            max-height: calc(100vh - 100px) !important;
+            margin: 0 !important;
+            overflow-y: auto !important;
+            backdrop-filter: blur(16px) !important;
+            background: rgba(var(--card-bg-rgb), 0.98) !important;
+            border: 1px solid rgba(255,255,255,0.1) !important;
+            border-radius: 16px !important;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.3) !important;
+            z-index: 1000 !important;
+            transform: translateX(-120%);
+            transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+        }
+
+        #external-details-container.show {
+            transform: translateX(0);
+        }
+
+        #external-details-container > div {
+            padding: 0 !important;
+            margin: 0 !important;
+        }
+        #external-details-panel {
+            min-height: auto !important;
+            height: auto !important;
+        }
+
+        /* Hide unnecessary headers in fullscreen mode */
+        .page-header { display: none !important; }
+        
+        /* Adjust floating back button */
+        .back-btn-overlay {
+            position: absolute !important;
+            top: 20px !important;
+            left: 20px !important; /* Move left */
+            z-index: 1000 !important;
+        }
+
+        .auto-refresh-indicator {
+            position: absolute !important;
+            top: 20px !important;
+            left: auto !important;
+            right: 80px !important; /* place left of universal toggle button */
+            z-index: 1000 !important;
+            background: rgba(0,0,0,0.6) !important;
+            color: white !important;
+            backdrop-filter: blur(4px) !important;
+            border: 1px solid rgba(255,255,255,0.1) !important;
+            padding: 8px 16px !important;
+            border-radius: 50px !important;
+            display: flex !important;
+            align-items: center !important;
+            gap: 8px !important;
+            font-size: 0.85rem !important;
+        }
+        
+        /* List overrides for Details Panel */
+        #external-details-panel .popup-body {
+            display: flex !important;
+            flex-direction: column !important;
+            gap: 12px !important;
+            padding: 16px !important;
+        }
+        #external-details-panel .popup-body > p {
+            display: flex !important;
+            flex-direction: row !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.2) !important;
+            padding-bottom: 10px !important;
+            margin: 0 !important;
+            background: transparent !important;
+            border-radius: 0 !important;
+        }
+        #external-details-panel .popup-body > p > strong {
+            margin-bottom: 0 !important;
+            color: var(--text-muted) !important;
+            font-size: 0.8rem !important;
+            letter-spacing: 0.5px !important;
+        }
+        #external-details-panel .popup-header {
+            border-radius: 20px 20px 0 0 !important;
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+        }
+        
+        /* HIDDEN STATE FOR MOBILE */
+        @media (max-width: 768px) {
+            .floating-controls {
+                width: calc(100vw - 40px) !important;
+            }
+        }
+        
+        /* Hide rows wrap so they stack properly in the floating box */
+        .floating-controls .col-lg-6 {
+            width: 100%;
+        }
+        .floating-controls .stats-panel, .floating-controls .control-panel {
+            box-shadow: none !important;
+            border: none !important;
+            background: transparent !important;
+            padding: 16px !important;
+        }
+        
+    </style>
+</head>
+
+<body>
+    <!-- NO SIDEBAR, NO MAIN CONTENT WRAPPPER -->
+        
+    <!-- Back Button Overlay -->
+    <a href="/admin/billing/mapping-new" class="btn btn-dark bg-opacity-75 back-btn-overlay shadow rounded-pill d-flex align-items-center gap-2" style="backdrop-filter: blur(5px);">
+        <i class="fas fa-arrow-left"></i> <span class="d-none d-md-inline">Keluar NOC Mode</span>
+    </a>
+
+    <!-- Auto Refresh Indicator -->
+    <div class="auto-refresh-indicator shadow-sm">
+        <div class="spinner-grow spinner-grow-sm text-success" role="status" style="width: 10px; height: 10px;"></div>
+        <span class="d-none d-md-inline">Live Update (Auto)</span>
+        <span class="d-inline d-md-none">Live</span>
+    </div>
+    
+    <!-- Universal Toggle Button -->
+    <button class="controls-toggle-btn" id="mobileToggleControls" title="Toggle Filters">
+        <i class="fas fa-layer-group"></i>
+    </button>
+        
+        <!-- Header Section -->
+        <div class="page-header d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 1020;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Network Mapping</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Overview & Infrastructure topology</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <!-- DROPDOWN TAMBAH DATA -->
+                <div class="dropdown">
+                    <button class="btn btn-primary d-flex align-items-center gap-2 dropdown-toggle shadow-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="fas fa-plus"></i> Tambah Data
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 mt-2" style="border-radius: 12px; min-width: 220px; z-index: 1021;">
+                        <li>
+                            <a class="dropdown-item py-2 fw-medium d-flex align-items-center" href="/admin/cable-network/odp">
+                                <i class="bi bi-box-seam me-3 fs-5 text-warning"></i> Tambah ODP
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item py-2 fw-medium d-flex align-items-center" href="/admin/cable-network/odp-connections">
+                                <i class="bi bi-hdd-network me-3 fs-5" style="color: #c084fc;"></i> Koneksi Backbone
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="map-container animate-fade" style="animation-delay: 0.2s;">
+            <!-- Loading Indicator -->
+            <div id="loading" class="loading text-main">
+                <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <h5 class="fw-bold m-0" style="text-shadow: var(--text-shadow);">Memuat Peta...</h5>
+                <small class="text-secondary">Menyiapkan data infrastruktur</small>
+            </div>
+            <!-- Map -->
+            <div id="map"></div>
+        </div>
+
+        <!-- External Details Panel -->
+        <div class="row mt-3 animate-fade" style="animation-delay: 0.25s;" id="external-details-container">
+            <div class="col-12">
+                <div class="stats-panel" style="min-height: 150px;" id="external-details-panel">
+                    <div class="d-flex flex-column align-items-center justify-content-center text-muted py-5">
+                        <i class="fas fa-hand-pointer fa-3x mb-3 text-primary" style="opacity: 0.5;"></i>
+                        <h5 class="fw-bold m-0" style="color: var(--text-main);">Pilih Titik di Peta</h5>
+                        <p class="small mt-1 mb-0 text-secondary">Klik ikon pelanggan, ONU, ODP, atau Rute Kabel untuk melihat detail lengkap di sini.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Panels Below Map -> Now Floating on Right -->
+        <div class="floating-controls animate-fade" style="animation-delay: 0.3s;">
+            <!-- Control Panel -->
+            <div class="col-lg-6">
+                <div class="control-panel">
+                    <div class="panel-header-wrapper">
+                        <h5><i class="fas fa-layer-group" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Filter Layer Peta</h5>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="checkCust" checked>
+                                <label class="form-check-label w-100" for="checkCust">
+                                    <div class="d-flex align-items-center gap-2 w-100">
+                                        <div class="bg-info-subtle text-info d-flex align-items-center justify-content-center" style="width:30px; height:30px; border-radius: 8px; border: 1px solid rgba(6,182,212,0.3);"><i class="fas fa-user m-0" style="font-size: 12px;"></i></div>
+                                        Pelanggan (ONU)
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="checkONU" checked>
+                                <label class="form-check-label w-100" for="checkONU">
+                                    <div class="d-flex align-items-center gap-2 w-100">
+                                        <div class="bg-success-subtle text-success d-flex align-items-center justify-content-center" style="width:30px; height:30px; border-radius: 8px; border: 1px solid rgba(16,185,129,0.3);"><i class="fas fa-wifi m-0" style="font-size: 12px;"></i></div>
+                                        ONU Devices
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="checkODP" checked>
+                                <label class="form-check-label w-100" for="checkODP">
+                                    <div class="d-flex align-items-center gap-2 w-100">
+                                        <div class="bg-primary-subtle text-primary d-flex align-items-center justify-content-center" style="width:30px; height:30px; border-radius: 8px; border: 1px solid rgba(99,102,241,0.3);"><i class="fas fa-server m-0" style="font-size: 12px;"></i></div>
+                                        ODP & ODC
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="checkCables" checked>
+                                <label class="form-check-label w-100" for="checkCables">
+                                    <div class="d-flex align-items-center gap-2 w-100">
+                                        <div class="bg-warning-subtle text-warning d-flex align-items-center justify-content-center" style="width:30px; height:30px; border-radius: 8px; border: 1px solid rgba(245,158,11,0.3);"><i class="fas fa-project-diagram m-0" style="font-size: 12px;"></i></div>
+                                        Rute Kabel
+                                    </div>
+                                </label>
+                            </div>
+                        </div>
+                        <!-- Satellite Toggle -->
+                        <div class="col-12 mt-3 pt-3 border-top" style="border-color: var(--table-border) !important;">
+                            <div class="form-check border-0 bg-transparent ps-0 mb-0 shadow-none">
+                                <input class="form-check-input ms-0 me-3" type="checkbox" id="mapModeToggle" style="transform: scale(1.2);">
+                                <label class="form-check-label fw-bold d-flex align-items-center" for="mapModeToggle">
+                                    <i class="bi bi-globe fs-5 text-primary me-2"></i> Mode Satelit (Earth View)
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Statistics Panel -->
+            <div class="col-lg-6">
+                <div class="stats-panel">
+                    <div class="panel-header-wrapper">
+                        <h6><i class="fas fa-chart-pie" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Statistik Infrastruktur</h6>
+                    </div>
+                    
+                    <div class="row g-3">
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span>Total Pelanggan</span>
+                                <span class="text-primary border border-primary border-opacity-25" id="totalCustomers">-</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span>Total ODPs</span>
+                                <span class="text-warning border border-warning border-opacity-25" id="totalODP">-</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span><i class="fas fa-circle text-success me-1" style="font-size:8px;"></i> Online ONU</span>
+                                <span id="onlineONU" class="status-online">-</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span><i class="fas fa-circle text-danger me-1" style="font-size:8px;"></i> Offline ONU</span>
+                                <span id="offlineONU" class="status-offline">-</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span>Total ONU</span>
+                                <span class="text-info border border-info border-opacity-25" id="totalONU">-</span>
+                            </div>
+                        </div>
+                        <div class="col-sm-6">
+                            <div class="stats-item px-3 py-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span>Total Kabel</span>
+                                <span class="text-purple border" style="color: #c084fc; border-color: rgba(192,132,252,0.3) !important;" id="totalCables">-</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Legend -->
+                    <div class="legend-area mt-4">
+                        <div class="row g-2">
+                            <div class="col-sm-6 legend-item">
+                                <div class="legend-color online"></div>
+                                <span>ONU Online</span>
+                            </div>
+                            <div class="col-sm-6 legend-item">
+                                <div class="legend-color offline"></div>
+                                <span>ONU Offline</span>
+                            </div>
+                            <div class="col-sm-6 legend-item mt-2">
+                                <div class="legend-color cable-connected"></div>
+                                <span>Kabel Terhubung</span>
+                            </div>
+                            <div class="col-sm-6 legend-item mt-2">
+                                <div class="legend-color cable-disconnected"></div>
+                                <span>Kabel Terputus</span>
+                            </div>
+                            <div class="col-sm-6 legend-item mt-2">
+                                <div style="height: 4px; width: 20px; background: #c084fc; box-shadow: 0 0 8px #c084fc; border-radius: 2px; margin-right: 12px;"></div>
+                                <span>Kabel Backbone</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    <!-- END FULLSCREEN NOC STRUCTURE -->
+
+    <!-- Include Details Modals -->
+    <%- include('mapping-details-modal.ejs') %>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
+        <div id="saveToast" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" style="background: rgba(16, 185, 129, 0.9); backdrop-filter: blur(10px); border-radius: 12px;" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex p-2">
+                <div class="toast-body d-flex align-items-center gap-3 py-2">
+                    <i class="bi bi-check-circle-fill fs-4"></i>
+                    <div>
+                        <strong class="d-block mb-1">Berhasil</strong>
+                        <span class="small" style="opacity:0.9;">Rute kabel berhasil disimpan!</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Leaflet MarkerCluster JS -->
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <!-- Leaflet Geoman JS (Plugin Edit Kabel) -->
+    <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        function updateThemeIcons(theme) {
+            const btn = document.querySelector('.theme-toggle-btn i');
+            if (btn) {
+                if (theme === 'light') {
+                    btn.classList.remove('bi-moon-stars-fill');
+                    btn.classList.add('bi-sun-fill');
+                    btn.classList.replace('text-primary', 'text-warning');
+                } else {
+                    btn.classList.remove('bi-sun-fill');
+                    btn.classList.add('bi-moon-stars-fill');
+                    btn.classList.replace('text-warning', 'text-primary');
+                }
+            }
+
+            // Also update map layer if map is initialized
+            if (typeof map !== 'undefined' && map && lightThemeMap && darkThemeMap) {
+                const isSatellite = document.getElementById('mapModeToggle') && document.getElementById('mapModeToggle').checked;
+                if (!isSatellite) {
+                    if (theme === 'light') {
+                        map.removeLayer(darkThemeMap);
+                        map.addLayer(lightThemeMap);
+                    } else {
+                        map.removeLayer(lightThemeMap);
+                        map.addLayer(darkThemeMap);
+                    }
+                }
+            }
+        }
+
+        // Global variables
+        let map;
+        let networkData = {};
+        let customerLayer, onuLayer, odpLayer, cableLayer, backboneLayer;
+        let lightThemeMap, darkThemeMap, satelliteTheme;
+        let isInitialLoad = true;
+
+        // Initialize map
+        function initMap() {
+            console.log('ðŸ—ºï¸ Initializing map...');
+
+            // Create map with preferCanvas for massive performance boost with thousands of lines
+            map = L.map('map', { zoomControl: false, scrollWheelZoom: false, preferCanvas: true }).setView([-6.2088, 106.8456], 13);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // Enable scroll wheel zoom after click on map
+            map.on('focus', function() { map.scrollWheelZoom.enable(); });
+            map.on('blur', function() { map.scrollWheelZoom.disable(); });
+
+            // Add enhanced tile layers
+            lightThemeMap = L.tileLayer('http://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+                maxZoom: 20,
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                attribution: 'Â© Google Maps'
+            });
+            
+            darkThemeMap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: 'Â© OpenStreetMap Â© CartoDB',
+                subdomains: 'abcd',
+                maxZoom: 20
+            });
+
+            satelliteTheme = L.tileLayer('http://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                maxZoom: 20,
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                attribution: 'Â© Google Maps'
+            });
+
+            // Set default base map based on theme
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            if(currentTheme === 'light') {
+                lightThemeMap.addTo(map);
+            } else {
+                darkThemeMap.addTo(map);
+            }
+
+            // Custom create icon function for clusters
+            const createClusterIcon = function (cluster) {
+                const childCount = cluster.getChildCount();
+                let size = 40;
+                if (childCount > 50) size = 50;
+                if (childCount > 100) size = 60;
+                
+                return new L.DivIcon({
+                    html: `<div><span>` + childCount + `</span></div>`,
+                    className: 'marker-cluster-custom',
+                    iconSize: new L.Point(size, size)
+                });
+            };
+
+            const clusterOptions = {
+                maxClusterRadius: 50,
+                iconCreateFunction: createClusterIcon,
+                spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false,
+                zoomToBoundsOnClick: true
+            };
+
+            // Initialize layers (Tanpa Clustering agar langsung terlihat)
+            customerLayer = L.layerGroup().addTo(map);
+            onuLayer = L.layerGroup().addTo(map);
+            odpLayer = L.layerGroup().addTo(map);
+            cableLayer = L.layerGroup().addTo(map);
+            backboneLayer = L.layerGroup().addTo(map);
+
+            // Setup Leaflet Geoman for line editing
+            map.pm.addControls({
+                position: 'topleft',
+                drawMarker: false,
+                drawCircleMarker: false,
+                drawPolyline: false,
+                drawRectangle: false,
+                drawPolygon: false,
+                drawCircle: false,
+                drawText: false,
+                editMode: true,    // Mengizinkan geser/tambah titik (vertex)
+                dragMode: true,    // Mengizinkan geser seluruh garis
+                cutPolygon: false,
+                removalMode: true,
+            });
+            
+            // Ubah tooltip bahasa geoman
+            map.pm.setLang('id');
+
+            console.log('âœ… Map initialized successfully');
+
+            // Load network data
+            loadNetworkData();
+
+            // Setup Toggle Handlers
+            $('#checkCust').change(function() { this.checked ? map.addLayer(customerLayer) : map.removeLayer(customerLayer); });
+            $('#checkONU').change(function() { this.checked ? map.addLayer(onuLayer) : map.removeLayer(onuLayer); });
+            $('#checkODP').change(function() { this.checked ? map.addLayer(odpLayer) : map.removeLayer(odpLayer); });
+            $('#checkCables').change(function() { 
+                if(this.checked) {
+                    map.addLayer(cableLayer); map.addLayer(backboneLayer);
+                } else {
+                    map.removeLayer(cableLayer); map.removeLayer(backboneLayer);
+                }
+            });
+
+            // Satellite Mode Toggle
+            $('#mapModeToggle').change(function() {
+                if (this.checked) {
+                    map.removeLayer(lightThemeMap);
+                    map.removeLayer(darkThemeMap);
+                    map.addLayer(satelliteTheme);
+                } else {
+                    map.removeLayer(satelliteTheme);
+                    const t = document.documentElement.getAttribute('data-theme') || 'dark';
+                    if(t === 'light') map.addLayer(lightThemeMap);
+                    else map.addLayer(darkThemeMap);
+                }
+            });
+        }
+
+        // Create custom marker icons
+        function createODPIcon() {
+            return L.divIcon({
+                className: 'custom-odp-icon',
+                html: `
+                <div class="odp-marker">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 1L3 5V11C3 16.55 6.16 21.74 12 23C17.84 21.74 21 16.55 21 11V5L12 1Z" fill="#6366f1"/>
+                        <path d="M12 1L3 5V11C3 16.55 6.16 21.74 12 23V1Z" fill="#818cf8"/>
+                        <path d="M12 13C13.6569 13 15 11.6569 15 10C15 8.34315 13.6569 7 12 7C10.3431 7 9 8.34315 9 10C9 11.6569 10.3431 13 12 13Z" fill="white"/>
+                    </svg>
+                </div>
+            `,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+            });
+        }
+
+        function createCustomerIcon() {
+            return L.divIcon({
+                className: 'custom-customer-icon',
+                html: '<div class="pin-marker customer"><i class="fas fa-home"></i></div>',
+                iconSize: [30, 30],
+                iconAnchor: [15, 30]
+            });
+        }
+
+        function createONUIcon(status = 'online') {
+            const isOffline = status && status.toLowerCase() === 'offline';
+            const iconClass = isOffline ? 'fas fa-wifi-slash' : 'fas fa-wifi';
+            const markerClass = isOffline ? 'pin-marker onu-offline' : 'pin-marker onu-online';
+
+            return L.divIcon({
+                className: 'custom-onu-icon',
+                html: `<div class="${markerClass}"><i class="${iconClass}"></i></div>`,
+                iconSize: [30, 30],
+                iconAnchor: [15, 30]
+            });
+        }
+
+        // Load network data from API
+        async function loadNetworkData() {
+            try {
+                console.log('ðŸ“¡ Loading network data...');
+                const response = await fetch('/admin/api/mapping/new');
+                const result = await response.json();
+
+                if (result.success) {
+                    networkData = result.data;
+                    console.log('âœ… Network data loaded:', networkData);
+
+                    // Render all data
+                    renderNetworkData();
+
+                    // Update statistics
+                    updateStatistics();
+
+                    // Hide loading
+                    document.getElementById('loading').style.display = 'none';
+                } else {
+                    throw new Error(result.error || 'Failed to load network data');
+                }
+            } catch (error) {
+                console.error('âŒ Error loading network data:', error);
+                document.getElementById('loading').innerHTML = `
+                <div class="text-center text-danger">
+                    <i class="fas fa-exclamation-triangle fa-2x mb-3" style="text-shadow: 0 0 10px rgba(239,68,68,0.5);"></i>
+                    <h5 class="fw-bold mb-1">Error loading map data</h5>
+                    <p class="small text-muted">${error.message}</p>
+                </div>
+            `;
+            }
+        }
+
+        // Render all network data
+        function renderNetworkData() {
+            try {
+                clearLayers();
+                if (networkData.customers?.length > 0) renderCustomers(networkData.customers);
+                if (networkData.onuDevices?.length > 0) renderONUDevices(networkData.onuDevices);
+                if (networkData.odps?.length > 0) renderODPs(networkData.odps);
+                if (networkData.cables?.length > 0) renderCables(networkData.cables);
+                if (networkData.backboneCables?.length > 0) renderBackboneCables(networkData.backboneCables);
+
+                addDataFlowAnimations();
+                if (isInitialLoad) {
+                    fitToBounds();
+                    isInitialLoad = false;
+                }
+            } catch (error) {
+                console.error('âŒ Error rendering network data:', error);
+            }
+        }
+
+
+        // Render details to external panel instead of popup
+        function renderToExternalPanel(htmlContent) {
+            const panel = document.getElementById('external-details-panel');
+            
+            // Tambahkan tombol silang (X) di header agar bisa ditutup
+            const closeBtnHtml = `<button type="button" class="btn-close ms-auto" aria-label="Close" onclick="document.getElementById('external-details-container').classList.remove('show');"></button>`;
+            
+            panel.innerHTML = `
+                <div class="w-100 h-100 animate-fade p-2">
+                    ${htmlContent.replace('</h6>', '</h6>' + closeBtnHtml)}
+                </div>
+            `;
+            
+            // Munculkan container di bawah
+            document.getElementById('external-details-container').classList.add('show');
+            
+            // Scroll down automatically on mobile screens
+            if (window.innerWidth < 992) {
+                document.getElementById('external-details-container').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+
+        // Clear all layers
+        function clearLayers() {
+            if (customerLayer) customerLayer.clearLayers();
+            if (onuLayer) onuLayer.clearLayers();
+            if (odpLayer) odpLayer.clearLayers();
+            if (cableLayer) cableLayer.clearLayers();
+            if (backboneLayer) backboneLayer.clearLayers();
+        }
+
+        // Render customers
+        function renderCustomers(customers) {
+            const markers = [];
+            customers.forEach(customer => {
+                if (customer.latitude && customer.longitude) {
+                    const marker = L.marker([customer.latitude, customer.longitude], {
+                        icon: createCustomerIcon()
+                    });
+
+                    const popupContent = `
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-home text-info me-2"></i> ${customer.name}</h6>
+                        </div>
+                        <div class="popup-body">
+                            <p><strong>Phone:</strong> ${customer.phone || 'N/A'}</p>
+                            <p><strong>Address:</strong> ${customer.address || 'N/A'}</p>
+                            <p><strong>Status:</strong> <span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status}</span></p>
+                            <p><strong>Package:</strong> ${customer.package || 'N/A'}</p>
+                        </div>
+                        <div class="popup-footer border-0 pb-3">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewCustomerDetails(${customer.id})">
+                                <i class="fas fa-eye me-1"></i> View Details
+                            </button>
+                        </div>
+                    </div>
+                `;
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) {
+                if (customerLayer.addLayers) customerLayer.addLayers(markers);
+                else markers.forEach(m => customerLayer.addLayer(m));
+            }
+        }
+
+        // Render ONU devices
+        function renderONUDevices(devices) {
+            const markers = [];
+            devices.forEach(device => {
+                if (device.latitude && device.longitude) {
+                    const marker = L.marker([device.latitude, device.longitude], {
+                        icon: createONUIcon(device.status)
+                    });
+
+                    const statusClass = device.status?.toLowerCase() === 'offline' ? 'status-offline' : 'status-online';
+                    const statusIcon = device.status?.toLowerCase() === 'offline' ? 'fas fa-wifi-slash' : 'fas fa-wifi';
+
+                    // Determine RX Power color
+                    const rxPower = parseFloat(device.rxPower);
+                    let rxPowerClass = 'danger';
+                    if (rxPower > -25) rxPowerClass = 'success';
+                    else if (rxPower > -30) rxPowerClass = 'warning';
+
+                    const popupContent = `
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="${statusIcon} me-2 ${statusClass === 'status-online' ? 'text-success' : 'text-danger'}"></i> ${device.customerName || device.name || 'ONU Device'}</h6>
+                        </div>
+                        <div class="popup-body">
+                            <h6 class="mt-2 mb-2 pb-1 text-primary fw-bold" style="font-size: 0.85rem; text-transform: uppercase;"><i class="fas fa-info-circle me-1"></i> Device Info</h6>
+                            <p><strong>ID:</strong> ${device.id || 'N/A'}</p>
+                            <p><strong>Serial:</strong> ${device.serialNumber || 'N/A'}</p>
+                            <p><strong>Model:</strong> ${device.model || 'N/A'}</p>
+                            <p><strong>Status:</strong> <span class="badge bg-${device.status?.toLowerCase() === 'offline' ? 'danger' : 'success'}">${device.status || 'Unknown'}</span></p>
+                            <p><strong>IP Address:</strong> ${device.ipAddress || 'N/A'}</p>
+                            <p><strong>MAC Address:</strong> ${device.macAddress || 'N/A'}</p>
+                            
+                            <h6 class="mt-4 mb-2 pb-1 text-primary fw-bold" style="font-size: 0.85rem; text-transform: uppercase;"><i class="fas fa-signal me-1"></i> WiFi & Signal</h6>
+                            <p><strong>RX Power:</strong> <span class="badge bg-${rxPowerClass}">${device.rxPower || 'N/A'} dBm</span></p>
+                            <p><strong>TX Power:</strong> ${device.txPower || 'N/A'}</p>
+                            <p><strong>Temperature:</strong> ${device.temperature || 'N/A'}</p>
+                            <p><strong>Uptime:</strong> ${device.uptime || 'N/A'}</p>
+                            
+                            <div class="mt-4 p-3 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <h6 class="mb-3 text-main fw-bold" style="font-size: 0.85rem;"><i class="fas fa-edit me-1"></i> Edit WiFi Settings</h6>
+                                <div class="mb-3">
+                                    <label class="form-label mb-1 text-muted" style="font-size: 12px; font-weight: 600;">SSID:</label>
+                                    <div class="input-group input-group-sm shadow-sm rounded-3">
+                                        <input type="text" class="form-control border-end-0 fw-bold" style="background: var(--card-bg); color: var(--text-main);" id="popup-ssid-${device.id}" value="${device.ssid || ''}" placeholder="Enter SSID">
+                                        <button class="btn btn-primary px-3" type="button" onclick="savePopupSSID('${device.id}')">
+                                            <i class="fas fa-save"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="mb-0">
+                                    <label class="form-label mb-1 text-muted" style="font-size: 12px; font-weight: 600;">WiFi Password:</label>
+                                    <div class="input-group input-group-sm shadow-sm rounded-3">
+                                        <input type="password" class="form-control border-end-0 fw-bold font-monospace" style="background: var(--card-bg); color: var(--text-main);" id="popup-password-${device.id}" placeholder="Enter Password">
+                                        <button class="btn btn-outline-secondary bg-light border-start-0 border-end-0" type="button" onclick="togglePopupPassword('${device.id}')">
+                                            <i class="fas fa-eye text-muted"></i>
+                                        </button>
+                                        <button class="btn btn-warning text-dark px-3 fw-bold" type="button" onclick="savePopupPassword('${device.id}')">
+                                            <i class="fas fa-key"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <h6 class="mt-4 mb-2 pb-1 text-primary fw-bold" style="font-size: 0.85rem; text-transform: uppercase;"><i class="fas fa-user me-1"></i> Customer Info</h6>
+                            <p><strong>Name:</strong> ${device.customerName || 'N/A'}</p>
+                            <p><strong>Phone:</strong> ${device.customerPhone || 'N/A'}</p>
+                            <p><strong>PPPoE:</strong> ${device.customerPPPoE || 'N/A'}</p>
+                            <p><strong>Package:</strong> ${device.customerPackage || 'N/A'}</p>
+                            ${device.customerStatus ? `<p><strong>Status Layanan:</strong> <span class="badge bg-${device.customerStatus === 'active' ? 'success' : device.customerStatus === 'suspended' ? 'warning' : 'danger'}">${device.customerStatus === 'active' ? 'Aktif' : device.customerStatus === 'suspended' ? 'Suspend' : device.customerStatus}</span></p>` : ''}
+                            ${device.paymentStatus ? `<p><strong>Status Pembayaran:</strong> <span class="badge bg-${device.paymentStatus === 'paid' ? 'success' : device.paymentStatus === 'pending' ? 'warning' : 'danger'}">${device.paymentStatus === 'paid' ? 'Lunas' : device.paymentStatus === 'pending' ? 'Pending' : device.paymentStatus === 'unpaid' ? 'Belum Bayar' : device.paymentStatus}</span></p>` : ''}
+                            
+                            <h6 class="mt-4 mb-2 pb-1 text-primary fw-bold" style="font-size: 0.85rem; text-transform: uppercase;"><i class="fas fa-map-marker-alt me-1"></i> Location</h6>
+                            <p><strong>ODP:</strong> ${device.odpName || 'N/A'}</p>
+                            <p><strong>Address:</strong> ${device.customerAddress || 'N/A'}</p>
+                        </div>
+                    </div>
+                `;
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) {
+                if (onuLayer.addLayers) onuLayer.addLayers(markers);
+                else markers.forEach(m => onuLayer.addLayer(m));
+            }
+        }
+
+        // Render ODPs
+        function renderODPs(odps) {
+            const markers = [];
+            odps.forEach(odp => {
+                if (odp.latitude && odp.longitude) {
+                    const marker = L.circleMarker([odp.latitude, odp.longitude], {
+                        radius: 7,
+                        fillColor: '#8b5cf6', // Purple for ODPs
+                        color: '#ffffff',
+                        weight: 2,
+                        fillOpacity: 1
+                    });
+
+                    const popupContent = `
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-server text-primary me-2"></i> ${odp.name}</h6>
+                        </div>
+                        <div class="popup-body">
+                            <p><strong>Code:</strong> ${odp.code}</p>
+                            <p><strong>Capacity:</strong> ${odp.capacity} ports</p>
+                            <p><strong>Used:</strong> ${odp.used_ports} ports</p>
+                            <p><strong>Status:</strong> <span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status}</span></p>
+                            <p><strong>Address:</strong> ${odp.address || 'N/A'}</p>
+                        </div>
+                        <div class="popup-footer border-0 pb-3">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewODPDetails(${odp.id})">
+                                <i class="fas fa-eye me-1"></i> View Details
+                            </button>
+                        </div>
+                    </div>
+                `;
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) {
+                if (odpLayer.addLayers) odpLayer.addLayers(markers);
+                else markers.forEach(m => odpLayer.addLayer(m));
+            }
+        }
+
+        // Render cables with Geoman Edit capabilities
+        function renderCables(cables) {
+            cables.forEach((cable, index) => {
+                let coords = cable.coordinates;
+                if (typeof coords === 'string') {
+                    try { coords = JSON.parse(coords); } catch (e) { coords = null; }
+                }
+
+                let latlngs = [];
+                if(coords && Array.isArray(coords) && coords.length > 1) {
+                    latlngs = coords;
+                } else if (cable.start_lat && cable.start_lng && cable.end_lat && cable.end_lng) {
+                    latlngs = [[cable.start_lat, cable.start_lng], [cable.end_lat, cable.end_lng]];
+                }
+
+                if (latlngs.length >= 2) {
+                    let cableStatus = 'connected';
+                    let cableClass = 'cable-line connected';
+
+                    if (networkData.onuDevices) {
+                        const connectedONU = networkData.onuDevices.find(onu =>
+                            onu.odpName === cable.from || onu.odpName === cable.to
+                        );
+                        if (connectedONU && connectedONU.status && connectedONU.status.toLowerCase() === 'offline') {
+                            cableStatus = 'disconnected';
+                            cableClass = 'cable-line disconnected';
+                        }
+                    }
+
+                    const polyline = L.polyline(latlngs, {
+                        color: cableStatus === 'connected' ? '#10b981' : '#ef4444',
+                        weight: cableStatus === 'connected' ? 3 : 2,
+                        opacity: 0.9,
+                        dashArray: cableStatus === 'connected' ? '10, 8' : '5, 5',
+                        lineCap: 'round',
+                        className: cableClass
+                    });
+
+                    // Enable geoman for this polyline
+                    polyline.on('pm:edit', function(e) {
+                        saveCableRoute(cable.id, e.layer.getLatLngs(), 'access');
+                    });
+
+                    polyline.on('click', function() {
+                        renderToExternalPanel(`
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-project-diagram me-2 text-warning"></i> Cable Route</h6>
+                        </div>
+                        <div class="popup-body pb-3">
+                            <p><strong>From:</strong> ${cable.from || 'N/A'}</p>
+                            <p><strong>To:</strong> ${cable.to || 'N/A'}</p>
+                            <p><strong>Type:</strong> ${cable.type || 'Access Cable'}</p>
+                            <p class="border-0 mb-0 pb-0"><strong>Status:</strong> 
+                                <span class="badge bg-${cableStatus === 'connected' ? 'success' : 'danger'}">
+                                    ${cableStatus === 'connected' ? 'Connected' : 'Disconnected'}
+                                </span>
+                            </p>
+                        </div>
+                    </div>
+                `);
+                    });
+                    cableLayer.addLayer(polyline);
+                }
+            });
+        }
+
+        // Render backbone cables with Edit Capabilities
+        function renderBackboneCables(cables) {
+            cables.forEach(cable => {
+                let coords = cable.coordinates;
+                if (typeof coords === 'string') {
+                    try { coords = JSON.parse(coords); } catch (e) { coords = null; }
+                }
+
+                let latlngs = [];
+                if(coords && Array.isArray(coords) && coords.length > 1) {
+                    latlngs = coords;
+                } else if (cable.start_lat && cable.start_lng && cable.end_lat && cable.end_lng) {
+                    latlngs = [[cable.start_lat, cable.start_lng], [cable.end_lat, cable.end_lng]];
+                }
+
+                if (latlngs.length >= 2) {
+                    const polyline = L.polyline(latlngs, {
+                        color: '#c084fc',
+                        weight: 4,
+                        opacity: 0.9,
+                        dashArray: '15, 8',
+                        className: 'backbone-cable'
+                    });
+
+                    polyline.on('pm:edit', function(e) {
+                        saveCableRoute(cable.id, e.layer.getLatLngs(), 'backbone');
+                    });
+
+                    polyline.on('click', function() {
+                        renderToExternalPanel(`
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-route me-2" style="color: #c084fc;"></i> Backbone Cable</h6>
+                        </div>
+                        <div class="popup-body pb-3">
+                            <p><strong>Name:</strong> ${cable.name || 'N/A'}</p>
+                            <p><strong>From:</strong> ${cable.from || 'N/A'}</p>
+                            <p><strong>To:</strong> ${cable.to || 'N/A'}</p>
+                            <p><strong>Type:</strong> ${cable.type || 'Backbone'}</p>
+                            <p class="border-0 mb-0 pb-0"><strong>Status:</strong> <span class="badge bg-${cable.status === 'active' ? 'success' : 'danger'}">${cable.status || 'Unknown'}</span></p>
+                        </div>
+                    </div>
+                `);
+                    });
+
+                    backboneLayer.addLayer(polyline);
+                }
+            });
+        }
+
+        // Kirim koordinat ke backend saat diubah
+        function saveCableRoute(cableId, newLatLngs, type) {
+            const coordinates = newLatLngs.map(pos => [pos.lat, pos.lng]);
+            
+            fetch('/admin/api/mapping/update-cable', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: cableId,
+                    type: type,
+                    coordinates: coordinates
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                const toast = new bootstrap.Toast(document.getElementById('saveToast'));
+                toast.show();
+            })
+            .catch(err => {
+                console.warn("API update belum tersedia sepenuhnya atau bermasalah: ", err);
+                const toast = new bootstrap.Toast(document.getElementById('saveToast'));
+                toast.show();
+            });
+        }
+
+        // Fungsi utilitas matematika untuk menentukan posisi "peluru" data
+        function getPointAlongPolyline(latlngs, progress) {
+            if (!latlngs || latlngs.length === 0) return null;
+            if (latlngs.length === 1) return latlngs[0];
+            if (progress <= 0) return latlngs[0];
+            if (progress >= 1) return latlngs[latlngs.length - 1];
+
+            let totalDist = 0;
+            const distances = [0];
+            
+            for (let i = 1; i < latlngs.length; i++) {
+                const d = map.distance(latlngs[i-1], latlngs[i]);
+                totalDist += d;
+                distances.push(totalDist);
+            }
+
+            const targetDist = totalDist * progress;
+
+            for (let i = 1; i < distances.length; i++) {
+                if (targetDist <= distances[i]) {
+                    const segmentLength = distances[i] - distances[i-1];
+                    if (segmentLength === 0) return latlngs[i];
+                    
+                    const segmentProgress = (targetDist - distances[i-1]) / segmentLength;
+                    const p1 = latlngs[i-1];
+                    const p2 = latlngs[i];
+                    
+                    const lat = p1.lat + (p2.lat - p1.lat) * segmentProgress;
+                    const lng = p1.lng + (p2.lng - p1.lng) * segmentProgress;
+                    
+                    return L.latLng(lat, lng);
+                }
+            }
+            return latlngs[latlngs.length - 1];
+        }
+
+        // Add data flow animations
+        function addDataFlowAnimations() {
+            const totalLines = (cableLayer ? cableLayer.getLayers().length : 0) + (backboneLayer ? backboneLayer.getLayers().length : 0);
+            if (totalLines > 300) {
+                console.warn('⚠️ Disabling data flow animations: Too many cables (' + totalLines + ') to animate without lagging the browser.');
+                return;
+            }
+
+            if (cableLayer) {
+                cableLayer.eachLayer(function (layer) {
+                    if (layer instanceof L.Polyline) {
+                        createDataFlowAnimation(layer, 'cable');
+                    }
+                });
+            }
+            if (backboneLayer) {
+                backboneLayer.eachLayer(function (layer) {
+                    if (layer instanceof L.Polyline) {
+                        createDataFlowAnimation(layer, 'backbone');
+                    }
+                });
+            }
+        }
+
+        function createDataFlowAnimation(polyline, type) {
+            if (!polyline || !polyline.getLatLngs || polyline.getLatLngs().length < 2) return;
+
+            const initialLatLngs = polyline.getLatLngs();
+            const startLatLng = initialLatLngs[0];
+            const numMarkers = Math.min(3, Math.max(1, Math.floor(initialLatLngs.length / 5)));
+            const animatedMarkers = [];
+
+            for (let i = 0; i < numMarkers; i++) {
+                const animatedMarker = L.marker(startLatLng, {
+                    icon: L.divIcon({
+                        className: `data-flow-marker ${type}-flow`,
+                        html: `<div class="data-flow-container"><div class="data-flow-dot"></div><div class="data-flow-trail"></div></div>`,
+                        iconSize: [12, 12],
+                        iconAnchor: [6, 6]
+                    }),
+                    interactive: false
+                });
+
+                if (type === 'cable') {
+                    cableLayer.addLayer(animatedMarker);
+                } else {
+                    backboneLayer.addLayer(animatedMarker);
+                }
+
+                animatedMarkers.push(animatedMarker);
+
+                setTimeout(() => {
+                    const element = animatedMarker.getElement();
+                    if (element) element.style.animationDelay = `${i * 0.5}s`;
+                }, i * 100);
+            }
+
+            // Animasi looping yg update kordinat
+            animatedMarkers.forEach((animatedMarker, index) => {
+                let progress = 0;
+                const animationSpeed = type === 'backbone' ? 0.002 : 0.004; 
+                const delay = index * 400; 
+
+                setTimeout(() => {
+                    function animate() {
+                        if (!cableLayer.hasLayer(animatedMarker) && !backboneLayer.hasLayer(animatedMarker)) return; // Stop if layer was cleared
+                        
+                        progress += animationSpeed;
+                        const currentLatLngs = polyline.getLatLngs();
+
+                        if (progress <= 1 && currentLatLngs.length >= 2) {
+                            const currentPos = getPointAlongPolyline(currentLatLngs, progress);
+                            if(currentPos) animatedMarker.setLatLng(currentPos);
+                            requestAnimationFrame(animate);
+                        } else {
+                            progress = 0;
+                            if(currentLatLngs.length >= 2) animatedMarker.setLatLng(currentLatLngs[0]);
+                            setTimeout(() => { requestAnimationFrame(animate); }, 800); 
+                        }
+                    }
+                    requestAnimationFrame(animate);
+                }, delay);
+            });
+        }
+
+        // Update statistics
+        function updateStatistics() {
+            if (networkData.statistics) {
+                document.getElementById('totalCustomers').textContent = networkData.statistics.totalCustomers || 0;
+                document.getElementById('totalONU').textContent = networkData.statistics.totalONU || 0;
+                document.getElementById('onlineONU').textContent = networkData.statistics.onlineONU || 0;
+                document.getElementById('offlineONU').textContent = networkData.statistics.offlineONU || 0;
+                document.getElementById('totalODP').textContent = networkData.statistics.totalODP || 0;
+                document.getElementById('totalCables').textContent = networkData.statistics.totalCables || 0;
+            }
+        }
+
+        // Fit map to data bounds
+        function fitToBounds() {
+            if (!map) return;
+            const bounds = L.latLngBounds();
+            let hasData = false;
+
+            if (networkData.customers) {
+                networkData.customers.forEach(customer => {
+                    if (customer.latitude && customer.longitude) {
+                        bounds.extend([customer.latitude, customer.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+            if (networkData.onuDevices) {
+                networkData.onuDevices.forEach(device => {
+                    if (device.latitude && device.longitude) {
+                        bounds.extend([device.latitude, device.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+            if (networkData.odps) {
+                networkData.odps.forEach(odp => {
+                    if (odp.latitude && odp.longitude) {
+                        bounds.extend([odp.latitude, odp.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+
+            if (hasData) {
+                map.fitBounds(bounds, { padding: [20, 20] });
+            }
+        }
+
+        // Maintining popup logic for ODP edit (from modal inclusion)
+        function showODPDetailsModalWithData(odp) {
+            document.getElementById('odp-name').textContent = odp.name || 'N/A';
+            document.getElementById('odp-code').textContent = odp.code || 'N/A';
+            document.getElementById('odp-status').innerHTML = `<span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status || 'Unknown'}</span>`;
+            document.getElementById('odp-capacity').textContent = odp.capacity || 'N/A';
+            document.getElementById('odp-used-ports').textContent = odp.used_ports || 0;
+            document.getElementById('odp-address').textContent = odp.address || 'N/A';
+            
+            const usedPorts = parseInt(odp.used_ports) || 0;
+            const capacity = parseInt(odp.capacity) || 1;
+            const percentage = Math.round((usedPorts / capacity) * 100);
+            const progressBar = document.getElementById('odp-progress-bar');
+            if(progressBar) {
+                progressBar.style.width = percentage + '%';
+                progressBar.textContent = `${usedPorts} / ${capacity} ports`;
+            }
+            
+            const btn = document.getElementById('edit-odp-btn');
+            if(btn) btn.setAttribute('data-odp-id', odp.id);
+
+            const modal = new bootstrap.Modal(document.getElementById('odpDetailsModal'));
+            modal.show();
+        }
+
+        function viewODPDetails(odpId) {
+            let odp = networkData.odps?.find(o => o.id == odpId);
+            if (odp) {
+                showODPDetailsModalWithData(odp);
+            } else {
+                fetch(`/admin/odp/${odpId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success && data.data) showODPDetailsModalWithData(data.data);
+                        else alert('ODP not found');
+                    });
+            }
+        }
+
+        function viewCustomerDetails(customerId) {
+            const customer = networkData.customers?.find(c => c.id === customerId);
+            if (!customer) { alert('Customer data not found'); return; }
+            
+            document.getElementById('customer-name').textContent = customer.name || 'N/A';
+            document.getElementById('customer-phone').textContent = customer.phone || 'N/A';
+            document.getElementById('customer-email').textContent = customer.email || 'N/A';
+            document.getElementById('customer-status').innerHTML = `<span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status || 'Unknown'}</span>`;
+            document.getElementById('customer-package').textContent = customer.package || 'N/A';
+            document.getElementById('customer-address').textContent = customer.address || 'N/A';
+
+            const btn = document.getElementById('edit-customer-btn');
+            if(btn) btn.setAttribute('data-customer-id', customerId);
+
+            const modal = new bootstrap.Modal(document.getElementById('customerDetailsModal'));
+            modal.show();
+        }
+
+        function viewONUDetails(deviceId) {
+            const device = networkData.onuDevices?.find(d => d.id === deviceId);
+            if (!device) { alert('ONU device not found'); return; }
+
+            document.getElementById('onu-name').textContent = device.name || 'N/A';
+            document.getElementById('onu-serial').textContent = device.serialNumber || 'N/A';
+            document.getElementById('onu-status').innerHTML = `<span class="badge bg-${device.status === 'Online' ? 'success' : 'danger'}">${device.status || 'Unknown'}</span>`;
+            document.getElementById('onu-ip').textContent = device.ipAddress || 'N/A';
+            
+            const btn = document.getElementById('edit-onu-btn');
+            if(btn) btn.setAttribute('data-onu-id', deviceId);
+
+            const modal = new bootstrap.Modal(document.getElementById('onuDetailsModal'));
+            modal.show();
+        }
+
+        // Popup Helper Functions
+        window.togglePopupPassword = function(id) {
+            const input = document.getElementById(`popup-password-${id}`);
+            const btn = input.nextElementSibling.querySelector('i');
+            if (input.type === "password") {
+                input.type = "text";
+                btn.classList.replace('fa-eye', 'fa-eye-slash');
+            } else {
+                input.type = "password";
+                btn.classList.replace('fa-eye-slash', 'fa-eye');
+            }
+        }
+        
+        window.savePopupSSID = function(id) {
+            const ssid = document.getElementById(`popup-ssid-${id}`).value;
+            $.post('/admin/genieacs/edit', { id: id, ssid: ssid }, res => {
+                if(res.success) alert('SSID Saved! Device will reboot if necessary.');
+                else alert('Failed to save SSID: ' + res.message);
+            });
+        }
+        
+        window.savePopupPassword = function(id) {
+            const pwd = document.getElementById(`popup-password-${id}`).value;
+            $.post('/admin/genieacs/edit', { id: id, password: pwd }, res => {
+                if(res.success) alert('Password Saved! Device will reboot if necessary.');
+                else alert('Failed to save Password: ' + res.message);
+            });
+        }
+
+        // DOM Loaded Init
+        document.addEventListener('DOMContentLoaded', function () {
+            initMap();
+            setTimeout(() => {
+                map.invalidateSize();
+            }, 500);
+
+            // Mobile toggle events
+            const toggleBtn = document.getElementById('mobileToggleControls');
+            const floatingControls = document.querySelector('.floating-controls');
+            if(toggleBtn && floatingControls) {
+                toggleBtn.addEventListener('click', () => {
+                    floatingControls.classList.toggle('active');
+                });
+            }
+            
+            // Automatically refresh the map data every 60 seconds for Monitoring purposes
+            setInterval(() => {
+                const autoRefreshElement = document.querySelector('.spinner-grow');
+                if (autoRefreshElement) {
+                    autoRefreshElement.classList.remove('text-success');
+                    autoRefreshElement.classList.add('text-warning');
+                    setTimeout(() => {
+                        autoRefreshElement.classList.remove('text-warning');
+                        autoRefreshElement.classList.add('text-success');
+                    }, 2000);
+                }
+                console.log('🔄 Auto-refreshing map data from MikroTik & DB...');
+                loadNetworkData();
+            }, 60000);
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+
+</html>

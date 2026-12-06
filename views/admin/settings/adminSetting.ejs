@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Pengaturan Sistem' %> - MediaTechBilling</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/settings-saas.css" rel="stylesheet">
+    <script src="/js/admin-main.js"></script>
+</head>
+<body>
+    <% const safeSettings = typeof appSettings !== 'undefined' ? appSettings : {}; %>
+    <% const sec = typeof activeSection !== 'undefined' ? activeSection : 'umum'; %>
+    <% const sectionTitles = {
+        umum: 'Umum',
+        genieacs: 'GenieACS',
+        whatsapp: 'WhatsApp Gateway',
+        notifikasi: 'Notifikasi & Firebase FCM',
+        otomasi: 'Otomasi & Scheduler',
+        trouble: 'Trouble Report',
+        telegram: 'Telegram Bot',
+        database: 'Database Backup & Recovery',
+        sidebar: 'Navigasi Sidebar'
+    }; %>
+
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="settings-page-wrapper">
+
+            <!-- Global Settings Header -->
+            <div class="settings-header-bar">
+                <div>
+                    <nav aria-label="breadcrumb" class="mb-1">
+                        <ol class="breadcrumb mb-1 small">
+                            <li class="breadcrumb-item"><a href="/admin/billing/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item text-muted">Pengaturan Sistem</li>
+                            <li class="breadcrumb-item active text-primary fw-semibold"><%= sectionTitles[sec] || 'Umum' %></li>
+                        </ol>
+                    </nav>
+                    <h3 class="fw-bold text-main mb-1" style="letter-spacing:-0.5px;">Pengaturan Sistem</h3>
+                    <p class="text-muted small mb-0">Kelola konfigurasi inti, integrasi perangkat, notifikasi, keamanan, dan pemeliharaan MediaTechBilling.</p>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <div class="settings-search-box">
+                        <i class="bi bi-search search-icon"></i>
+                        <input type="text" id="globalSettingsSearch" class="form-control" placeholder="Cari pengaturan (mis. GenieACS, Firebase, OTP)..." autocomplete="off">
+                        <div id="globalSettingsSearchResults" class="settings-search-results d-none"></div>
+                    </div>
+                    <% if (sec !== 'database') { %>
+                        <span id="saveStateBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 fw-semibold">
+                            <i class="bi bi-check-circle-fill me-1"></i>Semua Tersimpan
+                        </span>
+                    <% } %>
+                </div>
+            </div>
+
+            <!-- Mobile Section Selector -->
+            <div class="settings-mobile-nav">
+                <label for="mobileSectionSelect" class="form-label small fw-semibold text-muted mb-1">Kategori Pengaturan</label>
+                <select id="mobileSectionSelect" class="form-select">
+                    <option value="umum" <%= sec === 'umum' ? 'selected' : '' %>>Umum</option>
+                    <option value="genieacs" <%= sec === 'genieacs' ? 'selected' : '' %>>GenieACS</option>
+                    <option value="whatsapp" <%= sec === 'whatsapp' ? 'selected' : '' %>>WhatsApp Gateway</option>
+                    <option value="notifikasi" <%= sec === 'notifikasi' ? 'selected' : '' %>>Notifikasi &amp; Firebase</option>
+                    <option value="otomasi" <%= sec === 'otomasi' ? 'selected' : '' %>>Otomasi &amp; Scheduler</option>
+                    <option value="trouble" <%= sec === 'trouble' ? 'selected' : '' %>>Trouble Report</option>
+                    <option value="telegram" <%= sec === 'telegram' ? 'selected' : '' %>>Telegram Bot</option>
+                    <option value="database" <%= sec === 'database' ? 'selected' : '' %>>Database</option>
+                    <option value="sidebar" <%= sec === 'sidebar' ? 'selected' : '' %>>Sidebar Menu</option>
+                    <option value="update">Update &amp; Deployment</option>
+                </select>
+            </div>
+
+            <!-- Two-Column Settings Shell -->
+            <div class="settings-shell">
+                <!-- Left Navigation Sidebar -->
+                <aside class="settings-nav-sidebar" aria-label="Kategori Pengaturan">
+                    <div class="small fw-bold text-uppercase text-muted px-2 mb-2" style="font-size:0.72rem;letter-spacing:0.6px;">Modul Sistem</div>
+                    <nav class="settings-nav-list">
+                        <a class="settings-nav-item <%= sec === 'umum' ? 'active' : '' %>" href="/admin/settings?section=umum"><i class="bi bi-building"></i><span>Umum</span></a>
+                        <a class="settings-nav-item <%= sec === 'genieacs' ? 'active' : '' %>" href="/admin/settings?section=genieacs"><i class="bi bi-hdd-network"></i><span>GenieACS</span></a>
+                        <a class="settings-nav-item <%= sec === 'whatsapp' ? 'active' : '' %>" href="/admin/settings?section=whatsapp"><i class="bi bi-whatsapp"></i><span>WhatsApp</span></a>
+                        <a class="settings-nav-item <%= sec === 'notifikasi' ? 'active' : '' %>" href="/admin/settings?section=notifikasi"><i class="bi bi-bell"></i><span>Notifikasi</span></a>
+                        <a class="settings-nav-item <%= sec === 'otomasi' ? 'active' : '' %>" href="/admin/settings?section=otomasi"><i class="bi bi-robot"></i><span>Otomasi</span></a>
+                        <a class="settings-nav-item <%= sec === 'trouble' ? 'active' : '' %>" href="/admin/settings?section=trouble"><i class="bi bi-exclamation-triangle"></i><span>Trouble Report</span></a>
+                        <a class="settings-nav-item <%= sec === 'telegram' ? 'active' : '' %>" href="/admin/settings?section=telegram"><i class="bi bi-telegram"></i><span>Telegram</span></a>
+                        <a class="settings-nav-item <%= sec === 'database' ? 'active' : '' %>" href="/admin/settings?section=database"><i class="bi bi-database"></i><span>Database</span></a>
+                        <a class="settings-nav-item <%= sec === 'sidebar' ? 'active' : '' %>" href="/admin/settings?section=sidebar"><i class="bi bi-layout-sidebar"></i><span>Sidebar</span></a>
+                        <hr class="my-2">
+                        <a class="settings-nav-item" href="/admin/billing/payment-settings"><i class="bi bi-credit-card-2-front"></i><span>Payment Gateway</span></a>
+                        <a class="settings-nav-item" href="/admin/update"><i class="bi bi-cloud-arrow-down"></i><span>Update</span></a>
+                    </nav>
+                </aside>
+
+                <!-- Right Content Area -->
+                <div>
+                    <form id="settingsForm" novalidate>
+                        <input type="hidden" name="active_section_identifier" value="<%= sec %>">
+
+                        <!-- ==================================================
+                             1. UMUM
+                             ================================================== -->
+                        <% if (sec === 'umum') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-building"></i>Company Profile</h5>
+                                        <p class="saas-card-desc">Identitas perusahaan, nama aplikasi, kontak resmi, dan informasi footer.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="umum_company">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-palette"></i>Branding &amp; Logo Aplikasi</h5>
+                                        <p class="saas-card-desc">Logo utama yang tampil di dashboard, halaman login, dan cetak invoice.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-4 align-items-center">
+                                        <div class="col-md-4 text-center">
+                                            <div class="p-3 rounded-4 border bg-light-subtle d-inline-block">
+                                                <img id="logoPreview"
+                                                    src="/img/<%= typeof settings !== 'undefined' && settings.logo_filename ? settings.logo_filename : 'logo.png' %>?ts=<%= Date.now() %>"
+                                                    alt="Logo Aplikasi" style="max-width: 160px; max-height: 90px; object-fit: contain;">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-8">
+                                            <label class="saas-field-label" for="logoInput">Upload Logo Baru</label>
+                                            <div class="input-group">
+                                                <input type="file" id="logoInput" class="form-control" accept="image/*,.svg">
+                                                <button class="btn btn-primary fw-semibold px-4" type="button" id="btnUploadLogo">
+                                                    <i class="bi bi-upload me-1"></i>Upload
+                                                </button>
+                                            </div>
+                                            <div class="saas-field-help">Format PNG, JPG, atau SVG (maksimal 2MB). Perubahan diterapkan segera setelah upload.</div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-diagram-3"></i>Network Configuration</h5>
+                                        <p class="saas-card-desc">Pengaturan interface utama, monitoring PPPoE, profil isolir, dan sinkronisasi jaringan.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="umum_network">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-tools"></i>Technician Configuration</h5>
+                                        <p class="saas-card-desc">Nomor WhatsApp teknisi dan ID grup notifikasi tim lapangan.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="umum_technician">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-server"></i>Server Configuration</h5>
+                                        <p class="saas-card-desc">Host, protokol, dan Base URL untuk tautan callback pembayaran dan portal.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="umum_server">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-calendar2-week"></i>Scheduler Configuration</h5>
+                                        <p class="saas-card-desc">Pengaturan jadwal broadcast tagihan, pengingat H-3, isolir, ukuran batch, dan jeda pengiriman.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="umum_scheduler">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-shield-lock"></i>Admin Security</h5>
+                                        <p class="saas-card-desc">Pengelolaan akun admin, RBAC, dan autentikasi dua faktor (2FA).</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3 mb-3" data-subgroup="umum_security"></div>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <div class="p-3 rounded-4 border bg-light-subtle h-100 d-flex flex-column justify-content-between">
+                                                <div>
+                                                    <div class="fw-bold text-main mb-1"><i class="bi bi-people-fill text-primary me-2"></i>Manajemen Akun Admin &amp; Role</div>
+                                                    <p class="text-muted small mb-3">Kelola username, password bcrypt, nomor WA OTP, dan hak akses RBAC secara terpusat.</p>
+                                                </div>
+                                                <div>
+                                                    <a href="/admin/users?role=admin" class="btn btn-sm btn-primary rounded-pill px-3 fw-semibold">Buka User Management</a>
+                                                </div>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="p-3 rounded-4 border bg-light-subtle h-100 d-flex flex-column justify-content-between">
+                                                <div>
+                                                    <div class="fw-bold text-main mb-1"><i class="bi bi-shield-check text-primary me-2"></i>Dual Two-Factor Authentication (2FA)</div>
+                                                    <p class="text-muted small mb-3">Aktifkan Google Authenticator (TOTP) dan verifikasi cadangan WhatsApp OTP untuk keamanan akun.</p>
+                                                </div>
+                                                <div>
+                                                    <a href="/admin/setup-2fa" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold">Pengaturan 2FA</a>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             2. GENIEACS
+                             ================================================== -->
+                        <% if (sec === 'genieacs') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-hdd-network"></i>GenieACS Connection</h5>
+                                        <p class="saas-card-desc">Konfigurasi URL NBI dan kredensial autentikasi server TR-069 GenieACS.</p>
+                                    </div>
+                                    <span id="genieacsConnBadge" class="badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2">
+                                        <i class="bi bi-dash-circle me-1"></i>Belum Diuji
+                                    </span>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="genieacs_connection">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-info-circle"></i>Connection Information &amp; Live Test</h5>
+                                        <p class="saas-card-desc">Pastikan IP dan Port API NBI GenieACS (default <code>7557</code>) dapat diakses oleh server billing ini.</p>
+                                    </div>
+                                    <button type="button" id="btnTestGenieacs" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold">
+                                        <i class="bi bi-plug-fill me-1"></i>Test Connection
+                                    </button>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div id="genieacsTestResult" class="alert small d-none mb-3"></div>
+                                    <ul class="small text-muted mb-0 ps-3">
+                                        <li>Gunakan URL penuh beserta port NBI, contoh: <code>http://IP-SERVER:7557</code>.</li>
+                                        <li>Tombol <strong>Test Connection</strong> menghubungi endpoint <code>/devices?limit=1</code> secara langsung dari backend.</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             3. WHATSAPP
+                             ================================================== -->
+                        <% if (sec === 'whatsapp') { %>
+                            <div class="row g-4">
+                                <div class="col-xl-7">
+                                    <div class="saas-card">
+                                        <div class="saas-card-header">
+                                            <div>
+                                                <h5 class="saas-card-title"><i class="bi bi-whatsapp"></i>Gateway Configuration</h5>
+                                                <p class="saas-card-desc">Pengaturan provider WhatsApp, keep-alive, restart otomatis, dan dual-mode.</p>
+                                            </div>
+                                        </div>
+                                        <div class="saas-card-body">
+                                            <div class="row g-3" data-subgroup="whatsapp_gateway">
+                                                <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                            </div>
+
+                                            <!-- Collapsible Rate Limit Accordion -->
+                                            <div class="accordion mt-4" id="waRateLimitAccordion">
+                                                <div class="accordion-item border rounded-3 overflow-hidden">
+                                                    <h2 class="accordion-header">
+                                                        <button class="accordion-button collapsed fw-semibold small" type="button" data-bs-toggle="collapse" data-bs-target="#collapseWaRateLimit">
+                                                            <i class="bi bi-speedometer2 text-primary me-2"></i>Pengaturan Rate Limit &amp; Batching (Advanced)
+                                                        </button>
+                                                    </h2>
+                                                    <div id="collapseWaRateLimit" class="accordion-collapse collapse">
+                                                        <div class="accordion-body">
+                                                            <div class="row g-3" data-subgroup="whatsapp_ratelimit"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-xl-5">
+                                    <div class="saas-card" id="wa-scanner-section">
+                                        <div class="saas-card-header">
+                                            <div>
+                                                <h5 class="saas-card-title"><i class="bi bi-qr-code-scan"></i>Device Scanner &amp; Session</h5>
+                                                <p class="saas-card-desc">Kelola koneksi perangkat WhatsApp Baileys dan pemindaian QR Code.</p>
+                                            </div>
+                                        </div>
+                                        <div class="saas-card-body text-center">
+                                            <div id="wa-status" class="mb-3">Memuat status...</div>
+                                            <div id="wa-error-box" class="alert alert-danger small text-start d-none mb-3"></div>
+                                            <div id="wa-qr-container" class="d-none mb-3 mx-auto p-3 bg-white border rounded-4 shadow-sm" style="width: fit-content;">
+                                                <div id="wa-qr-div"></div>
+                                                <small class="text-muted fw-semibold d-block mt-2">Scan QR melalui WhatsApp → Perangkat Tertaut</small>
+                                            </div>
+                                            <div id="wa-telemetry-grid" class="text-start small border rounded-3 p-3 mb-3 bg-light">
+                                                <div class="row g-2">
+                                                    <div class="col-6"><span class="text-muted d-block" style="font-size:0.72rem;">Nomor Terhubung</span><strong id="waTelPhone" class="font-monospace">-</strong></div>
+                                                    <div class="col-6"><span class="text-muted d-block" style="font-size:0.72rem;">Terakhir Terhubung</span><strong id="waTelConnectedAt">-</strong></div>
+                                                    <div class="col-6"><span class="text-muted d-block" style="font-size:0.72rem;">Heartbeat Terakhir</span><strong id="waTelHeartbeat">-</strong></div>
+                                                    <div class="col-6"><span class="text-muted d-block" style="font-size:0.72rem;">Worker &amp; Antrean</span><strong id="waTelWorkerQueue">-</strong></div>
+                                                </div>
+                                                <div class="mt-2 pt-2 border-top">
+                                                    <a class="small text-decoration-none" data-bs-toggle="collapse" href="#waSysReconnectCollapse" role="button">Riwayat Reconnect</a>
+                                                    <div class="collapse mt-1" id="waSysReconnectCollapse">
+                                                        <div id="waTelHistory" class="font-monospace text-muted" style="font-size:0.72rem;max-height:120px;overflow-y:auto;">-</div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            <div class="d-grid gap-2 d-sm-flex flex-wrap justify-content-center mt-2">
+                                                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold" id="btnConnectWA"><i class="bi bi-plug-fill me-1"></i>Hubungkan</button>
+                                                <button type="button" class="btn btn-outline-warning btn-sm rounded-pill px-3 fw-semibold" id="btnDisconnectWA"><i class="bi bi-power me-1"></i>Putuskan</button>
+                                                <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold" id="btnRefreshQR"><i class="bi bi-arrow-clockwise me-1"></i>Perbarui QR</button>
+                                                <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold" id="btnDeleteSession"><i class="bi bi-trash me-1"></i>Hapus Sesi (Logout)</button>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="saas-card">
+                                        <div class="saas-card-header">
+                                            <h5 class="saas-card-title"><i class="bi bi-people"></i>ID Grup &amp; Uji Pengiriman</h5>
+                                            <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" id="btnLoadGroups">Muat Grup</button>
+                                        </div>
+                                        <div class="saas-card-body">
+                                            <div class="border rounded-3 mb-3" style="max-height: 220px; overflow-y: auto;">
+                                                <div id="groupsContainer" class="list-group list-group-flush">
+                                                    <div class="p-3 text-center text-muted small">Klik "Muat Grup" untuk memuat daftar grup WhatsApp.</div>
+                                                </div>
+                                            </div>
+                                            <button type="button" class="btn btn-outline-primary btn-sm w-100 rounded-pill fw-semibold" id="btnTestConnection">
+                                                <i class="bi bi-send me-1"></i>Kirim Pesan Uji Coba ke Nomor Utama
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             4. NOTIFIKASI & FIREBASE FCM
+                             ================================================== -->
+                        <% if (sec === 'notifikasi') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-activity"></i>Network Notifications</h5>
+                                        <p class="saas-card-desc">Batas redaman RX Power, rekap sinyal optik, perangkat offline, dan notifikasi OLT.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="notifikasi_network">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-router"></i>PPPoE Notifications</h5>
+                                        <p class="saas-card-desc">Pemberitahuan event login, logout, dan daftar pelanggan offline.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="notifikasi_pppoe"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-bell-fill"></i>Event Notifications</h5>
+                                        <p class="saas-card-desc">Notifikasi push otomatis untuk tagihan baru, pembayaran lunas, dan update tiket.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="notifikasi_event"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-google"></i>Firebase Cloud Messaging (FCM)</h5>
+                                        <p class="saas-card-desc">Kelola Service Account JSON privat untuk pengiriman push notification Android &amp; Web.</p>
+                                    </div>
+                                    <span id="fcmStatusBadge" class="badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2">Memuat...</span>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3 mb-4">
+                                        <div class="col-sm-6 col-lg-3"><div class="p-3 rounded-3 border bg-light-subtle"><div class="small text-muted">Project ID</div><div class="fw-bold font-monospace small" id="fcmProjectIdText">-</div></div></div>
+                                        <div class="col-sm-6 col-lg-3"><div class="p-3 rounded-3 border bg-light-subtle"><div class="small text-muted">Service Account</div><div class="fw-semibold small text-truncate" id="fcmClientEmailText">-</div></div></div>
+                                        <div class="col-sm-6 col-lg-3"><div class="p-3 rounded-3 border bg-light-subtle"><div class="small text-muted">Diinisialisasi</div><div class="fw-semibold small" id="fcmUpdatedText">-</div></div></div>
+                                        <div class="col-sm-6 col-lg-3"><div class="p-3 rounded-3 border bg-light-subtle"><div class="small text-muted">Perangkat Terdaftar</div><div class="fw-bold small text-primary" id="fcmDevicesText">-</div></div></div>
+                                    </div>
+
+                                    <div class="row g-3 align-items-end">
+                                        <div class="col-md-8">
+                                            <label class="saas-field-label" for="fcmJsonInput">Upload Service Account JSON Baru</label>
+                                            <input type="file" id="fcmJsonInput" class="form-control" accept=".json">
+                                            <div class="saas-field-help">File divalidasi &amp; diuji di Firebase SDK sebelum disimpan secara atomik. Credential lama tetap aman jika upload gagal.</div>
+                                        </div>
+                                        <div class="col-md-4 d-flex gap-2">
+                                            <button type="button" class="btn btn-primary fw-semibold flex-grow-1" id="btnUploadFcmJson"><i class="bi bi-cloud-upload me-1"></i>Upload &amp; Aktifkan</button>
+                                        </div>
+                                    </div>
+
+                                    <hr class="my-4">
+                                    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2">
+                                        <div>
+                                            <div class="fw-bold text-main small">Uji Coba Kirim Push Notification</div>
+                                            <div class="text-muted small">Mengirim notifikasi uji coba nyata ke perangkat yang telah mengaktifkan izin notifikasi.</div>
+                                        </div>
+                                        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-4 fw-semibold" id="btnTestPush">
+                                            <i class="bi bi-bell-fill me-1"></i>Kirim Test Push
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             5. OTOMASI & SCHEDULER CENTER
+                             ================================================== -->
+                        <% if (sec === 'otomasi') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-shield-check"></i>Customer Portal OTP</h5>
+                                        <p class="saas-card-desc">Konfigurasi verifikasi OTP WhatsApp saat pelanggan login ke Customer Portal.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="otomasi_otp">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-slash-circle"></i>Automatic Suspension &amp; Restoration</h5>
+                                        <p class="saas-card-desc">Isolir otomatis pelanggan menunggak, masa tenggang, dan pembukaan isolir otomatis.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="otomasi_suspension"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-receipt-cutoff"></i>Billing Automation &amp; API</h5>
+                                        <p class="saas-card-desc">Penjadwalan invoice otomatis, pengingat pembayaran, Billing API Token, dan ZTE Provisioning.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="otomasi_billing"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-clock-history"></i>Scheduled Tasks (Cron)</h5>
+                                        <p class="saas-card-desc">Pembersihan voucher kadaluwarsa dan jadwal backup konfigurasi MikroTik.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="otomasi_tasks"></div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             6. TROUBLE REPORT
+                             ================================================== -->
+                        <% if (sec === 'trouble') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-headset"></i>General Support Configuration</h5>
+                                        <p class="saas-card-desc">Aktifkan atau nonaktifkan modul laporan kendala pada Customer Portal.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="trouble_general"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-tags"></i>Report Categories</h5>
+                                        <p class="saas-card-desc">Kelola daftar kategori kendala yang dapat dipilih pelanggan saat membuat tiket.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="trouble_categories"></div>
+                                </div>
+                            </div>
+
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-lightning-charge"></i>Support Automation &amp; SLA</h5>
+                                        <p class="saas-card-desc">Pembuatan tiket otomatis, notifikasi teknisi, deteksi gangguan massal, dan batas SLA.</p>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="row g-3" data-subgroup="trouble_automation"></div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             7. TELEGRAM BOT
+                             ================================================== -->
+                        <% if (sec === 'telegram') { %>
+                            <div class="row g-4">
+                                <div class="col-xl-7">
+                                    <div class="saas-card">
+                                        <div class="saas-card-header">
+                                            <div>
+                                                <h5 class="saas-card-title"><i class="bi bi-telegram"></i>Bot Configuration</h5>
+                                                <p class="saas-card-desc">Token API Bot Telegram, hak akses pengguna, dan notifikasi sistem.</p>
+                                            </div>
+                                            <span class="badge <%= settings && settings.telegram_bot && settings.telegram_bot.bot_token ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-warning-subtle text-warning-emphasis' %> rounded-pill px-3 py-2">
+                                                <%= settings && settings.telegram_bot && settings.telegram_bot.bot_token ? 'Token Tersimpan' : 'Belum Diisi' %>
+                                            </span>
+                                        </div>
+                                        <div class="saas-card-body">
+                                            <div class="mb-4" data-field-key="telegram_bot.bot_token">
+                                                <label class="saas-field-label" for="manual_bot_token">Token API Bot (via @BotFather)</label>
+                                                <div class="input-group">
+                                                    <span class="input-group-text"><i class="bi bi-key-fill text-primary"></i></span>
+                                                    <input type="password" class="form-control font-monospace" name="telegram_bot.bot_token" id="manual_bot_token"
+                                                        value="<%= settings && settings.telegram_bot && settings.telegram_bot.bot_token ? settings.telegram_bot.bot_token : '' %>"
+                                                        placeholder="Masukkan token baru untuk memperbarui" autocomplete="new-password">
+                                                    <button class="btn btn-outline-secondary" type="button" onclick="toggleSecretField('manual_bot_token', this)"><i class="bi bi-eye"></i></button>
+                                                </div>
+                                                <div class="saas-field-help"><i class="bi bi-shield-lock me-1"></i>Token disimpan terpisah di environment server. Biarkan <code>••••••••</code> jika tidak ingin mengganti token.</div>
+                                            </div>
+                                            <div class="row g-3" data-subgroup="telegram_config"></div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-xl-5">
+                                    <div class="saas-card">
+                                        <div class="saas-card-header">
+                                            <h5 class="saas-card-title"><i class="bi bi-question-circle"></i>Telegram Help &amp; Test Message</h5>
+                                        </div>
+                                        <div class="saas-card-body">
+                                            <div class="p-3 rounded-3 border bg-light-subtle mb-4">
+                                                <div class="fw-bold small text-main mb-2">Cara Mendapatkan Chat ID</div>
+                                                <ol class="small text-muted ps-3 mb-0" style="line-height:1.7;">
+                                                    <li>Isi Token Bot dari <code>@BotFather</code> lalu klik <strong>Simpan Perubahan</strong>.</li>
+                                                    <li>Kirim <code>/start</code> ke bot Anda atau tambahkan bot ke grup admin.</li>
+                                                    <li>Kirim pesan ke <code>@userinfobot</code> untuk mendapatkan angka Chat ID secara aman.</li>
+                                                </ol>
+                                            </div>
+                                            <label class="saas-field-label" for="telegramTestChatId">Uji Kirim Pesan Telegram</label>
+                                            <div class="input-group">
+                                                <input type="text" id="telegramTestChatId" class="form-control font-monospace" placeholder="Masukkan Chat ID (mis. 123456789)">
+                                                <button type="button" class="btn btn-primary fw-semibold" id="btnTestTele">
+                                                    <i class="bi bi-send-fill me-1"></i>Kirim Test
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             8. DATABASE BACKUP & RECOVERY
+                             ================================================== -->
+                        <% if (sec === 'database') { %>
+                            <div class="row g-4">
+                                <div class="col-md-6">
+                                    <div class="saas-card h-100">
+                                        <div class="saas-card-header">
+                                            <div>
+                                                <h5 class="saas-card-title"><i class="bi bi-cloud-download"></i>Backup Database</h5>
+                                                <p class="saas-card-desc">Unduh salinan utuh database SQLite aktif.</p>
+                                            </div>
+                                        </div>
+                                        <div class="saas-card-body d-flex flex-column justify-content-between">
+                                            <div class="mb-4">
+                                                <div class="d-flex justify-content-between py-2 border-bottom small"><span class="text-muted">Nama File</span><strong class="font-monospace" id="dbFilenameText">billing.db</strong></div>
+                                                <div class="d-flex justify-content-between py-2 border-bottom small"><span class="text-muted">Ukuran Database</span><strong id="dbSizeText">-</strong></div>
+                                                <div class="d-flex justify-content-between py-2 border-bottom small"><span class="text-muted">Journal Mode</span><strong id="dbWalText">-</strong></div>
+                                                <div class="d-flex justify-content-between py-2 border-bottom small"><span class="text-muted">Ringkasan Data</span><strong id="dbStatsText">-</strong></div>
+                                                <div class="d-flex justify-content-between py-2 small"><span class="text-muted">Backup Terakhir</span><strong id="dbLatestBackupText">-</strong></div>
+                                            </div>
+                                            <a href="/admin/settings/database/backup" id="btnDownloadBackup" class="btn btn-primary w-100 rounded-pill py-2 fw-semibold" target="_blank">
+                                                <i class="bi bi-download me-1"></i>Download Backup Sekarang
+                                            </a>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="saas-card h-100 border-danger border-opacity-25">
+                                        <div class="saas-card-header">
+                                            <div>
+                                                <h5 class="saas-card-title text-danger"><i class="bi bi-exclamation-triangle-fill text-danger"></i>Restore Database</h5>
+                                                <p class="saas-card-desc">Pulihkan seluruh database dari file backup <code>.sqlite</code> / <code>.db</code>.</p>
+                                            </div>
+                                        </div>
+                                        <div class="saas-card-body d-flex flex-column justify-content-between">
+                                            <div>
+                                                <div class="alert alert-danger border-0 small rounded-3 mb-3">
+                                                    <strong>Operasi Berisiko Tinggi:</strong> Restore akan mengganti seluruh data aktif. Pastikan Anda telah mengunduh backup terbaru sebelum melanjutkan.
+                                                </div>
+                                                <label class="saas-field-label" for="restoreFile">Pilih File Backup (.sqlite / .db)</label>
+                                                <input class="form-control mb-3" type="file" id="restoreFile" accept=".sqlite,.db">
+                                            </div>
+                                            <button type="button" class="btn btn-danger w-100 rounded-pill py-2 fw-semibold" id="btnRestoreDb">
+                                                <i class="bi bi-cloud-upload me-1"></i>Upload &amp; Eksekusi Restore
+                                            </button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
+                             9. SIDEBAR NAVIGATION MANAGEMENT
+                             ================================================== -->
+                        <% if (sec === 'sidebar') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-layout-sidebar"></i>Navigation Menu Management</h5>
+                                        <p class="saas-card-desc">Atur visibilitas grup menu pada sidebar admin untuk tampilan yang lebih ringkas.</p>
+                                    </div>
+                                    <div class="d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" id="btnSidebarEnableAll">Aktifkan Semua</button>
+                                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold" id="btnSidebarDisableAll">Nonaktifkan Semua</button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3 fw-semibold" id="btnSidebarResetDefault">Reset Default</button>
+                                    </div>
+                                </div>
+                                <div class="saas-card-body">
+                                    <div class="alert alert-light border small text-muted mb-4">
+                                        <i class="bi bi-shield-check text-primary me-1"></i>
+                                        Pengaturan ini hanya mengatur <strong>visibilitas tampilan menu</strong> dan tidak mengubah hak akses RBAC pengguna.
+                                    </div>
+                                    <div class="row g-3" data-subgroup="sidebar_menus">
+                                        <div class="col-md-6"><div class="saas-skeleton"></div></div>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                    </form>
+                </div>
+            </div>
+
+        </div>
+
+        <!-- Global Sticky Save Bar (Hidden on pure operational sections like Database) -->
+        <% if (sec !== 'database') { %>
+            <div class="settings-sticky-bar">
+                <div class="small text-muted">
+                    <i class="bi bi-info-circle me-1"></i>Perubahan konfigurasi baru diterapkan setelah klik <strong>Simpan Perubahan</strong>.
+                </div>
+                <div class="d-flex gap-2 justify-content-end">
+                    <button type="button" id="btnResetSettings" class="btn btn-outline-secondary btn-sm rounded-pill px-4 fw-semibold" disabled>
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Reset Form
+                    </button>
+                    <button type="submit" form="settingsForm" id="btnSaveSettings" class="btn btn-primary btn-sm rounded-pill px-4 py-2 fw-semibold shadow-sm" disabled>
+                        <i class="bi bi-save me-1"></i>Simpan Perubahan
+                    </button>
+                </div>
+            </div>
+        <% } %>
+    </main>
+
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <script>window.SETTINGS_ACTIVE_SECTION = <%- JSON.stringify(sec) %>;</script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="/js/admin-settings-saas.js"></script>
+</body>
+</html>

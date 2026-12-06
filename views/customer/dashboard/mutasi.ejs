@@ -1,0 +1,205 @@
+<%
+    const pkgList = Array.isArray(packages) ? packages : [];
+    const currentPkg = pkgList.find(p => Number(p.id) === Number(customer.package_id)) || null;
+    const availableOptions = pkgList.filter(p => Number(p.id) !== Number(customer.package_id) && p.status !== 'inactive' && Number(p.price || 0) >= 10000);
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Paket Internet Saya | <%= customer.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+    <style>
+        .cp-pkg-option {
+            cursor: pointer;
+            border: 1px solid var(--cp-border-strong);
+            border-radius: var(--radius-md);
+            padding: 18px;
+            background: var(--cp-surface);
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .cp-pkg-option:hover {
+            border-color: var(--cp-primary);
+            background: #f8fbff;
+        }
+        .cp-pkg-option.selected {
+            border: 2px solid var(--cp-primary);
+            background: var(--cp-primary-soft);
+        }
+    </style>
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'packages',
+        pageTitle: 'Paket Internet',
+        customer: customer
+    }) %>
+
+    <!-- Paket Aktif Saat Ini -->
+    <div class="cp-status-panel">
+        <div class="cp-status-panel__top">
+            <div>
+                <span class="cp-status-indicator cp-status-indicator--online mb-2">
+                    <span class="cp-pulse-dot"></span>Paket Berlangganan Aktif
+                </span>
+                <h2 style="font-size:1.35rem;font-weight:800;">
+                    <%= (currentPkg && currentPkg.name) || customer.package_name || 'Paket Layanan Internet' %>
+                </h2>
+                <% if (currentPkg && currentPkg.description) { %>
+                    <div style="font-size:0.84rem;color:#cbd5e1;margin-top:4px;"><%= currentPkg.description %></div>
+                <% } %>
+            </div>
+            <% if ((currentPkg && currentPkg.price) || customer.package_price) { %>
+                <div class="text-md-end">
+                    <div style="font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em;color:#94a3b8;font-weight:600;">Biaya Berlangganan</div>
+                    <div class="fw-800 fs-4 text-white cp-tabular">
+                        Rp <%= Number((currentPkg && currentPkg.price) || customer.package_price || 0).toLocaleString('id-ID') %>
+                        <span style="font-size:0.8rem;font-weight:500;color:#94a3b8;">/ bulan</span>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+        <div class="cp-status-panel__metrics" style="grid-template-columns: repeat(3, minmax(0, 1fr));">
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Kapasitas Kecepatan</div>
+                <div class="cp-metric-cell__value cp-tabular"><%= (currentPkg && currentPkg.speed) || customer.package_speed || '-' %></div>
+            </div>
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">ID Akun / PPPoE</div>
+                <div class="cp-metric-cell__value font-monospace"><%= customer.pppoe_username || customer.username || '-' %></div>
+            </div>
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Status Layanan</div>
+                <div class="cp-metric-cell__value"><%= customer.status === 'active' ? 'Aktif' : (customer.status || 'Aktif') %></div>
+            </div>
+        </div>
+    </div>
+
+    <% if (pendingRequest) { %>
+        <div class="cp-card py-4" style="border-left: 4px solid var(--cp-warning);">
+            <div class="d-flex align-items-start gap-3">
+                <div class="setting-icon" style="background:var(--cp-warning-bg);color:var(--cp-warning);border-color:var(--cp-warning-border);">
+                    <i class="bi bi-hourglass-split"></i>
+                </div>
+                <div>
+                    <h5 class="fw-800 text-dark mb-1">Permohonan Perubahan Paket Sedang Diverifikasi</h5>
+                    <p class="text-muted small mb-0">
+                        Pengajuan perubahan paket internet Anda telah tercatat pada sistem dan sedang ditinjau oleh tim administrasi MediaTech Digital. Pemberitahuan akan dikirimkan setelah perubahan paket diaktifkan.
+                    </p>
+                </div>
+            </div>
+        </div>
+    <% } else { %>
+        <div class="d-flex justify-content-between align-items-end mb-3">
+            <div>
+                <h5 class="fw-800 mb-1">Ajukan Perubahan Paket Layanan</h5>
+                <p class="text-muted small mb-0">Pilih salah satu paket layanan yang tersedia di bawah ini apabila ingin menyesuaikan kapasitas koneksi.</p>
+            </div>
+        </div>
+
+        <% if (availableOptions.length > 0) { %>
+            <div class="row g-3 mb-4 animate-fade">
+                <% availableOptions.forEach(function(pkg) { %>
+                    <div class="col-12 col-md-6 col-xl-4">
+                        <div class="cp-pkg-option package-option"
+                             data-id="<%= pkg.id %>"
+                             data-name="<%= pkg.name %>"
+                             tabindex="0"
+                             role="button"
+                             onclick="selectPkg(this)">
+                            <div>
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="cp-badge cp-badge-blue cp-tabular"><%= pkg.speed || 'Broadband' %></span>
+                                    <span class="check-mark d-none text-primary fs-5"><i class="bi bi-check-circle-fill"></i></span>
+                                </div>
+                                <h6 class="fw-800 text-dark mb-1"><%= pkg.name %></h6>
+                                <% if (pkg.description) { %>
+                                    <p class="text-muted small mb-3"><%= pkg.description %></p>
+                                <% } else { %>
+                                    <p class="text-muted small mb-3">Kapasitas kecepatan layanan hingga <%= pkg.speed || '-' %>.</p>
+                                <% } %>
+                            </div>
+                            <div class="pt-3 border-top d-flex justify-content-between align-items-baseline">
+                                <span class="extra-small text-muted fw-600 text-uppercase">Biaya Bulanan</span>
+                                <span class="fw-800 fs-5 text-primary cp-tabular">Rp <%= parseFloat(pkg.price || 0).toLocaleString('id-ID') %></span>
+                            </div>
+                        </div>
+                    </div>
+                <% }); %>
+            </div>
+
+            <div class="cp-card d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                <div class="small text-muted">
+                    <i class="bi bi-info-circle text-primary me-1"></i>Perubahan paket berlaku setelah diverifikasi oleh admin dan disesuaikan pada tagihan periode berikutnya.
+                </div>
+                <button type="button" class="btn btn-primary px-4 flex-shrink-0" id="submitBtn" disabled onclick="submitRequest()">
+                    Pilih Paket Baru
+                </button>
+            </div>
+        <% } else { %>
+            <div class="cp-card text-center py-4 text-muted small">
+                Saat ini belum ada opsi paket lainnya yang ditampilkan secara mandiri. Silakan hubungi tim layanan pelanggan untuk konsultasi paket khusus.
+            </div>
+        <% } %>
+    <% } %>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'packages' }) %>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let selectedId = null;
+        let selectedName = '';
+
+        function selectPkg(el) {
+            $('.package-option').removeClass('selected');
+            $('.check-mark').addClass('d-none');
+            $(el).addClass('selected');
+            $(el).find('.check-mark').removeClass('d-none');
+            selectedId = $(el).data('id');
+            selectedName = $(el).data('name');
+            $('#submitBtn').prop('disabled', false).html('<i class="bi bi-check2-circle me-1"></i>Ajukan Pindah ke ' + selectedName);
+        }
+
+        async function submitRequest() {
+            if (!selectedId) return;
+            const confirmed = window.CPUI
+                ? await window.CPUI.confirm({
+                    title: 'Ajukan Perubahan Paket?',
+                    message: 'Anda akan mengajukan perubahan layanan ke "' + selectedName + '". Tim admin akan memverifikasi permohonan ini.',
+                    confirmText: 'Ya, Kirim Pengajuan',
+                    cancelText: 'Batal'
+                })
+                : confirm('Ajukan perubahan paket internet sekarang?');
+            if (!confirmed) return;
+
+            const $btn = $('#submitBtn');
+            $btn.prop('disabled', true).text('Mengirim Permohonan...');
+
+            $.post('/customer/mutasi', { package_id: selectedId }, function(res) {
+                if (res && res.success) {
+                    if (window.CPUI) window.CPUI.toast('success', 'Permohonan Terkirim', res.message);
+                    setTimeout(function() { location.reload(); }, 1000);
+                } else {
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal Mengajukan', (res && res.message) || 'Permohonan tidak dapat diproses.');
+                    $btn.prop('disabled', false).text('Coba Lagi');
+                }
+            }).fail(function(xhr) {
+                const msg = (xhr && xhr.responseJSON && xhr.responseJSON.message) || 'Terjadi kendala jaringan.';
+                if (window.CPUI) window.CPUI.toast('error', 'Gagal Mengajukan', msg);
+                $btn.prop('disabled', false).text('Coba Lagi');
+            });
+        }
+    </script>
+</body>
+</html>

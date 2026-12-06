@@ -1,0 +1,757 @@
+const dbService = require('./dbService');
+const logger = require('../config/logger');
+
+function parseOnuIndex(onuIndex) {
+    if (!onuIndex) return [];
+    const clean = onuIndex.replace('gpon-onu_', '').replace('epon-onu_', '');
+    const matches = clean.match(/\d+/g);
+    if (!matches) return [];
+    return matches.map(Number);
+}
+
+function compareOnuIndex(a, b) {
+    const partsA = parseOnuIndex(a);
+    const partsB = parseOnuIndex(b);
+    const minLength = Math.min(partsA.length, partsB.length);
+    for (let i = 0; i < minLength; i++) {
+        if (partsA[i] !== partsB[i]) {
+            return partsA[i] - partsB[i];
+        }
+    }
+    return partsA.length - partsB.length;
+}
+
+class OltService {
+    async getAllOlts() {
+        const sql = 'SELECT * FROM olts ORDER BY name ASC';
+        return await dbService.dbAll(sql);
+    }
+
+    async getOltById(id) {
+        const sql = 'SELECT * FROM olts WHERE id = ?';
+        return await dbService.dbGet(sql, [id]);
+    }
+
+    async createOlt(oltData) {
+        const { name, ip_address, web_port, username, password, brand, description, snmp_community, snmp_port } = oltData;
+        const sql = `
+            INSERT INTO olts (name, ip_address, web_port, username, password, brand, description, snmp_community, snmp_port)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `;
+        const result = await dbService.dbRun(sql, [
+            name, ip_address, web_port || 80, username, password, brand, description, 
+            snmp_community || 'public', snmp_port || 161
+        ]);
+        return { id: result.lastID, ...oltData };
+    }
+
+    async updateOlt(id, oltData) {
+        const { name, ip_address, web_port, username, password, brand, description, snmp_community, snmp_port } = oltData;
+        const sql = `
+            UPDATE olts 
+            SET name = ?, ip_address = ?, web_port = ?, username = ?, password = ?, brand = ?, description = ?, snmp_community = ?, snmp_port = ?
+            WHERE id = ?
+        `;
+        await dbService.dbRun(sql, [
+            name, ip_address, web_port || 80, username, password, brand, description, 
+            snmp_community || 'public', snmp_port || 161, id
+        ]);
+        return { id, ...oltData };
+    }
+
+    async deleteOlt(id) {
+        const sql = 'DELETE FROM olts WHERE id = ?';
+        return await dbService.dbRun(sql, [id]);
+    }
+
+    // --- ONU Cache Management ---
+
+    async getOnuCache(oltId) {
+        // Updated to join with customers to show linked account names
+        const sql = `
+            SELECT o.*, c.name as customer_name, c.username as customer_username
+            FROM olt_onus o
+            LEFT JOIN customers c ON o.customer_id = c.id
+            WHERE o.olt_id = ? 
+            ORDER BY o.onu_index ASC
+        `;
+        const rows = await dbService.dbAll(sql, [oltId]);
+        return rows.sort((a, b) => compareOnuIndex(a.onu_index, b.onu_index));
+    }
+
+    async saveOnuCache(oltId, onus) {
+        if (!onus || onus.length === 0) {
+            logger.warn(`[OltService] saveOnuCache dipanggil dengan data ONU kosong untuk OLT ID ${oltId}. Lewati proses penimpaan cache untuk menghindari kehilangan data.`);
+            return false;
+        }
+        return await dbService.dbTransaction(async (db) => {
+            // Self-correcting migration: Ensure onu_id column exists
+            try {
+                await db.run('ALTER TABLE olt_onus ADD COLUMN onu_id INTEGER');
+            } catch (e) {}
+
+            // 1. Backup manual data from current cache
+            const existingManual = await db.all(
+                'SELECT sn, custom_name, customer_id FROM olt_onus WHERE olt_id = ? AND sn IS NOT NULL AND sn != "N/A"', 
+                [oltId]
+            );
+            
+            // 2. Fetch persistent mappings from customers table for this OLT
+            const customersMapping = await db.all(
+                'SELECT id as customer_id, name as custom_name, onu_sn FROM customers WHERE olt_id = ? AND onu_sn IS NOT NULL',
+                [oltId]
+            );
+
+            // Helper to normalize SN for stable matching (Case insensitive, no colons)
+            const normalizeSn = (sn) => (sn || '').replace(/:/g, '').toUpperCase();
+
+            const manualMap = {};
+            
+            // Fill from cache first
+            existingManual.forEach(m => {
+                const key = normalizeSn(m.sn);
+                if (key) manualMap[key] = { ...m };
+            });
+
+            // Override/Supplement from customers table (Master Record)
+            customersMapping.forEach(m => {
+                const key = normalizeSn(m.onu_sn);
+                if (key) {
+                    if (!manualMap[key]) manualMap[key] = { sn: m.onu_sn };
+                    manualMap[key].customer_id = m.customer_id;
+                    // If no custom name in cache, use customer name as suggestion
+                    if (!manualMap[key].custom_name) manualMap[key].custom_name = m.custom_name;
+                }
+            });
+
+            // 3. Clear old cache
+            await db.run('DELETE FROM olt_onus WHERE olt_id = ?', [oltId]);
+            
+            // 4. Insert new data
+            const sql = `
+                INSERT INTO olt_onus (olt_id, onu_index, onu_id, name, sn, tx_power, rx_power, status, custom_name, customer_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            `;
+            
+            for (const onu of onus) {
+                const key = normalizeSn(onu.sn);
+                const manual = (key && manualMap[key]) ? manualMap[key] : {};
+                
+                await db.run(sql, [
+                    oltId, 
+                    onu.index,
+                    onu.onu_id || null,
+                    onu.name || 'Unknown', 
+                    onu.sn || 'N/A', 
+                    onu.tx_power || 'N/A', 
+                    onu.rx_power || 'N/A', 
+                    onu.status || 'Down',
+                    manual.custom_name || null,
+                    manual.customer_id || null
+                ]);
+            }
+
+            return true;
+        });
+    }
+
+    async updateOnuManualData(oltId, onuIndex, data) {
+        const { custom_name, customer_id, pppoe_user, pppoe_pass } = data;
+        
+        // 1. Update the cache table
+        const sql = `
+            UPDATE olt_onus 
+            SET custom_name = ?, customer_id = ?
+            WHERE olt_id = ? AND onu_index = ?
+        `;
+        await dbService.dbRun(sql, [custom_name, customer_id, oltId, onuIndex]);
+
+        // 2. Persistent link to customers table
+        if (customer_id && customer_id != 0) {
+            // Fetch the SN from cache first
+            const onu = await dbService.dbGet('SELECT sn FROM olt_onus WHERE olt_id = ? AND onu_index = ?', [oltId, onuIndex]);
+            if (onu && onu.sn && onu.sn !== 'N/A') {
+                logger.info(`[OltService] Linking customer ${customer_id} to OLT ${oltId}, SN: ${onu.sn}`);
+                
+                // Parse pon_id and onu_id from onuIndex
+                let ponId = null;
+                let onuId = null;
+                if (onuIndex) {
+                    const cleanIndex = onuIndex.replace('gpon-onu_', '');
+                    const indexParts = cleanIndex.split(':');
+                    if (indexParts.length >= 2) {
+                        const portParts = indexParts[0].split('/');
+                        ponId = portParts[portParts.length - 1]; // e.g. 11
+                        onuId = indexParts[1]; // e.g. 1
+                    } else if (cleanIndex.includes('/')) {
+                        const parts = cleanIndex.split('/');
+                        ponId = parts[0];
+                        onuId = parts[1];
+                    }
+                }
+                
+                // Build dynamic update sql for customer
+                let customerSql = 'UPDATE customers SET olt_id = ?, onu_sn = ?, onu_index = ?, pon_id = ?, onu_id = ?';
+                const customerParams = [oltId, onu.sn, onuIndex, ponId ? parseInt(ponId) : null, onuId ? parseInt(onuId) : null];
+                
+                if (pppoe_user !== undefined && pppoe_user !== null) {
+                    customerSql += ', pppoe_username = ?';
+                    customerParams.push(pppoe_user);
+                }
+                if (pppoe_pass !== undefined && pppoe_pass !== null) {
+                    customerSql += ', pppoe_password = ?';
+                    customerParams.push(pppoe_pass);
+                }
+                
+                customerSql += ' WHERE id = ?';
+                customerParams.push(customer_id);
+                
+                await dbService.dbRun(customerSql, customerParams);
+            }
+        } else {
+            // If unlinking, we might want to clear it from customers table too 
+            // but only if it matches this OLT and index to avoid accidental clears of different technical links
+            await dbService.dbRun(
+                'UPDATE customers SET olt_id = NULL, onu_sn = NULL, onu_index = NULL, pon_id = NULL, onu_id = NULL WHERE id = ? AND olt_id = ?',
+                [data.previous_customer_id || 0, oltId]
+            );
+        }
+        
+        return true;
+    }
+
+    async autoMapCustomers(oltId) {
+        try {
+            // Find ONUs that are not yet mapped to a customer
+            const unmappedOnus = await dbService.dbAll(
+                'SELECT id, sn FROM olt_onus WHERE olt_id = ? AND (customer_id IS NULL OR customer_id = 0) AND sn != "N/A"',
+                [oltId]
+            );
+
+            let mappedCount = 0;
+            for (const onu of unmappedOnus) {
+                // Try to find a customer with matching Serial Number (onu_sn)
+                // We normalize SN comparison (remove colons and case insensitive)
+                const customer = await dbService.dbGet(
+                    'SELECT id FROM customers WHERE REPLACE(onu_sn, ":", "") = REPLACE(?, ":", "")',
+                    [onu.sn]
+                );
+
+                if (customer) {
+                    await dbService.dbRun('UPDATE olt_onus SET customer_id = ? WHERE id = ?', [customer.id, onu.id]);
+                    mappedCount++;
+                }
+            }
+
+            return mappedCount;
+        } catch (error) {
+            logger.error(`[OltService] Error auto-mapping customers: ${error.message}`);
+            throw error;
+        }
+    }
+
+    async getOltStats(oltId) {
+        const sql = `
+            SELECT 
+                COUNT(*) as total,
+                SUM(CASE WHEN status = 'UP' OR status = 'online' THEN 1 ELSE 0 END) as active
+            FROM olt_onus 
+            WHERE olt_id = ?
+        `;
+        const res = await dbService.dbGet(sql, [oltId]);
+        return {
+            total_onus: res.total || 0,
+            active_onus: res.active || 0
+        };
+    }
+
+    /**
+     * Fetch all ONUs from all OLTs for global monitoring
+     */
+    async getAllOnusGlobal() {
+        const sql = `
+            SELECT 
+                o.*, 
+                lt.name as olt_name, 
+                lt.brand as olt_brand,
+                c.name as customer_name, 
+                c.username as customer_username
+            FROM olt_onus o
+            JOIN olts lt ON o.olt_id = lt.id
+            LEFT JOIN customers c ON o.customer_id = c.id
+            ORDER BY lt.name ASC, o.onu_index ASC
+        `;
+        const rows = await dbService.dbAll(sql);
+        return rows.sort((a, b) => {
+            const cmpOlt = (a.olt_name || '').localeCompare(b.olt_name || '');
+            if (cmpOlt !== 0) return cmpOlt;
+            return compareOnuIndex(a.onu_index, b.onu_index);
+        });
+    }
+
+    /**
+     * Register or update an ONU from an external source (e.g., ZTE Manager)
+     */
+    async registerExternalOnu(oltId, onuData) {
+        const { sn, onu_index, name, status, customer_id, tx_power, rx_power } = onuData;
+        
+        try {
+            // Check if ONU exists by SN and OLT
+            const existing = await dbService.dbGet(
+                'SELECT id FROM olt_onus WHERE olt_id = ? AND sn = ?',
+                [oltId, sn]
+            );
+
+            let resultId;
+            let action;
+
+            if (existing) {
+                // Update existing
+                const sql = `
+                    UPDATE olt_onus 
+                    SET onu_index = ?, name = ?, status = ?, customer_id = ?, tx_power = ?, rx_power = ?
+                    WHERE id = ?
+                `;
+                await dbService.dbRun(sql, [
+                    onu_index, name, status || 'online', customer_id || null, 
+                    tx_power || 'N/A', rx_power || 'N/A', 
+                    existing.id
+                ]);
+                resultId = existing.id;
+                action = 'updated';
+            } else {
+                // Insert new
+                const sql = `
+                    INSERT INTO olt_onus (olt_id, onu_index, name, sn, status, customer_id, tx_power, rx_power)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                `;
+                const result = await dbService.dbRun(sql, [
+                    oltId, onu_index, name, sn, status || 'online', 
+                    customer_id || null, tx_power || 'N/A', rx_power || 'N/A'
+                ]);
+                resultId = result.lastID;
+                action = 'created';
+            }
+
+            // Sync with customers table if linked
+            if (customer_id && customer_id != 0 && sn && sn !== 'N/A') {
+                await dbService.dbRun(
+                    'UPDATE customers SET olt_id = ?, onu_sn = ?, onu_index = ? WHERE id = ?',
+                    [oltId, sn, onu_index, customer_id]
+                );
+            }
+
+            return { success: true, id: resultId, action: action };
+        } catch (error) {
+            logger.error(`[OltService] Error registering external ONU: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Get all port aliases for an OLT
+     * @param {number} oltId
+     * @returns {Promise<Object>} Map of port_index to alias
+     */
+    async getPortAliases(oltId) {
+        try {
+            const rows = await dbService.dbAll(
+                'SELECT port_index, alias FROM olt_port_aliases WHERE olt_id = ?',
+                [oltId]
+            );
+            const aliasMap = {};
+            rows.forEach(row => {
+                aliasMap[row.port_index] = row.alias;
+            });
+            return aliasMap;
+        } catch (error) {
+            logger.error(`[OltService] Error getting port aliases: ${error.message}`);
+            return {};
+        }
+    }
+
+    /**
+     * Save/update a port alias
+     * @param {number} oltId
+     * @param {string} portIndex
+     * @param {string} alias
+     */
+    async savePortAlias(oltId, portIndex, alias) {
+        try {
+            if (!alias || alias.trim() === '') {
+                await dbService.dbRun(
+                    'DELETE FROM olt_port_aliases WHERE olt_id = ? AND port_index = ?',
+                    [oltId, portIndex]
+                );
+                return { success: true, action: 'deleted' };
+            }
+
+            const sql = `
+                INSERT INTO olt_port_aliases (olt_id, port_index, alias, updated_at)
+                VALUES (?, ?, ?, datetime('now', '+7 hours'))
+                ON CONFLICT(olt_id, port_index) DO UPDATE SET
+                    alias = excluded.alias,
+                    updated_at = datetime('now', '+7 hours')
+            `;
+            await dbService.dbRun(sql, [oltId, portIndex, alias.trim()]);
+            return { success: true, action: 'saved' };
+        } catch (error) {
+            logger.error(`[OltService] Error saving port alias: ${error.message}`);
+            throw error;
+        }
+    }
+
+    /**
+     * Count all global ONUs (no filters)
+     */
+    async countAllOnusGlobal() {
+        try {
+            const sql = 'SELECT COUNT(*) as count FROM olt_onus';
+            const row = await dbService.dbGet(sql);
+            return row ? row.count : 0;
+        } catch (error) {
+            logger.error(`[OltService] Error counting all global ONUs: ${error.message}`);
+            return 0;
+        }
+    }
+
+    /**
+     * Build WHERE clause filters helper for global ONUs
+     */
+    _buildGlobalOnuFilters(search, statusFilter, signalFilter) {
+        let sqlFilters = ' WHERE 1=1';
+        const params = [];
+
+        // Search filter
+        if (search && search.trim() !== '') {
+            const searchPattern = `%${search.trim()}%`;
+            const cleanSearch = search.trim().replace(/:/g, '');
+            const cleanPattern = `%${cleanSearch}%`;
+            sqlFilters += ` AND (
+                c.name LIKE ? 
+                OR c.username LIKE ? 
+                OR c.pppoe_username LIKE ?
+                OR o.custom_name LIKE ? 
+                OR o.name LIKE ?
+                OR lt.name LIKE ? 
+                OR o.sn LIKE ? 
+                OR REPLACE(o.sn, ':', '') LIKE ?
+                OR o.onu_index LIKE ?
+            )`;
+            params.push(searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, cleanPattern, searchPattern);
+        }
+
+        // Status filter
+        if (statusFilter) {
+            const sLower = statusFilter.toLowerCase();
+            if (sLower === 'online' || sLower === 'up') {
+                sqlFilters += " AND (LOWER(o.status) = 'up' OR LOWER(o.status) = 'online')";
+            } else if (sLower === 'offline' || sLower === 'down') {
+                sqlFilters += " AND (LOWER(o.status) != 'up' AND LOWER(o.status) != 'online' AND LOWER(o.status) != 'los')";
+            } else if (sLower === 'los') {
+                sqlFilters += " AND (LOWER(o.status) = 'los' OR (CAST(o.rx_power AS REAL) < -27 AND o.rx_power != 'N/A'))";
+            }
+        }
+
+        // Signal filter
+        if (signalFilter) {
+            const level = signalFilter.toLowerCase();
+            if (level === 'pas') {
+                sqlFilters += " AND (CAST(o.rx_power AS REAL) >= -22 AND o.rx_power != 'N/A')";
+            } else if (level === 'sedang') {
+                sqlFilters += " AND (CAST(o.rx_power AS REAL) < -22 AND CAST(o.rx_power AS REAL) >= -25 AND o.rx_power != 'N/A')";
+            } else if (level === 'tinggi') {
+                sqlFilters += " AND (CAST(o.rx_power AS REAL) < -25 AND CAST(o.rx_power AS REAL) >= -27 AND o.rx_power != 'N/A')";
+            } else if (level === 'rendah') {
+                sqlFilters += " AND (CAST(o.rx_power AS REAL) < -27 AND o.rx_power != 'N/A')";
+            }
+        }
+
+        return { sqlFilters, params };
+    }
+
+    /**
+     * Count filtered global ONUs
+     */
+    async countFilteredOnusGlobal({ search, statusFilter, signalFilter }) {
+        try {
+            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter);
+            const sql = `
+                SELECT COUNT(*) as count 
+                FROM olt_onus o
+                JOIN olts lt ON o.olt_id = lt.id
+                LEFT JOIN customers c ON o.customer_id = c.id
+                ${sqlFilters}
+            `;
+            const row = await dbService.dbGet(sql, params);
+            return row ? row.count : 0;
+        } catch (error) {
+            logger.error(`[OltService] Error counting filtered global ONUs: ${error.message}`);
+            return 0;
+        }
+    }
+
+    /**
+     * Fetch all global ONUs with pagination, search, filters and ordering
+     */
+    async getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, orderColumn, orderDir }) {
+        try {
+            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter);
+            
+            // Map column index/name to actual database column
+            let orderSql = ' ORDER BY lt.name ASC, o.onu_index ASC'; // fallback default
+            if (orderColumn) {
+                const columnMap = {
+                    'customer_name': 'c.name',
+                    'sn': 'o.sn',
+                    'status': 'o.status',
+                    'rx_power': 'CAST(o.rx_power AS REAL)',
+                    'onu_index': 'o.onu_index'
+                };
+                
+                const mappedCol = columnMap[orderColumn];
+                if (mappedCol) {
+                    const dir = (orderDir && orderDir.toUpperCase() === 'DESC') ? 'DESC' : 'ASC';
+                    orderSql = ` ORDER BY ${mappedCol} ${dir}`;
+                }
+            }
+
+            const sql = `
+                SELECT 
+                    o.*, 
+                    lt.name as olt_name, 
+                    lt.brand as olt_brand,
+                    c.name as customer_name, 
+                    c.username as customer_username
+                FROM olt_onus o
+                JOIN olts lt ON o.olt_id = lt.id
+                LEFT JOIN customers c ON o.customer_id = c.id
+                ${sqlFilters}
+                ${orderSql}
+                LIMIT ? OFFSET ?
+            `;
+            
+            params.push(parseInt(length) || 25, parseInt(start) || 0);
+            return await dbService.dbAll(sql, params);
+        } catch (error) {
+            logger.error(`[OltService] Error getting paginated global ONUs: ${error.message}`);
+            return [];
+        }
+    }
+
+    /**
+     * Count all ONUs on a specific OLT
+     */
+    async countAllOnusByOlt(oltId) {
+        try {
+            const sql = 'SELECT COUNT(*) as count FROM olt_onus WHERE olt_id = ?';
+            const row = await dbService.dbGet(sql, [oltId]);
+            return row ? row.count : 0;
+        } catch (error) {
+            logger.error(`[OltService] Error counting all ONUs by OLT ${oltId}: ${error.message}`);
+            return 0;
+        }
+    }
+
+    /**
+     * Build WHERE clause filters helper for single OLT ONUs
+     */
+    _buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }) {
+        let sqlFilters = ' WHERE o.olt_id = ?';
+        const params = [oltId];
+
+        // Search global
+        if (search && search.trim() !== '') {
+            const searchPattern = `%${search.trim()}%`;
+            const cleanSearch = search.trim().replace(/:/g, '');
+            const cleanPattern = `%${cleanSearch}%`;
+            sqlFilters += ` AND (
+                c.name LIKE ? 
+                OR c.username LIKE ? 
+                OR c.pppoe_username LIKE ?
+                OR o.custom_name LIKE ? 
+                OR o.name LIKE ?
+                OR o.sn LIKE ? 
+                OR REPLACE(o.sn, ':', '') LIKE ?
+                OR o.onu_index LIKE ?
+            )`;
+            params.push(searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, searchPattern, cleanPattern, searchPattern);
+        }
+
+        // PON filter
+        if (ponFilter && ponFilter.trim() !== '') {
+            const pon = ponFilter.trim();
+            sqlFilters += ` AND (
+                INSTR(o.onu_index, '/' || ? || ':') > 0 
+                OR INSTR(o.onu_index, '_' || ? || ':') > 0
+                OR o.onu_index LIKE ? || ':%'
+                OR o.onu_index LIKE ? || '/%' 
+                OR o.onu_index LIKE '%/' || ? 
+                OR o.onu_index = ?
+            )`;
+            params.push(pon, pon, pon, pon, pon, pon);
+        }
+
+        // SN filter
+        if (snFilter && snFilter.trim() !== '') {
+            const snTrim = snFilter.trim();
+            const cleanSn = snTrim.replace(/:/g, '');
+            sqlFilters += ' AND (o.sn LIKE ? OR REPLACE(o.sn, ":", "") LIKE ?)';
+            params.push(`%${snTrim}%`, `%${cleanSn}%`);
+        }
+
+        // Name filter
+        if (nameFilter && nameFilter.trim() !== '') {
+            sqlFilters += ' AND (o.custom_name LIKE ? OR o.name LIKE ?)';
+            const namePattern = `%${nameFilter.trim()}%`;
+            params.push(namePattern, namePattern);
+        }
+
+        // Customer filter
+        if (customerFilter && customerFilter.trim() !== '') {
+            sqlFilters += ' AND (c.name LIKE ? OR c.username LIKE ? OR c.pppoe_username LIKE ?)';
+            const custPattern = `%${customerFilter.trim()}%`;
+            params.push(custPattern, custPattern, custPattern);
+        }
+
+        // Status filter
+        if (statusFilter && statusFilter.trim() !== '') {
+            sqlFilters += ' AND LOWER(o.status) = ?';
+            params.push(statusFilter.trim().toLowerCase());
+        }
+
+        // Rx filter
+        if (rxFilter && rxFilter.trim() !== '') {
+            const rxTrim = rxFilter.trim();
+            if (rxTrim.startsWith('>=')) {
+                const val = parseFloat(rxTrim.replace('>=', '').trim());
+                if (!isNaN(val)) {
+                    sqlFilters += " AND (CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) >= ? AND o.rx_power != 'N/A')";
+                    params.push(val);
+                }
+            } else if (rxTrim.startsWith('>')) {
+                const val = parseFloat(rxTrim.replace('>', '').trim());
+                if (!isNaN(val)) {
+                    sqlFilters += " AND (CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) > ? AND o.rx_power != 'N/A')";
+                    params.push(val);
+                }
+            } else if (rxTrim.startsWith('<=')) {
+                const val = parseFloat(rxTrim.replace('<=', '').trim());
+                if (!isNaN(val)) {
+                    sqlFilters += " AND (CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) <= ? AND o.rx_power != 'N/A')";
+                    params.push(val);
+                }
+            } else if (rxTrim.startsWith('<')) {
+                const val = parseFloat(rxTrim.replace('<', '').trim());
+                if (!isNaN(val)) {
+                    sqlFilters += " AND (CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) < ? AND o.rx_power != 'N/A')";
+                    params.push(val);
+                }
+            } else {
+                sqlFilters += ' AND o.rx_power LIKE ?';
+                params.push(`%${rxTrim}%`);
+            }
+        }
+
+        return { sqlFilters, params };
+    }
+
+    /**
+     * Count filtered ONUs on a specific OLT
+     */
+    async countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }) {
+        try {
+            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter });
+            const sql = `
+                SELECT COUNT(*) as count 
+                FROM olt_onus o
+                LEFT JOIN customers c ON o.customer_id = c.id
+                ${sqlFilters}
+            `;
+            const row = await dbService.dbGet(sql, params);
+            return row ? row.count : 0;
+        } catch (error) {
+            logger.error(`[OltService] Error counting filtered ONUs by OLT ${oltId}: ${error.message}`);
+            return 0;
+        }
+    }
+
+    /**
+     * Fetch ONUs by OLT with pagination, search, filters and ordering
+     */
+    async getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, orderColumn, orderDir }) {
+        try {
+            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter });
+            
+            // Map column index/name to actual database column
+            let orderSql = ' ORDER BY o.onu_index ASC'; // default fallback
+            if (orderColumn) {
+                const dir = (orderDir && orderDir.toUpperCase() === 'DESC') ? 'DESC' : 'ASC';
+                if (orderColumn === 'rx_power') {
+                    if (dir === 'DESC') {
+                        orderSql = ` ORDER BY (CASE WHEN o.rx_power IS NULL OR o.rx_power = '' OR o.rx_power LIKE '%N/A%' OR o.rx_power = '--' THEN -999.0 ELSE CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) END) DESC`;
+                    } else {
+                        orderSql = ` ORDER BY (CASE WHEN o.rx_power IS NULL OR o.rx_power = '' OR o.rx_power LIKE '%N/A%' OR o.rx_power = '--' THEN 999.0 ELSE CAST(REPLACE(REPLACE(o.rx_power, ' dBm', ''), ' ', '') AS REAL) END) ASC`;
+                    }
+                } else {
+                    const columnMap = {
+                        'onu_index': 'o.onu_index',
+                        'sn': 'o.sn',
+                        'name': 'COALESCE(o.custom_name, o.name)',
+                        'customer': 'COALESCE(c.name, c.username)',
+                        'status': 'LOWER(o.status)'
+                    };
+                    const mappedCol = columnMap[orderColumn];
+                    if (mappedCol) {
+                        orderSql = ` ORDER BY ${mappedCol} ${dir}`;
+                    }
+                }
+            }
+
+            const sql = `
+                SELECT 
+                    o.*, 
+                    c.name as customer_name, 
+                    c.username as customer_username
+                FROM olt_onus o
+                LEFT JOIN customers c ON o.customer_id = c.id
+                ${sqlFilters}
+                ${orderSql}
+                LIMIT ? OFFSET ?
+            `;
+            
+            params.push(parseInt(length) || 25, parseInt(start) || 0);
+            return await dbService.dbAll(sql, params);
+        } catch (error) {
+            logger.error(`[OltService] Error getting paginated ONUs for OLT ${oltId}: ${error.message}`);
+            return [];
+        }
+    }
+
+    /**
+     * Get unique ports for an OLT (used for filter dropdowns and alias mapping)
+     */
+    async getUniquePortsByOlt(oltId) {
+        try {
+            const sql = 'SELECT DISTINCT onu_index FROM olt_onus WHERE olt_id = ?';
+            const rows = await dbService.dbAll(sql, [oltId]);
+            const ports = [...new Set(rows.map(o => {
+                if (!o.onu_index) return null;
+                const beforeColon = o.onu_index.split(':')[0];
+                const parts = beforeColon.split('/');
+                return parts[parts.length - 1] || null;
+            }))].filter(p => p !== null).sort((a,b) => {
+                const numA = parseInt(a);
+                const numB = parseInt(b);
+                if (!isNaN(numA) && !isNaN(numB)) return numA - numB;
+                return a.localeCompare(b);
+            });
+            return ports;
+        } catch (error) {
+            logger.error(`[OltService] Error getting unique ports for OLT ${oltId}: ${error.message}`);
+            return [];
+        }
+    }
+}
+
+module.exports = new OltService();

@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profil Akun - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Profil akun petugas kolektor MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        .pf-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 4.5fr) minmax(0, 7.5fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        .pf-identity-card {
+            padding: 24px 20px;
+            text-align: center;
+        }
+        .pf-avatar {
+            width: 68px;
+            height: 68px;
+            border-radius: 50%;
+            background: var(--col-primary-soft);
+            border: 1px solid var(--col-primary-border);
+            color: var(--col-primary);
+            font-family: var(--font-heading);
+            font-size: 24px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 12px;
+            text-transform: uppercase;
+        }
+        .pf-name {
+            font-size: 18px;
+            font-weight: 800;
+            color: var(--col-ink);
+            margin-bottom: 4px;
+        }
+        .pf-role-meta {
+            font-size: 12.5px;
+            color: var(--col-muted);
+            margin-bottom: 12px;
+        }
+
+        .pf-stats-strip {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            border-top: 1px solid var(--col-border);
+            background: var(--col-surface-subtle);
+        }
+        .pf-stat-cell {
+            padding: 13px 10px;
+            text-align: center;
+            border-right: 1px solid var(--col-border-subtle);
+        }
+        .pf-stat-cell:last-child { border-right: none; }
+        .pf-stat-val {
+            font-family: var(--font-heading);
+            font-size: 15.5px;
+            font-weight: 800;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+        }
+        .pf-stat-lbl {
+            font-size: 11px;
+            color: var(--col-muted);
+            margin-top: 2px;
+        }
+
+        .pf-info-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 14px;
+            padding: 13px 18px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            font-size: 13.5px;
+        }
+        .pf-info-row:last-child { border-bottom: none; }
+        .pf-info-key {
+            color: var(--col-muted);
+            display: flex;
+            align-items: center;
+            gap: 9px;
+        }
+        .pf-info-val {
+            color: var(--col-ink);
+            font-weight: 600;
+            text-align: right;
+            word-break: break-word;
+        }
+
+        .pf-menu-link {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 13px 18px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            text-decoration: none;
+            color: var(--col-ink);
+            background: none;
+            border-left: none;
+            border-right: none;
+            border-top: none;
+            width: 100%;
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 600;
+            cursor: pointer;
+            text-align: left;
+            transition: background-color 0.12s;
+        }
+        .pf-menu-link:last-child { border-bottom: none; }
+        .pf-menu-link:hover { background: var(--col-surface-subtle); }
+        .pf-menu-left {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+        }
+        .pf-menu-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 7px;
+            background: var(--col-surface-subtle);
+            border: 1px solid var(--col-border);
+            color: var(--col-ink-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+        }
+
+        @media (max-width: 920px) {
+            .pf-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <%
+        const initials = String(collector.name || 'KL').trim().substring(0, 2).toUpperCase();
+        const commRate = parseFloat(collector.commission_rate ?? 5);
+        const monthCollection = Math.round(parseFloat(statistics?.totalPayments || 0));
+        const monthCommission = Math.round(parseFloat(statistics?.totalCommission || 0));
+        const custServed = parseInt(statistics?.customersServed || 0, 10);
+    %>
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <div>
+                    <h1 class="col-page-title">Profil Akun</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right">
+                <a href="/collector/profile/edit" class="col-btn col-btn-sm">
+                    <i class="ph ph-pencil-simple"></i>
+                    <span>Edit Profil</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main col-main-narrow">
+
+            <div id="profileAlertContainer"></div>
+
+            <div class="pf-grid">
+
+                <!-- LEFT COLUMN: IDENTITY & MONTHLY PERFORMANCE -->
+                <section class="col-card" style="overflow:hidden;">
+                    <div class="pf-identity-card">
+                        <div class="pf-avatar"><%= initials %></div>
+                        <div class="pf-name"><%= collector.name %></div>
+                        <div class="pf-role-meta">ID Petugas #<%= collector.id %> · <%= collector.phone || '-' %></div>
+                        <span class="col-badge <%= collector.status === 'active' ? 'col-badge-success' : 'col-badge-neutral' %>">
+                            <span class="col-badge-dot"></span>
+                            <span><%= collector.status === 'active' ? 'Petugas Aktif' : (collector.status || 'Petugas') %></span>
+                        </span>
+                    </div>
+
+                    <div class="pf-stats-strip">
+                        <div class="pf-stat-cell">
+                            <div class="pf-stat-val"><%= custServed %></div>
+                            <div class="pf-stat-lbl">Pelanggan</div>
+                        </div>
+                        <div class="pf-stat-cell">
+                            <div class="pf-stat-val"><%= new Intl.NumberFormat('id-ID', { notation: 'compact', compactDisplay: 'short' }).format(monthCollection) %></div>
+                            <div class="pf-stat-lbl">Tagihan</div>
+                        </div>
+                        <div class="pf-stat-cell">
+                            <div class="pf-stat-val" style="color:var(--col-success);"><%= new Intl.NumberFormat('id-ID', { notation: 'compact', compactDisplay: 'short' }).format(monthCommission) %></div>
+                            <div class="pf-stat-lbl">Komisi</div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- RIGHT COLUMN: ACCOUNT DETAILS & ACTIONS -->
+                <div style="display:flex;flex-direction:column;gap:18px;">
+
+                    <section class="col-card">
+                        <div class="col-card-header">
+                            <div>
+                                <h2 class="col-card-title">Informasi Akun &amp; Kontak</h2>
+                                <div class="col-card-subtitle">Data resmi yang terdaftar pada sistem MediaTech Billing</div>
+                            </div>
+                        </div>
+
+                        <div>
+                            <div class="pf-info-row">
+                                <span class="pf-info-key"><i class="ph ph-identification-badge"></i> Nama Lengkap</span>
+                                <span class="pf-info-val"><%= collector.name || '-' %></span>
+                            </div>
+                            <div class="pf-info-row">
+                                <span class="pf-info-key"><i class="ph ph-phone"></i> Nomor WhatsApp / Login</span>
+                                <span class="pf-info-val tabular-nums"><%= collector.phone || '-' %></span>
+                            </div>
+                            <div class="pf-info-row">
+                                <span class="pf-info-key"><i class="ph ph-envelope-simple"></i> Alamat Email</span>
+                                <span class="pf-info-val"><%= collector.email || 'Belum diatur' %></span>
+                            </div>
+                            <div class="pf-info-row">
+                                <span class="pf-info-key"><i class="ph ph-percent"></i> Persentase Komisi</span>
+                                <span class="pf-info-val"><%= Math.round(commRate * 10) / 10 %>%</span>
+                            </div>
+                            <div class="pf-info-row">
+                                <span class="pf-info-key"><i class="ph ph-calendar-blank"></i> Terdaftar Sejak</span>
+                                <span class="pf-info-val">
+                                    <%= collector.created_at ? new Date(collector.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) : '-' %>
+                                </span>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section class="col-card" style="overflow:hidden;">
+                        <div class="col-card-header">
+                            <h2 class="col-card-title">Pengaturan &amp; Pintasan</h2>
+                        </div>
+
+                        <div>
+                            <a href="/collector/profile/edit" class="pf-menu-link">
+                                <span class="pf-menu-left">
+                                    <span class="pf-menu-icon"><i class="ph ph-pencil-simple"></i></span>
+                                    <span>Perbarui Informasi Profil</span>
+                                </span>
+                                <i class="ph ph-caret-right" style="color:var(--col-muted);"></i>
+                            </a>
+
+                            <button type="button" onclick="openPasswordModal()" class="pf-menu-link">
+                                <span class="pf-menu-left">
+                                    <span class="pf-menu-icon"><i class="ph ph-lock-key"></i></span>
+                                    <span>Ganti Kata Sandi Akun</span>
+                                </span>
+                                <i class="ph ph-caret-right" style="color:var(--col-muted);"></i>
+                            </button>
+
+                            <a href="/collector/remittance" class="pf-menu-link">
+                                <span class="pf-menu-left">
+                                    <span class="pf-menu-icon"><i class="ph ph-bank"></i></span>
+                                    <span>Penyetoran Kas ke Admin</span>
+                                </span>
+                                <i class="ph ph-caret-right" style="color:var(--col-muted);"></i>
+                            </a>
+
+                            <a href="/collector/notifications" class="pf-menu-link">
+                                <span class="pf-menu-left">
+                                    <span class="pf-menu-icon"><i class="ph ph-bell"></i></span>
+                                    <span>Pusat Notifikasi</span>
+                                </span>
+                                <i class="ph ph-caret-right" style="color:var(--col-muted);"></i>
+                            </a>
+
+                            <button type="button" onclick="logout()" class="pf-menu-link" style="color:var(--col-danger);">
+                                <span class="pf-menu-left">
+                                    <span class="pf-menu-icon" style="background:var(--col-danger-bg);border-color:var(--col-danger-border);color:var(--col-danger);">
+                                        <i class="ph ph-sign-out"></i>
+                                    </span>
+                                    <span>Keluar dari Akun Kolektor</span>
+                                </span>
+                                <i class="ph ph-caret-right" style="color:var(--col-danger);"></i>
+                            </button>
+                        </div>
+                    </section>
+
+                </div>
+
+            </div>
+
+        </main>
+
+        <!-- CHANGE PASSWORD MODAL -->
+        <div id="passwordModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pwdModalTitle" onclick="if(event.target===this)closePasswordModal()">
+            <div class="col-modal">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="pwdModalTitle">Ganti Kata Sandi</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closePasswordModal()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body">
+                    <div id="pwdModalAlert"></div>
+                    <form id="changePasswordForm" onsubmit="event.preventDefault();submitPasswordChange();">
+                        <div class="col-field">
+                            <label class="col-label" for="currentPassword">Kata Sandi Saat Ini</label>
+                            <input type="password" class="col-input" id="currentPassword" placeholder="Masukkan kata sandi lama" required autocomplete="current-password">
+                        </div>
+                        <div class="col-field">
+                            <label class="col-label" for="newPassword">Kata Sandi Baru</label>
+                            <input type="password" class="col-input" id="newPassword" placeholder="Minimal 6 karakter" required minlength="6" autocomplete="new-password">
+                        </div>
+                        <div class="col-field" style="margin-bottom:0;">
+                            <label class="col-label" for="confirmNewPassword">Konfirmasi Kata Sandi Baru</label>
+                            <input type="password" class="col-input" id="confirmNewPassword" placeholder="Ketik ulang kata sandi baru" required minlength="6" autocomplete="new-password">
+                        </div>
+                    </form>
+                </div>
+                <div class="col-modal-footer">
+                    <button type="button" class="col-btn" onclick="closePasswordModal()">Batal</button>
+                    <button type="button" class="col-btn col-btn-primary" id="savePwdBtn" onclick="submitPasswordChange()">
+                        <span>Simpan Kata Sandi</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- NAVIGATION -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'profile' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function openPasswordModal() {
+            document.getElementById('pwdModalAlert').innerHTML = '';
+            document.getElementById('changePasswordForm').reset();
+            document.getElementById('passwordModal').classList.add('open');
+        }
+
+        function closePasswordModal() {
+            document.getElementById('passwordModal').classList.remove('open');
+        }
+
+        function setPwdAlert(type, msg) {
+            const cls = type === 'success' ? 'col-alert-success' : 'col-alert-danger';
+            document.getElementById('pwdModalAlert').innerHTML = `<div class="col-alert ${cls}">${msg}</div>`;
+        }
+
+        async function submitPasswordChange() {
+            const currentPassword = document.getElementById('currentPassword').value;
+            const newPassword = document.getElementById('newPassword').value;
+            const confirmNewPassword = document.getElementById('confirmNewPassword').value;
+
+            if (!currentPassword || !newPassword || !confirmNewPassword) {
+                setPwdAlert('danger', 'Mohon lengkapi seluruh kolom kata sandi.');
+                return;
+            }
+            if (newPassword.length < 6) {
+                setPwdAlert('danger', 'Kata sandi baru minimal 6 karakter.');
+                return;
+            }
+            if (newPassword !== confirmNewPassword) {
+                setPwdAlert('danger', 'Konfirmasi kata sandi baru tidak cocok.');
+                return;
+            }
+
+            const btn = document.getElementById('savePwdBtn');
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+
+            try {
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                const res = await fetch('/collector/api/profile/update-password', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken
+                    },
+                    body: JSON.stringify({ currentPassword, newPassword })
+                });
+                const data = await res.json();
+
+                if (data.success) {
+                    closePasswordModal();
+                    document.getElementById('profileAlertContainer').innerHTML =
+                        '<div class="col-alert col-alert-success"><i class="ph ph-check-circle"></i><span>Kata sandi akun berhasil diperbarui.</span></div>';
+                } else {
+                    setPwdAlert('danger', data.message || 'Kata sandi saat ini tidak sesuai.');
+                }
+            } catch (_) {
+                setPwdAlert('danger', 'Terjadi kesalahan koneksi saat menghubungi server.');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Simpan Kata Sandi';
+            }
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': csrfToken
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') closePasswordModal();
+        });
+    </script>
+</body>
+</html>

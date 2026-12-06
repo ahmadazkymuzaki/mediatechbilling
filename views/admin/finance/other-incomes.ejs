@@ -1,0 +1,608 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Pemasukan Lain' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    
+    <!-- Chart.js & Export Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik (Diselaraskan dengan Cashbook) */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float);
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+        
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #incomesTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #incomesTable thead {
+                display: table-header-group !important;
+            }
+            #incomesTable tbody {
+                display: table-row-group !important;
+            }
+            #incomesTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #incomesTable th,
+            #incomesTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #incomesTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Chart Container */
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+
+<body>
+    <% 
+        const safeFilters = typeof filters !== 'undefined' ? filters : { start_date: '', end_date: '', category: '', q: '' };
+        const safeIncomes = typeof incomes !== 'undefined' ? incomes : [];
+        const totalAmount = safeIncomes.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+        const totalCount = safeIncomes.length;
+
+        const getCatClass = (cat) => {
+            const map = {
+                'Pemasangan': 'bg-success-subtle text-success border border-success border-opacity-25',
+                'Registrasi': 'bg-info-subtle text-info border border-info border-opacity-25',
+                'Penjualan Alat': 'bg-primary-subtle text-primary border border-primary border-opacity-25',
+                'Denda': 'bg-danger-subtle text-danger border border-danger border-opacity-25',
+                'Lainnya': 'bg-secondary-subtle text-secondary border border-secondary border-opacity-25'
+            };
+            return map[cat] || 'bg-light text-dark border border-secondary border-opacity-25';
+        };
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= title %></h3>
+                    <p class="text-secondary mb-0" style="font-size: 0.95rem;">Catat pemasukan di luar tagihan bulanan (Pemasangan, Alat, dll)</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button class="btn btn-outline-success border-2 fw-bold px-3 shadow-sm d-flex align-items-center" onclick="exportExcel(event)">
+                        <i class="bi bi-file-earmark-excel me-2"></i> Export
+                    </button>
+                    <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#addIncomeModal">
+                        <i class="bi bi-plus-lg me-1"></i> Tambah Baru
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.15s;">
+                <div class="col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-success-subtle text-success mb-3">
+                            <i class="bi bi-graph-up-arrow"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Pemasukan Lain</div>
+                            <div class="h3 fw-bold text-success mb-0" style="letter-spacing: -0.5px;">Rp <%= Math.round(totalAmount).toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-6">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-info-subtle text-info mb-3">
+                            <i class="bi bi-receipt"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Jumlah Transaksi</div>
+                            <div class="h3 fw-bold text-info mb-0" style="letter-spacing: -0.5px;"><%= totalCount %> Item</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Grafik Pemasukan Lain</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container">
+                        <canvas id="incomeChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Card -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.25s;">
+                <div class="card-body p-4">
+                    <form method="GET" class="row g-3 align-items-end">
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Dari Tanggal</label>
+                            <input type="date" class="form-control" name="start_date" value="<%= safeFilters.start_date %>">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Sampai Tanggal</label>
+                            <input type="date" class="form-control" name="end_date" value="<%= safeFilters.end_date %>">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label">Kategori</label>
+                            <select class="form-select" name="category">
+                                <option value="">Semua Kategori</option>
+                                <option value="Pemasangan" <%= safeFilters.category === 'Pemasangan' ? 'selected' : '' %>>Pemasangan Baru</option>
+                                <option value="Registrasi" <%= safeFilters.category === 'Registrasi' ? 'selected' : '' %>>Biaya Registrasi</option>
+                                <option value="Penjualan Alat" <%= safeFilters.category === 'Penjualan Alat' ? 'selected' : '' %>>Penjualan Alat</option>
+                                <option value="Denda" <%= safeFilters.category === 'Denda' ? 'selected' : '' %>>Denda / Re-aktivasi</option>
+                                <option value="Lainnya" <%= safeFilters.category === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <button type="submit" class="btn btn-outline-dark w-100 fw-bold"><i class="bi bi-filter me-2"></i>Terapkan Filter</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4">
+                        <table class="table table-custom w-100 mb-0" id="incomesTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Tanggal</th>
+                                    <th>Deskripsi</th>
+                                    <th>Kategori</th>
+                                    <th>Metode</th>
+                                    <th class="text-end">Jumlah</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="incomesBody">
+                                <% if (safeIncomes && safeIncomes.length > 0) { %>
+                                    <% safeIncomes.forEach(income => { %>
+                                        <tr data-id="<%= income.id %>">
+                                            <td class="ps-4">
+                                                <div class="fw-bold text-main"><%= new Date(income.income_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) %></div>
+                                                <small class="text-secondary"><%= new Date(income.income_date).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) %></small>
+                                            </td>
+                                            <td class="fw-medium">
+                                                <div class="text-main fw-bold text-truncate" style="max-width: 250px;"><%= income.description %></div>
+                                                <% if (income.notes) { %>
+                                                    <small class="text-muted d-block fst-italic text-truncate" style="max-width: 250px;"><%= income.notes %></small>
+                                                <% } %>
+                                            </td>
+                                            <td><span class="badge <%= getCatClass(income.category) %> px-2 py-1 rounded-pill"><%= income.category || 'Lainnya' %></span></td>
+                                            <td><span class="fw-medium"><%= income.payment_method || '-' %></span></td>
+                                            <td class="text-end fw-extrabold text-success">Rp <%= parseInt(income.amount).toLocaleString('id-ID') %></td>
+                                            <td class="text-end pe-4">
+                                                <div class="btn-group shadow-sm">
+                                                    <button class="btn btn-sm btn-light border text-primary" onclick="editIncome('<%= income.id %>')"><i class="bi bi-pencil-square"></i></button>
+                                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteIncome('<%= income.id %>')"><i class="bi bi-trash"></i></button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Add -->
+    <div class="modal fade" id="addIncomeModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0">
+                <form id="addIncomeForm">
+                    <div class="modal-header border-0 pb-0">
+                        <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-plus-circle text-primary me-2"></i>Tambah Pemasukan Baru</h5>
+                        <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="mb-3">
+                            <label class="form-label">Nama / Deskripsi Pemasukan *</label>
+                            <input type="text" class="form-control" name="description" required placeholder="Contoh: Pembayaran Kabel 50m">
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Jumlah (Rp) *</label>
+                                <div class="input-group shadow-sm rounded-3">
+                                    <span class="input-group-text fw-bold border-end-0">Rp</span>
+                                    <input type="number" class="form-control border-start-0 ps-0" name="amount" required>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Tanggal *</label>
+                                <input type="date" class="form-control" name="income_date" value="<%= new Date().toISOString().split('T')[0] %>" required>
+                            </div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Kategori *</label>
+                                <select class="form-select" name="category" required>
+                                    <option value="Pemasangan">Pemasangan Baru</option>
+                                    <option value="Registrasi">Biaya Registrasi</option>
+                                    <option value="Penjualan Alat">Penjualan Alat</option>
+                                    <option value="Denda">Denda / Re-aktivasi</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6 mb-3">
+                                <label class="form-label">Metode Bayar</label>
+                                <select class="form-select" name="payment_method">
+                                    <option value="Cash">Cash / Tunai</option>
+                                    <option value="Transfer Bank">Transfer Bank</option>
+                                    <option value="E-Wallet">E-Wallet</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Catatan Tambahan (Opsional)</label>
+                            <textarea class="form-control" name="notes" rows="2" placeholder="Informasi tambahan..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0 pt-0 mt-2 px-4 pb-4">
+                        <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary px-5 shadow-sm fw-bold">Simpan Pemasukan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script id="incomesData" type="application/json"><%- JSON.stringify(safeIncomes) %></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') {
+                    updateThemeIcons(savedTheme);
+                }
+            });
+        })();
+
+        $(document).ready(function() {
+            // DataTables Modern Config
+            let table = $('#incomesTable').DataTable({
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.7/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari pemasukan...",
+                    emptyTable: "Belum ada data pemasukan lain"
+                },
+                order: [[0, 'desc']],
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                columns: [
+                    { orderable: true },
+                    { orderable: true },
+                    { orderable: true },
+                    { orderable: true },
+                    { orderable: true },
+                    { orderable: false }
+                ],
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-0 bg-light px-3').css('width', '250px');
+                }
+            });
+
+            // Initialize Chart
+            initChart();
+
+            $('#addIncomeForm').on('submit', async function(e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const originalText = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+
+                const data = Object.fromEntries(new FormData(this).entries());
+                
+                try {
+                    const res = await fetch('/admin/finance/api/other-incomes', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const result = await res.json();
+                    if (result.success) {
+                        Swal.fire('Berhasil', result.message, 'success').then(() => location.reload());
+                    } else {
+                        Swal.fire('Error', result.message, 'error');
+                        btn.prop('disabled', false).html(originalText);
+                    }
+                } catch (err) {
+                    Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
+                    btn.prop('disabled', false).html(originalText);
+                }
+            });
+        });
+
+        // --- CHART LOGIC ---
+        function initChart() {
+            const rawData = $('#incomesData').text();
+            if(!rawData || rawData === '[]') return;
+
+            const incomes = JSON.parse(rawData);
+            const dailyData = {};
+
+            // Mengelompokkan pendapatan berdasarkan tanggal
+            incomes.forEach(item => {
+                const amt = parseFloat(item.amount) || 0;
+                const dateObj = new Date(item.income_date);
+                const dateStr = dateObj.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
+
+                if (!dailyData[dateStr]) {
+                    dailyData[dateStr] = { amount: 0, sortKey: dateObj.getTime() };
+                }
+                dailyData[dateStr].amount += amt;
+            });
+
+            // Mengurutkan dari terlama ke terbaru
+            const sortedLabels = Object.keys(dailyData).sort((a, b) => dailyData[a].sortKey - dailyData[b].sortKey);
+            const chartData = sortedLabels.map(l => dailyData[l].amount);
+
+            const ctx = document.getElementById('incomeChart').getContext('2d');
+            Chart.defaults.color = '#64748b';
+            Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: sortedLabels,
+                    datasets: [{
+                        label: 'Pemasukan Lain',
+                        backgroundColor: '#10b981', // emerald-500
+                        borderRadius: 4,
+                        data: chartData
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index',
+                    },
+                    plugins: {
+                        legend: { position: 'top', align: 'end' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return 'Rp ' + context.parsed.y.toLocaleString('id-ID');
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(100, 116, 139, 0.1)', drawBorder: false },
+                            ticks: {
+                                callback: function(value) { return 'Rp ' + (value/1000) + 'k'; }
+                            }
+                        },
+                        x: {
+                            grid: { display: false, drawBorder: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        async function deleteIncome(id) {
+            const result = await Swal.fire({
+                title: 'Apakah anda yakin?',
+                text: "Data pemasukan dan catatan di buku kas terkait akan dihapus permanen!",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                cancelButtonColor: '#6c757d',
+                confirmButtonText: 'Ya, Hapus!',
+                cancelButtonText: 'Batal'
+            });
+
+            if (result.isConfirmed) {
+                try {
+                    const res = await fetch(`/admin/finance/api/other-incomes/${id}`, { method: 'DELETE' });
+                    const data = await res.json();
+                    if (data.success) {
+                        Swal.fire('Terhapus!', data.message, 'success').then(() => location.reload());
+                    } else {
+                        Swal.fire('Gagal!', data.message, 'error');
+                    }
+                } catch (err) {
+                    Swal.fire('Gagal!', 'Terjadi kesalahan sistem', 'error');
+                }
+            }
+        }
+
+        function editIncome(id) {
+            const incomesRaw = JSON.parse($('#incomesData').text());
+            const item = incomesRaw.find(e => e.id == id);
+            if (!item) return;
+
+            // HTML form yang seragam dengan Modal Add
+            Swal.fire({
+                title: 'Edit Pemasukan',
+                html: `
+                    <div class="text-start mt-3">
+                        <label class="form-label small fw-bold">Deskripsi</label>
+                        <input id="edit_desc" class="form-control mb-3" value="${item.description}">
+                        
+                        <label class="form-label small fw-bold">Jumlah (Rp)</label>
+                        <input id="edit_amount" type="number" class="form-control mb-3" value="${item.amount}">
+                        
+                        <label class="form-label small fw-bold">Tanggal</label>
+                        <input id="edit_date" type="date" class="form-control mb-3" value="${item.income_date.split('T')[0]}">
+                    </div>
+                `,
+                showCancelButton: true,
+                confirmButtonText: 'Simpan Perubahan',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#0d6efd',
+                preConfirm: () => {
+                    return {
+                        description: document.getElementById('edit_desc').value,
+                        amount: document.getElementById('edit_amount').value,
+                        income_date: document.getElementById('edit_date').value,
+                        category: item.category,
+                        payment_method: item.payment_method,
+                        notes: item.notes
+                    }
+                }
+            }).then(async (result) => {
+                if (result.isConfirmed) {
+                    try {
+                        const res = await fetch(`/admin/finance/api/other-incomes/${id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(result.value)
+                        });
+                        const data = await res.json();
+                        if (data.success) {
+                            Swal.fire('Berhasil', data.message, 'success').then(() => location.reload());
+                        } else {
+                            Swal.fire('Gagal', data.message, 'error');
+                        }
+                    } catch (err) {
+                        Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
+                    }
+                }
+            });
+        }
+
+        function exportExcel(e) {
+            e.preventDefault();
+            const data = JSON.parse($('#incomesData').text());
+            
+            if(data.length === 0) {
+                alert("Tidak ada data untuk diekspor.");
+                return;
+            }
+
+            const exportData = data.map(item => ({
+                'Tanggal': new Date(item.income_date).toLocaleDateString('id-ID'),
+                'Deskripsi': item.description,
+                'Kategori': item.category,
+                'Jumlah': item.amount,
+                'Metode': item.payment_method,
+                'Catatan': item.notes || '-'
+            }));
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "PemasukanLain");
+            XLSX.writeFile(wb, "Laporan_Pemasukan_Lain.xlsx");
+        }
+    </script>
+</body>
+</html>

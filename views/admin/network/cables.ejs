@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Jalur Kabel' %> - Admin Portal</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+
+    <!-- Custom Styles (Anti-Gravity Theme) -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .search-results-wrapper { position: relative; }
+        .search-results-container {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border: 1px solid rgba(0,0,0,0.1);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.2);
+            z-index: 1100;
+            max-height: 250px;
+            overflow-y: auto;
+            display: none;
+            margin-top: 5px;
+        }
+        [data-theme="dark"] .search-results-container {
+            background: #1e1e2d;
+            border-color: rgba(255,255,255,0.1);
+        }
+        .search-result-item {
+            padding: 12px 16px;
+            cursor: pointer;
+            border-bottom: 1px solid rgba(0,0,0,0.05);
+            transition: background 0.2s;
+        }
+        [data-theme="dark"] .search-result-item {
+            border-bottom-color: rgba(255,255,255,0.05);
+        }
+        .search-result-item:last-child { border-bottom: none; }
+        .search-result-item:hover { background-color: rgba(99,102,241,0.1); }
+        .search-result-item .cust-name { font-weight: 700; font-size: 14px; color: var(--main-text); display: block; }
+        .search-result-item .cust-info { font-size: 11px; color: #6B7280; }
+        
+        #selectedCustomerBadge .btn-close { filter: none; }
+        [data-theme="dark"] #selectedCustomerBadge .btn-close { filter: invert(1) grayscale(100%) brightness(200%); }
+        .custom-radio-blue .form-check-input:checked { background-color: #0d6efd; border-color: #0d6efd; }
+        .custom-radio-green .form-check-input:checked { background-color: #198754; border-color: #198754; }
+        .form-check-input { width: 1.2em; height: 1.2em; margin-top: 0.25em; cursor: pointer; }
+        .form-check-label { cursor: pointer; padding-left: 0.25rem; }
+    </style>
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK FIX ERROR EJS -->
+    <% 
+        const safeSettings = typeof appSettings !== 'undefined' ? appSettings : (typeof settings !== 'undefined' ? settings : {}); 
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header Section -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Cable Routes</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola jalur kabel dari ODP ke pelanggan (Distribusi & Akses)</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/cable-network/cables/export" class="btn btn-outline-success px-4 shadow-sm fw-bold d-flex align-items-center h-100">
+                    <i class="bx bx-file me-2 fs-5"></i> Export
+                </a>
+                <button class="btn btn-outline-primary px-4 shadow-sm fw-bold d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#importCablesModal">
+                    <i class="bx bx-upload me-2 fs-5"></i> Import
+                </button>
+                <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#addCableModal">
+                    <i class="bx bx-plus me-2 fs-5"></i> Tambah Jalur Kabel
+                </button>
+            </div>
+        </div>
+
+        <!-- Statistics Cards -->
+        <div class="row g-3 mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon-box bg-primary-soft" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">
+                        <i class="bx bx-share-alt"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Total Cables</div>
+                        <div class="stat-value text-white" style="text-shadow: var(--text-shadow);"><%= cableRoutes.length %></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon-box bg-success-soft" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);">
+                        <i class="bx bx-check-circle"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Connected</div>
+                        <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= cableRoutes.filter(c=> c.status === 'connected').length %></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon-box bg-danger-soft" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);">
+                        <i class="bx bx-x-circle"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Disconnected</div>
+                        <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);"><%= cableRoutes.filter(c=> c.status === 'disconnected').length %></div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="stat-card">
+                    <div class="stat-icon-box bg-info-soft" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);">
+                        <i class="bx bx-ruler"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Total Length</div>
+                        <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);">
+                            <%= (cableRoutes.reduce((sum, c)=> sum + (parseFloat(c.cable_length) || 0), 0) / 1000).toFixed(1) %> <span style="font-size:1rem; font-weight: 600;">km</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter and Search -->
+        <div class="row mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-12">
+                <div class="card filter-card">
+                    <div class="card-body p-4">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-3">
+                                <label class="filter-label"><i class="bx bx-filter-alt text-primary me-1"></i> Filter Status</label>
+                                <select class="form-select" id="statusFilter">
+                                    <option value="">Semua Status</option>
+                                    <option value="connected">Connected</option>
+                                    <option value="disconnected">Disconnected</option>
+                                    <option value="maintenance">Maintenance</option>
+                                    <option value="damaged">Damaged</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="filter-label"><i class="bx bx-server text-primary me-1"></i> Filter ODP</label>
+                                <select class="form-select" id="odpFilter">
+                                    <option value="">Semua ODP</option>
+                                    <% odps.forEach(odp=> { %>
+                                        <option value="<%= odp.id %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="filter-label"><i class="bx bx-search text-primary me-1"></i> Cari Pelanggan</label>
+                                <input type="text" class="form-control" id="searchInput" placeholder="Ketik nama atau nomor HP...">
+                            </div>
+                            <div class="col-md-2">
+                                <button class="btn btn-light w-100 fw-bold shadow-sm" style="border-radius: 12px; padding: 10px;" onclick="clearFilters()">
+                                    <i class="bx bx-x fs-5 align-middle me-1"></i> Reset
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Cable Routes List -->
+        <h5 class="fw-bold mb-4 mt-2 d-flex align-items-center text-white animate-fade" style="animation-delay: 0.4s; text-shadow: var(--text-shadow);">
+            <i class="bx bx-list-ul text-primary me-2 fs-4 bg-primary bg-opacity-10 p-2 rounded-circle" style="border: 1px solid rgba(99,102,241,0.3);"></i> Daftar Jalur Kabel
+        </h5>
+
+        <div class="row g-4 animate-fade" id="cableRoutesList" style="animation-delay: 0.5s;">
+            <% if (cableRoutes.length > 0) { %>
+                <% cableRoutes.forEach(cable=> { %>
+                    <div class="col-md-6 col-xl-4 cable-route-item" data-status="<%= cable.status %>"
+                        data-odp="<%= cable.odp_id %>"
+                        data-customer="<%= (cable.customer_name + ' ' + cable.customer_phone).toLowerCase() %>">
+                        <div class="card cable-card h-100 cable-<%= cable.status %>" data-cable-id="<%= cable.id %>">
+                            <div class="card-body p-4 d-flex flex-column h-100">
+                                
+                                <!-- Header Badge -->
+                                <div class="d-flex justify-content-between align-items-start mb-4">
+                                    <div class="d-flex align-items-center">
+                                        <div class="cable-icon cable-<%= cable.status %>">
+                                            <i class="bx bx-wifi"></i>
+                                        </div>
+                                        <div class="ms-3">
+                                            <h6 class="mb-1 fw-bold text-main fs-6" style="text-shadow: var(--text-shadow);">Jalur #<%= cable.id %></h6>
+                                            <small class="text-muted fw-semibold" data-field="cable_type"><%= cable.cable_type %></small>
+                                        </div>
+                                    </div>
+                                    <span class="badge <%= 
+                                        cable.status === 'connected' ? 'bg-success-subtle text-success border-success border-opacity-25' :
+                                        cable.status === 'disconnected' ? 'bg-danger-subtle text-danger border-danger border-opacity-25' :
+                                        cable.status === 'maintenance' ? 'bg-warning-subtle text-warning border-warning border-opacity-25' : 'bg-secondary-subtle text-secondary border-secondary border-opacity-25'
+                                    %> status-badge border" data-field="status">
+                                        <%= cable.status.charAt(0).toUpperCase() + cable.status.slice(1) %>
+                                    </span>
+                                </div>
+
+                                <!-- Customer Box -->
+                                <div class="customer-info mb-4 flex-grow-1">
+                                    <div class="info-label">Customer</div>
+                                    <h6 class="info-value mb-2 text-primary text-truncate" data-field="customer_name" style="text-shadow: 0 0 10px rgba(99,102,241,0.3);"><%= cable.customer_name %></h6>
+                                    <div class="d-flex align-items-center text-muted small fw-medium">
+                                        <i class="bx bx-phone me-2"></i> 
+                                        <span data-field="customer_phone"><%= cable.customer_phone %></span>
+                                    </div>
+                                </div>
+
+                                <!-- Connection Info -->
+                                <div class="odp-path-box mb-4">
+                                    <div class="odp-endpoint text-start">
+                                        <small class="text-muted d-block fw-bold mb-1" style="font-size: 0.7rem; text-transform: uppercase;">SUMBER ODP</small>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bx bx-server text-secondary fs-5"></i>
+                                            <div>
+                                                <div class="fw-bold text-main text-truncate" style="max-width: 120px;" title="<%= cable.odp_name %>"><%= cable.odp_name %></div>
+                                                <small class="text-muted font-monospace bg-light border px-2 py-1 rounded d-inline-block mt-1" style="border-color: var(--card-border) !important;"><%= cable.odp_code %></small>
+                                            </div>
+                                        </div>
+                                        <span data-field="odp_name" style="display: none;"><%= cable.odp_name %></span>
+                                        <span data-field="odp_code" style="display: none;"><%= cable.odp_code %></span>
+                                    </div>
+                                </div>
+
+                                <!-- Detail Stats -->
+                                <div class="row text-center mb-4 rounded-3 p-2 mx-0 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                    <div class="col-6 border-end" style="border-color: var(--card-border) !important;">
+                                        <div class="info-label mb-1">Panjang</div>
+                                        <h6 class="mb-0 fw-bold text-primary" style="font-size: 0.9rem;">
+                                            <%= cable.cable_length ? (parseFloat(cable.cable_length)).toFixed(0) + ' m' : 'N/A' %>
+                                        </h6>
+                                        <span data-field="cable_length" style="display: none;"><%= cable.cable_length || '' %></span>
+                                    </div>
+                                    <div class="col-6">
+                                        <div class="info-label mb-1">Port ODP</div>
+                                        <h6 class="mb-0 fw-bold text-info" style="font-size: 0.9rem;">#<%= cable.port_number || 'N/A' %></h6>
+                                        <span data-field="port_number" style="display: none;"><%= cable.port_number || '' %></span>
+                                    </div>
+                                </div>
+
+                                <!-- Hidden FTTH Fields for Edit -->
+                                <span data-field="odp_attenuation" style="display: none;"><%= cable.odp_attenuation || '' %></span>
+                                <span data-field="house_attenuation" style="display: none;"><%= cable.house_attenuation || '' %></span>
+                                <span data-field="connector_type" style="display: none;"><%= cable.connector_type || '' %></span>
+                                <span data-field="ont_sn" style="display: none;"><%= cable.ont_sn || '' %></span>
+
+                                <!-- Notes -->
+                                <% if (cable.notes) { %>
+                                    <div class="mb-4">
+                                        <div class="info-label">Catatan Teknisi</div>
+                                        <p class="mb-0 text-main fst-italic" style="font-size: 0.85rem; background: var(--input-bg); padding: 10px; border-radius: 8px; border: 1px dashed var(--card-border);" data-field="notes">
+                                            <%= cable.notes %>
+                                        </p>
+                                    </div>
+                                <% } else { %>
+                                    <span data-field="notes" style="display: none;"></span>
+                                <% } %>
+
+                                <!-- Actions -->
+                                <div class="d-flex justify-content-between align-items-center mt-auto border-top pt-3" style="border-color: var(--table-border) !important;">
+                                    <button class="btn btn-sm btn-light text-primary fw-bold px-3 shadow-sm" data-action="edit" data-cable-id="<%= cable.id %>">
+                                        <i class="bx bx-edit-alt me-1"></i> Edit Data
+                                    </button>
+                                    
+                                    <div class="d-flex gap-1">
+                                        <button class="btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center text-success" style="width: 32px; height: 32px; padding:0; background: rgba(16, 185, 129, 0.1);" title="Set Connected"
+                                            data-action="update-status" data-cable-id="<%= cable.id %>" data-status="connected">
+                                            <i class="bx bx-check fs-5"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center text-danger" style="width: 32px; height: 32px; padding:0; background: rgba(244, 63, 94, 0.1);" title="Set Disconnected"
+                                            data-action="update-status" data-cable-id="<%= cable.id %>" data-status="disconnected">
+                                            <i class="bx bx-x fs-5"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center text-warning" style="width: 32px; height: 32px; padding:0; background: rgba(245, 158, 11, 0.1);" title="Set Maintenance"
+                                            data-action="update-status" data-cable-id="<%= cable.id %>" data-status="maintenance">
+                                            <i class="bx bx-wrench fs-6"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-light border-0 d-flex align-items-center justify-content-center text-danger ms-1" style="width: 32px; height: 32px; padding:0; background: rgba(244, 63, 94, 0.1);" title="Hapus"
+                                            data-action="delete" data-cable-id="<%= cable.id %>">
+                                            <i class="bx bx-trash fs-6"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+                <% }); %>
+            <% } else { %>
+                <div class="col-12 text-center py-5 animate-fade" style="animation-delay: 0.4s;">
+                    <div class="rounded-4 p-5 border shadow-sm" style="background: var(--card-bg); border-color: var(--card-border) !important;">
+                        <i class="bi bi-diagram-3 text-muted opacity-50 mb-3 d-block" style="font-size: 3rem;"></i>
+                        <h5 class="fw-bold text-main" style="text-shadow: var(--text-shadow);">Belum ada jalur kabel</h5>
+                        <p class="text-secondary small">Tambahkan data koneksi pelanggan ke ODP untuk memantau infrastruktur.</p>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+
+        <!-- No customers without cable routes message -->
+        <% if (customersWithoutCable.length > 0) { %>
+            <div class="row mt-5 animate-fade" style="animation-delay: 0.6s;">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm rounded-4 border-warning border-opacity-50" style="border-top: 4px solid var(--warning) !important; background: var(--card-bg); backdrop-filter: blur(12px);">
+                        <div class="card-header bg-warning bg-opacity-10 border-bottom border-warning border-opacity-25 p-4 rounded-top-4">
+                            <h5 class="mb-0 fw-bold text-main d-flex align-items-center gap-2" style="text-shadow: var(--text-shadow);">
+                                <i class="bx bx-user-x text-warning fs-4"></i>
+                                Pelanggan Tanpa Jalur Kabel
+                                <span class="badge bg-warning text-dark rounded-pill ms-2 shadow-sm"><%= customersWithoutCable.length %></span>
+                            </h5>
+                            <p class="text-muted small mb-0 mt-1">Pelanggan berikut belum disambungkan ke ODP manapun di sistem.</p>
+                        </div>
+                        <div class="card-body p-4" style="background: transparent;">
+                            <div class="row g-3">
+                                <% customersWithoutCable.slice(0, 12).forEach(customer=> { %>
+                                    <div class="col-md-6 col-lg-4">
+                                        <div class="card border border-warning border-opacity-25 shadow-none h-100" style="background: var(--input-bg);">
+                                            <div class="card-body p-3 d-flex flex-column">
+                                                <h6 class="fw-bold mb-1 text-main"><%= customer.name %></h6>
+                                                <div class="text-muted small mb-3 flex-grow-1">
+                                                    <div class="mb-1 fw-medium"><i class="bx bx-phone me-1"></i><%= customer.phone %></div>
+                                                    <div class="text-truncate" title="<%= customer.address %>"><i class="bx bx-map-pin me-1"></i><%= customer.address || 'Alamat tidak tersedia' %></div>
+                                                </div>
+                                                <button class="btn btn-sm btn-warning text-dark w-100 fw-bold shadow-sm"
+                                                    data-action="assign-cable" data-customer-id="<%= customer.id %>" data-customer-name="<%= customer.name %>">
+                                                    <i class="bx bx-link me-1"></i> Hubungkan ke ODP
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                <% }); %>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        <% } %>
+    </main>
+
+    <!-- Add Cable Modal -->
+    <div class="modal fade" id="addCableModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="addCableForm" class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bx bx-plus-circle text-primary me-3 fs-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Tambah Jalur Kabel Baru</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <label class="form-label text-primary">Pilih Pelanggan *</label>
+                            <div class="search-results-wrapper">
+                                <div class="position-relative">
+                                    <i class="bx bx-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%); z-index: 5;"></i>
+                                    <input type="text" class="form-control ps-5 fw-bold" id="customerSearchInput" placeholder="Cari nama/HP pelanggan..." autocomplete="off">
+                                    <input type="hidden" name="customer_id" id="selectedCustomerId" required>
+                                </div>
+                                <div id="customerSearchResults" class="search-results-container"></div>
+                            </div>
+                            <div id="selectedCustomerBadge" class="mt-2 d-none">
+                                <div class="d-flex align-items-center justify-content-between p-2 bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded-3">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <i class="bx bxs-user-check text-primary fs-5"></i>
+                                        <span id="selectedCustomerDisplay" class="small fw-bold text-primary"></span>
+                                    </div>
+                                    <button type="button" class="btn-close small" style="font-size: 0.6rem;" onclick="clearSelectedCustomer()"></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-primary">Pilih ODP *</label>
+                            <select class="form-select border-primary border-opacity-25 fw-bold text-main" name="odp_id" required>
+                                <option value="">-- Pilih ODP --</option>
+                                <% odps.forEach(odp=> { %>
+                                    <option value="<%= odp.id %>" data-capacity="<%= odp.capacity %>" data-used="<%= odp.used_ports %>">
+                                        <%= odp.name %> (Sisa: <%= odp.capacity - odp.used_ports %> Port)
+                                    </option>
+                                <% }); %>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label">Jenis Kabel</label>
+                            <select class="form-select" name="cable_type">
+                                <option value="Fiber Optic">Fiber Optic (Drop Core)</option>
+                                <option value="UTP">UTP / LAN</option>
+                                <option value="Coaxial">Coaxial</option>
+                                <option value="Wireless">Wireless PTP</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-success"><i class="bi bi-rulers me-1"></i>Estimasi Panjang (Meter)</label>
+                            <input type="number" class="form-control border-success border-opacity-50 text-success fw-bold" name="cable_length" step="0.01" placeholder="Misal: 150" style="background: var(--card-bg);">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nomor Port ODP *</label>
+                            <input type="number" class="form-control fw-bold border-primary border-opacity-25" name="port_number" id="addCablePortNumber" min="1" placeholder="Contoh: 1" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Tanggal Instalasi</label>
+                            <input type="date" class="form-control" name="installation_date">
+                        </div>
+
+                        <!-- FTTH Specific Fields -->
+                        <div class="col-md-4">
+                            <label class="form-label text-secondary small fw-bold">REDAMAN ODP (dBm)</label>
+                            <input type="number" step="0.01" class="form-control shadow-sm fw-bold" name="odp_attenuation" placeholder="-19.50">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-secondary small fw-bold">REDAMAN RUMAH (dBm)</label>
+                            <input type="number" step="0.01" class="form-control shadow-sm fw-bold" name="house_attenuation" placeholder="-22.10">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-secondary small fw-bold">SN ONT / MODEM</label>
+                            <input type="text" class="form-control shadow-sm fw-bold" name="ont_sn" placeholder="ZTEG... / ALCL...">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold mb-3">JENIS KONEKTOR</label>
+                            <div class="d-flex gap-4">
+                                <div class="form-check custom-radio-blue">
+                                    <input class="form-check-input" type="radio" name="connector_type" id="addConnUPC" value="SC/UPC" checked>
+                                    <label class="form-check-label fw-bold text-primary" for="addConnUPC">
+                                        SC/UPC (Biru)
+                                    </label>
+                                </div>
+                                <div class="form-check custom-radio-green">
+                                    <input class="form-check-input" type="radio" name="connector_type" id="addConnAPC" value="SC/APC">
+                                    <label class="form-check-label fw-bold text-success" for="addConnAPC">
+                                        SC/APC (Hijau)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12">
+                            <label class="form-label">Catatan Tambahan</label>
+                            <textarea class="form-control" name="notes" rows="2" placeholder="Catatan teknisi, detail lokasi, dsb..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Simpan Data</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Edit Cable Modal -->
+    <div class="modal fade" id="editCableModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="editCableForm" class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bx bx-edit-alt text-primary me-3 fs-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Edit Jalur Kabel</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editCableId" name="id">
+                    
+                    <!-- Read Only Info Box -->
+                    <div class="bg-primary-soft p-3 rounded-4 mb-4 border border-primary border-opacity-25" style="backdrop-filter: blur(5px);">
+                        <h6 class="fw-bold mb-3 text-primary border-bottom border-primary border-opacity-10 pb-2"><i class="bi bi-info-circle-fill me-2"></i>Informasi Rute Terhubung</h6>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label small text-primary mb-1">Nama Pelanggan</label>
+                                <input type="text" class="form-control form-control-sm fw-bold text-main border-0 bg-transparent" id="editCableCustomerName" readonly disabled>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-primary mb-1">Kontak</label>
+                                <input type="text" class="form-control form-control-sm text-muted border-0 bg-transparent" id="editCableCustomerPhone" readonly disabled>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-primary mb-1">Nama ODP</label>
+                                <input type="text" class="form-control form-control-sm fw-bold text-main border-0 bg-transparent" id="editCableODPName" readonly disabled>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label small text-primary mb-1">Kode ODP</label>
+                                <input type="text" class="form-control form-control-sm text-muted font-monospace border-0 bg-transparent" id="editCableODPCode" readonly disabled>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <label class="form-label">Jenis Kabel</label>
+                            <select class="form-select" id="editCableType" name="cable_type">
+                                <option value="Fiber Optic">Fiber Optic</option>
+                                <option value="UTP">UTP / LAN</option>
+                                <option value="Coaxial">Coaxial</option>
+                                <option value="Wireless">Wireless</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-success"><i class="bi bi-rulers me-1"></i>Panjang Kabel (m)</label>
+                            <input type="number" class="form-control border-success border-opacity-50 fw-bold text-success" id="editCableLength" name="cable_length" step="0.01" style="background: var(--card-bg);">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-bold">Nomor Port ODP *</label>
+                            <input type="number" class="form-control fw-bold" id="editCablePortNumber" name="port_number" min="1" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label">Status Koneksi</label>
+                            <select class="form-select fw-bold" id="editCableStatus" name="status">
+                                <option value="connected" class="text-success">Connected</option>
+                                <option value="disconnected" class="text-danger">Disconnected</option>
+                                <option value="maintenance" class="text-warning">Maintenance</option>
+                                <option value="damaged" class="text-secondary">Damaged</option>
+                            </select>
+                        </div>
+
+                        <!-- FTTH Fields Edit -->
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">REDAMAN ODP (dBm)</label>
+                            <input type="number" step="0.01" class="form-control shadow-sm fw-bold" id="editCableOdpAtten" name="odp_attenuation">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">REDAMAN RUMAH (dBm)</label>
+                            <input type="number" step="0.01" class="form-control shadow-sm fw-bold" id="editCableHouseAtten" name="house_attenuation">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold mb-3">JENIS KONEKTOR</label>
+                            <div class="d-flex gap-4">
+                                <div class="form-check custom-radio-blue">
+                                    <input class="form-check-input" type="radio" name="connector_type" id="editConnUPC" value="SC/UPC">
+                                    <label class="form-check-label fw-bold text-primary" for="editConnUPC">
+                                        SC/UPC (Biru)
+                                    </label>
+                                </div>
+                                <div class="form-check custom-radio-green">
+                                    <input class="form-check-input" type="radio" name="connector_type" id="editConnAPC" value="SC/APC">
+                                    <label class="form-check-label fw-bold text-success" for="editConnAPC">
+                                        SC/APC (Hijau)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">SN ONT / MODEM</label>
+                            <input type="text" class="form-control shadow-sm fw-bold" id="editCableOntSn" name="ont_sn">
+                        </div>
+                        
+                        <div class="col-12">
+                            <label class="form-label">Catatan</label>
+                            <textarea class="form-control" id="editCableNotes" name="notes" rows="3"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Update Data</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Import Cables Modal -->
+    <div class="modal fade" id="importCablesModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center"><i class="bx bx-upload text-primary me-3 fs-3"></i>Import Jalur Kabel</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="text-secondary small mb-4">Unggah file Excel (.xlsx) berisi data jalur kabel pelanggan. Gunakan fitur Export untuk mendapatkan template format yang benar.</p>
+                    <form id="importCablesForm">
+                        <div class="mb-4">
+                            <label class="form-label text-primary small fw-bold">PILIH FILE EXCEL (.XLSX)</label>
+                            <input type="file" class="form-control shadow-sm" name="excelFile" accept=".xlsx, .xls" required>
+                        </div>
+                        <div class="alert bg-primary bg-opacity-10 border border-primary border-opacity-10 text-primary small mb-0 rounded-4">
+                            <i class="bx bx-info-circle me-2 fs-5 align-middle"></i>
+                            <strong>Tips:</strong> Sistem mencocokkan data berdasarkan <strong>PPPoE Username</strong> dan <strong>Kode ODP</strong>.
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" form="importCablesForm" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Mulai Import</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Alert Container for Toasts -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+
+
+        // Custom Toast Helper Modern
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bgClass;
+            if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' || type === 'error' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // Import Cables Handler
+        document.getElementById('importCablesForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const formData = new FormData(this);
+            const btn = this.querySelector('button[type="submit"]');
+            const origText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+            btn.disabled = true;
+
+            try {
+                const response = await fetch('/admin/cable-network/cables/import', {
+                    method: 'POST',
+                    body: formData
+                });
+                const result = await response.json();
+                if (result.success) {
+                    showToast('success', 'Berhasil', result.message);
+                    bootstrap.Modal.getInstance(document.getElementById('importCablesModal')).hide();
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', 'Terjadi kesalahan sistem saat import.');
+            } finally {
+                btn.innerHTML = origText;
+                btn.disabled = false;
+            }
+        });
+
+        // Event delegation for action buttons
+        document.addEventListener('click', function (e) {
+            const target = e.target.closest('[data-action]');
+            if (!target) return;
+
+            const action = target.dataset.action;
+
+            if (action === 'edit') {
+                const cableId = target.dataset.cableId;
+                editCable(cableId);
+            } else if (action === 'update-status') {
+                const cableId = target.dataset.cableId;
+                const status = target.dataset.status;
+                updateCableStatus(cableId, status);
+            } else if (action === 'assign-cable') {
+                const customerId = target.dataset.customerId;
+                const customerName = target.dataset.customerName;
+                assignCableToCustomer(customerId, customerName);
+            } else if (action === 'delete') {
+                const cableId = target.dataset.cableId;
+                deleteCable(cableId);
+            }
+        });
+
+        // Filter functionality
+        document.getElementById('statusFilter').addEventListener('change', filterCables);
+        document.getElementById('odpFilter').addEventListener('change', filterCables);
+        document.getElementById('searchInput').addEventListener('input', filterCables);
+
+        function filterCables() {
+            const statusFilter = document.getElementById('statusFilter').value;
+            const odpFilter = document.getElementById('odpFilter').value;
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase();
+
+            const cables = document.querySelectorAll('.cable-route-item');
+
+            cables.forEach(cable => {
+                const status = cable.dataset.status;
+                const odp = cable.dataset.odp;
+                const customer = cable.dataset.customer;
+
+                const statusMatch = !statusFilter || status === statusFilter;
+                const odpMatch = !odpFilter || odp === odpFilter;
+                const searchMatch = !searchTerm || customer.includes(searchTerm);
+
+                if (statusMatch && odpMatch && searchMatch) {
+                    cable.style.display = 'block';
+                } else {
+                    cable.style.display = 'none';
+                }
+            });
+        }
+
+        function clearFilters() {
+            document.getElementById('statusFilter').value = '';
+            document.getElementById('odpFilter').value = '';
+            document.getElementById('searchInput').value = '';
+            filterCables();
+        }
+
+        // Add Cable Form Handler
+        document.getElementById('addCableForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            const formData = new FormData(this);
+            const data = Object.fromEntries(formData);
+            
+            const btn = this.querySelector('button[type="submit"]');
+            const origText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...';
+            btn.disabled = true;
+
+            try {
+                const response = await fetch('/admin/cable-network/cables', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil', result.message);
+                    bootstrap.Modal.getInstance(document.getElementById('addCableModal')).hide();
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', error.message);
+            } finally {
+                btn.innerHTML = origText;
+                btn.disabled = false;
+            }
+        });
+
+        // Edit Cable Form Handler
+        document.getElementById('editCableForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+
+            const formData = new FormData(this);
+            const data = Object.fromEntries(formData);
+            const cableId = data.id;
+
+            const btn = this.querySelector('button[type="submit"]');
+            const origText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...';
+            btn.disabled = true;
+
+            try {
+                const response = await fetch(`/admin/cable-network/cables/${cableId}`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil', result.message);
+                    bootstrap.Modal.getInstance(document.getElementById('editCableModal')).hide();
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', error.message);
+            } finally {
+                btn.innerHTML = origText;
+                btn.disabled = false;
+            }
+        });
+
+        // Update Cable Status (Quick Action)
+        async function updateCableStatus(id, status) {
+            const notes = prompt(`Update status to ${status.toUpperCase()}. Add notes (optional):`);
+            if (notes === null) return; // User cancelled prompt
+
+            try {
+                const response = await fetch(`/admin/cable-network/cables/${id}/status`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status, notes })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil', result.message);
+                    setTimeout(() => location.reload(), 800);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', error.message);
+            }
+        }
+        
+        // Delete Cable
+        async function deleteCable(id) {
+            if(!confirm('Apakah Anda yakin ingin menghapus jalur kabel ini secara permanen?')) return;
+            
+            try {
+                const response = await fetch(`/admin/cable-network/cables/${id}`, {
+                    method: 'DELETE',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil', 'Jalur kabel dihapus.');
+                    setTimeout(() => location.reload(), 800);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', 'Terjadi kesalahan sistem.');
+            }
+        }
+
+        // Fill Edit Modal Data
+        function editCable(id) {
+            const cableRow = document.querySelector(`[data-cable-id="${id}"]`);
+            if (!cableRow) return;
+
+            function safeSetValue(elementId, value) {
+                const element = document.getElementById(elementId);
+                if (element) element.value = value || '';
+            }
+
+            const customerNameElement = cableRow.querySelector('[data-field="customer_name"]');
+            const customerPhoneElement = cableRow.querySelector('[data-field="customer_phone"]');
+            const odpNameElement = cableRow.querySelector('[data-field="odp_name"]');
+            const odpCodeElement = cableRow.querySelector('[data-field="odp_code"]');
+            const cableTypeElement = cableRow.querySelector('[data-field="cable_type"]');
+            const cableLengthElement = cableRow.querySelector('[data-field="cable_length"]');
+            const portNumberElement = cableRow.querySelector('[data-field="port_number"]');
+            const statusElement = cableRow.querySelector('[data-field="status"]');
+            const notesElement = cableRow.querySelector('[data-field="notes"]');
+            
+            // New FTTH fields
+            const odpAtten = cableRow.querySelector('[data-field="odp_attenuation"]')?.textContent;
+            const houseAtten = cableRow.querySelector('[data-field="house_attenuation"]')?.textContent;
+            const connType = cableRow.querySelector('[data-field="connector_type"]')?.textContent.trim();
+            const ontSn = cableRow.querySelector('[data-field="ont_sn"]')?.textContent;
+
+            safeSetValue('editCableId', id);
+            safeSetValue('editCableCustomerName', customerNameElement ? customerNameElement.textContent.trim() : '');
+            safeSetValue('editCableCustomerPhone', customerPhoneElement ? customerPhoneElement.textContent.trim() : '');
+            safeSetValue('editCableODPName', odpNameElement ? odpNameElement.textContent.trim() : '');
+            safeSetValue('editCableODPCode', odpCodeElement ? odpCodeElement.textContent.trim() : '');
+            
+            const existingType = cableTypeElement ? cableTypeElement.textContent.trim() : '';
+            const typeSelect = document.getElementById('editCableType');
+            if (typeSelect) {
+                for (let i = 0; i < typeSelect.options.length; i++) {
+                    if (typeSelect.options[i].value === existingType) {
+                        typeSelect.selectedIndex = i;
+                        break;
+                    }
+                }
+            }
+
+            safeSetValue('editCableLength', cableLengthElement ? cableLengthElement.textContent.trim() : '');
+            safeSetValue('editCablePortNumber', portNumberElement ? portNumberElement.textContent.trim() : '');
+            safeSetValue('editCableStatus', statusElement ? statusElement.textContent.trim().toLowerCase() : '');
+            safeSetValue('editCableNotes', notesElement ? notesElement.textContent.trim() : '');
+            
+            // New FTTH fields
+            safeSetValue('editCableOdpAtten', odpAtten);
+            safeSetValue('editCableHouseAtten', houseAtten);
+            safeSetValue('editCableOntSn', ontSn);
+            
+            if (connType === 'SC/APC') {
+                const radio = document.getElementById('editConnAPC');
+                if (radio) radio.checked = true;
+            } else {
+                const radio = document.getElementById('editConnUPC');
+                if (radio) radio.checked = true;
+            }
+
+            const editModal = new bootstrap.Modal(document.getElementById('editCableModal'));
+            editModal.show();
+        }
+
+        // Assign Cable to Customer from Warning Box
+        window.assignCableToCustomer = function(customerId, customerName) {
+            const modalEl = document.getElementById('addCableModal');
+            const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+            selectCustomer(customerId, customerName);
+            modal.show();
+        }
+
+        // Customer Autocomplete Logic for Admin
+        const customerSearchInput = document.getElementById('customerSearchInput');
+        const customerSearchResults = document.getElementById('customerSearchResults');
+        const selectedCustomerId = document.getElementById('selectedCustomerId');
+        const selectedCustomerBadge = document.getElementById('selectedCustomerBadge');
+        const selectedCustomerDisplay = document.getElementById('selectedCustomerDisplay');
+        let searchTimeout;
+
+        if (customerSearchInput) {
+            // Check for URL parameters
+            const urlParams = new URLSearchParams(window.location.search);
+            const odpIdParam = urlParams.get('odp_id');
+            const portParam = urlParams.get('port');
+
+            if (odpIdParam || portParam) {
+                const addModal = new bootstrap.Modal(document.getElementById('addCableModal'));
+                addModal.show();
+                
+                if (odpIdParam) {
+                    const odpSelect = document.querySelector('select[name="odp_id"]');
+                    if (odpSelect) odpSelect.value = odpIdParam;
+                }
+                if (portParam) {
+                    const portInput = document.getElementById('addCablePortNumber');
+                    if (portInput) portInput.value = portParam;
+                }
+            }
+
+            customerSearchInput.addEventListener('input', function() {
+                const query = this.value.trim();
+                clearTimeout(searchTimeout);
+
+                if (query.length < 2) {
+                    customerSearchResults.style.display = 'none';
+                    return;
+                }
+
+                searchTimeout = setTimeout(async () => {
+                    try {
+                        const response = await fetch(`/admin/cable-network/api/customers/search?query=${encodeURIComponent(query)}`);
+                        const result = await response.json();
+
+                        if (result.success && result.data.length > 0) {
+                            customerSearchResults.innerHTML = '';
+                            result.data.forEach(customer => {
+                                const div = document.createElement('div');
+                                div.className = 'search-result-item';
+                                div.innerHTML = `
+                                    <span class="cust-name">${customer.name}</span>
+                                    <span class="cust-info">${customer.phone} - ${customer.id}</span>
+                                `;
+                                div.onclick = () => selectCustomer(customer.id, customer.name);
+                                customerSearchResults.appendChild(div);
+                            });
+                            customerSearchResults.style.display = 'block';
+                        } else {
+                            customerSearchResults.innerHTML = '<div class="p-3 text-center text-muted small">Pelanggan tidak ditemukan</div>';
+                            customerSearchResults.style.display = 'block';
+                        }
+                    } catch (error) {
+                        console.error('Search error:', error);
+                    }
+                }, 300);
+            });
+
+            // Hide results when clicking outside
+            document.addEventListener('click', function(e) {
+                if (!customerSearchInput.contains(e.target) && !customerSearchResults.contains(e.target)) {
+                    customerSearchResults.style.display = 'none';
+                }
+            });
+        }
+
+        function selectCustomer(id, name) {
+            selectedCustomerId.value = id;
+            customerSearchInput.value = '';
+            customerSearchResults.style.display = 'none';
+            selectedCustomerDisplay.textContent = name;
+            selectedCustomerBadge.classList.remove('d-none');
+            customerSearchInput.classList.add('d-none');
+        }
+
+        window.clearSelectedCustomer = function() {
+            selectedCustomerId.value = '';
+            selectedCustomerBadge.classList.add('d-none');
+            customerSearchInput.classList.remove('d-none');
+            customerSearchInput.focus();
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

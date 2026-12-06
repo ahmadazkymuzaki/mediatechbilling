@@ -1,0 +1,545 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Form & Select2 Mengikuti Tema */
+        .select2-container--default .select2-selection--single {
+            background-color: var(--card-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            height: 50px !important;
+            border-radius: 12px !important;
+            display: flex;
+            align-items: center;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__rendered {
+            color: var(--text-main) !important;
+            padding-left: 15px !important;
+        }
+        .select2-dropdown {
+            background-color: var(--card-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            color: var(--text-main) !important;
+        }
+        .select2-container--default .select2-results__option[aria-selected=true] {
+            background-color: var(--table-hover);
+        }
+
+        .form-control {
+            background-color: var(--card-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            color: var(--text-main) !important;
+            border-radius: 12px;
+        }
+        .form-control:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1 !important;
+        }
+
+        /* Gaya Tabel Kustom (Selaras dengan Page Lain) */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        #itemsTable thead th {
+            border-bottom: 2px solid var(--card-border) !important;
+            color: var(--text-muted);
+        }
+        .item-row:hover td {
+            background: var(--table-hover);
+        }
+
+        /* DataTables Custom Padding */
+        #historyTable_wrapper .dataTables_length, 
+        #historyTable_wrapper .dataTables_filter {
+            margin-bottom: 1.5rem;
+            padding: 0 1.5rem;
+        }
+        .dataTables_wrapper .pagination {
+            margin-top: 1.5rem;
+            padding: 0 1.5rem;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Khusus History) */
+        @media (max-width: 767.98px) {
+            #historyTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #historyTable thead {
+                display: table-header-group !important;
+            }
+            #historyTable tbody {
+                display: table-row-group !important;
+            }
+            #historyTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #historyTable th,
+            #historyTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #historyTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+    
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Manual Invoice Generator</h3>
+                    <p class="text-secondary mb-0" style="font-size: 0.95rem;">Buat tagihan kustom dengan rincian item dinamis</p>
+                </div>
+                <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 shadow-sm" onclick="resetForm()">
+                        <i class="bi bi-plus-lg me-1"></i> Buat Baru
+                    </button>
+                </div>
+            </div>
+
+            <form id="manualInvoiceForm">
+                <input type="hidden" name="id" id="invoiceId">
+                <div class="row">
+                    <!-- Left Column: Customer & Info -->
+                    <div class="col-lg-4 mb-4">
+                        <div class="card border-0 shadow-sm h-100 animate-fade" style="animation-delay: 0.15s;">
+                            <div class="card-body p-4">
+                                <h5 class="mb-4 fw-bold text-main"><i class="bi bi-person-circle me-2 text-primary"></i>Info Pelanggan</h5>
+                                
+                                <div class="mb-3">
+                                    <label class="text-secondary small fw-bold mb-1">PILIH PELANGGAN</label>
+                                    <select class="form-control select2" name="customer_id" id="customerId">
+                                        <option value="0">-- PELANGGAN UMUM / WALK-IN --</option>
+                                        <% customers.forEach(function(cust) { %>
+                                            <option value="<%= cust.id %>"><%= cust.name %> (<%= cust.phone %>)</option>
+                                        <% }); %>
+                                    </select>
+                                </div>
+
+                                <div id="nonCustomerWrapper" class="mb-3">
+                                    <label class="text-secondary small fw-bold mb-1">NAMA PELANGGAN UMUM</label>
+                                    <input type="text" class="form-control shadow-sm" name="non_customer_name" id="nonCustomerName" placeholder="Masukkan nama pelanggan..." style="height: 50px;">
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="text-secondary small fw-bold mb-1">TANGGAL JATUH TEMPO</label>
+                                    <input type="date" class="form-control shadow-sm" name="due_date" id="dueDate" value="<%= new Date().toISOString().split('T')[0] %>" style="height: 50px;">
+                                </div>
+
+                                <div class="mb-0">
+                                    <label class="text-secondary small fw-bold mb-1">CATATAN INVOICE</label>
+                                    <textarea class="form-control shadow-sm" name="notes" id="notes" rows="3" placeholder="Tambahkan catatan tambahan..."></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right Column: Item Table -->
+                    <div class="col-lg-8 mb-4">
+                        <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.2s;">
+                            <div class="card-body p-4">
+                                <div class="d-flex align-items-center justify-content-between mb-4">
+                                    <h5 class="mb-0 fw-bold text-main"><i class="bi bi-receipt-cutoff me-2 text-success"></i>Rincian Item</h5>
+                                    <button type="button" class="btn btn-outline-success btn-sm rounded-pill px-3 shadow-sm fw-medium" id="addItemBtn">
+                                        <i class="bi bi-plus-lg me-1"></i> Tambah Item
+                                    </button>
+                                </div>
+
+                                <div class="table-responsive mb-3">
+                                    <table class="table align-middle" id="itemsTable">
+                                        <thead>
+                                            <tr>
+                                                <th style="min-width: 200px;">Deskripsi / Nama Layanan</th>
+                                                <th style="width: 150px;">Harga Satuan</th>
+                                                <th style="width: 100px;">Jumlah</th>
+                                                <th style="width: 140px;" class="text-end">Subtotal</th>
+                                                <th style="width: 40px;"></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="itemsBody">
+                                            <tr class="item-row">
+                                                <td><input type="text" class="form-control shadow-sm item-desc" placeholder="Contoh: Biaya Instalasi" required></td>
+                                                <td><input type="number" class="form-control shadow-sm item-price" value="0" min="0" required></td>
+                                                <td><input type="number" class="form-control shadow-sm item-qty" value="1" min="1" required></td>
+                                                <td class="text-end fw-bold text-main item-subtotal">Rp 0</td>
+                                                <td class="text-center"><button type="button" class="btn btn-link text-danger p-0 delete-row" style="display: none;"><i class="bi bi-trash fs-5"></i></button></td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div class="row justify-content-end mt-4">
+                                    <div class="col-md-6 text-end">
+                                        <div class="mb-3 p-3 rounded-3" style="background: rgba(16, 185, 129, 0.05); border: 1px solid rgba(16, 185, 129, 0.2);">
+                                            <span class="text-secondary fw-bold me-3">Grand Total</span>
+                                            <h3 class="fw-bold mb-0 d-inline-block text-success" id="grandTotal" style="text-shadow: 0 0 5px rgba(16,185,129,0.3);">Rp 0</h3>
+                                        </div>
+                                        <button type="submit" class="btn btn-primary btn-lg w-100 rounded-pill fw-bold shadow-sm" id="submitBtn">
+                                            <i class="bi bi-check2-circle me-2"></i> Simpan & Generate Invoice
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </form>
+
+            <!-- History Section -->
+            <div class="row">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm mt-2 animate-fade" style="animation-delay: 0.25s;">
+                        <div class="card-header bg-transparent pt-4 pb-2 px-4 border-0 d-flex justify-content-between align-items-center">
+                            <h6 class="mb-0 fw-bold text-main"><i class="bi bi-clock-history me-2 text-warning"></i>Riwayat Manual Invoice</h6>
+                        </div>
+                        <div class="card-body p-0 pb-3">
+                            <div class="table-responsive p-4 pt-0 custom-scrollbar">
+                                <table class="table table-custom w-100 mb-0" id="historyTable">
+                                    <thead>
+                                        <tr>
+                                            <th class="ps-4">Invoice #</th>
+                                            <th>Pelanggan</th>
+                                            <th>Tanggal</th>
+                                            <th>Total</th>
+                                            <th class="text-center pe-4">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <% if (typeof manualInvoices !== 'undefined' && manualInvoices) { %>
+                                            <% manualInvoices.forEach(function(inv) { %>
+                                            <tr>
+                                                <td data-label="Invoice #" class="ps-md-4">
+                                                    <span class="font-monospace text-primary fw-medium"><%= inv.invoice_number %></span>
+                                                </td>
+                                                <td data-label="Pelanggan">
+                                                    <span class="fw-bold text-main" style="text-shadow: var(--text-shadow);"><%= (inv.customer_id) ? inv.customer_name : (inv.non_customer_name || 'UMUM') %></span>
+                                                </td>
+                                                <td data-label="Tanggal">
+                                                    <span class="text-secondary"><%= new Date(inv.created_at).toLocaleDateString('id-ID') %></span>
+                                                </td>
+                                                <td data-label="Total">
+                                                    <span class="fw-bold text-success">Rp <%= Math.round(inv.amount).toLocaleString('id-ID') %></span>
+                                                </td>
+                                                <td data-label="Aksi" class="text-end text-md-center pe-md-4">
+                                                    <!-- Aksinya disejajarkan ke samping (flex-nowrap) -->
+                                                    <div class="d-flex gap-1 flex-nowrap justify-content-end justify-content-md-center">
+                                                        <button type="button" class="btn btn-sm btn-light border rounded shadow-sm text-primary" onclick='editInvoice(<%- JSON.stringify(inv).replace(/</g, "\\u003c").replace(/\'/g, "&#39;") %>)' title="Edit">
+                                                            <i class="bi bi-pencil-square"></i>
+                                                        </button>
+                                                        <button type="button" class="btn btn-sm btn-light border rounded shadow-sm text-danger" onclick="confirmDelete(<%= inv.id %>)" title="Hapus">
+                                                            <i class="bi bi-trash"></i>
+                                                        </button>
+                                                        <div class="dropdown d-inline-block">
+                                                            <button class="btn btn-sm btn-light border rounded shadow-sm text-success dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Cetak">
+                                                                <i class="bi bi-printer"></i>
+                                                            </button>
+                                                            <ul class="dropdown-menu dropdown-menu-end shadow border-0" style="background-color: var(--card-bg);">
+                                                                <li><a class="dropdown-item py-2 fw-medium text-secondary" href="/admin/billing/invoices/print/a4/<%= inv.id %>" target="_blank"><i class="bi bi-file-earmark-pdf me-2 text-danger"></i> Print A4</a></li>
+                                                                <li><a class="dropdown-item py-2 fw-medium text-secondary" href="/admin/billing/invoices/print/thermal/<%= inv.id %>" target="_blank"><i class="bi bi-receipt me-2 text-primary"></i> Print Thermal</a></li>
+                                                            </ul>
+                                                        </div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                            <% }); %>
+                                        <% } %>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') {
+                    updateThemeIcons(savedTheme);
+                }
+            });
+        })();
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const itemsBody = document.getElementById('itemsBody');
+            const addItemBtn = document.getElementById('addItemBtn');
+            const grandTotalEl = document.getElementById('grandTotal');
+            const customerSelect = document.getElementById('customerId');
+            const nonCustomerWrapper = document.getElementById('nonCustomerWrapper');
+            const form = document.getElementById('manualInvoiceForm');
+
+            // DataTable (Penyesuaian konfigurasi agar rapi)
+            $('#historyTable').DataTable({
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari riwayat..."
+                },
+                order: [[2, 'desc']],
+                pageLength: 5,
+                lengthMenu: [5, 10, 25],
+                dom: "<'row'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').css('width', '250px');
+                }
+            });
+
+            // Select2
+            $('.select2').select2({ width: '100%' });
+
+            // Toggle non-customer name field
+            $('#customerId').on('change', function() {
+                if ($(this).val() === '0') {
+                    $(nonCustomerWrapper).slideDown();
+                } else {
+                    $(nonCustomerWrapper).slideUp();
+                }
+            });
+
+            // Initial hide logic
+            if (customerSelect.value !== '0') nonCustomerWrapper.style.display = 'none';
+
+            function calculateTotals() {
+                let grandTotal = 0;
+                itemsBody.querySelectorAll('.item-row').forEach(row => {
+                    const price = parseFloat(row.querySelector('.item-price').value) || 0;
+                    const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
+                    const subtotal = price * qty;
+                    row.querySelector('.item-subtotal').textContent = 'Rp ' + Math.round(subtotal).toLocaleString('id-ID');
+                    grandTotal += subtotal;
+                });
+                grandTotalEl.textContent = 'Rp ' + Math.round(grandTotal).toLocaleString('id-ID');
+                
+                const rows = itemsBody.querySelectorAll('.item-row');
+                rows.forEach((row, index) => {
+                    const deleteBtn = row.querySelector('.delete-row');
+                    deleteBtn.style.display = rows.length > 1 ? 'inline-block' : 'none';
+                });
+            }
+
+            addItemBtn.addEventListener('click', function() {
+                const tr = document.createElement('tr');
+                tr.className = 'item-row';
+                tr.innerHTML = `
+                    <td><input type="text" class="form-control shadow-sm item-desc" placeholder="Contoh: Biaya Instalasi" required></td>
+                    <td><input type="number" class="form-control shadow-sm item-price" value="0" min="0" required></td>
+                    <td><input type="number" class="form-control shadow-sm item-qty" value="1" min="1" required></td>
+                    <td class="text-end fw-bold text-main item-subtotal">Rp 0</td>
+                    <td class="text-center"><button type="button" class="btn btn-link text-danger p-0 delete-row"><i class="bi bi-trash fs-5"></i></button></td>
+                `;
+                attachRowListeners(tr);
+                itemsBody.appendChild(tr);
+                calculateTotals();
+            });
+
+            function attachRowListeners(row) {
+                row.querySelector('.item-price').addEventListener('input', calculateTotals);
+                row.querySelector('.item-qty').addEventListener('input', calculateTotals);
+                row.querySelector('.delete-row').addEventListener('click', function() {
+                    if (itemsBody.querySelectorAll('.item-row').length > 1) {
+                        row.remove();
+                        calculateTotals();
+                    }
+                });
+            }
+
+            // Attach to initial row
+            attachRowListeners(itemsBody.querySelector('.item-row'));
+
+            form.addEventListener('submit', async function(e) {
+                e.preventDefault();
+                const items = [];
+                itemsBody.querySelectorAll('.item-row').forEach(row => {
+                    const desc = row.querySelector('.item-desc').value;
+                    const price = parseFloat(row.querySelector('.item-price').value) || 0;
+                    const qty = parseFloat(row.querySelector('.item-qty').value) || 0;
+                    if (desc) items.push({ description: desc, price, quantity: qty, total: price * qty });
+                });
+
+                if (items.length === 0) return Swal.fire('Error', 'Harap isi setidaknya satu item', 'error');
+                const totalAmount = items.reduce((sum, item) => sum + item.total, 0);
+
+                try {
+                    Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+                    const response = await fetch('/admin/billing/api/invoices/manual', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            id: document.getElementById('invoiceId').value || null,
+                            customer_id: customerSelect.value,
+                            non_customer_name: document.getElementById('nonCustomerName').value,
+                            due_date: document.getElementById('dueDate').value,
+                            notes: document.getElementById('notes').value,
+                            items: items,
+                            amount: totalAmount
+                        })
+                    });
+
+                    const result = await response.json();
+                    if (result.success) {
+                        Swal.fire({
+                            title: 'Berhasil!',
+                            text: result.message,
+                            icon: 'success',
+                            showCancelButton: true,
+                            confirmButtonText: '<i class="bi bi-printer me-1"></i> Print A4',
+                            cancelButtonText: '<i class="bi bi-receipt me-1"></i> Thermal',
+                            confirmButtonColor: '#0d6efd',
+                            cancelButtonColor: '#198754'
+                        }).then((choice) => {
+                            if (choice.isConfirmed) window.open('/admin/billing/invoices/print/a4/' + result.invoice.id, '_blank');
+                            else if (choice.dismiss === Swal.DismissReason.cancel) window.open('/admin/billing/invoices/print/thermal/' + result.invoice.id, '_blank');
+                            window.location.reload();
+                        });
+                    } else {
+                        Swal.fire('Gagal', result.message, 'error');
+                    }
+                } catch (err) {
+                    Swal.fire('Error', 'Gagal menghubungi server', 'error');
+                }
+            });
+
+            // Global functions for actions
+            window.resetForm = function() {
+                form.reset();
+                document.getElementById('invoiceId').value = '';
+                $(customerSelect).val('0').trigger('change');
+                itemsBody.innerHTML = '';
+                addItemBtn.click(); // Add back one row
+                document.getElementById('submitBtn').innerHTML = '<i class="bi bi-check2-circle me-2"></i> Simpan & Generate Invoice';
+                calculateTotals();
+            };
+
+            window.editInvoice = function(invoice) {
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                document.getElementById('invoiceId').value = invoice.id;
+                $(customerSelect).val(invoice.customer_id || '0').trigger('change');
+                document.getElementById('nonCustomerName').value = invoice.non_customer_name || '';
+                document.getElementById('dueDate').value = invoice.due_date;
+                document.getElementById('notes').value = invoice.notes || '';
+                document.getElementById('submitBtn').innerHTML = '<i class="bi bi-save me-2"></i> Perbarui Invoice';
+
+                itemsBody.innerHTML = '';
+                const items = typeof invoice.items === 'string' ? JSON.parse(invoice.items) : invoice.items;
+                
+                if (items && items.length > 0) {
+                    items.forEach(item => {
+                        const tr = document.createElement('tr');
+                        tr.className = 'item-row';
+                        tr.innerHTML = `
+                            <td><input type="text" class="form-control shadow-sm item-desc" value="${item.description}" placeholder="Contoh: Biaya Instalasi" required></td>
+                            <td><input type="number" class="form-control shadow-sm item-price" value="${item.price}" min="0" required></td>
+                            <td><input type="number" class="form-control shadow-sm item-qty" value="${item.quantity}" min="1" required></td>
+                            <td class="text-end fw-bold text-main item-subtotal">Rp 0</td>
+                            <td class="text-center"><button type="button" class="btn btn-link text-danger p-0 delete-row"><i class="bi bi-trash fs-5"></i></button></td>
+                        `;
+                        attachRowListeners(tr);
+                        itemsBody.appendChild(tr);
+                    });
+                } else {
+                    addItemBtn.click();
+                }
+                calculateTotals();
+            };
+
+            window.confirmDelete = function(id) {
+                Swal.fire({
+                    title: 'Hapus Invoice?',
+                    text: "Data yang dihapus tidak dapat dikembalikan!",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#dc3545',
+                    confirmButtonText: 'Ya, Hapus!'
+                }).then(async (result) => {
+                    if (result.isConfirmed) {
+                        const response = await fetch('/admin/billing/api/invoices/manual/' + id, { method: 'DELETE' });
+                        const res = await response.json();
+                        if (res.success) {
+                            Swal.fire('Dihapus!', res.message, 'success').then(() => window.location.reload());
+                        } else {
+                            Swal.fire('Error', res.message, 'error');
+                        }
+                    }
+                });
+            };
+
+            calculateTotals();
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

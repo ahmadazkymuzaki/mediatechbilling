@@ -1,0 +1,321 @@
+<!-- Unified Camera Proof Capture Modal (MediaTech Digital Design System) -->
+<div id="cameraModal" class="col-cam-modal" aria-hidden="true">
+    <div class="col-cam-backdrop" onclick="closeCamera()"></div>
+
+    <div class="col-cam-dialog" role="dialog" aria-modal="true" aria-label="Kamera Bukti Pembayaran">
+        <!-- Header -->
+        <div class="col-cam-header">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <button type="button" onclick="closeCamera()" class="col-cam-icon-btn" aria-label="Tutup kamera">
+                    <i class="ph ph-x"></i>
+                </button>
+                <div>
+                    <div style="font-size:14px;font-weight:700;color:#ffffff;line-height:1.2;">Kamera Bukti Transaksi</div>
+                    <div style="font-size:11.5px;color:#cbd5e1;">Posisikan nota atau bukti di dalam bingkai</div>
+                </div>
+            </div>
+            <button type="button" onclick="switchCamera()" class="col-cam-icon-btn" title="Putar Kamera" aria-label="Putar kamera">
+                <i class="ph ph-camera-rotate"></i>
+            </button>
+        </div>
+
+        <!-- Video Viewport -->
+        <div class="col-cam-viewport">
+            <video id="cameraVideo" autoplay playsinline class="col-cam-video"></video>
+
+            <!-- Clean Framing Guide -->
+            <div class="col-cam-guide-wrap">
+                <div class="col-cam-guide-box">
+                    <span class="col-cam-corner tl"></span>
+                    <span class="col-cam-corner tr"></span>
+                    <span class="col-cam-corner bl"></span>
+                    <span class="col-cam-corner br"></span>
+                </div>
+            </div>
+
+            <!-- Camera Permission / Device Error -->
+            <div id="cameraError" class="col-cam-error" style="display:none;">
+                <div class="col-cam-error-icon">
+                    <i class="ph ph-warning-circle"></i>
+                </div>
+                <div style="font-size:16px;font-weight:700;margin-bottom:6px;">Akses Kamera Tidak Tersedia</div>
+                <p style="font-size:13px;color:#cbd5e1;margin:0 0 18px;max-width:280px;line-height:1.5;">
+                    Pastikan izin kamera diberikan pada browser atau pilih foto bukti langsung dari galeri perangkat.
+                </p>
+                <button type="button" onclick="closeCamera()" class="col-btn col-btn-primary">Tutup Kamera</button>
+            </div>
+        </div>
+
+        <!-- Shutter Footer -->
+        <div class="col-cam-footer">
+            <button type="button" onclick="capturePhoto()" class="col-cam-shutter" aria-label="Ambil foto bukti">
+                <span class="col-cam-shutter-inner"></span>
+            </button>
+        </div>
+    </div>
+</div>
+
+<canvas id="cameraCanvas" style="display:none;"></canvas>
+
+<style>
+.col-cam-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1300;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+.col-cam-modal.open {
+    display: flex;
+}
+.col-cam-backdrop {
+    position: absolute;
+    inset: 0;
+    background: rgba(11, 18, 32, 0.78);
+}
+.col-cam-dialog {
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    max-width: 420px;
+    height: min(76vh, 580px);
+    background: #0b1220;
+    border: 1px solid #1e293b;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+}
+.col-cam-header {
+    padding: 12px 16px;
+    background: #0b1220;
+    border-bottom: 1px solid #1e293b;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+.col-cam-icon-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid #334155;
+    background: #111b2e;
+    color: #ffffff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-size: 16px;
+}
+.col-cam-icon-btn:hover { background: #1e293b; }
+.col-cam-viewport {
+    position: relative;
+    flex: 1;
+    background: #020617;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.col-cam-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+.col-cam-guide-wrap {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 28px;
+}
+.col-cam-guide-box {
+    position: relative;
+    width: 100%;
+    max-width: 260px;
+    aspect-ratio: 3 / 4;
+    max-height: 76%;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 8px;
+}
+.col-cam-corner {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border-color: #3b82f6;
+    border-style: solid;
+    border-width: 0;
+}
+.col-cam-corner.tl { top: -2px; left: -2px; border-top-width: 3px; border-left-width: 3px; border-top-left-radius: 6px; }
+.col-cam-corner.tr { top: -2px; right: -2px; border-top-width: 3px; border-right-width: 3px; border-top-right-radius: 6px; }
+.col-cam-corner.bl { bottom: -2px; left: -2px; border-bottom-width: 3px; border-left-width: 3px; border-bottom-left-radius: 6px; }
+.col-cam-corner.br { bottom: -2px; right: -2px; border-bottom-width: 3px; border-right-width: 3px; border-bottom-right-radius: 6px; }
+.col-cam-error {
+    position: absolute;
+    inset: 0;
+    background: #0b1220;
+    color: #ffffff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    text-align: center;
+}
+.col-cam-error-icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 50%;
+    background: rgba(220, 38, 38, 0.16);
+    color: #f87171;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    margin-bottom: 12px;
+}
+.col-cam-footer {
+    padding: 16px;
+    background: #0b1220;
+    border-top: 1px solid #1e293b;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.col-cam-shutter {
+    width: 62px;
+    height: 62px;
+    border-radius: 50%;
+    border: 3px solid #ffffff;
+    background: transparent;
+    padding: 4px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.col-cam-shutter-inner {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.12s;
+}
+.col-cam-shutter:active .col-cam-shutter-inner {
+    transform: scale(0.9);
+}
+</style>
+
+<script>
+    let cameraStream = null;
+    let currentFacingMode = 'environment';
+    let photoTargetId = null;
+    let previewTargetId = null;
+
+    async function openCamera(inputId, previewId) {
+        photoTargetId = inputId;
+        previewTargetId = previewId;
+
+        const modal = document.getElementById('cameraModal');
+        modal.classList.add('open');
+        modal.setAttribute('aria-hidden', 'false');
+        document.body.style.overflow = 'hidden';
+
+        await startCamera();
+    }
+
+    async function startCamera() {
+        const video = document.getElementById('cameraVideo');
+        const errorArea = document.getElementById('cameraError');
+
+        if (cameraStream) {
+            cameraStream.getTracks().forEach(track => track.stop());
+        }
+
+        try {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                throw new Error('MediaDevices unavailable');
+            }
+            cameraStream = await navigator.mediaDevices.getUserMedia({
+                video: {
+                    facingMode: currentFacingMode,
+                    width: { ideal: 1920 },
+                    height: { ideal: 1080 }
+                },
+                audio: false
+            });
+            video.srcObject = cameraStream;
+            errorArea.style.display = 'none';
+        } catch (err) {
+            console.error('Camera error:', err);
+            errorArea.style.display = 'flex';
+        }
+    }
+
+    function switchCamera() {
+        currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+        startCamera();
+    }
+
+    function closeCamera() {
+        if (cameraStream) {
+            cameraStream.getTracks().forEach(track => track.stop());
+            cameraStream = null;
+        }
+        const modal = document.getElementById('cameraModal');
+        if (modal) {
+            modal.classList.remove('open');
+            modal.setAttribute('aria-hidden', 'true');
+        }
+        document.body.style.overflow = '';
+    }
+
+    function capturePhoto() {
+        const video = document.getElementById('cameraVideo');
+        const canvas = document.getElementById('cameraCanvas');
+        if (!video || !video.videoWidth) return;
+        const context = canvas.getContext('2d');
+
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        // Timestamp & Collector Watermark
+        const now = new Date();
+        const dateStr = now.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+        const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+
+        const barHeight = canvas.height * 0.05;
+        context.fillStyle = 'rgba(11, 18, 32, 0.65)';
+        context.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
+
+        context.fillStyle = '#ffffff';
+        context.font = `${Math.floor(barHeight * 0.48)}px sans-serif`;
+        context.textBaseline = 'middle';
+        context.fillText(`${dateStr} ${timeStr} | Kolektor: <%= typeof collector !== 'undefined' && collector ? collector.name : '' %>`, 20, canvas.height - (barHeight / 2));
+
+        canvas.toBlob((blob) => {
+            if (!blob) return;
+            const file = new File([blob], 'bukti_pembayaran.jpg', { type: 'image/jpeg' });
+            const dataTransfer = new DataTransfer();
+            dataTransfer.items.add(file);
+
+            const input = document.getElementById(photoTargetId);
+            if (input) {
+                input.files = dataTransfer.files;
+                if (typeof window.previewImage === 'function') {
+                    window.previewImage(input);
+                } else if (typeof window.handleFileSelect === 'function') {
+                    window.handleFileSelect(input);
+                }
+            }
+
+            closeCamera();
+        }, 'image/jpeg', 0.82);
+    }
+</script>

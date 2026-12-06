@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verifikasi Pembayaran - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .page-header {
+            background: linear-gradient(135deg, var(--primary-color) 0%, #4f46e5 100%);
+            border-radius: 16px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            color: white;
+            box-shadow: 0 10px 20px rgba(79, 70, 229, 0.15);
+        }
+        .table-card {
+            background: var(--card-bg);
+            border-radius: 16px;
+            border: 1px solid var(--card-border);
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        .proof-img-preview {
+            max-width: 100px;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        .proof-img-preview:hover {
+            transform: scale(1.05);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        
+        <div class="container-fluid py-4">
+            <!-- Header Section -->
+            <div class="page-header d-flex justify-content-between align-items-center animate-fade">
+                <div>
+                    <h2 class="fw-bold mb-1"><i class="bi bi-shield-check me-2"></i>Verifikasi Pembayaran</h2>
+                    <p class="mb-0 opacity-75">Konfirmasi bukti transfer manual dari pelanggan</p>
+                </div>
+                <button class="btn btn-white btn-sm rounded-pill px-3 fw-bold" onclick="location.reload()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+            </div>
+
+            <!-- Alert Info -->
+            <div class="alert alert-info border-0 shadow-sm rounded-4 d-flex align-items-center mb-4 animate-fade" style="animation-delay: 0.1s">
+                <i class="bi bi-info-circle-fill fs-4 me-3"></i>
+                <div>
+                    Daftar di bawah adalah bukti transfer yang diunggah melalui <strong>Quick Payment Portal</strong>. 
+                    Pastikan dana sudah masuk ke rekening sebelum menekan tombol <strong>Terima</strong>.
+                </div>
+            </div>
+
+            <!-- Main Table Card -->
+            <div class="table-card animate-fade" style="animation-delay: 0.2s">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light text-muted small text-uppercase fw-bold">
+                            <tr>
+                                <th class="ps-4">No. Invoice</th>
+                                <th>Pelanggan</th>
+                                <th>Total Tagihan</th>
+                                <th>Kode Unik</th>
+                                <th>Waktu Upload</th>
+                                <th class="text-center">Bukti</th>
+                                <th class="pe-4 text-end">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (invoices && invoices.length > 0) { %>
+                                <% invoices.forEach(inv => { %>
+                                    <tr>
+                                        <td class="ps-4">
+                                            <span class="fw-bold text-primary">#<%= inv.invoice_number %></span>
+                                        </td>
+                                        <td>
+                                            <div class="fw-semibold"><%= inv.customer_name %></div>
+                                            <small class="text-muted"><%= inv.customer_phone %></small>
+                                        </td>
+                                        <td>
+                                            <div class="fw-bold">Rp <%= (inv.amount + (inv.unique_code || 0)).toLocaleString('id-ID') %></div>
+                                            <small class="text-muted text-decoration-line-through">Rp <%= inv.amount.toLocaleString('id-ID') %></small>
+                                        </td>
+                                        <td>
+                                            <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill">
+                                                +<%= inv.unique_code || 0 %>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <div class="small"><%= new Date(inv.created_at).toLocaleDateString('id-ID') %></div>
+                                            <div class="text-muted small"><%= new Date(inv.created_at).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}) %></div>
+                                        </td>
+                                        <td class="text-center">
+                                            <img src="/uploads/payments/<%= inv.payment_proof %>" 
+                                                 class="proof-img-preview border shadow-sm"
+                                                 onclick="viewProof('/uploads/payments/<%= inv.payment_proof %>', '<%= inv.invoice_number %>')"
+                                                 alt="Bukti">
+                                        </td>
+                                        <td class="pe-4 text-end">
+                                            <div class="d-flex gap-2 justify-content-end">
+                                                <button class="btn btn-success btn-sm rounded-pill px-3 shadow-sm" onclick="approvePayment(<%= inv.id %>, '<%= inv.invoice_number %>')">
+                                                    <i class="bi bi-check-lg me-1"></i> Terima
+                                                </button>
+                                                <button class="btn btn-outline-danger btn-sm rounded-pill px-3" onclick="rejectPayment(<%= inv.id %>, '<%= inv.invoice_number %>')">
+                                                    <i class="bi bi-x me-1"></i> Tolak
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } else { %>
+                                <tr>
+                                    <td colspan="7" class="text-center py-5">
+                                        <div class="text-muted opacity-50">
+                                            <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                            Tidak ada pembayaran yang menunggu verifikasi.
+                                        </div>
+                                    </td>
+                                </tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal View Proof -->
+    <div class="modal fade" id="modalProof" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold" id="titleProof">Bukti Transfer # -</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body text-center p-4">
+                    <img id="imgProof" src="" class="img-fluid rounded-3 shadow-sm border" alt="Bukti Transfer">
+                    <div class="mt-3">
+                        <a id="linkProof" href="" target="_blank" class="btn btn-sm btn-link text-decoration-none">
+                            <i class="bi bi-box-arrow-up-right"></i> Buka gambar di tab baru
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        const modalProof = new bootstrap.Modal(document.getElementById('modalProof'));
+
+        function viewProof(src, invNum) {
+            document.getElementById('imgProof').src = src;
+            document.getElementById('linkProof').href = src;
+            document.getElementById('titleProof').innerText = 'Bukti Transfer #' + invNum;
+            modalProof.show();
+        }
+
+        async function approvePayment(id, invNum) {
+            const result = await Swal.fire({
+                title: 'Konfirmasi Pembayaran',
+                text: `Yakin ingin mengonfirmasi lunas Invoice #${invNum}? Service pelanggan akan dipulihkan otomatis.`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonColor: '#10b981',
+                confirmButtonText: 'Ya, Konfirmasi Lunas',
+                cancelButtonText: 'Batal',
+                customClass: {
+                    popup: 'rounded-4 border-0 shadow-lg'
+                }
+            });
+
+            if (result.isConfirmed) {
+                toggleLoading(true);
+                try {
+                    const res = await fetch('/admin/billing/api/verify-manual/approve', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ invoice_id: id })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        Swal.fire({
+                            title: 'Berhasil',
+                            text: data.message,
+                            icon: 'success',
+                            customClass: { popup: 'rounded-4 border-0 shadow' }
+                        }).then(() => location.reload());
+                    } else {
+                        Swal.fire('Error', data.message, 'error');
+                    }
+                } catch (e) {
+                    Swal.fire('Error', 'Sistem gagal menghubungi server', 'error');
+                } finally {
+                    toggleLoading(false);
+                }
+            }
+        }
+
+        async function rejectPayment(id, invNum) {
+            const { value: reason } = await Swal.fire({
+                title: 'Tolak Pembayaran',
+                text: `Anda akan menolak bukti untuk Invoice #${invNum}. Berikan alasan penolakan:`,
+                input: 'text',
+                inputPlaceholder: 'Contoh: Nominal transfer kurang / Gambar tidak jelas',
+                showCancelButton: true,
+                confirmButtonColor: '#ef4444',
+                confirmButtonText: 'Tolak & Kirim WA',
+                cancelButtonText: 'Batal',
+                customClass: {
+                    popup: 'rounded-4 border-0 shadow-lg'
+                }
+            });
+
+            if (reason !== undefined) {
+                toggleLoading(true);
+                try {
+                    const res = await fetch('/admin/billing/api/verify-manual/reject', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ invoice_id: id, reason: reason })
+                    });
+                    const data = await res.json();
+                    if (data.success) {
+                        Swal.fire({
+                            title: 'Ditolak',
+                            text: data.message,
+                            icon: 'info',
+                            customClass: { popup: 'rounded-4 border-0 shadow' }
+                        }).then(() => location.reload());
+                    } else {
+                        Swal.fire('Error', data.message, 'error');
+                    }
+                } catch (e) {
+                    Swal.fire('Error', 'Sistem gagal menghubungi server', 'error');
+                } finally {
+                    toggleLoading(false);
+                }
+            }
+        }
+
+        function toggleLoading(show) {
+            if (show) {
+                Swal.fire({
+                    title: 'Memproses...',
+                    allowOutsideClick: false,
+                    didOpen: () => { Swal.showLoading(); }
+                });
+            }
+        }
+    </script>
+</body>
+</html>

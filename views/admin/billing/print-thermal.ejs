@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <title>Struk #<%= invoice.invoice_number %></title>
+    <style>
+        @page {
+            margin: 0;
+            size: 80mm auto; /* Standard Thermal Size */
+        }
+        body {
+            font-family: 'Courier New', Courier, monospace;
+            width: 72mm; /* Printable width inside 80mm */
+            margin: 0 auto;
+            padding: 5mm 0;
+            font-size: 12px;
+            color: #000;
+            background: #fff;
+        }
+        .text-center { text-align: center; }
+        .text-right { text-align: right; }
+        .bold { font-weight: bold; }
+        .divider { border-top: 1px dashed #000; margin: 5px 0; }
+        .header { margin-bottom: 10px; }
+        .invoice-info { margin-bottom: 10px; font-size: 11px; }
+        .items-table { width: 100%; border-collapse: collapse; }
+        .items-table td { padding: 2px 0; vertical-align: top; }
+        .total-row { margin-top: 10px; font-size: 14px; }
+        .footer { margin-top: 15px; font-size: 10px; }
+        
+        .receipt-container {
+            border: 1px dashed #000;
+            padding: 5mm;
+            min-height: 100mm;
+        }
+        @media print {
+            .no-print { display: none; }
+        }
+        .no-print {
+            text-align: center;
+            margin-bottom: 10px;
+        }
+        .btn {
+            padding: 5px 10px;
+            background: #000;
+            color: #fff;
+            border: none;
+            cursor: pointer;
+            font-size: 11px;
+        }
+    </style>
+</head>
+<body onload="window.print()">
+
+    <div class="no-print">
+        <button class="btn" onclick="window.print()">CETAK ULANG</button>
+        <button class="btn" style="background:#666" onclick="window.close()">TUTUP</button>
+    </div>
+
+    <div class="receipt-container">
+        <div class="header text-center">
+            <div class="bold" style="font-size: 16px;"><%= appSettings.companyHeader %></div>
+            <div><%= appSettings.contact_phone %></div>
+            <div><%= appSettings.company_website %></div>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="invoice-info">
+            <table style="width: 100%;">
+                <tr>
+                    <td>NO: #<%= invoice.invoice_number %></td>
+                    <td class="text-right"><%= new Date(invoice.created_at).toLocaleDateString('id-ID') %></td>
+                </tr>
+                <tr>
+                    <td colspan="2">PELANGGAN: <%= (invoice.customer_id === 0 || !invoice.customer_id) ? (invoice.non_customer_name || 'UMUM') : invoice.customer_name %></td>
+                </tr>
+                <tr>
+                    <td colspan="2" class="bold">STATUS: <%= (invoice.status || '').toLowerCase() === 'paid' ? 'LUNAS' : 'BELUM LUNAS' %></td>
+                </tr>
+            </table>
+        </div>
+
+        <div class="divider"></div>
+
+        <table class="items-table">
+            <% if (Array.isArray(invoice.items) && invoice.items.length > 0) { %>
+                <% invoice.items.forEach(function(item) { %>
+                    <tr>
+                        <td colspan="2"><%= item.description %></td>
+                    </tr>
+                    <tr>
+                        <td style="padding-left: 5px;"><%= item.quantity %> x <%= Math.round(item.price).toLocaleString('id-ID') %></td>
+                        <td class="text-right">Rp <%= Math.round(item.total).toLocaleString('id-ID') %></td>
+                    </tr>
+                <% }); %>
+            <% } else { %>
+                <tr>
+                    <td><%= invoice.package_name %></td>
+                    <td class="text-right">Rp <%= Math.round(invoice.amount).toLocaleString('id-ID') %></td>
+                </tr>
+            <% } %>
+        </table>
+
+        <div class="divider"></div>
+
+        <div class="total-row">
+            <table style="width: 100%;">
+                <tr>
+                    <td>Layanan</td>
+                    <td class="text-right">Rp <%= Math.round(invoice.amount).toLocaleString('id-ID') %></td>
+                </tr>
+                <% if (invoice.arrears_amount && parseFloat(invoice.arrears_amount) > 0) { %>
+                <tr>
+                    <td>Tunggakan</td>
+                    <td class="text-right">+ Rp <%= Math.round(parseFloat(invoice.arrears_amount)).toLocaleString('id-ID') %></td>
+                </tr>
+                <% } %>
+                <% if (invoice.discount && parseFloat(invoice.discount) > 0) { %>
+                <tr>
+                    <td>Diskon</td>
+                    <td class="text-right">- Rp <%= Math.round(parseFloat(invoice.discount)).toLocaleString('id-ID') %></td>
+                </tr>
+                <% } %>
+                <tr class="bold">
+                    <td>TOTAL</td>
+                    <td class="text-right">Rp <%= Math.round(parseFloat(invoice.amount) + parseFloat(invoice.arrears_amount || 0) - (invoice.discount || 0)).toLocaleString('id-ID') %></td>
+                </tr>
+                <% if (invoice.amount_paid > 0) { %>
+                <tr class="bold">
+                    <td>DIBAYAR</td>
+                    <td class="text-right">Rp <%= Math.round(parseFloat(invoice.amount_paid)).toLocaleString('id-ID') %></td>
+                </tr>
+                <tr class="bold">
+                    <td>SISA</td>
+                    <td class="text-right">Rp <%= Math.max(0, Math.round(parseFloat(invoice.amount) + parseFloat(invoice.arrears_amount || 0) - (invoice.discount || 0) - parseFloat(invoice.amount_paid))).toLocaleString('id-ID') %></td>
+                </tr>
+                <% } %>
+            </table>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="footer text-center">
+            <div class="bold">TERIMA KASIH</div>
+            <div>Simpan struk ini sebagai bukti pembayaran yang sah.</div>
+            <div style="margin-top: 5px;">Generated by Billing System</div>
+        </div>
+    </div>
+
+</body>
+</html>

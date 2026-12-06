@@ -1,0 +1,1340 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Backbone Connections' %> - Admin Portal</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    
+    <!-- Leaflet CSS for Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <!-- Leaflet Geoman CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
+    
+    <!-- SheetJS for Excel Export -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+    <!-- Custom Styles (Anti-Gravity Theme) -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Backbone Connections</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola jalur utama antar ODP secara presisi mengikuti jalan</p>
+            </div>
+            <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <button class="btn btn-outline-success shadow-sm fw-bold px-3 d-flex align-items-center" onclick="exportToExcel()" style="background: var(--card-bg); border-color: rgba(16,185,129,0.5);">
+                    <i class="bi bi-file-earmark-excel me-2 fs-5 text-success"></i> Export Excel
+                </button>
+                <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#addConnectionModal">
+                    <i class="bx bx-plus me-2 fs-5"></i> Tambah Koneksi
+                </button>
+            </div>
+        </div>
+
+        <!-- Peta Visualisasi Full Width -->
+        <div class="card border-0 shadow-sm mb-5 animate-fade" style="animation-delay: 0.2s; background: transparent;">
+            <div class="card-header bg-transparent border-bottom p-4 d-flex justify-content-between align-items-center flex-wrap gap-3" style="background: var(--card-bg); border-radius: var(--card-radius) var(--card-radius) 0 0; border-color: var(--table-border) !important;">
+                <h5 class="mb-0 fw-bold text-main fs-5" style="text-shadow: var(--text-shadow);"><i class="bx bx-map-alt text-primary me-2 fs-4" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Peta Jalur Backbone & Rute Otomatis</h5>
+                
+                <div class="d-flex align-items-center gap-3">
+                    <div class="form-check form-switch mb-0 bg-transparent border-0 p-0 d-flex align-items-center">
+                        <input class="form-check-input m-0" type="checkbox" id="mapModeToggle" style="cursor: pointer; transform: scale(1.2);">
+                        <label class="form-check-label fw-bold small text-muted ms-2" for="mapModeToggle" style="cursor: pointer;">Satelit</label>
+                    </div>
+                    <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill"><i class="bi bi-eye-fill me-1"></i> Live View</span>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="map-container mb-0" style="border-radius: 0 0 20px 20px; border: 1px solid var(--card-border); border-top: none;">
+                    <div id="mainMap"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Connections List -->
+        <h5 class="fw-bold mb-4 d-flex align-items-center text-white animate-fade" style="animation-delay: 0.3s; text-shadow: var(--text-shadow);">
+            <i class="bx bx-list-ul text-primary me-2 fs-4 bg-primary-subtle p-2 rounded-circle" style="border: 1px solid rgba(99,102,241,0.3);"></i> Daftar Koneksi Terdata
+        </h5>
+        
+        <div class="row g-4 animate-fade" id="connectionsList" style="animation-delay: 0.4s;">
+            <% if (typeof connections !== 'undefined' && connections.length > 0) { %>
+                <% connections.forEach(connection => { %>
+                <div class="col-md-6 col-xl-4 connection-item">
+                    <div class="card connection-card h-100 connection-<%= connection.status %>">
+                        <div class="card-body p-4 d-flex flex-column h-100">
+                            
+                            <div class="d-flex justify-content-between align-items-start mb-4">
+                                <div>
+                                    <h6 class="fw-bold mb-1 text-main fs-6" style="text-shadow: var(--text-shadow);">Koneksi #<%= connection.id %></h6>
+                                    <small class="text-muted fw-semibold"><i class="bx bx-calendar me-1"></i><%= connection.installation_date || 'N/A' %></small>
+                                </div>
+                                <span class="badge <%= 
+                                    connection.status === 'active' ? 'bg-success-subtle text-success border border-success border-opacity-25' :
+                                    connection.status === 'maintenance' ? 'bg-warning-subtle text-warning border border-warning border-opacity-25' :
+                                    'bg-danger-subtle text-danger border border-danger border-opacity-25'
+                                %> status-badge">
+                                    <%= connection.status.charAt(0).toUpperCase() + connection.status.slice(1) %>
+                                </span>
+                            </div>
+
+                            <div class="odp-path-box flex-grow-1">
+                                <div class="odp-endpoint">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">SUMBER</small>
+                                    <h6 class="mb-1 mt-2 fw-bold text-primary text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(99,102,241,0.3);" title="<%= connection.from_odp_name %>"><%= connection.from_odp_name %></h6>
+                                </div>
+                                <div class="path-divider">
+                                    <i class="bi bi-arrow-right"></i>
+                                </div>
+                                <div class="odp-endpoint">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">TUJUAN</small>
+                                    <h6 class="mb-1 mt-2 fw-bold text-info text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(6,182,212,0.3);" title="<%= connection.to_odp_name %>"><%= connection.to_odp_name %></h6>
+                                </div>
+                            </div>
+
+                            <div class="row text-center mb-3 rounded-3 p-2 mx-0 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <div class="col-4 border-end border-secondary border-opacity-10">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Tipe</small>
+                                    <h6 class="mb-0 mt-1 fw-bold text-main" style="font-size: 0.85rem;"><%= connection.connection_type.toUpperCase() %></h6>
+                                </div>
+                                <div class="col-4 border-end border-secondary border-opacity-10">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Jarak</small>
+                                    <h6 class="mb-0 mt-1 fw-bold text-main" style="font-size: 0.85rem;"><%= connection.cable_length ? connection.cable_length + ' m' : 'N/A' %></h6>
+                                </div>
+                                <div class="col-4">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Kapasitas</small>
+                                    <h6 class="mb-0 mt-1 fw-bold text-success" style="font-size: 0.85rem;"><%= connection.cable_capacity %></h6>
+                                </div>
+                            </div>
+
+                            <!-- Core Mapping Summary -->
+                            <div class="mb-4">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <small class="text-muted fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Mapping Core Fiber</small>
+                                    <% 
+                                        let mapping = [];
+                                        try { 
+                                            mapping = connection.tube_core_mapping ? JSON.parse(connection.tube_core_mapping) : []; 
+                                        } catch(e) {}
+                                    %>
+                                    <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-10" style="font-size: 0.65rem;">
+                                        <%= mapping.length %> Cores
+                                    </span>
+                                </div>
+                                <div class="d-flex flex-wrap gap-1">
+                                    <% if (mapping.length > 0) { %>
+                                        <% mapping.slice(0, 12).forEach(core => { %>
+                                            <div class="core-dot-sm" 
+                                                 title="Tube: <%= core.tubeColor %>, Core: <%= core.coreColor %>, Status: <%= core.status %>"
+                                                 style="width: 10px; height: 10px; border-radius: 50%; background: <%= core.coreColor.toLowerCase() === 'white' ? '#f8f9fa' : (core.coreColor.toLowerCase() === 'black' ? '#212529' : core.coreColor) %>; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 0 5px <%= core.coreColor.toLowerCase() === 'white' ? 'rgba(0,0,0,0.1)' : core.coreColor %>;"
+                                                 data-bs-toggle="tooltip">
+                                            </div>
+                                        <% }); %>
+                                        <% if (mapping.length > 12) { %>
+                                            <small class="text-muted" style="font-size: 0.6rem;">+<%= mapping.length - 12 %></small>
+                                        <% } %>
+                                    <% } else { %>
+                                        <small class="text-muted italic" style="font-size: 0.7rem; opacity: 0.6;">Belum di-mapping</small>
+                                    <% } %>
+                                </div>
+                            </div>
+
+                            <div class="d-flex justify-content-end border-top pt-3 mt-auto" style="border-color: var(--table-border) !important;">
+                                <button class="btn btn-sm btn-light border text-primary me-2 px-3 shadow-sm fw-bold" onclick="editConnection(<%= connection.id %>)">
+                                    <i class="bx bx-edit-alt me-1"></i> Edit
+                                </button>
+                                <button class="btn btn-sm btn-light border text-danger px-3 shadow-sm fw-bold" onclick="deleteConnection(<%= connection.id %>)">
+                                    <i class="bx bx-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <% }); %>
+            <% } else { %>
+                <div class="col-12 animate-fade" style="animation-delay: 0.5s;">
+                    <div class="card border-0 shadow-sm" style="border-radius: 20px; background: var(--card-bg); backdrop-filter: blur(12px);">
+                        <div class="card-body text-center py-5">
+                            <div class="bg-light text-muted mx-auto mb-3 border border-secondary border-opacity-10" style="width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                                <i class="bx bx-network-chart" style="font-size: 40px; opacity: 0.5;"></i>
+                            </div>
+                            <h5 class="fw-bold text-main mb-2" style="text-shadow: var(--text-shadow);">Belum Ada Koneksi Backbone</h5>
+                            <p class="text-secondary mb-4">Mulai bangun topologi jaringan Anda dengan menambahkan koneksi antar ODP (Pusat ke Cabang).</p>
+                            <button class="btn btn-primary px-4 shadow-sm py-2 rounded-pill fw-bold" data-bs-toggle="modal" data-bs-target="#addConnectionModal">
+                                <i class="bx bx-plus me-1"></i> Buat Koneksi Pertama
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+    </main>
+
+    <!-- Modal Add Connection -->
+    <div class="modal fade" id="addConnectionModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="addConnectionForm" class="modal-content shadow border-0">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bx bx-link text-primary me-3 fs-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Tambah Koneksi ODP</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-4">
+                        <!-- Hidden input geojson for waypoints -->
+                        <input type="hidden" id="polylineGeoJson" name="polyline_geojson" value='{"type": "LineString", "coordinates": []}'>
+
+                        <div class="col-md-6">
+                            <label for="fromOdp" class="form-label text-primary">ODP Sumber (Pusat) *</label>
+                            <select class="form-select border-primary border-opacity-25" style="color: var(--text-main) !important;" id="fromOdp" name="from_odp_id" required>
+                                <option value="">Pilih ODP Sumber</option>
+                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                    <% odps.forEach(odp => { %>
+                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                    <% }); %>
+                                <% } else { %>
+                                    <option value="" disabled>Data ODP belum tersedia / kosong</option>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="toOdp" class="form-label text-info">ODP Tujuan (Cabang) *</label>
+                            <select class="form-select border-info border-opacity-25" style="color: var(--text-main) !important;" id="toOdp" name="to_odp_id" required>
+                                <option value="">Pilih ODP Tujuan</option>
+                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                    <% odps.forEach(odp => { %>
+                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                    <% }); %>
+                                <% } else { %>
+                                    <option value="" disabled>Data ODP belum tersedia / kosong</option>
+                                <% } %>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="connectionType" class="form-label">Jenis Media</label>
+                            <select class="form-select bg-light" id="connectionType" name="connection_type" required>
+                                <option value="fiber">Fiber Optic</option>
+                                <option value="copper">Copper / LAN</option>
+                                <option value="wireless">Wireless (PTP)</option>
+                                <option value="microwave">Microwave</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="cableCapacity" class="form-label">Kapasitas Maksimal</label>
+                            <select class="form-select bg-light" id="cableCapacity" name="cable_capacity" required>
+                                <option value="100M">100 Mbps</option>
+                                <option value="1G" selected>1 Gbps (Standard)</option>
+                                <option value="10G">10 Gbps (Backbone Utama)</option>
+                                <option value="100G">100 Gbps</option>
+                            </select>
+                        </div>
+
+                        <!-- Auto Distance Calculation Box -->
+                        <div class="col-md-6">
+                            <label for="cableLength" class="form-label text-success"><i class="bi bi-geo-fill me-1"></i>Estimasi Panjang Kabel (m)</label>
+                            <input type="number" class="form-control border-success border-opacity-50 fw-bold text-success" style="background: var(--card-bg);" id="cableLength" name="cable_length" placeholder="Otomatis dihitung via OSRM..." min="1">
+                            <small class="text-muted d-block mt-1">Dihitung otomatis via Rute Jalan Terdekat (OSRM)</small>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="status" class="form-label">Status Koneksi</label>
+                            <select class="form-select fw-bold text-success border-success border-opacity-50" style="background: var(--card-bg);" id="status" name="status" required>
+                                <option value="active" selected class="text-success">Aktif / Terhubung</option>
+                                <option value="maintenance" class="text-warning">Maintenance</option>
+                                <option value="inactive" class="text-secondary">Nonaktif</option>
+                                <option value="damaged" class="text-danger">Rusak / Terputus</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-12">
+                            <div id="connectionPreview" class="alert bg-success-subtle text-success py-2 mb-0 border-0 shadow-sm" style="display: none; font-size: 0.85rem;">
+                                <i class="bi bi-geo-alt-fill me-1"></i> <span id="connectionPreviewText"></span>
+                            </div>
+                        </div>
+                        
+                        <div class="col-12">
+                            <label for="installationDate" class="form-label">Tanggal Penarikan Kabel</label>
+                            <input type="date" class="form-control bg-light text-main" id="installationDate" name="installation_date">
+                        </div>
+
+                        <div class="col-12 mt-4 pt-3 border-top" style="border-color: var(--table-border) !important;">
+                            <div class="form-check form-switch p-3 bg-primary-subtle rounded-4 border border-primary border-opacity-25 d-flex align-items-center">
+                                <input class="form-check-input ms-0 me-3 mt-0" type="checkbox" id="usePolesSwitch" style="transform: scale(1.4);">
+                                <div>
+                                    <label class="form-check-label fw-bold text-primary mb-0" for="usePolesSwitch">Sesuaikan Rute Kabel Secara Manual (Peta)</label>
+                                    <small class="d-block text-main mt-1" style="opacity: 0.8;">Sistem otomatis mencari jalur jalan terdekat via OSRM. Aktifkan ini HANYA jika Anda ingin menggambar manual.</small>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12" id="polesSection" style="display:none;">
+                            <div class="card border-primary border-opacity-25 shadow-sm rounded-4 overflow-hidden" style="background: var(--card-bg);">
+                                <div class="card-header bg-transparent d-flex align-items-center justify-content-between py-3 border-bottom border-primary border-opacity-10">
+                                    <span class="fw-bold text-main small" style="text-shadow: var(--text-shadow);"><i class="bx bx-pointer text-primary me-1"></i>Klik Peta Untuk Merubah Rute Manual</span>
+                                    <div class="d-flex gap-2 flex-wrap justify-content-end">
+                                        <button type="button" class="btn btn-sm btn-light border shadow-sm" id="fitOdpBtn" title="Fokus Peta"><i class="bx bx-target-lock"></i></button>
+                                        <button type="button" class="btn btn-sm btn-light border text-warning shadow-sm" id="undoPointBtn" title="Batalkan 1 Titik"><i class="bx bx-undo"></i></button>
+                                        <button type="button" class="btn btn-sm btn-light border text-danger shadow-sm" id="clearPointsBtn" title="Reset Rute"><i class="bx bx-trash"></i></button>
+                                        <button type="button" class="btn btn-sm btn-primary shadow-sm" id="savePolylineBtn"><i class="bx bx-save me-1"></i>Kunci Rute</button>
+                                    </div>
+                                </div>
+                                <div class="card-body p-0">
+                                    <div id="waypointsMap" style="height: 350px; width: 100%; z-index: 1;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Fiber Core Mapping Section -->
+                        <div class="col-12 mt-4 pt-3 border-top" style="border-color: var(--table-border) !important;">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <label class="form-label fw-bold text-primary mb-0"><i class="bx bx-hive me-2"></i>Pemetaan Core Fiber (Tube & Core)</label>
+                                <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="addCoreMappingRow('add')">
+                                    <i class="bx bx-plus me-1"></i> Tambah Core
+                                </button>
+                            </div>
+                            <div class="table-responsive rounded-3 border border-secondary border-opacity-10">
+                                <table class="table table-sm table-borderless mb-0" id="addCoreMappingTable">
+                                    <thead class="bg-light">
+                                        <tr>
+                                            <th class="ps-3 py-2 small fw-bold text-muted" style="width: 30%;">Tube Color</th>
+                                            <th class="py-2 small fw-bold text-muted" style="width: 30%;">Core Color</th>
+                                            <th class="py-2 small fw-bold text-muted" style="width: 25%;">Status</th>
+                                            <th class="py-2 text-center" style="width: 15%;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="addCoreMappingBody">
+                                        <!-- Dynamic rows here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="addNoCoreMessage" class="text-center py-3 text-muted small bg-light rounded-3 mt-2 border border-dashed">
+                                Belum ada core yang dimapping. Klik "Tambah Core" untuk memulai.
+                            </div>
+                            <input type="hidden" name="tube_core_mapping" id="addTubeCoreMapping">
+                        </div>
+
+                        <div class="col-12 mt-3">
+                            <label for="notes" class="form-label">Catatan Tambahan</label>
+                            <textarea class="form-control bg-light text-main" id="notes" name="notes" rows="2" placeholder="Detail tarikan kabel, nama teknisi, dsb..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Simpan Koneksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Edit Connection Modal -->
+    <div class="modal fade" id="editConnectionModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="editConnectionForm" class="modal-content shadow border-0">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);"><i class="bx bx-edit-alt text-primary me-3 fs-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Edit ODP Connection</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="editConnectionId" name="id">
+                    <input type="hidden" id="editPolylineGeoJson" name="polyline_geojson">
+                    
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <label for="editFromOdp" class="form-label text-primary">Dari ODP (Pusat)</label>
+                            <select class="form-select bg-light text-main" id="editFromOdp" name="from_odp_id" required>
+                                <option value="">Pilih ODP Sumber</option>
+                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                    <% odps.forEach(odp => { %>
+                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="editToOdp" class="form-label text-info">Ke ODP (Cabang)</label>
+                            <select class="form-select bg-light text-main" id="editToOdp" name="to_odp_id" required>
+                                <option value="">Pilih ODP Tujuan</option>
+                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                    <% odps.forEach(odp => { %>
+                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="editConnectionType" class="form-label">Tipe Media</label>
+                            <select class="form-select bg-light text-main" id="editConnectionType" name="connection_type" required>
+                                <option value="fiber">Fiber Optic</option>
+                                <option value="copper">Copper / LAN</option>
+                                <option value="wireless">Wireless (PTP)</option>
+                                <option value="microwave">Microwave</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="editCableCapacity" class="form-label">Kapasitas</label>
+                            <select class="form-select bg-light text-main" id="editCableCapacity" name="cable_capacity" required>
+                                <option value="100M">100 Mbps</option>
+                                <option value="1G">1 Gbps</option>
+                                <option value="10G">10 Gbps</option>
+                                <option value="100G">100 Gbps</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="editCableLength" class="form-label text-success"><i class="bi bi-geo-fill me-1"></i>Panjang Kabel (meter)</label>
+                            <input type="number" class="form-control border-success border-opacity-50 text-success fw-bold" style="background: var(--card-bg);" id="editCableLength" name="cable_length" placeholder="Otomatis dihitung..." min="1">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="editStatus" class="form-label">Status</label>
+                            <select class="form-select fw-bold text-main" style="background: var(--card-bg);" id="editStatus" name="status" required>
+                                <option value="active" class="text-success">Active</option>
+                                <option value="maintenance" class="text-warning">Maintenance</option>
+                                <option value="inactive" class="text-secondary">Inactive</option>
+                                <option value="damaged" class="text-danger">Damaged</option>
+                            </select>
+                        </div>
+
+                        <div class="col-12">
+                            <label for="editInstallationDate" class="form-label">Tanggal Instalasi</label>
+                            <input type="date" class="form-control bg-light text-main shadow-none" id="editInstallationDate" name="installation_date">
+                        </div>
+
+                        <!-- Fiber Core Mapping Section (Edit) -->
+                        <div class="col-12 mt-4 pt-3 border-top" style="border-color: var(--table-border) !important;">
+                            <div class="d-flex justify-content-between align-items-center mb-3">
+                                <label class="form-label fw-bold text-primary mb-0"><i class="bx bx-hive me-2"></i>Pemetaan Core Fiber (Tube & Core)</label>
+                                <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="addCoreMappingRow('edit')">
+                                    <i class="bx bx-plus me-1"></i> Tambah Core
+                                </button>
+                            </div>
+                            <div class="table-responsive rounded-3 border border-secondary border-opacity-10">
+                                <table class="table table-sm table-borderless mb-0" id="editCoreMappingTable">
+                                    <thead class="bg-light">
+                                        <tr>
+                                            <th class="ps-3 py-2 small fw-bold text-muted" style="width: 30%;">Tube Color</th>
+                                            <th class="py-2 small fw-bold text-muted" style="width: 30%;">Core Color</th>
+                                            <th class="py-2 small fw-bold text-muted" style="width: 25%;">Status</th>
+                                            <th class="py-2 text-center" style="width: 15%;">Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="editCoreMappingBody">
+                                        <!-- Dynamic rows here -->
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div id="editNoCoreMessage" class="text-center py-3 text-muted small bg-light rounded-3 mt-2 border border-dashed">
+                                Belum ada core yang dimapping.
+                            </div>
+                            <input type="hidden" name="tube_core_mapping" id="editTubeCoreMapping">
+                        </div>
+
+                        <div class="col-12">
+                            <label for="editNotes" class="form-label">Catatan</label>
+                            <textarea class="form-control bg-light text-main" id="editNotes" name="notes" rows="3"></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Update Koneksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Alert Container for Toasts -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    
+    <script>
+
+
+        // Set Global Data
+        const allConnections = <%- typeof connections !== 'undefined' ? JSON.stringify(connections) : '[]' %>;
+        const allOdps = <%- typeof odps !== 'undefined' ? JSON.stringify(odps) : '[]' %>;
+
+        // Custom Toast Helper Modern
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bgClass;
+            if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // Map Tile Variables
+        const lightTileUrl = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+        const darkTileUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+        const satelliteUrl = 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+        
+        let mapMain, wmap;
+        let currentMainTile = null, currentWMapTile = null;
+
+        function updateMapTiles(theme) {
+            const isSatellite = $('#mapModeToggle').is(':checked');
+            if (isSatellite) return; // Leave it as satellite
+            
+            const url = theme === 'light' ? lightTileUrl : darkTileUrl;
+            
+            if(mapMain && currentMainTile) {
+                mapMain.removeLayer(currentMainTile);
+                currentMainTile = L.tileLayer(url, { attribution: '© OpenStreetMap', maxZoom: 20 }).addTo(mapMain);
+            }
+            if(wmap && currentWMapTile) {
+                wmap.removeLayer(currentWMapTile);
+                currentWMapTile = L.tileLayer(url, { attribution: '© OpenStreetMap', maxZoom: 20 }).addTo(wmap);
+            }
+        }
+
+        // --- MAP LOGIC (DASHBOARD MAP) ---
+        function initMainMap() {
+            const mapContainer = document.getElementById('mainMap');
+            if(!mapContainer) return;
+
+            mapMain = L.map('mainMap').setView([-6.2088, 106.8456], 13);
+            
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const tUrl = currentTheme === 'light' ? lightTileUrl : darkTileUrl;
+            
+            currentMainTile = L.tileLayer(tUrl, {
+                attribution: '© OpenStreetMap',
+                maxZoom: 20
+            }).addTo(mapMain);
+
+            const satelliteLayer = L.tileLayer(satelliteUrl, {
+                attribution: '© Esri',
+                maxZoom: 19
+            });
+
+            // Toggle Satelit Handler
+            $('#mapModeToggle').change(function() {
+                if (this.checked) {
+                    mapMain.removeLayer(currentMainTile);
+                    satelliteLayer.addTo(mapMain);
+                } else {
+                    mapMain.removeLayer(satelliteLayer);
+                    const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+                    currentMainTile = L.tileLayer(theme === 'light' ? lightTileUrl : darkTileUrl, {
+                        attribution: '© OpenStreetMap', maxZoom: 20
+                    }).addTo(mapMain);
+                }
+            });
+
+            const bounds = L.latLngBounds();
+            let hasData = false;
+
+            // ODP Custom Icon
+            const odpIcon = L.divIcon({
+                className: 'custom-odp-icon',
+                html: '<div class="odp-marker" style="background:var(--card-bg); border:3px solid var(--primary-color); border-radius:50%; width:28px; height:28px; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(99,102,241,0.4);"><i class="bx bx-server text-primary"></i></div>',
+                iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+
+            // Fungsi utilitas matematika untuk menentukan rotasi peluru data flow
+            function getPointAlongPolyline(latlngs, progress) {
+                if (!latlngs || latlngs.length === 0) return null;
+                if (latlngs.length === 1) return latlngs[0];
+                if (progress <= 0) return latlngs[0];
+                if (progress >= 1) return latlngs[latlngs.length - 1];
+
+                let totalDist = 0;
+                const distances = [0];
+                for (let i = 1; i < latlngs.length; i++) {
+                    const d = mapMain.distance(latlngs[i-1], latlngs[i]);
+                    totalDist += d;
+                    distances.push(totalDist);
+                }
+
+                const targetDist = totalDist * progress;
+                for (let i = 1; i < distances.length; i++) {
+                    if (targetDist <= distances[i]) {
+                        const segmentLength = distances[i] - distances[i-1];
+                        if (segmentLength === 0) return latlngs[i];
+                        
+                        const segmentProgress = (targetDist - distances[i-1]) / segmentLength;
+                        const p1 = latlngs[i-1];
+                        const p2 = latlngs[i];
+                        
+                        const lat = p1[0] + (p2[0] - p1[0]) * segmentProgress;
+                        const lng = p1[1] + (p2[1] - p1[1]) * segmentProgress;
+                        return [lat, lng]; // Leaflet format: [lat, lng]
+                    }
+                }
+                return latlngs[latlngs.length - 1];
+            }
+
+            // Fungsi untuk membuat animasi data flow yang mengalir mulus dan BEROTASI sesuai jalan
+            function createDataFlowAnimation(latlngs, status) {
+                if (latlngs.length < 2) return;
+
+                const startLatLng = latlngs[0];
+                const numMarkers = Math.min(4, Math.max(2, Math.floor(latlngs.length / 10))); // Adaptive number of pulses
+                const animatedMarkers = [];
+
+                for (let i = 0; i < numMarkers; i++) {
+                    const colorVal = status === 'active' ? '#10b981' : (status === 'maintenance' ? '#f59e0b' : '#ef4444');
+                    
+                    const animatedMarker = L.marker(startLatLng, {
+                        icon: L.divIcon({
+                            className: `data-flow-marker`,
+                            html: `
+                                <div class="data-flow-container" style="color: ${colorVal};">
+                                    <div class="data-flow-dot"></div>
+                                    <div class="data-flow-trail"></div>
+                                </div>
+                            `,
+                            iconSize: [14, 14],
+                            iconAnchor: [7, 7]
+                        }),
+                        interactive: false // Biar tidak bisa di-klik
+                    }).addTo(mapMain);
+
+                    animatedMarkers.push(animatedMarker);
+                }
+
+                animatedMarkers.forEach((animatedMarker, index) => {
+                    let progress = index * (1 / numMarkers); 
+                    const animationSpeed = 0.003; 
+
+                    function animate() {
+                        progress += animationSpeed;
+                        if (progress >= 1) progress = 0;
+
+                        // Dapatkan posisi saat ini
+                        const currentPos = getPointAlongPolyline(latlngs, progress);
+                        // Dapatkan posisi mundur sedikit untuk mencari sudut kemiringan (rotasi)
+                        const prevPos = getPointAlongPolyline(latlngs, Math.max(0, progress - 0.005));
+
+                        if (currentPos && prevPos) {
+                            animatedMarker.setLatLng(currentPos);
+                            
+                            // Hitung sudut rotasi agar ekor (trail) menghadap ke belakang jalan
+                            const p1 = mapMain.project(prevPos);
+                            const p2 = mapMain.project(currentPos);
+                            const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180 / Math.PI;
+
+                            const el = animatedMarker.getElement();
+                            if (el) {
+                                const container = el.querySelector('.data-flow-container');
+                                if(container) {
+                                    container.style.transform = `rotate(${angle}deg)`;
+                                }
+                            }
+                        }
+                        requestAnimationFrame(animate);
+                    }
+                    requestAnimationFrame(animate);
+                });
+            }
+
+            // Draw ODPs
+            allOdps.forEach(odp => {
+                if(odp.latitude && odp.longitude) {
+                    L.marker([odp.latitude, odp.longitude], {icon: odpIcon})
+                     .bindPopup(`<div class="map-popup-header">${odp.name}</div><div class="map-popup-body"><b>Kode:</b> <span class="text-main font-monospace">${odp.code}</span><br><b>Kapasitas:</b> ${odp.capacity} port</div>`)
+                     .addTo(mapMain);
+                    bounds.extend([odp.latitude, odp.longitude]);
+                    hasData = true;
+                }
+            });
+
+            // Async function agar fetch OSRM tidak numpuk
+            async function drawConnections() {
+                for (const conn of allConnections) {
+                    let latlngs = [];
+                    
+                    // Cek geojson dari form waypoints jika ada
+                    if (conn.polyline_geojson) {
+                        try {
+                            const geojson = JSON.parse(conn.polyline_geojson);
+                            if (geojson.coordinates && geojson.coordinates.length > 0) {
+                                latlngs = geojson.coordinates.map(c => [c[1], c[0]]); // GeoJSON [lng, lat] to Leaflet [lat, lng]
+                            }
+                        } catch(e) {}
+                    }
+
+                    const fromOdp = allOdps.find(o => o.id == conn.from_odp_id);
+                    const toOdp = allOdps.find(o => o.id == conn.to_odp_id);
+
+                    // Jika tidak ada data rute, coba request auto-routing dari OSRM secara real-time
+                    if (latlngs.length === 0 && fromOdp && toOdp && fromOdp.latitude && toOdp.latitude) {
+                        try {
+                            const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${fromOdp.longitude},${fromOdp.latitude};${toOdp.longitude},${toOdp.latitude}?overview=full&geometries=geojson`);
+                            const data = await res.json();
+                            if(data.code === 'Ok' && data.routes.length > 0) {
+                                latlngs = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+                            }
+                        } catch (e) {
+                            // Fallback jika API OSRM gagal (garis lurus)
+                            latlngs = [
+                                [parseFloat(fromOdp.latitude), parseFloat(fromOdp.longitude)],
+                                [parseFloat(toOdp.latitude), parseFloat(toOdp.longitude)]
+                            ];
+                        }
+                    }
+
+                    // Gambar garis dan animasinya
+                    if (latlngs.length >= 2) {
+                        const color = conn.status === 'active' ? '#10b981' : (conn.status === 'maintenance' ? '#f59e0b' : '#ef4444');
+                        
+                        L.polyline(latlngs, {
+                            color: color,
+                            weight: 4,
+                            dashArray: '10, 8',
+                            className: 'cable-line'
+                        })
+                        .bindPopup(`<div class="map-popup-header">Koneksi Backbone</div><div class="map-popup-body"><b>Rute:</b> <span class="text-main">${conn.from_odp_name} &rarr; ${conn.to_odp_name}</span><br><b>Status:</b> ${conn.status}<br><b>Kapasitas:</b> ${conn.cable_capacity}</div>`)
+                        .addTo(mapMain);
+
+                        // Jalankan Animasi Berbelok!
+                        createDataFlowAnimation(latlngs, conn.status);
+                    }
+                }
+                if (hasData) mapMain.fitBounds(bounds, {padding: [40, 40]});
+            }
+            
+            drawConnections(); // Panggil fungsi asinkron
+        }
+
+        // --- DISTANCE CALCULATION LOGIC (OSRM & HAVERSINE) ---
+        function calculateHaversine(lat1, lon1, lat2, lon2) {
+            const R = 6371e3; // metres
+            const p1 = lat1 * Math.PI/180;
+            const p2 = lat2 * Math.PI/180;
+            const dp = (lat2-lat1) * Math.PI/180;
+            const dl = (lon2-lon1) * Math.PI/180;
+
+            const a = Math.sin(dp/2) * Math.sin(dp/2) +
+                      Math.cos(p1) * Math.cos(p2) *
+                      Math.sin(dl/2) * Math.sin(dl/2);
+            const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+            return R * c; 
+        }
+
+        // Fetch OSRM auto-routing
+        async function updateDistanceEstimates(modalType) {
+            const prefix = modalType === 'add' ? '' : 'edit';
+            const fromSel = document.getElementById(prefix ? 'editFromOdp' : 'fromOdp');
+            const toSel = document.getElementById(prefix ? 'editToOdp' : 'toOdp');
+            const lengthInput = document.getElementById(prefix ? 'editCableLength' : 'cableLength');
+            const geoJsonInput = document.getElementById(prefix ? 'editPolylineGeoJson' : 'polylineGeoJson');
+
+            if (!fromSel || !toSel || !lengthInput) return;
+
+            const fromOpt = fromSel.options[fromSel.selectedIndex];
+            const toOpt = toSel.options[toSel.selectedIndex];
+
+            if (fromOpt && toOpt && fromOpt.value && toOpt.value) {
+                const fromLat = parseFloat(fromOpt.getAttribute('data-lat'));
+                const fromLng = parseFloat(fromOpt.getAttribute('data-lng'));
+                const toLat = parseFloat(toOpt.getAttribute('data-lat'));
+                const toLng = parseFloat(toOpt.getAttribute('data-lng'));
+
+                if (fromLat && toLat) {
+                    lengthInput.placeholder = "Mencari rute jalan (OSRM)...";
+                    
+                    try {
+                        // Menggunakan OSRM public API untuk mendapat jalur jalan (driving route)
+                        const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${fromLng},${fromLat};${toLng},${toLat}?overview=full&geometries=geojson`);
+                        const data = await res.json();
+                        
+                        if(data.code === 'Ok' && data.routes.length > 0) {
+                            const dist = data.routes[0].distance;
+                            lengthInput.value = Math.round(dist); // jarak di set ke kolom input
+                            
+                            if(geoJsonInput) {
+                                // Simpan geojson melengkung otomatis
+                                geoJsonInput.value = JSON.stringify(data.routes[0].geometry);
+                            }
+
+                            const preview = document.getElementById('connectionPreview');
+                            const previewText = document.getElementById('connectionPreviewText');
+                            if (preview && previewText && modalType === 'add') {
+                                previewText.innerHTML = `<strong>${fromOpt.textContent.split('(')[0].trim()}</strong> &rarr; <strong>${toOpt.textContent.split('(')[0].trim()}</strong> (${Math.round(dist)} m - Via Rute Jalan Otomatis)`;
+                                preview.style.display = 'block';
+                            }
+                        } else {
+                            throw new Error("No route from OSRM");
+                        }
+                    } catch (e) {
+                        console.warn("OSRM gagal, kembali ke garis lurus (Haversine)", e);
+                        const dist = calculateHaversine(fromLat, fromLng, toLat, toLng);
+                        lengthInput.value = Math.round(dist);
+                        
+                        if(geoJsonInput) {
+                            // Kosongkan geojson karena kembali ke garis lurus biasa
+                            geoJsonInput.value = '{"type": "LineString", "coordinates": []}';
+                        }
+                        
+                        const preview = document.getElementById('connectionPreview');
+                        const previewText = document.getElementById('connectionPreviewText');
+                        if (preview && previewText && modalType === 'add') {
+                            previewText.innerHTML = `<strong>${fromOpt.textContent.split('(')[0].trim()}</strong> &rarr; <strong>${toOpt.textContent.split('(')[0].trim()}</strong> (${Math.round(dist)} m - Garis Lurus)`;
+                            preview.style.display = 'block';
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- EXPORT TO EXCEL LOGIC DENGAN KOORDINAT ---
+        window.exportToExcel = function() {
+            if (!allConnections || allConnections.length === 0) {
+                showToast('warning', 'Data Kosong', 'Tidak ada data koneksi untuk diexport');
+                return;
+            }
+
+            const dataToExport = allConnections.map(c => {
+                const fromOdp = allOdps.find(o => o.id == c.from_odp_id) || {};
+                const toOdp = allOdps.find(o => o.id == c.to_odp_id) || {};
+                
+                return {
+                    'ID Koneksi': c.id,
+                    'Dari ODP (Sumber)': c.from_odp_name,
+                    'Koordinat Sumber': fromOdp.latitude ? `${fromOdp.latitude}, ${fromOdp.longitude}` : '-',
+                    'Ke ODP (Tujuan)': c.to_odp_name,
+                    'Koordinat Tujuan': toOdp.latitude ? `${toOdp.latitude}, ${toOdp.longitude}` : '-',
+                    'Tipe Media': c.connection_type.toUpperCase(),
+                    'Kapasitas': c.cable_capacity,
+                    'Panjang Aktual (m)': c.cable_length || '-',
+                    'Status': c.status.toUpperCase(),
+                    'Tanggal Instalasi': c.installation_date || '-',
+                    'Catatan Tambahan': c.notes || '-'
+                };
+            });
+
+            const ws = XLSX.utils.json_to_sheet(dataToExport);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Koneksi Backbone");
+            
+            // Adjust column widths visually
+            ws['!cols'] = [{wch:12}, {wch:25}, {wch:25}, {wch:25}, {wch:25}, {wch:15}, {wch:15}, {wch:18}, {wch:15}, {wch:20}, {wch:35}];
+
+            XLSX.writeFile(wb, "Laporan_Koneksi_Backbone.xlsx");
+            showToast('success', 'Berhasil', 'Data Excel berhasil diunduh');
+        };
+
+        // Initialize DOM features
+        document.addEventListener('DOMContentLoaded', () => {
+            initMainMap();
+
+            // Auto-distance listeners via OSRM
+            document.getElementById('fromOdp').addEventListener('change', () => updateDistanceEstimates('add'));
+            document.getElementById('toOdp').addEventListener('change', () => updateDistanceEstimates('add'));
+            document.getElementById('editFromOdp').addEventListener('change', () => updateDistanceEstimates('edit'));
+            document.getElementById('editToOdp').addEventListener('change', () => updateDistanceEstimates('edit'));
+
+            // Waypoints logic (Form Add)
+            document.getElementById('usePolesSwitch').addEventListener('change', function(){
+                document.getElementById('polesSection').style.display = this.checked ? 'block' : 'none';
+                if (this.checked) {
+                    setTimeout(initWaypointsMap, 300);
+                }
+            });
+
+            // Form Submit Logic Add
+            document.getElementById('addConnectionForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                
+                // Add GeoJson safety check
+                if (document.getElementById('usePolesSwitch').checked && data.polyline_geojson) {
+                    try { JSON.parse(data.polyline_geojson); }
+                    catch(_) { return showToast('warning', 'Error', 'Data rute peta tidak valid'); }
+                }
+                
+                const btn = e.target.querySelector('button[type="submit"]') || document.querySelector('button[form="addConnectionForm"]');
+                let origText = "Simpan Koneksi";
+                if(btn) {
+                    origText = btn.innerHTML;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Menyimpan...';
+                    btn.disabled = true;
+                }
+
+                try {
+                    const response = await fetch('/admin/cable-network/api/odp-connections', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        showToast('success', 'Berhasil', 'Koneksi berhasil ditambahkan');
+                        setTimeout(()=> location.reload(), 1000);
+                    } else {
+                        showToast('error', 'Error', result.message);
+                    }
+                } catch (error) {
+                    showToast('error', 'Error', 'Terjadi kesalahan pada server');
+                } finally {
+                    if(btn) {
+                        btn.innerHTML = origText;
+                        btn.disabled = false;
+                    }
+                }
+            });
+
+            // Form Submit Logic Edit
+            document.getElementById('editConnectionForm').addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const data = Object.fromEntries(formData.entries());
+                const id = data.id;
+
+                const btn = e.target.querySelector('button[type="submit"]') || document.querySelector('button[form="editConnectionForm"]');
+                let origText = "Update Koneksi";
+                if(btn){
+                    origText = btn.innerHTML;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Menyimpan...';
+                    btn.disabled = true;
+                }
+
+                try {
+                    const response = await fetch(`/admin/cable-network/api/odp-connections/${id}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const result = await response.json();
+                    
+                    if (result.success) {
+                        showToast('success', 'Berhasil', 'Koneksi berhasil diperbarui');
+                        bootstrap.Modal.getInstance(document.getElementById('editConnectionModal')).hide();
+                        setTimeout(()=> location.reload(), 1000);
+                    } else {
+                        showToast('error', 'Error', result.message);
+                    }
+                } catch (error) {
+                    showToast('error', 'Error', 'Gagal menghubungi server');
+                } finally {
+                    if(btn){
+                        btn.innerHTML = origText;
+                        btn.disabled = false;
+                    }
+                }
+            });
+        });
+
+        // Edit Modal Filler
+        window.editConnection = function(id) {
+            const conn = allConnections.find(c => c.id == id);
+            if (!conn) {
+                showToast('error', 'Error', 'Data koneksi tidak ditemukan di sistem');
+                return;
+            }
+            
+            const safeSetVal = (elId, val) => { 
+                const el = document.getElementById(elId); 
+                if (el) el.value = val || ''; 
+            };
+            
+            safeSetVal('editConnectionId', conn.id);
+            safeSetVal('editFromOdp', conn.from_odp_id);
+            safeSetVal('editToOdp', conn.to_odp_id);
+            safeSetVal('editConnectionType', conn.connection_type);
+            safeSetVal('editCableCapacity', conn.cable_capacity);
+            safeSetVal('editCableLength', conn.cable_length);
+            safeSetVal('editStatus', conn.status);
+            safeSetVal('editNotes', conn.notes);
+            safeSetVal('editPolylineGeoJson', conn.polyline_geojson);
+            
+            if (conn.installation_date) {
+                try {
+                    const d = new Date(conn.installation_date);
+                    if(!isNaN(d.getTime())) safeSetVal('editInstallationDate', d.toISOString().split('T')[0]);
+                } catch(e) {}
+            } else {
+                safeSetVal('editInstallationDate', '');
+            }
+            
+            new bootstrap.Modal(document.getElementById('editConnectionModal')).show();
+        };
+
+        // Delete Connection
+        window.deleteConnection = async function(id) {
+            if (confirm('Apakah Anda yakin ingin menghapus koneksi tulang punggung (backbone) ini?')) {
+                try {
+                    const response = await fetch(`/admin/cable-network/api/odp-connections/${id}`, {
+                        method: 'DELETE'
+                    });
+                    const res = await response.json();
+                    if(res.success) {
+                        showToast('success', 'Berhasil', 'Koneksi berhasil dihapus');
+                        setTimeout(()=>location.reload(),1000);
+                    } else {
+                        showToast('error', 'Gagal', res.message || 'Gagal menghapus');
+                    }
+                } catch(e) {
+                    showToast('error', 'Error', 'Terjadi kesalahan sistem');
+                }
+            }
+        }
+
+        // Waypoints Feature (Add Modal) - Manual Overrides over OSRM & Draggable
+        let waypoints = [], wpolyline, startMarker, endMarker;
+        let waypointMarkers = []; 
+
+        function initWaypointsMap(){
+            if (wmap) {
+                wmap.invalidateSize();
+                return;
+            }
+            wmap = L.map('waypointsMap', {zoomControl: false});
+            L.control.zoom({ position: 'bottomright' }).addTo(wmap);
+            
+            const fromSel = document.getElementById('fromOdp');
+            const toSel = document.getElementById('toOdp');
+            
+            const getOdpCoord = (id) => {
+                const o = allOdps.find(x => String(x.id) === String(id));
+                return o && o.latitude && o.longitude ? [Number(o.latitude), Number(o.longitude)] : null;
+            };
+            
+            const fallback = [-6.2, 106.8];
+            const fromCoord = getOdpCoord(fromSel.value) || fallback;
+            
+            wmap.setView(fromCoord, 14);
+            
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const tUrl = currentTheme === 'light' ? lightTileUrl : darkTileUrl;
+            
+            currentWMapTile = L.tileLayer(tUrl, { attribution: '© OpenStreetMap', maxZoom: 20 }).addTo(wmap);
+
+            wpolyline = L.polyline([], { color: '#6366f1', weight: 4, dashArray: '5, 8' }).addTo(wmap);
+
+            const startIcon = L.divIcon({ className: 'custom-icon', html: '<div style="background:#10b981;width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 0 5px rgba(0,0,0,0.5);"></div>', iconSize: [14, 14]});
+            const endIcon = L.divIcon({ className: 'custom-icon', html: '<div style="background:#ef4444;width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 0 5px rgba(0,0,0,0.5);"></div>', iconSize: [14, 14]});
+            
+            // Icon khusus untuk tiang/waypoint yang bisa didrag
+            const waypointIcon = L.divIcon({ 
+                className: 'custom-icon', 
+                html: '<div style="background:#ffffff;width:14px;height:14px;border-radius:50%;border:3px solid #818cf8;box-shadow:0 0 5px rgba(0,0,0,0.5);cursor:pointer;"></div>', 
+                iconSize: [14, 14]
+            });
+
+            // Fungsi untuk menghitung ulang jarak berdasarkan marker yang ditarik manual
+            function updateManualDistance() {
+                const a = getOdpCoord(fromSel.value);
+                const b = getOdpCoord(toSel.value);
+                if (!a || !b) return 0;
+                
+                let drawnLength = 0;
+                // Susun seluruh titik dari marker
+                const allPts = [a, ...waypointMarkers.map(m => [m.getLatLng().lat, m.getLatLng().lng]), b];
+                
+                for(let i=0; i<allPts.length-1; i++){
+                    drawnLength += calculateHaversine(allPts[i][0], allPts[i][1], allPts[i+1][0], allPts[i+1][1]);
+                }
+                
+                if (document.getElementById('usePolesSwitch').checked) {
+                    document.getElementById('cableLength').value = Math.round(drawnLength);
+                }
+                return Math.round(drawnLength);
+            }
+
+            // Saat Peta diklik: Buat Marker Baru yang bisa di drag!
+            wmap.on('click', (e) => {
+                const a = getOdpCoord(fromSel.value);
+                const b = getOdpCoord(toSel.value);
+                if (!a || !b) {
+                    showToast('warning', 'Peringatan', 'Pilih ODP Sumber dan Tujuan terlebih dahulu.');
+                    return;
+                }
+
+                // Buat Marker yang Draggable
+                const m = L.marker(e.latlng, {
+                    icon: waypointIcon, 
+                    draggable: true,
+                    title: "Geser saya untuk menyesuaikan kabel"
+                }).addTo(wmap);
+                
+                // Event saat marker sedang ditarik: hitung dan gambar ulang garis
+                m.on('drag', () => {
+                    redrawPolyline();
+                    updateManualDistance();
+                });
+
+                waypointMarkers.push(m);
+                redrawPolyline();
+                updateManualDistance();
+            });
+
+            document.getElementById('fitOdpBtn').addEventListener('click', () => {
+                const a = getOdpCoord(fromSel.value);
+                const b = getOdpCoord(toSel.value);
+                if (a && b) {
+                    wmap.fitBounds(L.latLngBounds([a, b]).pad(0.3));
+                } else if (a) {
+                    wmap.setView(a, 16);
+                } else {
+                    showToast('warning', 'Peringatan', 'Silakan pilih ODP Sumber dan Tujuan terlebih dahulu.');
+                }
+            });
+
+            // Undo: hapus marker terakhir
+            document.getElementById('undoPointBtn').addEventListener('click', () => {
+                if(waypointMarkers.length > 0) {
+                    const m = waypointMarkers.pop();
+                    wmap.removeLayer(m);
+                    redrawPolyline();
+                    updateManualDistance();
+                }
+            });
+            
+            // Clear: hapus semua marker
+            document.getElementById('clearPointsBtn').addEventListener('click', () => {
+                waypointMarkers.forEach(m => wmap.removeLayer(m));
+                waypointMarkers = [];
+                redrawPolyline();
+                updateManualDistance();
+            });
+
+            document.getElementById('savePolylineBtn').addEventListener('click', () => {
+                const a = getOdpCoord(fromSel.value);
+                const b = getOdpCoord(toSel.value);
+                if (!a || !b) return showToast('warning', 'Peringatan', 'Pilih ODP Sumber dan Tujuan terlebih dahulu!');
+                
+                const drawnLength = updateManualDistance();
+
+                // Generate GeoJSON manual points [lng, lat]
+                const coords = [a, ...waypointMarkers.map(m => [m.getLatLng().lat, m.getLatLng().lng]), b].map(p => [Number(p[1]), Number(p[0])]);
+                const gj = { type: 'LineString', coordinates: coords };
+                document.getElementById('polylineGeoJson').value = JSON.stringify(gj);
+                
+                showToast('success', 'Rute Terkunci', `Rute manual dikunci. Estimasi panjang diupdate: ${drawnLength}m`);
+            });
+
+            // Menggambar ulang garis yang menghubungkan semua marker
+            function redrawPolyline(){
+                const a = getOdpCoord(fromSel.value);
+                const b = getOdpCoord(toSel.value);
+                const pts = [];
+                
+                if (startMarker) wmap.removeLayer(startMarker);
+                if (endMarker) wmap.removeLayer(endMarker);
+
+                // Tambahkan titik A (Sumber)
+                if (a) { 
+                    pts.push(a); 
+                    startMarker = L.marker(a, {icon: startIcon}).addTo(wmap); 
+                }
+                
+                // Tambahkan titik tengah dari semua Marker yang ditarik user
+                waypointMarkers.forEach(m => pts.push([m.getLatLng().lat, m.getLatLng().lng]));
+                
+                // Tambahkan titik B (Tujuan)
+                if (b) { 
+                    pts.push(b); 
+                    endMarker = L.marker(b, {icon: endIcon}).addTo(wmap); 
+                }
+                
+                // Update garis polyline
+                wpolyline.setLatLngs(pts);
+            }
+
+            const resetWaypoints = () => {
+                waypointMarkers.forEach(m => wmap.removeLayer(m));
+                waypointMarkers = [];
+                redrawPolyline();
+            };
+
+            fromSel.addEventListener('change', resetWaypoints);
+            toSel.addEventListener('change', resetWaypoints);
+            
+            // Initial draw if dropdowns are pre-filled
+            if(fromSel.value && toSel.value) redrawPolyline();
+        }
+
+        // --- FIBER CORE MAPPING LOGIC ---
+        const FIBER_COLORS = [
+            { id: 1, name: '1. Blue', hex: '#2563eb', text: 'white' },
+            { id: 2, name: '2. Orange', hex: '#ea580c', text: 'white' },
+            { id: 3, name: '3. Green', hex: '#16a34a', text: 'white' },
+            { id: 4, name: '4. Brown', hex: '#854d0e', text: 'white' },
+            { id: 5, name: '5. Slate', hex: '#475569', text: 'white' },
+            { id: 6, name: '6. White', hex: '#ffffff', text: 'black' },
+            { id: 7, name: '7. Red', hex: '#dc2626', text: 'white' },
+            { id: 8, name: '8. Black', hex: '#000000', text: 'white' },
+            { id: 9, name: '9. Yellow', hex: '#ca8a04', text: 'black' },
+            { id: 10, name: '10. Violet', hex: '#7c3aed', text: 'white' },
+            { id: 11, name: '11. Rose', hex: '#db2777', text: 'white' },
+            { id: 12, name: '12. Aqua', hex: '#0891b2', text: 'white' }
+        ];
+
+        function addCoreMappingRow(type, data = null) {
+            const body = document.getElementById(`${type}CoreMappingBody`);
+            const noMsg = document.getElementById(`${type}NoCoreMessage`);
+            if (noMsg) noMsg.style.display = 'none';
+
+            const rowId = 'core-row-' + Date.now() + Math.random().toString(36).substr(2, 5);
+            const row = document.createElement('tr');
+            row.id = rowId;
+            row.className = 'border-bottom border-secondary border-opacity-10 align-middle';
+
+            const tubeOptions = FIBER_COLORS.map(c => `<option value="${c.id}" ${data && data.tube == c.id ? 'selected' : ''} style="background:${c.hex}; color:${c.text};">${c.name}</option>`).join('');
+            const coreOptions = FIBER_COLORS.map(c => `<option value="${c.id}" ${data && data.core == c.id ? 'selected' : ''} style="background:${c.hex}; color:${c.text};">${c.name}</option>`).join('');
+
+            row.innerHTML = `
+                <td class="ps-3 py-2">
+                    <select class="form-select form-select-sm tube-select fw-bold" style="border-radius: 8px;">
+                        ${tubeOptions}
+                    </select>
+                </td>
+                <td class="py-2">
+                    <select class="form-select form-select-sm core-select fw-bold" style="border-radius: 8px;">
+                        ${coreOptions}
+                    </select>
+                </td>
+                <td class="py-2">
+                    <select class="form-select form-select-sm status-select fw-bold" style="border-radius: 8px;">
+                        <option value="active" ${data && data.status === 'active' ? 'selected' : ''} class="text-success">Active</option>
+                        <option value="spare" ${data && data.status === 'spare' ? 'selected' : ''} class="text-warning">Spare</option>
+                        <option value="broken" ${data && data.status === 'broken' ? 'selected' : ''} class="text-danger">Broken</option>
+                    </select>
+                </td>
+                <td class="py-2 text-center">
+                    <button type="button" class="btn btn-link text-danger p-0" onclick="removeCoreRow('${rowId}', '${type}')">
+                        <i class="bx bx-trash fs-5"></i>
+                    </button>
+                </td>
+            `;
+
+            body.appendChild(row);
+            
+            // Add change listeners to update colors
+            const selects = row.querySelectorAll('select.tube-select, select.core-select');
+            selects.forEach(s => {
+                s.addEventListener('change', function() {
+                    const color = FIBER_COLORS.find(c => c.id == this.value);
+                    if(color) {
+                        this.style.backgroundColor = color.hex;
+                        this.style.color = color.text;
+                    }
+                });
+                s.dispatchEvent(new Event('change'));
+            });
+        }
+
+        function removeCoreRow(rowId, type) {
+            const row = document.getElementById(rowId);
+            if (row) {
+                row.remove();
+                const body = document.getElementById(`${type}CoreMappingBody`);
+                if (body.children.length === 0) {
+                    const noMsg = document.getElementById(`${type}NoCoreMessage`);
+                    if (noMsg) noMsg.style.display = 'block';
+                }
+            }
+        }
+
+        function serializeCoreMapping(type) {
+            const body = document.getElementById(`${type}CoreMappingBody`);
+            const rows = body.querySelectorAll('tr');
+            const data = [];
+            
+            rows.forEach(row => {
+                data.push({
+                    tube: row.querySelector('.tube-select').value,
+                    core: row.querySelector('.core-select').value,
+                    status: row.querySelector('.status-select').value
+                });
+            });
+            
+            return data.length > 0 ? JSON.stringify(data) : null;
+        }
+
+        // Update form submissions to include serialized core mapping
+        const addForm = document.getElementById('addConnectionForm');
+        if (addForm) {
+            const originalAddSubmit = addForm.onsubmit;
+            addForm.addEventListener('submit', function() {
+                document.getElementById('addTubeCoreMapping').value = serializeCoreMapping('add');
+            }, true); // Capture phase to ensure it runs before fetch
+        }
+
+        const editForm = document.getElementById('editConnectionForm');
+        if (editForm) {
+            editForm.addEventListener('submit', function() {
+                document.getElementById('editTubeCoreMapping').value = serializeCoreMapping('edit');
+            }, true);
+        }
+
+        // Hook into edit modal filling
+        const originalEditConnection = window.editConnection;
+        window.editConnection = function(id) {
+            originalEditConnection(id);
+            const conn = allConnections.find(c => c.id == id);
+            
+            // Clear existing rows
+            const body = document.getElementById('editCoreMappingBody');
+            body.innerHTML = '';
+            
+            if (conn && conn.tube_core_mapping) {
+                try {
+                    const mapping = JSON.parse(conn.tube_core_mapping);
+                    mapping.forEach(item => addCoreMappingRow('edit', item));
+                } catch(e) { console.error("Error parsing core mapping", e); }
+            } else {
+                const noMsg = document.getElementById('editNoCoreMessage');
+                if (noMsg) noMsg.style.display = 'block';
+            }
+        };
+
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

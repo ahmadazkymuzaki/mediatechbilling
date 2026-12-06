@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penggajian (Payroll) - Admin Portal</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        <div class="d-flex justify-content-between align-items-center mb-4 mt-2">
+            <div>
+                <h3 class="fw-extrabold text-main mb-1">Sistem Penggajian</h3>
+                <p class="text-secondary mb-0">Generate slip gaji otomatis berdasarkan data presensi</p>
+            </div>
+            <div class="d-flex gap-2">
+                 <a href="/admin/hris/settings" class="btn btn-outline-secondary shadow-sm">
+                    <i class="bi bi-gear me-1"></i> Pengaturan Gaji
+                </a>
+                 <button class="btn btn-success shadow-sm" data-bs-toggle="modal" data-bs-target="#generatePayrollModal">
+                    <i class="bi bi-cash-stack me-1"></i> Generate Gaji Bulan Ini
+                </button>
+            </div>
+        </div>
+
+        <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg);">
+            <div class="card-body p-0">
+                <div class="table-responsive">
+                    <table class="table table-custom align-middle w-100 mb-0">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Tahun - Bulan</th>
+                                <th>Karyawan</th>
+                                <th>Gaji Pokok</th>
+                                <th>Bonus</th>
+                                <th>Potongan</th>
+                                <th class="text-success fw-bold">Gaji Bersih (Net)</th>
+                                <th>Status</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if(payrolls && payrolls.length > 0) { %>
+                                <% payrolls.forEach(p => { %>
+                                    <tr>
+                                        <td class="ps-4 fw-bold"><%= p.year %> - <%= String(p.month).padStart(2, '0') %></td>
+                                        <td>
+                                            <span class="fw-bold"><%= p.employee_name %></span><br>
+                                            <small class="text-muted">@<%= p.employee_username %></small>
+                                        </td>
+                                        <td>Rp <%= parseFloat(p.basic_salary).toLocaleString('id-ID') %></td>
+                                        <td class="text-success">+ Rp <%= parseFloat(p.allowance).toLocaleString('id-ID') %></td>
+                                        <td class="text-danger">- Rp <%= parseFloat(p.deduction).toLocaleString('id-ID') %></td>
+                                        <td class="text-success fw-bold fs-6">Rp <%= parseFloat(p.net_salary).toLocaleString('id-ID') %></td>
+                                        <td>
+                                            <span class="badge bg-success-subtle text-success border border-success px-2 py-1"><i class="bi bi-check-circle-fill me-1"></i> <%= p.status %></span>
+                                        </td>
+                                        <td class="text-end pe-4">
+                                            <div class="d-flex justify-content-end gap-2">
+                                                <a href="/admin/hris/payrolls/slip/<%= p.id %>" target="_blank" class="btn btn-sm btn-outline-primary fw-bold px-3 rounded-pill shadow-sm" title="Print Slip">
+                                                    <i class="bi bi-printer-fill"></i>
+                                                </a>
+                                                <form action="/admin/hris/payrolls/delete/<%= p.id %>" method="POST" onsubmit="return confirm('Hapus data gaji ini?')">
+                                                    <button type="submit" class="btn btn-sm btn-outline-danger px-3 rounded-pill shadow-sm" title="Hapus">
+                                                        <i class="bi bi-trash-fill"></i>
+                                                    </button>
+                                                </form>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } else { %>
+                                <tr>
+                                    <td colspan="8" class="text-center py-5 text-muted">Struktur data gaji masih kosong.</td>
+                                </tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Generate Payroll -->
+    <div class="modal fade" id="generatePayrollModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content shadow-lg border-0 rounded-4" style="background: var(--card-bg);">
+                <form action="/admin/hris/payrolls/generate" method="POST">
+                    <div class="modal-header border-0 pb-0 px-4 pt-4">
+                        <h5 class="modal-title fw-bold text-main fs-4"><i class="bi bi-calculator text-success me-2"></i>Kalkulasi Gaji Karyawan</h5>
+                        <button type="button" class="btn-close rounded-circle" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body p-4">
+                        <div class="alert alert-info bg-info-subtle border-0 rounded-3">
+                            <i class="bi bi-info-circle-fill me-2"></i> <strong>Pemberitahuan Otomatis:</strong>
+                            <p class="mb-0 small">Sistem akan secara otomatis mendeteksi absensi/keterlambatan dari portal presensi dan menerapkan denda telat otomatis (Misal Rp10.000/telat) di atas Potongan Khusus (opsional).</p>
+                        </div>
+                        
+                        <div class="row g-3">
+                            <div class="col-md-12">
+                                <label class="form-label text-secondary small fw-bold">PILIH KARYAWAN *</label>
+                                <select name="user_id" class="form-select shadow-sm fw-bold border-2" required style="background: var(--input-bg);">
+                                    <option value="">-- Pilih Karyawan --</option>
+                                    <% employees.forEach(e => { %>
+                                        <option value="<%= e.id %>"><%= e.name %> (@<%= e.username %>)</option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary small fw-bold">PILIH BULAN *</label>
+                                <% const currentMonth = new Date().getMonth() + 1; %>
+                                <select name="month" class="form-select shadow-sm fw-bold" required style="background: var(--input-bg);">
+                                    <% for(let m=1; m<=12; m++) { %>
+                                        <option value="<%= m %>" <%= m === currentMonth ? 'selected' : '' %>>Bulan Ke-<%= m %></option>
+                                    <% } %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary small fw-bold">PILIH TAHUN *</label>
+                                <input type="number" name="year" class="form-control shadow-sm fw-bold" required value="<%= new Date().getFullYear() %>" style="background: var(--input-bg);">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label text-success small fw-bold">BONUS / TUNJANGAN TAMBAHAN (Rp)</label>
+                                <input type="number" name="allowance" class="form-control shadow-sm fw-bold text-success" value="0" style="background: var(--input-bg);">
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label text-danger small fw-bold">POTONGAN KHUSUS (Rp)</label>
+                                <input type="number" name="deduction" class="form-control shadow-sm fw-bold text-danger" value="0" style="background: var(--input-bg);">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-0 px-4 pb-4">
+                        <button type="button" class="btn btn-light-action rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-success rounded-pill px-5 fw-bold shadow-sm"><i class="bi bi-gear-fill me-2"></i> Eksekusi Payroll</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

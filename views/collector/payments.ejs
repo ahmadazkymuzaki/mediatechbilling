@@ -1,0 +1,716 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Riwayat Transaksi - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Riwayat transaksi penagihan kolektor MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        .tx-summary-strip {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 12px;
+            margin-bottom: 16px;
+        }
+        .tx-summary-card {
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-md);
+            padding: 13px 16px;
+        }
+        .tx-summary-label {
+            font-size: 12px;
+            font-weight: 500;
+            color: var(--col-muted);
+            margin-bottom: 4px;
+        }
+        .tx-summary-val {
+            font-family: var(--font-heading);
+            font-size: 18px;
+            font-weight: 700;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Toolbar */
+        .tx-toolbar {
+            padding: 14px 16px;
+            border-bottom: 1px solid var(--col-border);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .tx-toolbar-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .tx-search-wrap {
+            position: relative;
+            flex: 1;
+            min-width: 240px;
+            max-width: 400px;
+        }
+        .tx-controls-right {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .tx-tabs {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+        }
+        .tx-tab {
+            height: 32px;
+            padding: 0 12px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--col-border);
+            background: var(--col-surface);
+            color: var(--col-ink-secondary);
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            cursor: pointer;
+            transition: all 0.14s;
+        }
+        .tx-tab:hover { background: var(--col-surface-subtle); }
+        .tx-tab.active {
+            background: var(--col-primary);
+            border-color: var(--col-primary);
+            color: #ffffff;
+        }
+
+        /* Mobile Compact Transaction List */
+        .tx-mobile-list {
+            display: none;
+        }
+        .tx-mob-row {
+            padding: 12px 14px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            cursor: pointer;
+            transition: background-color 0.12s;
+        }
+        .tx-mob-row:last-child { border-bottom: none; }
+        .tx-mob-row:active { background: var(--col-surface-subtle); }
+
+        /* Pagination Footer */
+        .tx-pagination {
+            padding: 12px 16px;
+            border-top: 1px solid var(--col-border);
+            background: var(--col-surface-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .tx-page-btns {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .tx-page-btn {
+            min-width: 32px;
+            height: 32px;
+            padding: 0 9px;
+            border-radius: var(--radius-sm);
+            border: 1px solid var(--col-border);
+            background: var(--col-surface);
+            color: var(--col-ink-secondary);
+            font-size: 12.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .tx-page-btn.active {
+            background: var(--col-primary);
+            border-color: var(--col-primary);
+            color: #ffffff;
+        }
+        .tx-page-btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+
+        /* Detail Rows in Modal */
+        .tx-detail-list {
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+        .tx-detail-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            font-size: 13px;
+        }
+        .tx-detail-row:last-child { border-bottom: none; }
+
+        @media (max-width: 768px) {
+            .tx-summary-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 8px;
+            }
+            .tx-summary-card { padding: 10px 12px; }
+            .tx-summary-val { font-size: 15.5px; }
+
+            .tx-toolbar-top {
+                flex-direction: column;
+                align-items: stretch;
+            }
+            .tx-search-wrap {
+                max-width: none;
+                min-width: 0;
+                width: 100%;
+            }
+            .tx-controls-right {
+                width: 100%;
+            }
+            .tx-controls-right .col-select {
+                flex: 1;
+                height: 36px;
+            }
+
+            #txDesktopTableWrap { display: none !important; }
+            .tx-mobile-list { display: block; }
+
+            .tx-pagination {
+                flex-direction: column;
+                align-items: center;
+            }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <%
+        const allPaymentsList = Array.isArray(payments) ? payments : [];
+        const completedCount = allPaymentsList.filter(p => p.status === 'completed').length;
+        const pendingCount = allPaymentsList.filter(p => p.status === 'pending').length;
+        const totalCompletedRp = allPaymentsList
+            .filter(p => p.status === 'completed')
+            .reduce((acc, p) => acc + (parseFloat(p.payment_amount) || 0), 0);
+        const totalCommissionRp = allPaymentsList
+            .filter(p => p.status === 'completed')
+            .reduce((acc, p) => acc + (parseFloat(p.commission_amount) || 0), 0);
+    %>
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <div>
+                    <h1 class="col-page-title">Riwayat Transaksi</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right">
+                <a href="/collector/payment" class="col-btn col-btn-primary col-btn-sm">
+                    <i class="ph ph-plus"></i>
+                    <span>Input<span class="col-hide-mobile"> Pembayaran</span></span>
+                </a>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main">
+
+            <!-- SUMMARY METRICS -->
+            <section class="tx-summary-strip" aria-label="Ringkasan Riwayat Transaksi">
+                <div class="tx-summary-card">
+                    <div class="tx-summary-label">Total Transaksi</div>
+                    <div class="tx-summary-val"><%= allPaymentsList.length.toLocaleString('id-ID') %></div>
+                </div>
+                <div class="tx-summary-card">
+                    <div class="tx-summary-label">Pembayaran Selesai</div>
+                    <div class="tx-summary-val" style="color:var(--col-ink);">Rp <%= Math.round(totalCompletedRp).toLocaleString('id-ID') %></div>
+                </div>
+                <div class="tx-summary-card">
+                    <div class="tx-summary-label">Total Komisi</div>
+                    <div class="tx-summary-val" style="color:var(--col-success);">Rp <%= Math.round(totalCommissionRp).toLocaleString('id-ID') %></div>
+                </div>
+                <div class="tx-summary-card">
+                    <div class="tx-summary-label">Menunggu Verifikasi</div>
+                    <div class="tx-summary-val" style="color:<%= pendingCount > 0 ? 'var(--col-warning)' : 'var(--col-muted)' %>;"><%= pendingCount %> pengajuan</div>
+                </div>
+            </section>
+
+            <!-- TRANSACTIONS PANEL -->
+            <section class="col-card">
+
+                <!-- SEARCH, FILTER & SORT -->
+                <div class="tx-toolbar">
+                    <div class="tx-toolbar-top">
+                        <div class="col-input-wrap tx-search-wrap">
+                            <span class="col-input-prefix"><i class="ph ph-magnifying-glass"></i></span>
+                            <input
+                                type="search"
+                                id="searchHistory"
+                                class="col-input has-prefix"
+                                style="height:38px;"
+                                placeholder="Cari nama pelanggan, no. invoice, atau catatan..."
+                                autocomplete="off"
+                            >
+                        </div>
+
+                        <div class="tx-controls-right">
+                            <select id="methodFilter" class="col-select" style="width:auto;height:36px;font-size:13px;" aria-label="Filter metode pembayaran">
+                                <option value="all">Semua Metode</option>
+                                <option value="cash">Tunai</option>
+                                <option value="transfer">Transfer</option>
+                                <option value="qris">QRIS</option>
+                            </select>
+
+                            <select id="sortOrder" class="col-select" style="width:auto;height:36px;font-size:13px;" aria-label="Urutkan transaksi">
+                                <option value="newest">Terbaru</option>
+                                <option value="oldest">Terlama</option>
+                                <option value="highest">Nominal Tertinggi</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="tx-tabs no-scrollbar">
+                        <button type="button" class="tx-tab active" data-status="all" onclick="setStatusTab('all')">
+                            Semua (<%= allPaymentsList.length %>)
+                        </button>
+                        <button type="button" class="tx-tab" data-status="completed" onclick="setStatusTab('completed')">
+                            Selesai (<%= completedCount %>)
+                        </button>
+                        <button type="button" class="tx-tab" data-status="pending" onclick="setStatusTab('pending')">
+                            Menunggu Verifikasi (<%= pendingCount %>)
+                        </button>
+                        <button type="button" class="tx-tab" data-status="rejected" onclick="setStatusTab('rejected')">
+                            Ditolak (<%= allPaymentsList.filter(p => p.status === 'rejected').length %>)
+                        </button>
+                    </div>
+                </div>
+
+                <!-- DESKTOP TABLE -->
+                <div class="col-table-wrap" id="txDesktopTableWrap">
+                    <table class="col-table" aria-label="Tabel Riwayat Transaksi">
+                        <thead>
+                            <tr>
+                                <th>Tanggal &amp; Waktu</th>
+                                <th>Pelanggan</th>
+                                <th>Metode</th>
+                                <th>Nominal</th>
+                                <th>Komisi</th>
+                                <th>Status</th>
+                                <th class="col-text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody id="txDesktopBody"></tbody>
+                    </table>
+                </div>
+
+                <!-- MOBILE COMPACT TRANSACTION LIST -->
+                <div class="tx-mobile-list" id="txMobileList"></div>
+
+                <!-- EMPTY STATE -->
+                <div id="txEmptyState" class="col-empty" style="display:none;">
+                    <div class="col-empty-icon"><i class="ph ph-receipt"></i></div>
+                    <div class="col-empty-title">Tidak Ada Transaksi Ditemukan</div>
+                    <p class="col-empty-desc">Belum ada riwayat transaksi yang sesuai dengan filter atau kata kunci pencarian.</p>
+                    <a href="/collector/payment" class="col-btn col-btn-primary col-btn-sm">
+                        <i class="ph ph-plus"></i>
+                        <span>Input Pembayaran Baru</span>
+                    </a>
+                </div>
+
+                <!-- PAGINATION -->
+                <div class="tx-pagination" id="txPaginationBar">
+                    <div style="font-size:12.5px;color:var(--col-muted);" id="txCountInfo">Menampilkan 0 transaksi</div>
+                    <div class="tx-page-btns" id="txPageButtons"></div>
+                </div>
+
+            </section>
+
+        </main>
+
+        <!-- TRANSACTION DETAIL MODAL -->
+        <div id="txDetailModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="txModalTitle" onclick="if(event.target===this)closeTxDetail()">
+            <div class="col-modal">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="txModalTitle">Rincian Transaksi</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closeTxDetail()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body" id="txModalBody"></div>
+                <div class="col-modal-footer" id="txModalFooter"></div>
+            </div>
+        </div>
+
+        <!-- NAVIGATION -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'payments' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        const rawTransactions = <%- JSON.stringify(allPaymentsList).replace(/</g, '\\u003c') %>;
+
+        let activeStatus = 'all';
+        let activeMethod = 'all';
+        let activeSort   = 'newest';
+        let searchQuery  = '';
+        let currentPage  = 1;
+        const pageSize   = 15;
+
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function escapeHtml(val) {
+            if (val === null || val === undefined) return '';
+            return String(val)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        function parseTxDate(raw) {
+            if (!raw) return null;
+            let s = String(raw).trim();
+            if (!s.includes('T') && s.includes(' ')) s = s.replace(' ', 'T');
+            const d = new Date(s);
+            return isNaN(d.getTime()) ? null : d;
+        }
+
+        function formatDateTime(raw) {
+            const d = parseTxDate(raw);
+            if (!d) return { date: '-', time: '' };
+            return {
+                date: d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }),
+                time: d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+            };
+        }
+
+        function getMethodLabel(m) {
+            const low = String(m || '').toLowerCase();
+            if (low === 'cash') return 'Tunai';
+            if (low === 'transfer') return 'Transfer';
+            if (low === 'qris') return 'QRIS';
+            return m || 'Lainnya';
+        }
+
+        function getStatusMeta(status) {
+            const low = String(status || '').toLowerCase();
+            if (low === 'pending') return { cls: 'col-badge-warning', label: 'Menunggu Verifikasi' };
+            if (low === 'rejected') return { cls: 'col-badge-danger', label: 'Ditolak' };
+            return { cls: 'col-badge-success', label: 'Selesai' };
+        }
+
+        function setStatusTab(status) {
+            activeStatus = status;
+            currentPage = 1;
+            document.querySelectorAll('.tx-tab').forEach(btn => {
+                btn.classList.toggle('active', btn.getAttribute('data-status') === status);
+            });
+            renderTransactions();
+        }
+
+        function getFilteredTransactions() {
+            let list = rawTransactions.filter((tx, idx) => {
+                tx.__idx = idx;
+                if (activeStatus !== 'all' && String(tx.status || 'completed') !== activeStatus) return false;
+                if (activeMethod !== 'all' && String(tx.payment_method || '').toLowerCase() !== activeMethod) return false;
+                if (searchQuery) {
+                    const hay = `${tx.customer_name || ''} ${tx.customer_phone || ''} ${tx.invoice_number || ''} ${tx.notes || ''}`.toLowerCase();
+                    if (!hay.includes(searchQuery)) return false;
+                }
+                return true;
+            });
+
+            list.sort((a, b) => {
+                if (activeSort === 'highest') {
+                    return (Number(b.payment_amount) || 0) - (Number(a.payment_amount) || 0);
+                }
+                const ta = parseTxDate(a.collected_at)?.getTime() || 0;
+                const tb = parseTxDate(b.collected_at)?.getTime() || 0;
+                return activeSort === 'oldest' ? (ta - tb) : (tb - ta);
+            });
+
+            return list;
+        }
+
+        function renderTransactions() {
+            const filtered = getFilteredTransactions();
+            const total = filtered.length;
+            const totalPages = Math.max(1, Math.ceil(total / pageSize));
+            if (currentPage > totalPages) currentPage = totalPages;
+
+            const desktopWrap = document.getElementById('txDesktopTableWrap');
+            const desktopBody = document.getElementById('txDesktopBody');
+            const mobileList  = document.getElementById('txMobileList');
+            const emptyState  = document.getElementById('txEmptyState');
+            const pagBar      = document.getElementById('txPaginationBar');
+            const countInfo   = document.getElementById('txCountInfo');
+            const pageBtns    = document.getElementById('txPageButtons');
+
+            if (total === 0) {
+                desktopBody.innerHTML = '';
+                mobileList.innerHTML = '';
+                desktopWrap.style.display = 'none';
+                mobileList.style.display = 'none';
+                emptyState.style.display = 'block';
+                pagBar.style.display = 'none';
+                return;
+            }
+
+            emptyState.style.display = 'none';
+            desktopWrap.style.display = '';
+            mobileList.style.display = '';
+            pagBar.style.display = 'flex';
+
+            const start = (currentPage - 1) * pageSize;
+            const slice = filtered.slice(start, start + pageSize);
+
+            desktopBody.innerHTML = slice.map(tx => {
+                const dt = formatDateTime(tx.collected_at);
+                const st = getStatusMeta(tx.status);
+                const amt = Math.round(Number(tx.payment_amount) || 0).toLocaleString('id-ID');
+                const comm = Math.round(Number(tx.commission_amount) || 0);
+                const canPrint = tx.status !== 'pending' && tx.status !== 'rejected' && tx.invoice_id;
+
+                return `
+                <tr class="history-card">
+                    <td style="white-space:nowrap;">
+                        <div style="font-weight:600;color:var(--col-ink);">${escapeHtml(dt.date)}</div>
+                        <div style="font-size:12px;color:var(--col-muted);">${escapeHtml(dt.time)}</div>
+                    </td>
+                    <td>
+                        <div class="search-target" style="font-weight:600;color:var(--col-ink);">${escapeHtml(tx.customer_name || 'Pelanggan')}</div>
+                        <div style="font-size:12px;color:var(--col-muted);">
+                            ${tx.invoice_number && tx.invoice_number !== 'Pending' ? escapeHtml(tx.invoice_number) : (tx.customer_phone ? escapeHtml(tx.customer_phone) : '-')}
+                            ${tx.notes ? ' · ' + escapeHtml(tx.notes) : ''}
+                        </div>
+                    </td>
+                    <td>
+                        <span class="col-badge col-badge-neutral">${escapeHtml(getMethodLabel(tx.payment_method))}</span>
+                    </td>
+                    <td class="tabular-nums" style="font-weight:700;color:var(--col-ink);white-space:nowrap;">
+                        Rp ${amt}
+                    </td>
+                    <td class="tabular-nums" style="white-space:nowrap;color:${comm > 0 ? 'var(--col-success)' : 'var(--col-muted)'};font-weight:600;">
+                        ${comm > 0 ? 'Rp ' + comm.toLocaleString('id-ID') : '-'}
+                    </td>
+                    <td>
+                        <span class="col-badge ${st.cls}">
+                            <span class="col-badge-dot"></span>
+                            <span>${st.label}</span>
+                        </span>
+                    </td>
+                    <td class="col-text-right" style="white-space:nowrap;">
+                        <div style="display:inline-flex;align-items:center;gap:6px;">
+                            ${canPrint ? `<a href="/collector/invoices/print/thermal/${encodeURIComponent(tx.invoice_id)}" target="_blank" class="col-btn col-btn-sm" title="Cetak Struk Thermal"><i class="ph ph-printer"></i><span>Struk</span></a>` : ''}
+                            <button type="button" class="col-btn col-btn-sm" onclick="openTxDetail(${tx.__idx})">Detail</button>
+                        </div>
+                    </td>
+                </tr>`;
+            }).join('');
+
+            mobileList.innerHTML = slice.map(tx => {
+                const dt = formatDateTime(tx.collected_at);
+                const st = getStatusMeta(tx.status);
+                const amt = Math.round(Number(tx.payment_amount) || 0).toLocaleString('id-ID');
+                const comm = Math.round(Number(tx.commission_amount) || 0);
+
+                return `
+                <div class="tx-mob-row" onclick="openTxDetail(${tx.__idx})">
+                    <div style="min-width:0;flex:1;">
+                        <div style="font-size:14px;font-weight:600;color:var(--col-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                            ${escapeHtml(tx.customer_name || 'Pelanggan')}
+                        </div>
+                        <div style="font-size:12px;color:var(--col-muted);margin-top:2px;">
+                            ${escapeHtml(dt.date)}${dt.time ? ' · ' + escapeHtml(dt.time) : ''} · ${escapeHtml(getMethodLabel(tx.payment_method))}
+                        </div>
+                    </div>
+                    <div style="text-align:right;flex-shrink:0;">
+                        <div class="tabular-nums" style="font-size:14px;font-weight:700;color:var(--col-ink);margin-bottom:3px;">
+                            Rp ${amt}
+                        </div>
+                        <span class="col-badge ${st.cls}" style="font-size:11px;padding:2px 8px;">
+                            <span class="col-badge-dot"></span>
+                            <span>${st.label}</span>
+                        </span>
+                        ${comm > 0 ? `<div style="font-size:11px;color:var(--col-success);font-weight:600;margin-top:2px;">Komisi Rp ${comm.toLocaleString('id-ID')}</div>` : ''}
+                    </div>
+                </div>`;
+            }).join('');
+
+            countInfo.textContent = `Menampilkan ${start + 1}–${Math.min(start + slice.length, total)} dari ${total} transaksi`;
+
+            if (totalPages <= 1) {
+                pageBtns.innerHTML = '';
+            } else {
+                const btns = [];
+                btns.push(`<button type="button" class="tx-page-btn" onclick="goTxPage(${currentPage - 1})" ${currentPage <= 1 ? 'disabled' : ''}><i class="ph ph-caret-left"></i></button>`);
+                const pages = [...new Set([1, totalPages, currentPage, currentPage - 1, currentPage + 1])].filter(p => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+                let prev = 0;
+                for (const p of pages) {
+                    if (prev && p - prev > 1) btns.push('<span style="padding:0 4px;color:var(--col-muted);">…</span>');
+                    btns.push(`<button type="button" class="tx-page-btn ${p === currentPage ? 'active' : ''}" onclick="goTxPage(${p})">${p}</button>`);
+                    prev = p;
+                }
+                btns.push(`<button type="button" class="tx-page-btn" onclick="goTxPage(${currentPage + 1})" ${currentPage >= totalPages ? 'disabled' : ''}><i class="ph ph-caret-right"></i></button>`);
+                pageBtns.innerHTML = btns.join('');
+            }
+        }
+
+        function goTxPage(p) {
+            currentPage = p;
+            renderTransactions();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+
+        function openTxDetail(idx) {
+            const tx = rawTransactions[idx];
+            if (!tx) return;
+
+            const dt = formatDateTime(tx.collected_at);
+            const st = getStatusMeta(tx.status);
+            const amt = Math.round(Number(tx.payment_amount) || 0).toLocaleString('id-ID');
+            const comm = Math.round(Number(tx.commission_amount) || 0);
+            const canPrint = tx.status !== 'pending' && tx.status !== 'rejected' && tx.invoice_id;
+
+            document.getElementById('txModalBody').innerHTML = `
+                <div style="text-align:center;padding-bottom:16px;margin-bottom:16px;border-bottom:1px solid var(--col-border-subtle);">
+                    <div style="font-size:12px;color:var(--col-muted);margin-bottom:4px;">Nominal Pembayaran</div>
+                    <div style="font-family:var(--font-heading);font-size:24px;font-weight:800;color:var(--col-ink);margin-bottom:8px;">
+                        Rp ${amt}
+                    </div>
+                    <span class="col-badge ${st.cls}">
+                        <span class="col-badge-dot"></span>
+                        <span>${st.label}</span>
+                    </span>
+                </div>
+
+                <div class="tx-detail-list">
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Nama Pelanggan</span>
+                        <span style="font-weight:600;color:var(--col-ink);text-align:right;">${escapeHtml(tx.customer_name || '-')}</span>
+                    </div>
+                    ${tx.customer_phone ? `
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Nomor Telepon</span>
+                        <span style="font-weight:500;">${escapeHtml(tx.customer_phone)}</span>
+                    </div>` : ''}
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Nomor Invoice</span>
+                        <span style="font-weight:600;">${escapeHtml(tx.invoice_number || '-')}</span>
+                    </div>
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Waktu Transaksi</span>
+                        <span style="font-weight:500;">${escapeHtml(dt.date)}${dt.time ? ', ' + escapeHtml(dt.time) : ''}</span>
+                    </div>
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Metode Pembayaran</span>
+                        <span style="font-weight:600;">${escapeHtml(getMethodLabel(tx.payment_method))}</span>
+                    </div>
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Komisi Kolektor</span>
+                        <span style="font-weight:700;color:var(--col-success);">${comm > 0 ? 'Rp ' + comm.toLocaleString('id-ID') : 'Menunggu verifikasi'}</span>
+                    </div>
+                    ${tx.notes ? `
+                    <div class="tx-detail-row">
+                        <span style="color:var(--col-muted);">Catatan</span>
+                        <span style="text-align:right;max-width:220px;">${escapeHtml(tx.notes)}</span>
+                    </div>` : ''}
+                    ${tx.status === 'rejected' && tx.admin_notes ? `
+                    <div class="tx-detail-row" style="background:var(--col-danger-bg);">
+                        <span style="color:var(--col-danger);font-weight:600;">Alasan Penolakan</span>
+                        <span style="color:var(--col-danger);text-align:right;max-width:220px;">${escapeHtml(tx.admin_notes)}</span>
+                    </div>` : ''}
+                </div>
+            `;
+
+            document.getElementById('txModalFooter').innerHTML = `
+                <button type="button" class="col-btn" onclick="closeTxDetail()">Tutup</button>
+                ${canPrint ? `
+                <a href="/collector/invoices/print/thermal/${encodeURIComponent(tx.invoice_id)}" target="_blank" class="col-btn col-btn-primary">
+                    <i class="ph ph-printer"></i>
+                    <span>Cetak Struk Thermal</span>
+                </a>` : ''}
+            `;
+
+            document.getElementById('txDetailModal').classList.add('open');
+        }
+
+        function closeTxDetail() {
+            document.getElementById('txDetailModal').classList.remove('open');
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderTransactions();
+
+            document.getElementById('searchHistory').addEventListener('input', function () {
+                searchQuery = this.value.trim().toLowerCase();
+                currentPage = 1;
+                renderTransactions();
+            });
+
+            document.getElementById('methodFilter').addEventListener('change', function () {
+                activeMethod = this.value;
+                currentPage = 1;
+                renderTransactions();
+            });
+
+            document.getElementById('sortOrder').addEventListener('change', function () {
+                activeSort = this.value;
+                currentPage = 1;
+                renderTransactions();
+            });
+
+            document.addEventListener('keydown', (ev) => {
+                if (ev.key === 'Escape') closeTxDetail();
+            });
+        });
+    </script>
+</body>
+</html>

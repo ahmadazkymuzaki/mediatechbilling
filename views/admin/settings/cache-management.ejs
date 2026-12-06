@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cache Management - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <script src="/js/admin-main.js"></script>
+    <style>
+        .stats-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            padding: 1.5rem;
+            transition: all 0.3s ease;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .stats-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 4px;
+            background: var(--primary-gradient);
+            opacity: 0.6;
+        }
+
+        .stats-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .cache-table-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+        }
+
+        .table > :not(caption) > * > * {
+            background-color: transparent;
+            color: var(--text-main);
+            border-bottom-color: var(--card-border);
+            padding: 1rem 1.5rem;
+        }
+
+        .table thead th {
+            font-weight: 800;
+            text-transform: uppercase;
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+            color: var(--text-muted);
+            background: var(--inner-box-bg);
+        }
+
+        .premium-search {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 16px;
+            padding: 0.8rem 1.5rem;
+            padding-left: 3rem;
+            transition: all 0.3s;
+        }
+
+        .search-container {
+            position: relative;
+        }
+
+        .search-container i {
+            position: absolute;
+            left: 1.2rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+        }
+
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5);
+            backdrop-filter: blur(4px);
+            z-index: 3000;
+            display: none;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .status-pill {
+            padding: 4px 12px;
+            border-radius: 100px;
+            font-size: 0.75rem;
+            font-weight: 700;
+        }
+
+        /* Layout handled globally by enterprise-saas.css .main-content */
+
+        @media (max-width: 991.98px) {
+            .main-content { margin-left: 0; margin-top: 60px; }
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Loading Overlay -->
+    <div class="loading-overlay" id="loadingOverlay">
+        <div class="spinner-border text-primary" style="width: 3rem; height: 3rem;" role="status"></div>
+    </div>
+
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid">
+            <!-- Header -->
+            <div class="row mb-5 animate-slide-up">
+                <div class="col-12 d-flex justify-content-between align-items-center">
+                    <div>
+                        <h2 class="fw-extrabold mb-1">Cache Manager</h2>
+                        <p class="text-secondary mb-0">Monitor dan kelola memori sistem secara real-time.</p>
+                    </div>
+                    <button class="btn btn-danger rounded-pill px-4 fw-bold shadow-sm" onclick="clearAllCache()">
+                        <i class="bi bi-trash3 me-2"></i>Clear All Cache
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats Grid -->
+            <div class="row g-4 mb-5">
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <div class="stats-icon bg-primary bg-opacity-10 text-primary">
+                            <i class="bi bi-layers"></i>
+                        </div>
+                        <h6 class="text-secondary fw-bold small text-uppercase mb-1">Total Entries</h6>
+                        <h3 class="fw-extrabold mb-0" id="totalEntries">0</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <div class="stats-icon bg-success bg-opacity-10 text-success">
+                            <i class="bi bi-check2-circle"></i>
+                        </div>
+                        <h6 class="text-secondary fw-bold small text-uppercase mb-1">Valid Entries</h6>
+                        <h3 class="fw-extrabold mb-0 text-success" id="validEntries">0</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <div class="stats-icon bg-danger bg-opacity-10 text-danger">
+                            <i class="bi bi-exclamation-circle"></i>
+                        </div>
+                        <h6 class="text-secondary fw-bold small text-uppercase mb-1">Expired Entries</h6>
+                        <h3 class="fw-extrabold mb-0 text-danger" id="expiredEntries">0</h3>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stats-card">
+                        <div class="stats-icon bg-info bg-opacity-10 text-info">
+                            <i class="bi bi-memory"></i>
+                        </div>
+                        <h6 class="text-secondary fw-bold small text-uppercase mb-1">Memory Usage</h6>
+                        <h3 class="fw-extrabold mb-0" id="memoryUsage">0 B</h3>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Health Status -->
+            <div id="healthStatusSection" class="mb-5 animate-fade"></div>
+
+            <!-- Main Content Area -->
+            <div class="cache-table-card animate-fade">
+                <div class="p-4 border-bottom border-secondary border-opacity-10 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                    <h5 class="fw-bold mb-0">Cached Data Entries</h5>
+                    <div class="search-container" style="min-width: 300px;">
+                        <i class="bi bi-search"></i>
+                        <input type="text" class="form-control premium-search shadow-none" id="searchPattern" placeholder="Search keys (e.g. user:*)" onkeyup="searchEntries()">
+                    </div>
+                </div>
+                
+                <div class="table-responsive">
+                    <table class="table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Key Identifier</th>
+                                <th class="text-center">Age</th>
+                                <th class="text-center">TTL</th>
+                                <th class="text-center">Size</th>
+                                <th class="text-end">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody id="cacheEntries">
+                            <!-- JS populated -->
+                            <tr>
+                                <td colspan="5" class="text-center py-5">
+                                    <div class="spinner-border text-primary spinner-border-sm me-2"></div>
+                                    Loading entries...
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+        let currentStats = null;
+        let currentEntries = [];
+
+        $(document).ready(function() {
+            refreshStats();
+            loadCacheEntries();
+            loadHealthStatus();
+            
+            // Auto refresh stats
+            setInterval(refreshStats, 30000);
+        });
+
+        function showLoading() { $('#loadingOverlay').css('display', 'flex'); }
+        function hideLoading() { $('#loadingOverlay').hide(); }
+
+        async function refreshStats() {
+            try {
+                const res = await fetch('/admin/cache/stats');
+                const data = await res.json();
+                if(data.success) {
+                    $('#totalEntries').text(data.data.totalEntries);
+                    $('#validEntries').text(data.data.validEntries);
+                    $('#expiredEntries').text(data.data.expiredEntries);
+                    $('#memoryUsage').text(data.data.memoryUsage);
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        async function loadCacheEntries(pattern = '*') {
+            try {
+                const res = await fetch(`/admin/cache/entries?pattern=${encodeURIComponent(pattern)}`);
+                const data = await res.json();
+                if(data.success) {
+                    renderEntries(data.data.entries);
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        function renderEntries(entries) {
+            const container = $('#cacheEntries');
+            if(entries.length === 0) {
+                container.html('<tr><td colspan="5" class="text-center py-5 text-secondary">No matching cache entries found.</td></tr>');
+                return;
+            }
+
+            let html = '';
+            entries.forEach(entry => {
+                const isExpired = entry.expiresIn < 0;
+                const ttlClass = isExpired ? 'text-danger' : (entry.expiresIn < 60000 ? 'text-warning' : 'text-success');
+                
+                html += `
+                    <tr class="align-middle">
+                        <td>
+                            <div class="fw-bold text-main" style="word-break: break-all;">${entry.key}</div>
+                        </td>
+                        <td class="text-center small text-secondary">${formatTime(entry.age)}</td>
+                        <td class="text-center small fw-bold ${ttlClass}">${isExpired ? 'EXPIRED' : formatTime(entry.expiresIn)}</td>
+                        <td class="text-center small text-secondary">${formatBytes(entry.size)}</td>
+                        <td class="text-end">
+                            <button class="btn btn-sm btn-outline-danger border-0 rounded-pill" onclick="deleteEntry('${encodeURIComponent(entry.key)}')">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                `;
+            });
+            container.html(html);
+        }
+
+        async function loadHealthStatus() {
+            try {
+                const res = await fetch('/admin/cache/health');
+                const data = await res.json();
+                if(data.success) {
+                    const health = data.data;
+                    const statusClass = health.status === 'healthy' ? 'success' : (health.status === 'warning' ? 'warning' : 'danger');
+                    const icon = health.status === 'healthy' ? 'check-circle' : (health.status === 'warning' ? 'exclamation-triangle' : 'x-circle');
+                    
+                    $('#healthStatusSection').html(`
+                        <div class="stats-card border-${statusClass}" style="border-width: 1px !important;">
+                            <div class="d-flex align-items-center gap-4">
+                                <div class="stats-icon bg-${statusClass} bg-opacity-10 text-${statusClass} mb-0">
+                                    <i class="bi bi-${icon}"></i>
+                                </div>
+                                <div class="flex-grow-1">
+                                    <h6 class="fw-bold mb-1">System Health: <span class="text-uppercase text-${statusClass}">${health.status}</span></h6>
+                                    <p class="small text-secondary mb-0">${health.message || 'Cache system performing within optimal parameters.'}</p>
+                                </div>
+                                <div class="d-none d-md-flex gap-4 border-start border-secondary border-opacity-10 ps-4">
+                                    <div class="text-center">
+                                        <div class="small text-muted mb-1">Heap Used</div>
+                                        <div class="fw-bold">${health.system.heapUsed} MB</div>
+                                    </div>
+                                    <div class="text-center">
+                                        <div class="small text-muted mb-1">Uptime</div>
+                                        <div class="fw-bold">${formatTime(health.uptime * 1000)}</div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    `);
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        async function deleteEntry(key) {
+            if(!confirm('Delete this cache entry?')) return;
+            showLoading();
+            try {
+                const res = await fetch(`/admin/cache/entry/${key}`, { method: 'DELETE' });
+                const data = await res.json();
+                if(data.success) {
+                    showToast('success', 'Deleted', 'Cache entry removed');
+                    loadCacheEntries();
+                    refreshStats();
+                }
+            } catch(e) { showToast('danger', 'Error', 'Failed to delete entry'); }
+            finally { hideLoading(); }
+        }
+
+        async function clearAllCache() {
+            if(!confirm('Are you sure you want to CLEAR ALL cache? This might cause a temporary load spike.')) return;
+            showLoading();
+            try {
+                const res = await fetch('/admin/cache/all', { method: 'DELETE' });
+                const data = await res.json();
+                if(data.success) {
+                    showToast('success', 'Cleared', `All cache entries (${data.cleared}) cleared successfully.`);
+                    loadCacheEntries();
+                    refreshStats();
+                }
+            } catch(e) { showToast('danger', 'Error', 'Failed to clear cache'); }
+            finally { hideLoading(); }
+        }
+
+        function searchEntries() {
+            const pattern = $('#searchPattern').val() || '*';
+            loadCacheEntries(pattern);
+        }
+
+        // Helpers
+        function formatTime(ms) {
+            if(ms < 0) return 'Expired';
+            if(ms < 1000) return ms + 'ms';
+            if(ms < 60000) return Math.round(ms/1000) + 's';
+            if(ms < 3600000) return Math.round(ms/60000) + 'm';
+            return Math.round(ms/3600000) + 'h';
+        }
+
+        function formatBytes(bytes) {
+            if(bytes === 0) return '0 B';
+            const k = 1024;
+            const sizes = ['B', 'KB', 'MB', 'GB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            let bg = type === 'success' ? '#10b981' : (type === 'danger' ? '#f43f5e' : '#f59e0b');
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-slide-up" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="bi bi-info-circle fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white ms-auto me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pusat Notifikasi - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Pusat notifikasi kolektor MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        .nf-row {
+            padding: 15px 18px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            transition: background-color 0.12s;
+        }
+        .nf-row:last-child { border-bottom: none; }
+        .nf-row.unread {
+            background: #f8fbff;
+            border-left: 3px solid var(--col-primary);
+            padding-left: 15px;
+        }
+        .nf-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            background: var(--col-surface-subtle);
+            border: 1px solid var(--col-border);
+            color: var(--col-muted);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 17px;
+            flex-shrink: 0;
+        }
+        .nf-row.unread .nf-icon {
+            background: var(--col-primary-soft);
+            border-color: var(--col-primary-border);
+            color: var(--col-primary);
+        }
+        .nf-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+            margin-bottom: 4px;
+        }
+        .nf-title {
+            font-size: 14px;
+            font-weight: 700;
+            color: var(--col-ink);
+        }
+        .nf-date {
+            font-size: 11.5px;
+            color: var(--col-muted);
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .nf-msg {
+            font-size: 13px;
+            color: var(--col-ink-secondary);
+            line-height: 1.55;
+            margin: 0;
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <%
+        const notifList = Array.isArray(notifications) ? notifications : [];
+        const unreadCount = notifList.filter(n => n.status === 'unread').length;
+    %>
+
+    <div class="col-page-shell">
+
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <a href="/collector/dashboard" class="col-icon-btn col-only-mobile" style="width:32px;height:32px;" aria-label="Kembali">
+                    <i class="ph ph-arrow-left"></i>
+                </a>
+                <div>
+                    <h1 class="col-page-title">Notifikasi</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right">
+                <% if (unreadCount > 0) { %>
+                    <button type="button" class="col-btn col-btn-sm" onclick="markAllAsRead()">
+                        <i class="ph ph-checks"></i>
+                        <span>Tandai Semua Dibaca</span>
+                    </button>
+                <% } %>
+            </div>
+        </header>
+
+        <main class="col-main col-main-narrow">
+
+            <section class="col-card">
+                <div class="col-card-header">
+                    <div>
+                        <h2 class="col-card-title">Daftar Pemberitahuan</h2>
+                        <div class="col-card-subtitle">
+                            <%= unreadCount > 0 ? `${unreadCount} pesan belum dibaca` : 'Seluruh notifikasi telah dibaca' %>
+                        </div>
+                    </div>
+                </div>
+
+                <% if (notifList.length > 0) { %>
+                    <div>
+                        <% notifList.forEach(notif => { %>
+                            <div class="nf-row <%= notif.status === 'unread' ? 'unread' : '' %>" data-id="<%= notif.id %>">
+                                <span class="nf-icon">
+                                    <i class="ph <%= notif.status === 'unread' ? 'ph-bell-ringing' : 'ph-bell' %>"></i>
+                                </span>
+                                <div style="flex:1;min-width:0;">
+                                    <div class="nf-head">
+                                        <div class="nf-title"><%= notif.title %></div>
+                                        <span class="nf-date">
+                                            <%= notif.created_at ? new Date(notif.created_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '' %>
+                                        </span>
+                                    </div>
+                                    <p class="nf-msg"><%= notif.message %></p>
+                                    <% if (notif.status === 'unread') { %>
+                                        <div style="margin-top:8px;">
+                                            <button type="button" class="col-btn col-btn-sm" style="height:28px;font-size:12px;" onclick="markAsRead('<%= notif.id %>')">
+                                                Tandai Dibaca
+                                            </button>
+                                        </div>
+                                    <% } %>
+                                </div>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <div class="col-empty">
+                        <div class="col-empty-icon"><i class="ph ph-bell-slash"></i></div>
+                        <div class="col-empty-title">Belum Ada Notifikasi</div>
+                        <p class="col-empty-desc">Pemberitahuan sistem dan konfirmasi setoran akan muncul di halaman ini.</p>
+                        <a href="/collector/dashboard" class="col-btn col-btn-sm">Kembali ke Beranda</a>
+                    </div>
+                <% } %>
+            </section>
+
+        </main>
+
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'notifications' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        async function markAsRead(id) {
+            try {
+                const response = await fetch(`/collector/notifications/mark-read/${encodeURIComponent(id)}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                });
+                const result = await response.json();
+                if (result.success) location.reload();
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        async function markAllAsRead() {
+            try {
+                const response = await fetch('/collector/notifications/mark-all-read', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                });
+                const result = await response.json();
+                if (result.success) location.reload();
+            } catch (error) {
+                console.error('Error:', error);
+            }
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+    </script>
+</body>
+</html>

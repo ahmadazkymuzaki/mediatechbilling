@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* ===== WINDOWS EXPLORER LAYOUT ===== */
+        .fm-shell {
+            display: flex;
+            flex-direction: column;
+            height: calc(100vh - 80px);
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 8px 32px rgba(0,0,0,0.25);
+        }
+
+        /* --- Ribbon/Toolbar --- */
+        .fm-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            padding: 8px 12px;
+            border-bottom: 1px solid var(--card-border);
+            background: var(--card-bg);
+            flex-shrink: 0;
+        }
+        .fm-toolbar-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 2px;
+            padding: 5px 10px;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--text-main);
+            font-size: 0.65rem;
+            cursor: pointer;
+            transition: all 0.15s;
+            min-width: 50px;
+        }
+        .fm-toolbar-btn i { font-size: 1.1rem; }
+        .fm-toolbar-btn:hover {
+            background: var(--hover-bg);
+            border-color: var(--card-border);
+        }
+        .fm-toolbar-btn.danger:hover { background: rgba(244,63,94,0.1); color: #f43f5e; border-color: rgba(244,63,94,0.3); }
+        .fm-toolbar-sep { width: 1px; height: 40px; background: var(--card-border); margin: 0 4px; }
+
+        /* --- Address Bar --- */
+        .fm-addressbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 12px;
+            border-bottom: 1px solid var(--card-border);
+            background: rgba(0,0,0,0.1);
+            flex-shrink: 0;
+        }
+        .fm-nav-btn {
+            width: 28px; height: 28px;
+            border: 1px solid var(--card-border);
+            border-radius: 6px;
+            background: var(--hover-bg);
+            color: var(--text-main);
+            display: flex; align-items: center; justify-content: center;
+            cursor: pointer; transition: 0.15s; font-size: 0.8rem;
+            flex-shrink: 0;
+        }
+        .fm-nav-btn:hover { background: var(--card-border); }
+        .fm-nav-btn:disabled { opacity: 0.4; cursor: default; }
+        .fm-path-bar {
+            flex: 1;
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 6px;
+            padding: 4px 10px;
+            color: var(--text-main);
+            font-size: 0.8rem;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            overflow: hidden;
+            cursor: pointer;
+        }
+        .fm-path-bar .crumb {
+            color: var(--text-main);
+            text-decoration: none;
+            white-space: nowrap;
+            transition: 0.15s;
+            padding: 1px 4px;
+            border-radius: 4px;
+        }
+        .fm-path-bar .crumb:hover { background: var(--primary-color); color: white; }
+        .fm-path-bar .sep { color: var(--text-muted); font-size: 0.7rem; }
+        .fm-search-box {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 6px;
+            padding: 4px 10px 4px 28px;
+            color: var(--text-main);
+            font-size: 0.8rem;
+            width: 180px;
+            position: relative;
+        }
+        .fm-search-wrap { position: relative; flex-shrink: 0; }
+        .fm-search-wrap i { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); color: var(--text-muted); font-size: 0.75rem; }
+
+        /* --- Main Panel --- */
+        .fm-body {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+
+        /* --- Left Nav Tree --- */
+        .fm-tree {
+            width: 200px;
+            flex-shrink: 0;
+            border-right: 1px solid var(--card-border);
+            overflow-y: auto;
+            padding: 8px 0;
+            background: rgba(0,0,0,0.05);
+        }
+        .fm-tree-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 12px;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: 0.15s;
+            border-radius: 0;
+            text-decoration: none;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .fm-tree-item:hover { background: var(--hover-bg); color: var(--text-main); }
+        .fm-tree-item.active { background: rgba(var(--primary-rgb),0.15); color: var(--primary-color); font-weight: 600; }
+        .fm-tree-item i { font-size: 0.9rem; flex-shrink: 0; }
+        .fm-tree-section { padding: 8px 12px 4px; font-size: 0.65rem; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); }
+
+        /* --- File Grid --- */
+        .fm-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 12px;
+        }
+        .fm-empty {
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            height: 100%; color: var(--text-muted); gap: 8px;
+        }
+
+        /* GRID VIEW */
+        .fm-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+            gap: 4px;
+        }
+        .fm-item {
+            display: flex; flex-direction: column; align-items: center;
+            padding: 10px 6px 8px;
+            border-radius: 8px;
+            cursor: pointer;
+            border: 2px solid transparent;
+            transition: all 0.15s;
+            position: relative;
+            text-align: center;
+            gap: 4px;
+            user-select: none;
+        }
+        .fm-item:hover { background: rgba(var(--primary-rgb), 0.1); border-color: rgba(var(--primary-rgb), 0.2); }
+        .fm-item.selected { background: rgba(var(--primary-rgb), 0.15); border-color: var(--primary-color); }
+        .fm-item.dragging { opacity: 0.4; }
+        .fm-item-icon { font-size: 2.8rem; line-height: 1; }
+        .fm-item-name {
+            font-size: 0.72rem; font-weight: 500;
+            color: var(--text-main);
+            word-break: break-word;
+            line-height: 1.3;
+            max-width: 80px;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+        .fm-item-thumb {
+            width: 56px; height: 48px;
+            object-fit: cover;
+            border-radius: 4px;
+            border: 1px solid var(--card-border);
+        }
+
+        /* LIST VIEW */
+        .fm-list { display: none; }
+        .fm-list table { width: 100%; font-size: 0.8rem; border-collapse: collapse; }
+        .fm-list th { padding: 6px 8px; color: var(--text-muted); font-weight: 600; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--card-border); background: rgba(0,0,0,0.05); position: sticky; top: 0; z-index: 1; cursor: pointer; }
+        .fm-list th:hover { color: var(--text-main); }
+        .fm-list td { padding: 5px 8px; border-bottom: 1px solid rgba(255,255,255,0.03); color: var(--text-main); vertical-align: middle; }
+        .fm-list tr:hover td { background: var(--hover-bg); }
+        .fm-list tr.selected td { background: rgba(var(--primary-rgb),0.12); }
+
+        /* --- Status Bar --- */
+        .fm-statusbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 12px;
+            border-top: 1px solid var(--card-border);
+            background: rgba(0,0,0,0.1);
+            font-size: 0.72rem;
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+        .fm-statusbar .sel-info { color: var(--primary-color); font-weight: 600; }
+
+        /* View mode */
+        body.fm-list-mode .fm-grid { display: none !important; }
+        body.fm-list-mode .fm-list { display: block !important; }
+
+        /* --- Context Menu --- */
+        .fm-ctx-menu {
+            position: fixed;
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            padding: 6px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+            z-index: 9999;
+            min-width: 180px;
+            display: none;
+        }
+        .fm-ctx-menu.show { display: block; }
+        .fm-ctx-item {
+            display: flex; align-items: center; gap: 10px;
+            padding: 7px 10px;
+            font-size: 0.8rem;
+            color: var(--text-main);
+            border-radius: 6px;
+            cursor: pointer;
+            transition: 0.15s;
+        }
+        .fm-ctx-item:hover { background: var(--hover-bg); }
+        .fm-ctx-item.danger:hover { background: rgba(244,63,94,0.1); color: #f43f5e; }
+        .fm-ctx-item i { font-size: 0.9rem; width: 16px; text-align: center; }
+        .fm-ctx-sep { height: 1px; background: var(--card-border); margin: 4px 6px; }
+
+        /* --- Preview Modal --- */
+        #previewModal .modal-content { border-radius: 16px; background: var(--card-bg); border: 1px solid var(--card-border); }
+        #previewModal .modal-header { border-bottom: 1px solid var(--card-border); padding: 14px 20px; }
+        #previewModal .modal-body { padding: 0; background: rgba(0,0,0,0.2); min-height: 200px; }
+        .preview-img-wrap { display: flex; align-items: center; justify-content: center; min-height: 300px; padding: 20px; }
+        .preview-img-wrap img { max-width: 100%; max-height: 70vh; border-radius: 8px; box-shadow: 0 8px 32px rgba(0,0,0,0.4); }
+        .preview-pdf-wrap iframe { display: block; border: none; width: 100%; height: 70vh; }
+        .preview-unknown { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px; gap: 12px; }
+
+        /* Drag upload overlay */
+        .fm-drop-overlay {
+            display: none;
+            position: absolute; inset: 0;
+            background: rgba(var(--primary-rgb), 0.15);
+            border: 3px dashed var(--primary-color);
+            border-radius: 12px;
+            z-index: 100;
+            align-items: center; justify-content: center;
+            font-size: 1.2rem; font-weight: 700; color: var(--primary-color);
+            gap: 12px; flex-direction: column;
+        }
+        .fm-drop-overlay.active { display: flex; }
+
+        /* Scrollbar */
+        .fm-content::-webkit-scrollbar, .fm-tree::-webkit-scrollbar { width: 5px; }
+        .fm-content::-webkit-scrollbar-thumb, .fm-tree::-webkit-scrollbar-thumb { background: var(--card-border); border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content" style="padding-bottom: 0; display: flex; flex-direction: column; height: 100vh; overflow: hidden;">
+        <!-- Page Title (compact) -->
+        <div class="d-flex align-items-center justify-content-between mb-3 flex-shrink-0">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <div class="bg-primary bg-opacity-10 p-1 rounded-2 text-primary" style="font-size:0.85rem"><i class="bi bi-folder2-open-fill"></i></div>
+                    <span class="text-primary fw-bold small text-uppercase ls-1">File Manager</span>
+                </div>
+                <h4 class="fw-extrabold text-main mb-0" style="font-size:1.3rem">Manajer Berkas</h4>
+            </div>
+        </div>
+
+        <!-- Explorer Shell -->
+        <div class="fm-shell flex-grow-1" style="min-height:0; position:relative;">
+
+            <!-- Drop Overlay -->
+            <div class="fm-drop-overlay" id="dropOverlay">
+                <i class="bi bi-cloud-upload fs-1"></i>
+                <span>Lepaskan file untuk upload ke sini</span>
+            </div>
+
+            <!-- ===== TOOLBAR ===== -->
+            <div class="fm-toolbar">
+                <button class="fm-toolbar-btn" onclick="window.history.back()" title="Kembali"><i class="bi bi-arrow-left"></i>Kembali</button>
+                <button class="fm-toolbar-btn" onclick="location.reload()" title="Refresh"><i class="bi bi-arrow-clockwise"></i>Refresh</button>
+                <div class="fm-toolbar-sep"></div>
+                <button class="fm-toolbar-btn" onclick="showUploadModal()" title="Upload File"><i class="bi bi-cloud-upload-fill text-primary"></i>Upload</button>
+                <button class="fm-toolbar-btn" id="btnDelete" onclick="deleteSelected()" title="Hapus Dipilih" disabled><i class="bi bi-trash3-fill text-danger"></i>Hapus</button>
+                <div class="fm-toolbar-sep"></div>
+                <button class="fm-toolbar-btn" id="btnOpen" onclick="openSelected()" title="Buka" disabled><i class="bi bi-folder2-open"></i>Buka</button>
+                <button class="fm-toolbar-btn" id="btnPreview" onclick="previewSelected()" title="Preview" disabled><i class="bi bi-eye-fill text-info"></i>Preview</button>
+                <button class="fm-toolbar-btn" id="btnDownload" onclick="downloadSelected()" title="Download" disabled><i class="bi bi-download text-success"></i>Download</button>
+                <div class="fm-toolbar-sep"></div>
+                <div class="ms-auto d-flex gap-2 align-items-center">
+                    <div class="btn-group btn-group-sm">
+                        <button class="btn btn-outline-secondary" id="btnViewGrid" onclick="setView('grid')" title="Grid View"><i class="bi bi-grid-3x3-gap-fill"></i></button>
+                        <button class="btn btn-outline-secondary" id="btnViewList" onclick="setView('list')" title="List View"><i class="bi bi-list-ul"></i></button>
+                    </div>
+                    <button class="btn btn-outline-info btn-sm px-3" data-bs-toggle="modal" data-bs-target="#backupSettingsModal">
+                        <i class="bi bi-google me-1"></i>Backup
+                    </button>
+                </div>
+            </div>
+
+            <!-- ===== ADDRESS BAR ===== -->
+            <div class="fm-addressbar">
+                <a href="/admin/file-manager" class="fm-nav-btn" title="Home"><i class="bi bi-house-fill"></i></a>
+                <div class="fm-path-bar">
+                    <% breadcrumbs.forEach((crumb, i) => { %>
+                        <% if (i > 0) { %><span class="sep"><i class="bi bi-chevron-right"></i></span><% } %>
+                        <a href="<%= crumb.url %>" class="crumb"><%= crumb.name %></a>
+                    <% }); %>
+                </div>
+                <div class="fm-search-wrap">
+                    <i class="bi bi-search"></i>
+                    <input type="text" class="fm-search-box" id="fmSearch" placeholder="Cari di folder ini..." oninput="filterItems(this.value)">
+                </div>
+            </div>
+
+            <!-- ===== BODY (tree + content) ===== -->
+            <div class="fm-body">
+
+                <!-- LEFT TREE -->
+                <div class="fm-tree" id="fmTree">
+                    <div class="fm-tree-section">Lokasi</div>
+                    <a href="/admin/file-manager" class="fm-tree-item <%= currentPath === '' ? 'active' : '' %>">
+                        <i class="bi bi-house-fill text-primary"></i> Home
+                    </a>
+                    <div class="fm-tree-section mt-2">Folder</div>
+                    <% files.filter(f => f.type === 'folder').forEach(folder => { %>
+                        <a href="/admin/file-manager?path=<%= folder.relativePath %>" class="fm-tree-item">
+                            <i class="bi bi-folder-fill text-warning"></i>
+                            <span class="text-truncate"><%= folder.name %></span>
+                        </a>
+                    <% }); %>
+                    <% if (files.filter(f => f.type === 'folder').length === 0) { %>
+                        <div class="fm-tree-item text-muted" style="cursor:default;font-size:0.72rem;opacity:0.6;">
+                            <i class="bi bi-dash"></i> Tidak ada subfolder
+                        </div>
+                    <% } %>
+                </div>
+
+                <!-- FILE CONTENT -->
+                <div class="fm-content" id="fmContent" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+
+                    <% if (files.length === 0) { %>
+                        <div class="fm-empty">
+                            <i class="bi bi-folder2-open" style="font-size:4rem;opacity:0.2;"></i>
+                            <p class="mb-0 fw-bold" style="opacity:0.5;">Folder ini kosong</p>
+                            <p class="small" style="opacity:0.4;">Drag & drop file untuk upload</p>
+                        </div>
+                    <% } else { %>
+
+                        <!-- GRID VIEW -->
+                        <div class="fm-grid" id="gridView">
+                            <% files.forEach(file => { %>
+                                <div class="fm-item"
+                                     id="item-<%= file.relativePath.replace(/[^a-z0-9]/gi,'_') %>"
+                                     data-name="<%= file.name %>"
+                                     data-path="<%= file.relativePath %>"
+                                     data-type="<%= file.type %>"
+                                     data-ext="<%= file.extension %>"
+                                     data-size="<%= file.size %>"
+                                     onclick="selectItem(event, this)"
+                                     ondblclick="openItem(this)"
+                                     oncontextmenu="showContextMenu(event, this)">
+
+                                    <% if (file.type === 'folder') { %>
+                                        <i class="fm-item-icon bi bi-folder-fill" style="color:#f6b93b;"></i>
+                                    <% } else if (['.jpg','.jpeg','.png','.gif','.webp'].includes(file.extension)) { %>
+                                        <img class="fm-item-thumb" src="/public/uploads/<%= file.relativePath %>" alt="<%= file.name %>" loading="lazy" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+                                        <i class="fm-item-icon bi bi-file-earmark-image-fill text-info" style="display:none;"></i>
+                                    <% } else if (file.extension === '.pdf') { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-pdf-fill" style="color:#e74c3c;"></i>
+                                    <% } else if (['.doc','.docx'].includes(file.extension)) { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-word-fill" style="color:#2980b9;"></i>
+                                    <% } else if (['.xls','.xlsx','.csv'].includes(file.extension)) { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-excel-fill" style="color:#27ae60;"></i>
+                                    <% } else if (['.zip','.rar','.7z'].includes(file.extension)) { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-zip-fill" style="color:#f39c12;"></i>
+                                    <% } else if (['.mp4','.mov','.avi','.mkv'].includes(file.extension)) { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-play-fill" style="color:#8e44ad;"></i>
+                                    <% } else { %>
+                                        <i class="fm-item-icon bi bi-file-earmark-fill text-secondary"></i>
+                                    <% } %>
+
+                                    <span class="fm-item-name" title="<%= file.name %>"><%= file.name %></span>
+                                </div>
+                            <% }); %>
+                        </div>
+
+                        <!-- LIST VIEW -->
+                        <div class="fm-list table-responsive border-0" id="listView">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th onclick="sortTable('name')">Nama <i class="bi bi-chevron-expand"></i></th>
+                                        <th onclick="sortTable('size')" style="width:80px">Ukuran</th>
+                                        <th onclick="sortTable('ext')" style="width:80px">Tipe</th>
+                                        <th onclick="sortTable('date')" style="width:110px">Tanggal</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="listTableBody">
+                                    <% files.forEach(file => { %>
+                                        <tr class="fm-list-row"
+                                            data-name="<%= file.name %>"
+                                            data-path="<%= file.relativePath %>"
+                                            data-type="<%= file.type %>"
+                                            data-ext="<%= file.extension %>"
+                                            data-size="<%= file.size %>"
+                                            onclick="selectItem(event, this)"
+                                            ondblclick="openItem(this)"
+                                            oncontextmenu="showContextMenu(event, this)">
+                                            <td>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <% if (file.type === 'folder') { %>
+                                                        <i class="bi bi-folder-fill" style="color:#f6b93b;font-size:1rem"></i>
+                                                    <% } else if (['.jpg','.jpeg','.png','.gif','.webp'].includes(file.extension)) { %>
+                                                        <i class="bi bi-file-earmark-image-fill text-info" style="font-size:1rem"></i>
+                                                    <% } else if (file.extension === '.pdf') { %>
+                                                        <i class="bi bi-file-earmark-pdf-fill text-danger" style="font-size:1rem"></i>
+                                                    <% } else { %>
+                                                        <i class="bi bi-file-earmark-fill text-secondary" style="font-size:1rem"></i>
+                                                    <% } %>
+                                                    <span class="fw-500"><%= file.name %></span>
+                                                </div>
+                                            </td>
+                                            <td class="text-muted"><%= file.size %></td>
+                                            <td class="text-muted text-uppercase" style="font-size:0.72rem"><%= file.type === 'folder' ? 'Folder' : (file.extension.replace('.','') || '-') %></td>
+                                            <td class="text-muted" style="font-size:0.75rem"><%= new Date(file.createdAt).toLocaleDateString('id-ID') %></td>
+                                        </tr>
+                                    <% }); %>
+                                </tbody>
+                            </table>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+            <!-- ===== STATUS BAR ===== -->
+            <div class="fm-statusbar">
+                <span id="statusLeft"><%= files.length %> item<%= files.length !== 1 ? '' : '' %></span>
+                <span id="statusSel" class="sel-info d-none"></span>
+                <span><%= files.filter(f=>f.type==='file').length %> file, <%= files.filter(f=>f.type==='folder').length %> folder</span>
+            </div>
+        </div>
+    </main>
+
+    <!-- ===== CONTEXT MENU ===== -->
+    <div class="fm-ctx-menu" id="ctxMenu">
+        <div class="fm-ctx-item" id="ctxOpen" onclick="ctxAction('open')"><i class="bi bi-folder2-open"></i>Buka</div>
+        <div class="fm-ctx-item" id="ctxPreview" onclick="ctxAction('preview')"><i class="bi bi-eye-fill"></i>Preview</div>
+        <div class="fm-ctx-item" id="ctxDownload" onclick="ctxAction('download')"><i class="bi bi-download text-success"></i>Download</div>
+        <div class="fm-ctx-sep"></div>
+        <div class="fm-ctx-item danger" onclick="ctxAction('delete')"><i class="bi bi-trash3-fill"></i>Hapus</div>
+    </div>
+
+    <!-- ===== MODAL: FILE PREVIEW ===== -->
+    <div class="modal fade" id="previewModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div class="d-flex align-items-center gap-3 flex-grow-1 min-w-0">
+                        <i class="bi bi-eye-fill text-info"></i>
+                        <div class="min-w-0">
+                            <h6 class="modal-title fw-bold text-main mb-0 text-truncate" id="previewFileName">-</h6>
+                            <div class="text-muted small" id="previewFileMeta"></div>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 ms-3">
+                        <a id="previewDownloadBtn" href="#" target="_blank" class="btn btn-success btn-sm px-3 rounded-pill">
+                            <i class="bi bi-download me-1"></i>Download
+                        </a>
+                        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                    </div>
+                </div>
+                <div class="modal-body" id="previewBody">
+                    <!-- Content injected by JS -->
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL: UPLOAD ===== -->
+    <div class="modal fade" id="uploadModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:16px; background:var(--card-bg); border:1px solid var(--card-border);">
+                <div class="modal-header border-bottom border-secondary border-opacity-10 p-4">
+                    <h5 class="modal-title fw-bold text-main"><i class="bi bi-cloud-upload-fill me-2 text-primary"></i>Upload File</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <form action="/admin/file-manager/upload?path=<%= currentPath %>" method="POST" enctype="multipart/form-data">
+                    <div class="modal-body p-4">
+                        <div class="border-2 border-dashed rounded-3 p-5 text-center mb-3" style="border-color:var(--card-border); cursor:pointer;" onclick="document.getElementById('uploadInput').click()">
+                            <i class="bi bi-cloud-upload fs-1 text-primary opacity-75 d-block mb-2"></i>
+                            <p class="fw-bold mb-1 text-main">Klik untuk pilih file</p>
+                            <p class="text-muted small mb-0">atau drag &amp; drop ke sini</p>
+                        </div>
+                        <input type="file" name="files" id="uploadInput" class="d-none" multiple required onchange="updateFileList(this)">
+                        <div id="fileListPreview" class="mb-2"></div>
+                        <p class="small text-muted mb-0"><i class="bi bi-folder2 me-1"></i>Direktori: <code>/uploads/<%= currentPath %></code></p>
+                    </div>
+                    <div class="modal-footer border-top border-secondary border-opacity-10 p-4">
+                        <button type="button" class="btn btn-link text-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold"><i class="bi bi-upload me-2"></i>Upload Sekarang</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== MODAL: BACKUP SETTINGS ===== -->
+    <div class="modal fade" id="backupSettingsModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content" style="border-radius:16px; background:var(--card-bg); border:1px solid var(--card-border);">
+                <div class="modal-header border-bottom border-secondary border-opacity-10 p-4">
+                    <h5 class="modal-title fw-bold text-main"><i class="bi bi-google me-2 text-warning"></i>Google Drive Backup</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form id="backupSettingsForm">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input custom-switch-primary" type="checkbox" id="backupEnabled">
+                                    <label class="form-check-label text-main fw-bold" for="backupEnabled">Aktifkan Auto-Backup</label>
+                                </div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary small fw-bold">Jadwal (Cron)</label>
+                                <input type="text" id="backupSchedule" class="form-control" placeholder="0 2 * * *">
+                                <div class="form-text text-muted">Default: setiap hari pukul 02:00</div>
+                            </div>
+                            <div class="col-12"><label class="form-label text-secondary small fw-bold">Drive Folder ID</label><input type="text" id="driveFolderId" class="form-control" placeholder="Folder ID dari URL Google Drive"></div>
+                            <div class="col-12"><label class="form-label text-secondary small fw-bold">Client ID</label><input type="text" id="clientId" class="form-control"></div>
+                            <div class="col-12"><label class="form-label text-secondary small fw-bold">Client Secret</label><input type="password" id="clientSecret" class="form-control"></div>
+                            <div class="col-12"><label class="form-label text-secondary small fw-bold">Refresh Token</label><textarea id="refreshToken" class="form-control" rows="2"></textarea></div>
+                            <div class="col-md-6"><label class="form-label text-secondary small fw-bold">Rotasi Backup</label><input type="number" id="retentionCount" class="form-control" value="7"></div>
+                        </div>
+                        <hr class="border-secondary opacity-10 my-4">
+                        <div class="p-3 rounded-3 bg-dark bg-opacity-25 border border-secondary border-opacity-10">
+                            <div class="row g-2">
+                                <div class="col-6"><div class="text-muted small">Status Terakhir</div><div id="lastBackupStatus" class="fw-bold">-</div></div>
+                                <div class="col-6"><div class="text-muted small">Waktu</div><div id="lastBackupTime" class="fw-bold">-</div></div>
+                                <div class="col-12"><div class="text-muted small">Pesan</div><div id="lastBackupMessage" class="small text-info">-</div></div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-top border-secondary border-opacity-10 p-4">
+                    <button type="button" class="btn btn-warning btn-sm rounded-pill px-3 me-auto" id="btnManualBackup"><i class="bi bi-play-fill me-1"></i>Jalankan Manual</button>
+                    <button type="button" class="btn btn-link text-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" id="btnSaveBackupSettings">Simpan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+    // ==================== STATE ====================
+    let selectedItems = new Set();
+    let ctxTarget = null;
+    let currentView = localStorage.getItem('fm-view') || 'grid';
+
+    // ==================== VIEW MODE ====================
+    function setView(v) {
+        currentView = v;
+        localStorage.setItem('fm-view', v);
+        if (v === 'list') {
+            document.body.classList.add('fm-list-mode');
+            document.getElementById('btnViewList').classList.add('active');
+            document.getElementById('btnViewGrid').classList.remove('active');
+        } else {
+            document.body.classList.remove('fm-list-mode');
+            document.getElementById('btnViewGrid').classList.add('active');
+            document.getElementById('btnViewList').classList.remove('active');
+        }
+        clearSelection();
+    }
+    setView(currentView);
+
+    // ==================== SELECTION ====================
+    function selectItem(event, el) {
+        event.stopPropagation();
+        const path = el.dataset.path;
+
+        if (event.ctrlKey || event.metaKey) {
+            // Multi-select
+            if (selectedItems.has(path)) {
+                selectedItems.delete(path);
+                el.classList.remove('selected');
+            } else {
+                selectedItems.add(path);
+                el.classList.add('selected');
+            }
+        } else {
+            // Single select
+            clearSelection();
+            selectedItems.add(path);
+            el.classList.add('selected');
+        }
+        updateToolbarState();
+    }
+
+    function clearSelection() {
+        document.querySelectorAll('.fm-item.selected, .fm-list-row.selected').forEach(el => el.classList.remove('selected'));
+        selectedItems.clear();
+        updateToolbarState();
+    }
+
+    function updateToolbarState() {
+        const hasSelection = selectedItems.size > 0;
+        const singleSelected = selectedItems.size === 1;
+        const selectedEl = singleSelected ? getSelectedEl() : null;
+        const isFile = selectedEl && selectedEl.dataset.type === 'file';
+        const isFolder = selectedEl && selectedEl.dataset.type === 'folder';
+
+        document.getElementById('btnDelete').disabled = !hasSelection;
+        document.getElementById('btnOpen').disabled = !singleSelected;
+        document.getElementById('btnPreview').disabled = !(singleSelected && isFile);
+        document.getElementById('btnDownload').disabled = !(singleSelected && isFile);
+
+        const statusSel = document.getElementById('statusSel');
+        if (hasSelection) {
+            statusSel.classList.remove('d-none');
+            statusSel.textContent = `${selectedItems.size} item dipilih`;
+        } else {
+            statusSel.classList.add('d-none');
+        }
+    }
+
+    function getSelectedEl() {
+        if (selectedItems.size !== 1) return null;
+        const path = [...selectedItems][0];
+        return document.querySelector(`[data-path="${CSS.escape(path)}"]`);
+    }
+
+    // Click outside to deselect
+    document.getElementById('fmContent').addEventListener('click', (e) => {
+        if (e.target === e.currentTarget || e.target.closest('.fm-empty')) clearSelection();
+    });
+
+    // ==================== OPEN / NAVIGATE ====================
+    function openItem(el) {
+        const type = el.dataset.type;
+        const path = el.dataset.path;
+        const ext = el.dataset.ext;
+        const name = el.dataset.name;
+
+        if (type === 'folder') {
+            window.location.href = '/admin/file-manager?path=' + encodeURIComponent(path);
+        } else {
+            openPreviewModal(name, path, ext, el.dataset.size);
+        }
+    }
+
+    function openSelected() {
+        const el = getSelectedEl();
+        if (el) openItem(el);
+    }
+
+    function previewSelected() {
+        const el = getSelectedEl();
+        if (el && el.dataset.type === 'file') {
+            openPreviewModal(el.dataset.name, el.dataset.path, el.dataset.ext, el.dataset.size);
+        }
+    }
+
+    function downloadSelected() {
+        const el = getSelectedEl();
+        if (el && el.dataset.type === 'file') {
+            const url = '/public/uploads/' + el.dataset.path;
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = el.dataset.name;
+            a.click();
+        }
+    }
+
+    // ==================== PREVIEW MODAL ====================
+    function openPreviewModal(name, relPath, ext, size) {
+        const fullUrl = '/public/uploads/' + relPath;
+        document.getElementById('previewFileName').textContent = name;
+        document.getElementById('previewFileMeta').textContent = (ext ? ext.toUpperCase().replace('.','') + ' · ' : '') + (size || '');
+        document.getElementById('previewDownloadBtn').href = fullUrl;
+        document.getElementById('previewDownloadBtn').download = name;
+
+        let html = '';
+        const imgExts = ['.jpg','.jpeg','.png','.gif','.webp','.svg'];
+        if (imgExts.includes(ext)) {
+            html = `<div class="preview-img-wrap"><img src="${fullUrl}" alt="${name}" loading="lazy"></div>`;
+        } else if (ext === '.pdf') {
+            html = `<div class="preview-pdf-wrap"><iframe src="${fullUrl}"></iframe></div>`;
+        } else if (['.mp4','.mov','.webm'].includes(ext)) {
+            html = `<div class="preview-img-wrap"><video src="${fullUrl}" controls style="max-width:100%;max-height:70vh;border-radius:8px;"></video></div>`;
+        } else {
+            const iconMap = {
+                '.doc':'bi-file-earmark-word-fill text-primary', '.docx':'bi-file-earmark-word-fill text-primary',
+                '.xls':'bi-file-earmark-excel-fill text-success', '.xlsx':'bi-file-earmark-excel-fill text-success',
+                '.zip':'bi-file-earmark-zip-fill text-warning', '.rar':'bi-file-earmark-zip-fill text-warning',
+            };
+            const icon = iconMap[ext] || 'bi-file-earmark-fill text-secondary';
+            html = `<div class="preview-unknown">
+                <i class="bi ${icon}" style="font-size:5rem;"></i>
+                <p class="fw-bold text-main mb-0">${name}</p>
+                <p class="text-muted small">Preview tidak tersedia untuk tipe file ini.</p>
+                <a href="${fullUrl}" target="_blank" class="btn btn-primary rounded-pill px-4 mt-2"><i class="bi bi-box-arrow-up-right me-2"></i>Buka di Tab Baru</a>
+            </div>`;
+        }
+
+        document.getElementById('previewBody').innerHTML = html;
+        new bootstrap.Modal(document.getElementById('previewModal')).show();
+    }
+
+    // Clean up preview on modal close
+    document.getElementById('previewModal').addEventListener('hidden.bs.modal', () => {
+        document.getElementById('previewBody').innerHTML = '';
+    });
+
+    // ==================== DELETE ====================
+    async function deleteSelected() {
+        if (selectedItems.size === 0) return;
+        const paths = [...selectedItems];
+        const msg = paths.length === 1
+            ? `Hapus "${paths[0].split('/').pop()}"?`
+            : `Hapus ${paths.length} item terpilih?`;
+        if (!confirm(msg + '\n\nFolder yang dihapus akan menghapus semua isinya.')) return;
+
+        for (const p of paths) {
+            await fetch('/admin/file-manager/delete', {
+                method: 'DELETE',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ itemPath: p })
+            });
+        }
+        location.reload();
+    }
+
+    // ==================== CONTEXT MENU ====================
+    function showContextMenu(event, el) {
+        event.preventDefault();
+        event.stopPropagation();
+
+        // Select the right-clicked item if not already selected
+        if (!selectedItems.has(el.dataset.path)) {
+            clearSelection();
+            selectedItems.add(el.dataset.path);
+            el.classList.add('selected');
+            updateToolbarState();
+        }
+        ctxTarget = el;
+
+        const menu = document.getElementById('ctxMenu');
+        const isFile = el.dataset.type === 'file';
+        const isFolder = el.dataset.type === 'folder';
+
+        document.getElementById('ctxOpen').style.display = isFolder ? '' : 'none';
+        document.getElementById('ctxPreview').style.display = isFile ? '' : 'none';
+        document.getElementById('ctxDownload').style.display = isFile ? '' : 'none';
+
+        menu.style.left = Math.min(event.clientX, window.innerWidth - 200) + 'px';
+        menu.style.top = Math.min(event.clientY, window.innerHeight - 150) + 'px';
+        menu.classList.add('show');
+    }
+
+    function ctxAction(action) {
+        document.getElementById('ctxMenu').classList.remove('show');
+        if (!ctxTarget) return;
+        const el = ctxTarget;
+
+        switch (action) {
+            case 'open': openItem(el); break;
+            case 'preview': openPreviewModal(el.dataset.name, el.dataset.path, el.dataset.ext, el.dataset.size); break;
+            case 'download':
+                const a = document.createElement('a');
+                a.href = '/public/uploads/' + el.dataset.path;
+                a.download = el.dataset.name;
+                a.click();
+                break;
+            case 'delete': deleteSelected(); break;
+        }
+    }
+
+    // Hide context menu on click elsewhere
+    document.addEventListener('click', () => document.getElementById('ctxMenu').classList.remove('show'));
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { document.getElementById('ctxMenu').classList.remove('show'); clearSelection(); } });
+
+    // Delete key shortcut
+    document.addEventListener('keydown', e => { if (e.key === 'Delete' && selectedItems.size > 0) deleteSelected(); });
+
+    // ==================== SEARCH / FILTER ====================
+    function filterItems(q) {
+        const query = q.toLowerCase().trim();
+        document.querySelectorAll('.fm-item, .fm-list-row').forEach(el => {
+            const name = (el.dataset.name || '').toLowerCase();
+            el.style.display = (!query || name.includes(query)) ? '' : 'none';
+        });
+    }
+
+    // ==================== UPLOAD UI ====================
+    function showUploadModal() {
+        new bootstrap.Modal(document.getElementById('uploadModal')).show();
+    }
+
+    function updateFileList(input) {
+        const files = Array.from(input.files);
+        const preview = document.getElementById('fileListPreview');
+        if (!files.length) { preview.innerHTML = ''; return; }
+        preview.innerHTML = `<div class="small text-muted mb-2">${files.length} file dipilih:</div>` +
+            files.map(f => `<div class="d-flex align-items-center gap-2 mb-1 small"><i class="bi bi-file-earmark text-secondary"></i><span class="text-main">${f.name}</span><span class="text-muted ms-auto">${(f.size/1024).toFixed(1)} KB</span></div>`).join('');
+    }
+
+    // ==================== DRAG & DROP UPLOAD ====================
+    function handleDragOver(e) {
+        e.preventDefault();
+        document.getElementById('dropOverlay').classList.add('active');
+    }
+    function handleDragLeave(e) {
+        if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget)) {
+            document.getElementById('dropOverlay').classList.remove('active');
+        }
+    }
+    function handleDrop(e) {
+        e.preventDefault();
+        document.getElementById('dropOverlay').classList.remove('active');
+        const files = e.dataTransfer.files;
+        if (!files.length) return;
+        const input = document.getElementById('uploadInput');
+        const dt = new DataTransfer();
+        Array.from(files).forEach(f => dt.items.add(f));
+        input.files = dt.files;
+        updateFileList(input);
+        new bootstrap.Modal(document.getElementById('uploadModal')).show();
+    }
+
+    // ==================== SORT (List View) ====================
+    function sortTable(col) {
+        const tbody = document.getElementById('listTableBody');
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        rows.sort((a, b) => {
+            const va = a.dataset[col === 'ext' ? 'ext' : col === 'size' ? 'size' : 'name'] || '';
+            const vb = b.dataset[col === 'ext' ? 'ext' : col === 'size' ? 'size' : 'name'] || '';
+            // Folders first
+            if (a.dataset.type !== b.dataset.type) return a.dataset.type === 'folder' ? -1 : 1;
+            return va.localeCompare(vb);
+        });
+        rows.forEach(r => tbody.appendChild(r));
+    }
+
+    // ==================== BACKUP SETTINGS ====================
+    $('#backupSettingsModal').on('show.bs.modal', async function() {
+        try {
+            const data = await fetch('/admin/file-manager/backup-settings').then(r=>r.json());
+            $('#backupEnabled').prop('checked', data.enabled);
+            $('#driveFolderId').val(data.folder_id);
+            $('#clientId').val(data.client_id);
+            $('#clientSecret').val(data.client_secret);
+            $('#refreshToken').val(data.refresh_token);
+            $('#retentionCount').val(data.retention_count);
+            $('#backupSchedule').val(data.schedule);
+            $('#lastBackupStatus').text(data.last_backup_status || '-').removeClass('text-success text-danger').addClass(data.last_backup_status === 'Success' ? 'text-success' : 'text-danger');
+            $('#lastBackupTime').text(data.last_backup_time ? new Date(data.last_backup_time).toLocaleString('id-ID') : '-');
+            $('#lastBackupMessage').text(data.last_backup_message || '-');
+        } catch(e) { console.error(e); }
+    });
+
+    $('#btnSaveBackupSettings').on('click', async function() {
+        const btn = $(this).prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Menyimpan...');
+        try {
+            const res = await fetch('/admin/file-manager/backup-settings', {
+                method: 'POST', headers: {'Content-Type':'application/json'},
+                body: JSON.stringify({ enabled: $('#backupEnabled').is(':checked'), folder_id: $('#driveFolderId').val(), client_id: $('#clientId').val(), client_secret: $('#clientSecret').val(), refresh_token: $('#refreshToken').val(), retention_count: $('#retentionCount').val(), schedule: $('#backupSchedule').val() })
+            });
+            const r = await res.json();
+            alert(r.success ? 'Pengaturan berhasil disimpan!' : 'Gagal: ' + r.message);
+            if (r.success) $('#backupSettingsModal').modal('hide');
+        } catch(e) { alert('Kesalahan jaringan'); }
+        finally { btn.prop('disabled', false).text('Simpan'); }
+    });
+
+    $('#btnManualBackup').on('click', async function() {
+        if (!confirm('Jalankan backup sekarang?')) return;
+        const btn = $(this).prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Memproses...');
+        try {
+            const res = await fetch('/admin/file-manager/backup-trigger', { method: 'POST' });
+            const r = await res.json();
+            alert(r.success ? 'Backup berhasil!' : 'Gagal: ' + r.message);
+        } catch(e) { alert('Kesalahan jaringan'); }
+        finally { btn.prop('disabled', false).html('<i class="bi bi-play-fill me-1"></i>Jalankan Manual'); }
+    });
+    </script>
+</body>
+</html>

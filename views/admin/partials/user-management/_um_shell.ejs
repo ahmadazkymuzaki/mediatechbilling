@@ -1,0 +1,191 @@
+<%
+    const _lockedRole = typeof lockedRole !== 'undefined' && lockedRole ? lockedRole : null;
+    const _initialRole = _lockedRole || (typeof initialRole !== 'undefined' && initialRole ? initialRole : 'all');
+    const _pageTitle = typeof pageTitle !== 'undefined' && pageTitle ? pageTitle : 'User Management';
+    const _pageSubtitle = typeof pageSubtitle !== 'undefined' && pageSubtitle
+        ? pageSubtitle
+        : 'Pusat pengelolaan akun operasional internal (Admin, Kasir, Kolektor, Teknisi, Agen, dan Bot Telegram).';
+    const _breadcrumb = typeof breadcrumbLabel !== 'undefined' && breadcrumbLabel ? breadcrumbLabel : _pageTitle;
+    const _quickLinks = typeof quickLinks !== 'undefined' && Array.isArray(quickLinks) ? quickLinks : [];
+    const _stats = (typeof initialData !== 'undefined' && initialData && initialData.stats)
+        ? initialData.stats
+        : { total: 0, active: 0, inactive: 0, suspended: 0, byRole: { all: 0, admin: 0, cashier: 0, collector: 0, technician: 0, agent: 0, telegram: 0 } };
+    const _coverageAreas = typeof coverageAreas !== 'undefined' && Array.isArray(coverageAreas) ? coverageAreas : [];
+    const _linkableAccounts = typeof linkableAccounts !== 'undefined' && linkableAccounts ? linkableAccounts : { admin: [], technician: [], collector: [] };
+%>
+
+<main class="main-content um-page-shell" id="umAppRoot"
+      data-initial-role="<%= _initialRole %>"
+      data-locked-role="<%= _lockedRole || '' %>"
+      data-initial-action="<%= typeof initialAction !== 'undefined' ? initialAction : '' %>"
+      data-initial-target-id="<%= typeof initialTargetId !== 'undefined' && initialTargetId ? initialTargetId : '' %>"
+      data-current-admin-id="<%= typeof currentAdminId !== 'undefined' && currentAdminId ? currentAdminId : '' %>">
+
+    <!-- Standardized Header -->
+    <div class="um-page-header">
+        <div>
+            <nav class="um-breadcrumb" aria-label="Breadcrumb">
+                <a href="/admin/dashboard"><i class="bi bi-house-door"></i> Dashboard</a>
+                <span>/</span>
+                <% if (_lockedRole) { %>
+                    <a href="/admin/users">User Management</a>
+                    <span>/</span>
+                <% } %>
+                <span><%= _breadcrumb %></span>
+            </nav>
+            <h1 class="um-page-title"><%= _pageTitle %></h1>
+            <p class="um-page-subtitle"><%= _pageSubtitle %></p>
+        </div>
+
+        <div class="um-header-actions">
+            <% if (_lockedRole) { %>
+                <a href="/admin/users" class="um-btn um-btn-secondary">
+                    <i class="bi bi-grid-1x2"></i> Semua Role Pengguna
+                </a>
+            <% } %>
+            <% _quickLinks.forEach(function(link) { %>
+                <a href="<%= link.href %>" class="um-btn um-btn-secondary">
+                    <i class="bi <%= link.icon || 'bi-box-arrow-up-right' %>"></i> <%= link.label %>
+                </a>
+            <% }); %>
+            <button type="button" class="um-btn um-btn-primary" id="umBtnOpenAddModal">
+                <i class="bi bi-plus-lg"></i>
+                <span id="umBtnAddLabel"><%= _lockedRole ? 'Tambah Akun' : 'Tambah Pengguna' %></span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Standardized Summary Stat Cards -->
+    <div class="um-stats-grid">
+        <div class="um-stat-card">
+            <div>
+                <div class="um-stat-label">Total Akun Internal</div>
+                <div class="um-stat-value" id="umStatTotal"><%= _stats.total %></div>
+                <div class="um-stat-meta">6 role operasional (Non-Pelanggan)</div>
+            </div>
+            <div class="um-stat-icon indigo"><i class="bi bi-people-fill"></i></div>
+        </div>
+        <div class="um-stat-card">
+            <div>
+                <div class="um-stat-label">Pengguna Aktif</div>
+                <div class="um-stat-value" id="umStatActive"><%= _stats.active %></div>
+                <div class="um-stat-meta">Dapat mengakses sistem & bot</div>
+            </div>
+            <div class="um-stat-icon emerald"><i class="bi bi-person-check-fill"></i></div>
+        </div>
+        <div class="um-stat-card">
+            <div>
+                <div class="um-stat-label">Nonaktif / Suspended</div>
+                <div class="um-stat-value" id="umStatInactive"><%= _stats.inactive %></div>
+                <div class="um-stat-meta">Akses login dibekukan sementara</div>
+            </div>
+            <div class="um-stat-icon rose"><i class="bi bi-person-slash"></i></div>
+        </div>
+        <div class="um-stat-card">
+            <div>
+                <div class="um-stat-label">Tim Lapangan & Loket</div>
+                <div class="um-stat-value" id="umStatField"><%= (_stats.byRole.technician || 0) + (_stats.byRole.collector || 0) + (_stats.byRole.cashier || 0) %></div>
+                <div class="um-stat-meta" id="umStatFieldMeta">Teknisi, Kolektor & Kasir terdaftar</div>
+            </div>
+            <div class="um-stat-icon amber"><i class="bi bi-briefcase-fill"></i></div>
+        </div>
+    </div>
+
+    <!-- Main Unified Card: Role Tabs + Filter Bar + Table + Pagination -->
+    <div class="um-card">
+        <% if (!_lockedRole) { %>
+        <div class="um-role-tabs" role="tablist" aria-label="Filter Role Pengguna">
+            <button type="button" class="um-role-tab <%= _initialRole === 'all' ? 'active' : '' %>" data-role-tab="all">
+                <i class="bi bi-layers"></i> Semua Pengguna <span class="um-role-count" data-role-count="all"><%= _stats.byRole.all %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'admin' ? 'active' : '' %>" data-role-tab="admin">
+                <i class="bi bi-shield-lock"></i> Admin <span class="um-role-count" data-role-count="admin"><%= _stats.byRole.admin %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'cashier' ? 'active' : '' %>" data-role-tab="cashier">
+                <i class="bi bi-pc-display-horizontal"></i> Kasir <span class="um-role-count" data-role-count="cashier"><%= _stats.byRole.cashier %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'collector' ? 'active' : '' %>" data-role-tab="collector">
+                <i class="bi bi-cash-coin"></i> Kolektor <span class="um-role-count" data-role-count="collector"><%= _stats.byRole.collector %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'technician' ? 'active' : '' %>" data-role-tab="technician">
+                <i class="bi bi-tools"></i> Teknisi <span class="um-role-count" data-role-count="technician"><%= _stats.byRole.technician %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'agent' ? 'active' : '' %>" data-role-tab="agent">
+                <i class="bi bi-shop"></i> Agen <span class="um-role-count" data-role-count="agent"><%= _stats.byRole.agent %></span>
+            </button>
+            <button type="button" class="um-role-tab <%= _initialRole === 'telegram' ? 'active' : '' %>" data-role-tab="telegram">
+                <i class="bi bi-telegram"></i> Telegram <span class="um-role-count" data-role-count="telegram"><%= _stats.byRole.telegram %></span>
+            </button>
+        </div>
+        <% } %>
+
+        <!-- Filter & Search Bar -->
+        <div class="um-filter-bar">
+            <div class="um-filter-group">
+                <div class="um-search-wrap">
+                    <i class="bi bi-search"></i>
+                    <input type="search" class="um-search-input" id="umSearchInput" placeholder="Cari nama, username, nomor WhatsApp, email, atau area...">
+                </div>
+
+                <select class="um-filter-select" id="umStatusFilter" aria-label="Filter Status">
+                    <option value="all">Semua Status</option>
+                    <option value="active">Status: Aktif</option>
+                    <option value="inactive">Status: Nonaktif / Suspended</option>
+                </select>
+
+                <select class="um-filter-select" id="umLimitSelect" aria-label="Jumlah Baris">
+                    <option value="15" selected>15 baris / hal</option>
+                    <option value="30">30 baris / hal</option>
+                    <option value="50">50 baris / hal</option>
+                </select>
+            </div>
+
+            <div class="d-flex align-items-center gap-2">
+                <button type="button" class="um-btn um-btn-secondary um-btn-sm" id="umBtnResetFilter" title="Reset Pencarian & Filter">
+                    <i class="bi bi-arrow-counterclockwise"></i> Reset
+                </button>
+                <button type="button" class="um-btn um-btn-secondary um-btn-sm" id="umBtnRefreshList" title="Muat Ulang Data">
+                    <i class="bi bi-arrow-clockwise"></i> Muat Ulang
+                </button>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="um-table-wrap table-responsive border-0">
+            <table class="um-table" aria-label="Daftar Akun Pengguna">
+                <thead>
+                    <tr>
+                        <th>Pengguna</th>
+                        <th>Role</th>
+                        <th>Kontak & Identitas Login</th>
+                        <th>Area / Ringkasan Operasional</th>
+                        <th>Status</th>
+                        <th class="text-end">Aksi</th>
+                    </tr>
+                </thead>
+                <tbody id="umTableBody">
+                    <tr>
+                        <td colspan="6" class="text-center py-5 text-muted">
+                            <div class="spinner-border spinner-border-sm text-primary me-2" role="status"></div>
+                            Memuat data pengguna...
+                        </td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Pagination Bar -->
+        <div class="um-pagination-bar">
+            <div id="umPaginationSummary">Menampilkan 0 pengguna</div>
+            <div class="um-page-btns" id="umPaginationButtons"></div>
+        </div>
+    </div>
+
+    <%- include('./_um_modals') %>
+
+    <script id="umBootstrapMeta" type="application/json"><%- JSON.stringify({
+        coverageAreas: _coverageAreas,
+        linkableAccounts: _linkableAccounts,
+        initialData: typeof initialData !== 'undefined' ? initialData : null
+    }).replace(/</g, '\\u003c') %></script>
+</main>

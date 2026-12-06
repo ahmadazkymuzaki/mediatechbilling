@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fcm-subnav {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            border-bottom: 1px solid var(--mc-card-border, #e2e8f0);
+            padding-bottom: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+        .fcm-tab-btn {
+            border: 1px solid var(--mc-card-border, #e2e8f0);
+            background: var(--mc-card-bg, #ffffff);
+            color: #475569;
+            font-weight: 600;
+            font-size: 0.84rem;
+            padding: 0.48rem 0.95rem;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            cursor: pointer;
+            transition: all 0.16s ease;
+        }
+        .fcm-tab-btn:hover {
+            border-color: #93c5fd;
+            color: #0b5ed7;
+            background: #f8fafc;
+        }
+        .fcm-tab-btn.active {
+            background: #0b5ed7;
+            color: #ffffff;
+            border-color: #0b5ed7;
+            box-shadow: 0 2px 8px rgba(11, 94, 215, 0.22);
+        }
+        .fcm-chart-box {
+            position: relative;
+            height: 255px;
+            width: 100%;
+        }
+        .fcm-token-pill {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.76rem;
+            background: #f1f5f9;
+            border: 1px solid #e2e8f0;
+            color: #334155;
+            padding: 0.18rem 0.5rem;
+            border-radius: 6px;
+            white-space: nowrap;
+        }
+        .fcm-status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .fcm-panel-section {
+            display: none;
+        }
+        .fcm-panel-section.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <% if (fcmActor && fcmActor.role !== 'noc') { %>
+        <%- include('../partials/sidebar', { page: page }) %>
+    <% } %>
+
+    <main class="<%= (fcmActor && fcmActor.role === 'noc') ? 'container-fluid py-4 px-4' : 'main-content' %>">
+        <div class="container-fluid py-3">
+            <% if (fcmActor && fcmActor.role !== 'noc') { %>
+                <%- include('./_header', { range: range }) %>
+            <% } else { %>
+                <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                    <div>
+                        <h4 class="fw-bold mb-0"><i class="bi bi-bell-fill text-primary me-2"></i>Firebase FCM Management (NOC Mode)</h4>
+                        <small class="text-muted">Operator: <%= fcmActor.name %></small>
+                    </div>
+                    <a href="/noc/dashboard" class="btn btn-outline-secondary btn-sm"><i class="bi bi-arrow-left me-1"></i>Kembali ke NOC</a>
+                </div>
+            <% } %>
+
+            <!-- SDK & Firebase Project Connection Strip -->
+            <% const sdk = overview.sdkStatus; %>
+            <div class="mc-card p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-3">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <span class="mc-badge <%= sdk.initialized ? 'mc-badge-verified' : 'mc-badge-critical' %>" id="sdkStatusBadge">
+                        <i class="bi <%= sdk.initialized ? 'bi-check-circle-fill' : 'bi-x-octagon-fill' %>"></i>
+                        Firebase Admin SDK: <%= sdk.initialized ? 'AKTIF & TERHUBUNG' : 'BELUM AKTIF' %>
+                    </span>
+                    <span class="small text-muted">
+                        Project ID: <strong class="mc-mono text-dark" id="sdkProjectId"><%= sdk.projectId || '-' %></strong>
+                    </span>
+                    <% if (sdk.clientEmail) { %>
+                        <span class="small text-muted d-none d-lg-inline">
+                            Service Account: <span class="mc-mono"><%= sdk.clientEmail %></span>
+                        </span>
+                    <% } %>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <% if (fcmActor && fcmActor.canManage) { %>
+                        <button type="button" class="btn btn-outline-primary btn-sm" id="btnVerifyFirebaseSdk">
+                            <i class="bi bi-Plug-fill me-1"></i>Verifikasi Koneksi Google FCM
+                        </button>
+                    <% } %>
+                    <button type="button" class="btn btn-primary btn-sm" onclick="switchFcmTab('diagnostics')">
+                        <i class="bi bi-send-check me-1"></i>Kirim Test Notification
+                    </button>
+                </div>
+            </div>
+
+            <!-- 6-Module Sub-Navigation Tabs -->
+            <div class="fcm-subnav" role="tablist">
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'overview' ? 'active' : '' %>" data-fcm-tab="overview" onclick="switchFcmTab('overview')">
+                    <i class="bi bi-grid-1x2"></i> FCM Overview
+                </button>
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'devices' ? 'active' : '' %>" data-fcm-tab="devices" onclick="switchFcmTab('devices')">
+                    <i class="bi bi-phone"></i> Device Database
+                    <span class="badge bg-secondary-subtle text-dark ms-1" id="tabBadgeDevices"><%= overview.kpis.totalDevices %></span>
+                </button>
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'logs' ? 'active' : '' %>" data-fcm-tab="logs" onclick="switchFcmTab('logs')">
+                    <i class="bi bi-journal-text"></i> Notification Logs
+                </button>
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'batches' ? 'active' : '' %>" data-fcm-tab="batches" onclick="switchFcmTab('batches')">
+                    <i class="bi bi-collection"></i> Batch History
+                </button>
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'diagnostics' ? 'active' : '' %>" data-fcm-tab="diagnostics" onclick="switchFcmTab('diagnostics')">
+                    <i class="bi bi-stethoscope"></i> Diagnostics &amp; Test
+                </button>
+                <button type="button" class="fcm-tab-btn <%= activeTab === 'maintenance' ? 'active' : '' %>" data-fcm-tab="maintenance" onclick="switchFcmTab('maintenance')">
+                    <i class="bi bi-database-gear"></i> Database Maintenance
+                </button>
+            </div>
+
+            <!-- ==============================================================
+                 TAB 1: FCM OVERVIEW (Actual Database KPIs + 4 Live Charts)
+                 ============================================================== -->
+            <section id="fcmPanel-overview" class="fcm-panel-section <%= activeTab === 'overview' ? 'active' : '' %>">
+                <% const k = overview.kpis; %>
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Total Perangkat</div>
+                            <div class="fs-3 fw-bold mt-1" id="kpiTotalDevices"><%= k.totalDevices.toLocaleString('id-ID') %></div>
+                            <div class="small text-muted">Terdaftar di database</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Perangkat Aktif</div>
+                            <div class="fs-3 fw-bold mt-1 text-success" id="kpiActiveDevices"><%= k.activeDevices.toLocaleString('id-ID') %></div>
+                            <div class="small text-success"><i class="bi bi-check-circle me-1"></i>Siap menerima push</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Tidak Aktif / Logout</div>
+                            <div class="fs-3 fw-bold mt-1 text-secondary" id="kpiInactiveDevices"><%= k.inactiveDevices.toLocaleString('id-ID') %></div>
+                            <div class="small text-muted">Inactive &amp; Unlinked</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Token Invalid</div>
+                            <div class="fs-3 fw-bold mt-1 text-danger" id="kpiInvalidDevices"><%= k.invalidDevices.toLocaleString('id-ID') %></div>
+                            <div class="small text-muted">Ditolak Google FCM</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Customer Devices</div>
+                            <div class="fs-3 fw-bold mt-1 text-primary" id="kpiCustomerDevices"><%= k.customerDevices.toLocaleString('id-ID') %></div>
+                            <div class="small text-muted">Aplikasi Pelanggan</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4 col-xl-2">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Admin &amp; Kolektor</div>
+                            <div class="fs-3 fw-bold mt-1 text-info">
+                                <span id="kpiAdminDevices"><%= k.adminDevices %></span> / <span id="kpiCollectorDevices"><%= k.collectorDevices %></span>
+                            </div>
+                            <div class="small text-muted">Admin / Kolektor (+<%= k.technicianDevices %> Tek)</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Today's Delivery Strip -->
+                <div class="row g-3 mb-4">
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100 border-start border-4 border-primary">
+                            <div class="small text-muted fw-semibold">Total Pengiriman Hari Ini</div>
+                            <div class="fs-4 fw-bold mt-1" id="kpiTotalToday"><%= k.totalToday.toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100 border-start border-4 border-success">
+                            <div class="small text-muted fw-semibold">Diterima Server FCM (Sent)</div>
+                            <div class="fs-4 fw-bold mt-1 text-success" id="kpiSentToday"><%= k.sentToday.toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100 border-start border-4 border-danger">
+                            <div class="small text-muted fw-semibold">Total Gagal Hari Ini</div>
+                            <div class="fs-4 fw-bold mt-1 text-danger" id="kpiFailedToday"><%= k.failedToday.toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100 border-start border-4 border-warning">
+                            <div class="small text-muted fw-semibold">Invalid Token Hari Ini</div>
+                            <div class="fs-4 fw-bold mt-1 text-warning" id="kpiInvalidToday"><%= k.invalidToday.toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 4 Real Database Charts -->
+                <div class="row g-3">
+                    <div class="col-12 col-xl-7">
+                        <div class="mc-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0">Tren Pengiriman Notifikasi (14 Hari Terakhir)</h6>
+                                <span class="small text-muted">Data aktual `fcm_notification_logs`</span>
+                            </div>
+                            <div class="fcm-chart-box">
+                                <canvas id="chartDeliveryTrend"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-5">
+                        <div class="mc-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0">Perbandingan Sukses vs Gagal</h6>
+                                <span class="small text-muted">14 Hari Terakhir</span>
+                            </div>
+                            <div class="fcm-chart-box">
+                                <canvas id="chartSuccessVsFailed"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="mc-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0">Jumlah Perangkat per Role</h6>
+                                <span class="small text-muted">Aktif vs Total Terdaftar</span>
+                            </div>
+                            <div class="fcm-chart-box">
+                                <canvas id="chartRoleDevices"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="mc-card p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <h6 class="fw-bold mb-0">Pertumbuhan Perangkat Baru</h6>
+                                <span class="small text-muted">Registrasi per hari</span>
+                            </div>
+                            <div class="fcm-chart-box">
+                                <canvas id="chartDeviceGrowth"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==============================================================
+                 TAB 2: DEVICE DATABASE (fcm_devices)
+                 ============================================================== -->
+            <section id="fcmPanel-devices" class="fcm-panel-section <%= activeTab === 'devices' ? 'active' : '' %>">
+                <div class="mc-card p-3 mb-3">
+                    <form id="formFilterDevices" class="row g-2 align-items-end">
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-muted mb-1">Pencarian</label>
+                            <input type="search" class="form-control form-control-sm" id="devFilterSearch" placeholder="Nama user, ID, model, package...">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Role</label>
+                            <select class="form-select form-select-sm" id="devFilterRole">
+                                <option value="">Semua Role</option>
+                                <option value="customer">Customer</option>
+                                <option value="admin">Admin</option>
+                                <option value="collector">Kolektor</option>
+                                <option value="technician">Teknisi</option>
+                                <option value="agent">Agen</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Status Token</label>
+                            <select class="form-select form-select-sm" id="devFilterStatus">
+                                <option value="">Semua Status</option>
+                                <option value="active">Active</option>
+                                <option value="inactive">Inactive</option>
+                                <option value="unlinked">Unlinked (Logout)</option>
+                                <option value="invalid">Invalid Token</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Aplikasi</label>
+                            <select class="form-select form-select-sm" id="devFilterApp">
+                                <option value="">Semua Aplikasi</option>
+                                <% (initialDevices.distinctApps || []).forEach(app => { %>
+                                    <option value="<%= app %>"><%= app %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-1">
+                            <label class="form-label small fw-bold text-muted mb-1">Platform</label>
+                            <select class="form-select form-select-sm" id="devFilterPlatform">
+                                <option value="">Semua</option>
+                                <option value="android">Android</option>
+                                <option value="web">Web</option>
+                                <option value="ios">iOS</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-1">
+                            <label class="form-label small fw-bold text-muted mb-1">Urutkan</label>
+                            <select class="form-select form-select-sm" id="devFilterSort">
+                                <option value="updated_at">Terbaru Aktif</option>
+                                <option value="last_registered_at">Registrasi</option>
+                                <option value="role">Role</option>
+                                <option value="token_status">Status</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-1 d-grid">
+                            <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-search"></i></button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="mc-card overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table mc-table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Pengguna &amp; ID</th>
+                                    <th>Role</th>
+                                    <th>Perangkat &amp; Model</th>
+                                    <th>Platform</th>
+                                    <th>Aplikasi &amp; Package</th>
+                                    <th>Versi</th>
+                                    <th>Token (Masked)</th>
+                                    <th>Status</th>
+                                    <th>Izin</th>
+                                    <th>Registrasi / Aktif</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="devicesTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="p-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="small text-muted" id="devicesPaginationInfo">Memuat...</div>
+                        <div class="btn-group btn-group-sm" id="devicesPaginationBtns"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==============================================================
+                 TAB 3: NOTIFICATION LOGS (fcm_notification_logs)
+                 ============================================================== -->
+            <section id="fcmPanel-logs" class="fcm-panel-section <%= activeTab === 'logs' ? 'active' : '' %>">
+                <div class="mc-card p-3 mb-3">
+                    <form id="formFilterLogs" class="row g-2 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Dari Tanggal</label>
+                            <input type="date" class="form-control form-control-sm" id="logFilterFrom">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Sampai Tanggal</label>
+                            <input type="date" class="form-control form-control-sm" id="logFilterTo">
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Role</label>
+                            <select class="form-select form-select-sm" id="logFilterRole">
+                                <option value="">Semua Role</option>
+                                <option value="customer">Customer</option>
+                                <option value="admin">Admin</option>
+                                <option value="collector">Kolektor</option>
+                                <option value="technician">Teknisi</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Status Pengiriman</label>
+                            <select class="form-select form-select-sm" id="logFilterStatus">
+                                <option value="">Semua Status</option>
+                                <option value="Sent">Sent (Diterima FCM)</option>
+                                <option value="Failed">Failed</option>
+                                <option value="Invalid Token">Invalid Token</option>
+                                <option value="Skipped">Skipped</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Jenis Notifikasi</label>
+                            <select class="form-select form-select-sm" id="logFilterType">
+                                <option value="">Semua Jenis</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-muted mb-1">Cari Pengguna / Judul</label>
+                            <div class="input-group input-group-sm">
+                                <input type="search" class="form-control" id="logFilterSearch" placeholder="Nama, ID, pesan...">
+                                <button type="submit" class="btn btn-primary"><i class="bi bi-funnel"></i></button>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="mc-card overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table mc-table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Waktu (WIB)</th>
+                                    <th>Penerima</th>
+                                    <th>Role</th>
+                                    <th>Jenis &amp; Judul</th>
+                                    <th>Perangkat</th>
+                                    <th>Status FCM &amp; Telemetri</th>
+                                    <th>Firebase Message ID / Error</th>
+                                    <th class="text-end">Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody id="logsTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="p-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="small text-muted" id="logsPaginationInfo">Memuat...</div>
+                        <div class="btn-group btn-group-sm" id="logsPaginationBtns"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==============================================================
+                 TAB 4: BATCH HISTORY (fcm_notification_batches)
+                 ============================================================== -->
+            <section id="fcmPanel-batches" class="fcm-panel-section <%= activeTab === 'batches' ? 'active' : '' %>">
+                <div class="mc-card p-3 mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="small text-muted">
+                        Riwayat pengiriman multicast / multi-perangkat beserta rincian status setiap perangkat penerima.
+                    </div>
+                    <div class="d-flex gap-2">
+                        <select class="form-select form-select-sm" id="batchFilterRole" style="width:150px;" onchange="loadBatches(1)">
+                            <option value="">Semua Role</option>
+                            <option value="customer">Customer</option>
+                            <option value="admin">Admin</option>
+                            <option value="collector">Kolektor</option>
+                            <option value="multi">Multi-Role</option>
+                        </select>
+                        <select class="form-select form-select-sm" id="batchFilterStatus" style="width:150px;" onchange="loadBatches(1)">
+                            <option value="">Semua Status</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Partial">Partial</option>
+                            <option value="Failed">Failed</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="mc-card overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table mc-table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Batch ID</th>
+                                    <th>Waktu Mulai / Selesai</th>
+                                    <th>Jenis Notifikasi</th>
+                                    <th>Target Role</th>
+                                    <th>Total Perangkat</th>
+                                    <th>Berhasil</th>
+                                    <th>Gagal</th>
+                                    <th>Invalid Token</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Rincian</th>
+                                </tr>
+                            </thead>
+                            <tbody id="batchesTableBody"></tbody>
+                        </table>
+                    </div>
+                    <div class="p-3 border-top d-flex flex-wrap justify-content-between align-items-center gap-2">
+                        <div class="small text-muted" id="batchesPaginationInfo">Memuat...</div>
+                        <div class="btn-group btn-group-sm" id="batchesPaginationBtns"></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==============================================================
+                 TAB 5: FCM DIAGNOSTICS & PRODUCTION TEST NOTIFICATION
+                 ============================================================== -->
+            <section id="fcmPanel-diagnostics" class="fcm-panel-section <%= activeTab === 'diagnostics' ? 'active' : '' %>">
+                <div class="row g-3">
+                    <!-- Left: Device & Account Diagnostics Inspector -->
+                    <div class="col-12 col-lg-6">
+                        <div class="mc-card p-3 h-100">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-search-heart text-primary me-2"></i>Diagnostik Perangkat &amp; Akun FCM</h6>
+                            <p class="text-muted small mb-3">Periksa mengapa HP kedua atau akun tertentu belum menerima notifikasi (status token, izin Android, kecocokan Project ID, dan histori error Firebase).</p>
+
+                            <div class="row g-2 mb-3">
+                                <div class="col-sm-4">
+                                    <label class="form-label small fw-bold">Role Pengguna</label>
+                                    <select class="form-select form-select-sm" id="diagRoleSelect" onchange="searchDiagnosticUsers()">
+                                        <option value="customer">Customer</option>
+                                        <option value="admin">Admin</option>
+                                        <option value="collector">Kolektor</option>
+                                        <option value="technician">Teknisi</option>
+                                        <option value="agent">Agen</option>
+                                    </select>
+                                </div>
+                                <div class="col-sm-8">
+                                    <label class="form-label small fw-bold">Cari Nama / Nomor Telepon</label>
+                                    <input type="search" class="form-control form-control-sm" id="diagUserSearch" placeholder="Ketik nama untuk mencari akun..." oninput="searchDiagnosticUsers()">
+                                </div>
+                                <div class="col-sm-8">
+                                    <label class="form-label small fw-bold">Pilih Akun</label>
+                                    <select class="form-select form-select-sm" id="diagUserIdSelect"></select>
+                                </div>
+                                <div class="col-sm-4 d-grid align-items-end">
+                                    <button type="button" class="btn btn-primary btn-sm mt-4" onclick="runAccountDiagnostics()">
+                                        <i class="bi bi-activity me-1"></i>Jalankan Diagnostik
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div id="diagnosticsResultArea" class="border rounded-3 p-3 bg-light bg-opacity-50 small">
+                                <span class="text-muted">Pilih akun di atas atau klik tombol Diagnostik pada tabel perangkat untuk melihat analisis lengkap.</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Right: Real FCM Test Notification Sender -->
+                    <div class="col-12 col-lg-6">
+                        <div class="mc-card p-3 h-100">
+                            <h6 class="fw-bold mb-1"><i class="bi bi-send-check-fill text-success me-2"></i>Kirim Test Notification (Jalur Produksi)</h6>
+                            <p class="text-muted small mb-3">Mengirim notifikasi berlabel <code>[TEST]</code> melalui dispatcher Firebase Admin SDK yang sebenarnya dan mencatat hasilnya ke database log &amp; audit.</p>
+
+                            <% if (fcmActor && fcmActor.canManage) { %>
+                                <form id="formSendTestNotification" class="row g-2">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-bold">Mode Target</label>
+                                        <select class="form-select form-select-sm" id="testTargetType" onchange="toggleTestTargetInputs()">
+                                            <option value="user">Seluruh Perangkat Milik 1 Pengguna</option>
+                                            <option value="device">Perangkat Tertentu (Device ID)</option>
+                                            <option value="role">Seluruh Perangkat Aktif pada 1 Role</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-sm-6" id="testRoleWrap">
+                                        <label class="form-label small fw-bold">Role Target</label>
+                                        <select class="form-select form-select-sm" id="testRoleSelect" onchange="syncTestUserDropdown()">
+                                            <option value="admin">Admin</option>
+                                            <option value="customer">Customer</option>
+                                            <option value="collector">Kolektor</option>
+                                            <option value="technician">Teknisi</option>
+                                            <option value="agent">Agen</option>
+                                        </select>
+                                    </div>
+
+                                    <div class="col-12" id="testUserWrap">
+                                        <label class="form-label small fw-bold">Pilih Pengguna</label>
+                                        <div class="input-group input-group-sm mb-1">
+                                            <input type="search" class="form-control" id="testUserSearch" placeholder="Filter nama pengguna..." oninput="syncTestUserDropdown()">
+                                            <select class="form-select" id="testUserIdSelect" style="max-width: 60%;"></select>
+                                        </div>
+                                    </div>
+
+                                    <div class="col-12 d-none" id="testDeviceIdWrap">
+                                        <label class="form-label small fw-bold">ID Perangkat (`fcm_devices.id`)</label>
+                                        <input type="number" min="1" class="form-control form-control-sm" id="testDeviceIdInput" placeholder="Contoh: 1">
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold">Judul Pesan (Otomatis diawali `[TEST]`)</label>
+                                        <input type="text" class="form-control form-control-sm" id="testNotifTitle" value="[TEST] Uji Multi-Device MediaTech Billing" maxlength="120" required>
+                                    </div>
+
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold">Isi Pesan</label>
+                                        <textarea class="form-control form-control-sm" id="testNotifBody" rows="2" maxlength="350" required>Notifikasi uji coba dari Firebase FCM Management Center. Jika muncul di semua HP Anda, multi-device FCM berjalan normal.</textarea>
+                                    </div>
+
+                                    <div class="col-12 mt-2">
+                                        <button type="submit" class="btn btn-success btn-sm px-3 fw-semibold" id="btnSubmitTestNotif">
+                                            <i class="bi bi-rocket-takeoff me-1"></i>Kirim Test Notification Sekarang
+                                        </button>
+                                    </div>
+                                </form>
+                                <div id="testNotifOutput" class="mt-3 d-none"></div>
+                            <% } else { %>
+                                <div class="alert alert-secondary small mb-0">
+                                    Akun Anda memiliki akses monitoring (`read-only`). Pengiriman Test Notification memerlukan izin manajemen FCM.
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- ==============================================================
+                 TAB 6: DATABASE MAINTENANCE & AUDIT LOGS
+                 ============================================================== -->
+            <section id="fcmPanel-maintenance" class="fcm-panel-section <%= activeTab === 'maintenance' ? 'active' : '' %>">
+                <div class="row g-3 mb-3">
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Tabel `fcm_devices`</div>
+                            <div class="fs-4 fw-bold mt-1" id="maintDevicesRows"><%= maintenance.tables.fcm_devices.rows %> baris</div>
+                            <div class="small text-muted">Aktif: <span id="maintActiveDevs"><%= maintenance.activeDevices %></span> · Invalid: <span id="maintInvalidDevs"><%= maintenance.invalidDevices %></span></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Tabel `fcm_notification_logs`</div>
+                            <div class="fs-4 fw-bold mt-1" id="maintLogsRows"><%= maintenance.tables.fcm_notification_logs.rows %> baris</div>
+                            <div class="small text-muted">Kadaluarsa (&gt; retensi): <span id="maintExpiredLogs"><%= maintenance.expiredLogsEligibleForCleanup %></span></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Tabel `fcm_notification_batches`</div>
+                            <div class="fs-4 fw-bold mt-1" id="maintBatchesRows"><%= maintenance.tables.fcm_notification_batches.rows %> baris</div>
+                            <div class="small text-muted">Riwayat pengiriman massal</div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <div class="mc-kpi-card h-100">
+                            <div class="small text-muted fw-semibold">Tabel `fcm_audit_logs`</div>
+                            <div class="fs-4 fw-bold mt-1" id="maintAuditRows"><%= maintenance.tables.fcm_audit_logs.rows %> baris</div>
+                            <div class="small text-success"><i class="bi bi-shield-lock me-1"></i>Dilindungi permanen (DB: <%= maintenance.totalDatabaseSizeMB %> MB)</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-12 col-lg-7">
+                        <div class="mc-card p-3 h-100">
+                            <h6 class="fw-bold mb-2"><i class="bi bi-sliders text-primary me-2"></i>Retention Policy &amp; Pembersihan Terkendali</h6>
+                            <p class="small text-muted mb-3">Pembersihan hanya menghapus log pengiriman lama atau record token yang sudah berstatus <code>Invalid</code> dari Firebase. Perangkat <code>Active</code> dan <code>fcm_audit_logs</code> tidak pernah dihapus.</p>
+
+                            <% if (fcmActor && fcmActor.canManage) { %>
+                                <div class="row g-2 align-items-end mb-3">
+                                    <div class="col-sm-5">
+                                        <label class="form-label small fw-bold">Batas Retensi Log Pengiriman (Hari)</label>
+                                        <input type="number" min="7" max="365" class="form-control form-control-sm" id="maintRetentionDays" value="<%= maintenance.retentionDays %>">
+                                    </div>
+                                    <div class="col-sm-7 d-flex flex-wrap gap-2">
+                                        <button type="button" class="btn btn-outline-primary btn-sm" onclick="saveFcmRetentionPolicy()">
+                                            <i class="bi bi-save me-1"></i>Simpan Retensi
+                                        </button>
+                                        <button type="button" class="btn btn-warning btn-sm" onclick="confirmCleanupOldLogs()">
+                                            <i class="bi bi-broom me-1"></i>Bersihkan Log Lama
+                                        </button>
+                                        <button type="button" class="btn btn-outline-danger btn-sm" onclick="confirmPurgeInvalidTokens()">
+                                            <i class="bi bi-trash3 me-1"></i>Hapus Token Invalid
+                                        </button>
+                                    </div>
+                                </div>
+                            <% } %>
+
+                            <div class="border-top pt-3">
+                                <label class="form-label small fw-bold mb-2">Hitung Data Berdasarkan Rentang Tanggal</label>
+                                <div class="row g-2 align-items-end">
+                                    <div class="col-sm-4">
+                                        <input type="date" class="form-control form-control-sm" id="maintRangeFrom">
+                                    </div>
+                                    <div class="col-sm-4">
+                                        <input type="date" class="form-control form-control-sm" id="maintRangeTo">
+                                    </div>
+                                    <div class="col-sm-4 d-grid">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="checkMaintenanceDateRange()">
+                                            Hitung Jumlah Record
+                                        </button>
+                                    </div>
+                                </div>
+                                <div id="maintRangeResult" class="small text-muted mt-2"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="col-12 col-lg-5">
+                        <div class="mc-card p-3 h-100">
+                            <h6 class="fw-bold mb-2"><i class="bi bi-file-earmark-spreadsheet text-success me-2"></i>Export CSV Monitoring (Token Masked)</h6>
+                            <p class="small text-muted mb-3">Ekspor data monitoring resmi dalam format CSV yang aman (seluruh FCM token otomatis disamarkan dan setiap aktivitas ekspor dicatat ke audit log).</p>
+                            <% if (fcmActor && fcmActor.canManage) { %>
+                                <div class="d-grid gap-2">
+                                    <a href="/admin/monitoring-center/fcm/api/export/devices" class="btn btn-outline-primary btn-sm text-start">
+                                        <i class="bi bi-phone me-2"></i>Export Database Perangkat (`fcm_devices.csv`)
+                                    </a>
+                                    <a href="/admin/monitoring-center/fcm/api/export/logs" class="btn btn-outline-info btn-sm text-start">
+                                        <i class="bi bi-journal-check me-2"></i>Export Riwayat Pengiriman (`fcm_logs.csv`)
+                                    </a>
+                                    <a href="/admin/monitoring-center/fcm/api/export/batches" class="btn btn-outline-secondary btn-sm text-start">
+                                        <i class="bi bi-collection me-2"></i>Export Riwayat Batch (`fcm_batches.csv`)
+                                    </a>
+                                </div>
+                            <% } else { %>
+                                <div class="alert alert-secondary small mb-0">Ekspor CSV memerlukan izin manajemen FCM.</div>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Administrative Audit Trail -->
+                <div class="mc-card overflow-hidden">
+                    <div class="p-3 border-bottom d-flex justify-content-between align-items-center">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-shield-check text-primary me-2"></i>Riwayat Audit Administratif &amp; Siklus Token (`fcm_audit_logs`)</h6>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" onclick="refreshMaintenanceData()"><i class="bi bi-arrow-clockwise"></i></button>
+                    </div>
+                    <div class="table-responsive">
+                        <table class="table mc-table table-hover mb-0">
+                            <thead>
+                                <tr>
+                                    <th>Waktu (WIB)</th>
+                                    <th>Pelaku</th>
+                                    <th>Tindakan</th>
+                                    <th>Ringkasan Perubahan</th>
+                                    <th>IP</th>
+                                </tr>
+                            </thead>
+                            <tbody id="auditTableBody">
+                                <% (maintenance.recentAudits || []).forEach(a => { %>
+                                    <tr>
+                                        <td class="mc-mono small"><%= a.created_at %></td>
+                                        <td><strong><%= a.actor_name %></strong> <span class="text-muted small">(<%= a.actor_role %>)</span></td>
+                                        <td><span class="mc-badge mc-badge-info"><%= a.action_type %></span></td>
+                                        <td><%= a.summary %></td>
+                                        <td class="mc-mono small text-muted"><%= a.ip_address || '-' %></td>
+                                    </tr>
+                                <% }) %>
+                                <% if (!maintenance.recentAudits || maintenance.recentAudits.length === 0) { %>
+                                    <tr><td colspan="5" class="text-center text-muted py-3">Belum ada log audit FCM.</td></tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+
+        </div>
+    </main>
+
+    <!-- DEVICE DETAIL & ACTIONS MODAL -->
+    <div class="modal fade" id="deviceDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-phone-fill text-primary me-2"></i>Detail Perangkat FCM</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body" id="deviceDetailModalBody"></div>
+                <div class="modal-footer justify-content-between" id="deviceDetailModalFooter"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- BATCH / LOG DETAIL MODAL -->
+    <div class="modal fade" id="genericFcmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="genericFcmModalTitle">Detail Pengiriman</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body" id="genericFcmModalBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        window.__FCM_INITIAL_STATE__ = <%- jsonSafe({
+            basePath: (fcmActor && fcmActor.role === 'noc') ? '/admin/fcm-management' : '/admin/monitoring-center/fcm',
+            canManage: Boolean(fcmActor && fcmActor.canManage),
+            activeTab,
+            overview,
+            initialDevices
+        }) %>;
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/admin-fcm-management.js"></script>
+</body>
+</html>

@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= settings.company_header || 'MediaTech' %></title>
+    
+    <!-- Fonts: Plus Jakarta Sans -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css">
+    
+    <link rel="stylesheet" href="/css/customer-app.css">
+    <%- include('../../partials/intl-phone-assets') %>
+</head>
+<body>
+
+    <!-- Navbar -->
+    <nav class="navbar navbar-expand-lg fixed-top">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="bi bi-hdd-network-fill text-primary"></i> <%= settings.company_header || 'MediaTech' %>
+            </a>
+            <div class="ms-auto">
+                <a href="/" class="btn-back">
+                    <i class="bi bi-arrow-left me-1"></i> Kembali
+                </a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero Section -->
+    <section class="hero-section">
+        <div class="container">
+            <h1 class="page-title animate__animated animate__fadeInDown">Beli Voucher MediaTech Hotspot</h1>
+            <p class="page-subtitle animate__animated animate__fadeInUp animate__delay-1s">
+                Akses internet cepat dan stabil dengan harga terjangkau. Voucher aktif otomatis setelah pembayaran berhasil.
+            </p>
+        </div>
+    </section>
+
+    <!-- Alert Messages Container -->
+    <div class="container mt-4">
+        <div class="row justify-content-center">
+            <div class="col-lg-8">
+                <% if (error) { %>
+                    <div class="alert alert-danger alert-dismissible fade show shadow-sm" role="alert">
+                        <div class="d-flex">
+                            <i class="bi bi-exclamation-triangle-fill fs-5 me-3"></i>
+                            <div><strong>Gagal!</strong> <%= error %></div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+                <% if (success) { %>
+                    <div class="alert alert-success alert-dismissible fade show shadow-sm" role="alert">
+                        <div class="d-flex">
+                            <i class="bi bi-check-circle-fill fs-5 me-3"></i>
+                            <div><strong>Berhasil!</strong> <%= success %></div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </div>
+
+    <!-- Voucher Packages Grid -->
+    <section class="container pb-5">
+        <div class="row g-4 justify-content-center">
+            <% 
+                // Urutan paket manual agar rapi
+                const orderedKeys = ['3k', '5k', '10k', '15k', '20k', '25k', '50k'];
+                let hasPackage = false;
+                
+                orderedKeys.forEach(key => {
+                    const pkg = voucherPackages.find(p => p.id === key); // Cari di array dari backend
+                    // Fallback jika tidak ada di array tapi ada di settings object (tergantung implementasi controller)
+                    // Disini kita asumsikan `voucherPackages` adalah array objek yang sudah difilter di controller
+                    
+                    if (pkg) {
+                        hasPackage = true;
+            %>
+            <div class="col-md-6 col-lg-4 col-xl-3 voucher-col">
+                <div class="voucher-card">
+                    <% if (pkg.id === '5k' || pkg.id === '10k') { %>
+                        <div class="popular-badge">POPULAR</div>
+                    <% } %>
+
+                    <div class="text-center">
+                        <div class="pkg-name"><%= pkg.name %></div>
+                        <div class="pkg-price"><span>Rp</span><%= pkg.price.toLocaleString('id-ID') %></div>
+                        
+                        <div class="pkg-duration">
+                            <i class="bi bi-clock-history me-1"></i>
+                            <% if (pkg.duration_type === 'days') { %>
+                                <%= pkg.duration_value %> Hari
+                            <% } else { %>
+                                <%= pkg.duration_value %> Jam
+                            <% } %>
+                        </div>
+                    </div>
+
+                    <ul class="feature-list">
+                        <li><i class="bi bi-check-circle-fill"></i> Internet Unlimited</li>
+                        <li><i class="bi bi-check-circle-fill"></i> Full Speed Access</li>
+                        <li><i class="bi bi-check-circle-fill"></i> Support All Device</li>
+                        <li><i class="bi bi-check-circle-fill"></i> Aktif 24 Jam</li>
+                    </ul>
+
+                    <button class="btn-buy btn-purchase" 
+                        data-package-id="<%= pkg.id %>" 
+                        data-package-name="<%= pkg.name %>" 
+                        data-package-price="<%= pkg.price %>">
+                        Beli Sekarang
+                    </button>
+                </div>
+            </div>
+            <% 
+                    }
+                });
+                
+                // Fallback loop jika orderedKeys tidak mencakup semua paket yang ada di voucherPackages
+                voucherPackages.forEach(pkg => {
+                     if (!orderedKeys.includes(pkg.id)) {
+                        hasPackage = true;
+            %>
+                <div class="col-md-6 col-lg-4 col-xl-3 voucher-col">
+                    <div class="voucher-card">
+                        <div class="text-center">
+                            <div class="pkg-name"><%= pkg.name %></div>
+                            <div class="pkg-price"><span>Rp</span><%= pkg.price.toLocaleString('id-ID') %></div>
+                            <div class="pkg-duration">
+                                <i class="bi bi-clock-history me-1"></i>
+                                <%= pkg.duration_value %> <%= pkg.duration_type === 'days' ? 'Hari' : 'Jam' %>
+                            </div>
+                        </div>
+                        <ul class="feature-list">
+                            <li><i class="bi bi-check-circle-fill"></i> Internet Unlimited</li>
+                            <li><i class="bi bi-check-circle-fill"></i> Full Speed Access</li>
+                        </ul>
+                        <button class="btn-buy btn-purchase" 
+                            data-package-id="<%= pkg.id %>" 
+                            data-package-name="<%= pkg.name %>" 
+                            data-package-price="<%= pkg.price %>">
+                            Beli Sekarang
+                        </button>
+                    </div>
+                </div>
+            <% 
+                     }
+                });
+            %>
+
+            <% if (!hasPackage && voucherPackages.length === 0) { %>
+                <div class="col-12 text-center empty-state">
+                    <i class="bi bi-inbox empty-icon d-block"></i>
+                    <h4>Belum Ada Paket</h4>
+                    <p>Saat ini belum ada paket voucher yang tersedia.</p>
+                </div>
+            <% } %>
+        </div>
+    </section>
+
+    <!-- Footer -->
+    <footer class="footer">
+        <div class="container">
+            <p class="mb-2 fw-bold text-dark"><%= settings.company_header || 'MediaTech' %></p>
+            <p class="mb-0 text-muted small">&copy; <%= new Date().getFullYear() %> All Rights Reserved. Supported by Megadata ISP.</p>
+        </div>
+    </footer>
+
+    <!-- MODAL PEMBELIAN (Logic Tetap) -->
+    <div class="modal fade" id="purchaseModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title">Konfirmasi Pembelian</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <!-- Package Summary -->
+                    <div id="packageInfo" class="mb-4 p-3 bg-light rounded-3 border border-secondary-subtle">
+                        <!-- Content injected by JS -->
+                    </div>
+
+                    <form id="purchaseForm">
+                        <div class="mb-3">
+                            <label class="form-label">Nama Lengkap</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0"><i class="bi bi-person text-muted"></i></span>
+                                <input type="text" class="form-control border-start-0 ps-0" id="customerName" name="customerName" required placeholder="Budi Santoso">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Nomor WhatsApp</label>
+                            <div class="input-group">
+                                <span class="input-group-text bg-white border-end-0"><i class="bi bi-whatsapp text-success"></i></span>
+                                <input type="tel" class="form-control border-start-0 ps-0" id="customerPhone" name="customerPhone" required placeholder="Contoh: 0812xxxx atau +65xxxx" pattern="\+?[0-9]{8,15}">
+                            </div>
+                            <div class="form-text mt-2"><i class="bi bi-info-circle me-1"></i> Kode voucher akan dikirim ke nomor ini.</div>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label d-flex justify-content-between">
+                                <span>Jumlah Voucher</span>
+                                <span class="badge bg-light text-dark border" id="totalPriceLabel"></span>
+                            </label>
+                            <select class="form-select" id="quantity" name="quantity">
+                                <option value="1">1 Voucher</option>
+                                <option value="2">2 Voucher</option>
+                                <option value="3">3 Voucher</option>
+                                <option value="5">5 Voucher</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label">Metode Pembayaran</label>
+                            <div id="payment-methods-container">
+                                <div class="text-center py-4 text-muted">
+                                    <div class="spinner-border spinner-border-sm text-primary mb-2" role="status"></div>
+                                    <p class="mb-0 small">Memuat metode pembayaran...</p>
+                                </div>
+                            </div>
+                            <div id="paymentError" class="alert alert-danger mt-2 d-none small"></div>
+                        </div>
+
+                        <!-- Hidden Inputs -->
+                        <input type="hidden" id="packageId" name="packageId">
+                        <input type="hidden" id="selectedGateway" name="selectedGateway">
+                        <input type="hidden" id="selectedMethod" name="selectedMethod">
+
+                        <button type="submit" class="btn btn-primary w-100 py-3 rounded-4 fw-bold" id="submitBtn" disabled>
+                            <span class="spinner-border spinner-border-sm me-2 d-none" role="status"></span>
+                            Bayar Sekarang
+                        </button>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <!-- LOGIC SCRIPT (100% SAMA SEPERTI SEBELUMNYA) -->
+    <script>
+        let selectedPackage = null;
+        let selectedPackagePrice = 0;
+
+        // Handle button clicks using event delegation
+        document.addEventListener('click', function(e) {
+            if (e.target.closest('.btn-purchase')) {
+                const button = e.target.closest('.btn-purchase');
+                const packageId = button.dataset.packageId;
+                const packageName = button.dataset.packageName;
+                const packagePrice = parseInt(button.dataset.packagePrice);
+                
+                selectPackage(packageId, packageName, packagePrice);
+            }
+        });
+
+        function selectPackage(packageId, packageName, price) {
+            selectedPackage = { id: packageId, name: packageName, price: price };
+            selectedPackagePrice = price;
+
+            // Update modal info UI
+            document.getElementById('packageInfo').innerHTML = `
+                <div class="d-flex justify-content-between align-items-center">
+                    <div>
+                        <small class="text-muted d-block fw-bold" style="font-size:0.7rem; letter-spacing:0.5px; text-transform:uppercase;">Paket Dipilih</small>
+                        <span class="fw-bold text-dark fs-5">${packageName}</span>
+                    </div>
+                    <div class="text-end">
+                        <small class="text-muted d-block fw-bold" style="font-size:0.7rem; letter-spacing:0.5px; text-transform:uppercase;">Harga Satuan</small>
+                        <span class="fw-bold text-primary fs-5">Rp ${price.toLocaleString('id-ID')}</span>
+                    </div>
+                </div>
+            `;
+
+            document.getElementById('packageId').value = packageId;
+            document.getElementById('quantity').value = "1";
+            
+            // Initial total
+            updateTotalLabel(1);
+
+            // Load payment methods
+            loadPaymentMethods();
+
+            // Show modal
+            const modal = new bootstrap.Modal(document.getElementById('purchaseModal'));
+            modal.show();
+        }
+        
+        // Update Total Label when quantity changes
+        document.getElementById('quantity').addEventListener('change', function() {
+            updateTotalLabel(this.value);
+            // Re-render payment methods to check min amount
+            const methods = window.currentPaymentMethods;
+            if(methods) displayPaymentMethods(methods);
+        });
+
+        function updateTotalLabel(qty) {
+            const total = selectedPackagePrice * qty;
+            document.getElementById('totalPriceLabel').textContent = `Total: Rp ${total.toLocaleString('id-ID')}`;
+        }
+
+        // Load payment methods
+        async function loadPaymentMethods() {
+            const container = document.getElementById('payment-methods-container');
+            const errorDiv = document.getElementById('paymentError');
+            errorDiv.classList.add('d-none');
+            
+            try {
+                const response = await fetch('/voucher/api/payment-methods');
+                const result = await response.json();
+
+                if (result.success) {
+                    window.currentPaymentMethods = result.methods; // Cache for re-render
+                    displayPaymentMethods(result.methods);
+                } else {
+                    showPaymentMethodsError(result.message || 'Gagal memuat metode pembayaran');
+                }
+            } catch (error) {
+                console.error('Error loading payment methods:', error);
+                showPaymentMethodsError('Terjadi kesalahan saat memuat metode pembayaran');
+            }
+        }
+
+        function displayPaymentMethods(methods) {
+            const container = document.getElementById('payment-methods-container');
+            let html = '<div class="row g-2">';
+
+            if (methods.length === 0) {
+                container.innerHTML = '<div class="alert alert-warning small">Tidak ada metode pembayaran tersedia.</div>';
+                return;
+            }
+            
+            const currentQty = document.getElementById('quantity').value;
+            const currentTotal = selectedPackagePrice * currentQty;
+
+            methods.forEach(method => {
+                // Check if amount meets minimum requirement
+                const min = method.minimum_amount || 0;
+                const isDisabled = min > 0 && currentTotal < min;
+                const disabledClass = isDisabled ? 'disabled' : '';
+                const disabledAttr = isDisabled ? 'disabled' : '';
+                
+                let iconClass = method.icon || 'bi-credit-card';
+
+                html += `
+                    <div class="col-6">
+                        <button type="button" class="payment-btn ${disabledClass}" 
+                                onclick="selectPayment(this, '${method.gateway}', '${method.method}')" 
+                                ${disabledAttr}>
+                            <i class="${iconClass} payment-icon text-${method.color || 'dark'}"></i>
+                            <span class="small fw-bold d-block">${method.name}</span>
+                            <span class="small text-muted d-block mt-1" style="font-size: 0.7rem;">
+                                ${isDisabled ? 'Min Rp ' + min.toLocaleString('id-ID') : (method.fee_customer ? '+Biaya' : 'Bebas Biaya')}
+                            </span>
+                        </button>
+                    </div>
+                `;
+            });
+
+            html += '</div>';
+            container.innerHTML = html;
+        }
+        
+        function selectPayment(btn, gateway, method) {
+            // Remove active class
+            document.querySelectorAll('.payment-btn').forEach(b => b.classList.remove('active'));
+            // Add active
+            btn.classList.add('active');
+            
+            // Set inputs
+            document.getElementById('selectedGateway').value = gateway;
+            document.getElementById('selectedMethod').value = method;
+            document.getElementById('submitBtn').disabled = false;
+        }
+
+        function showPaymentMethodsError(message) {
+            const container = document.getElementById('payment-methods-container');
+            container.innerHTML = `
+                <div class="alert alert-danger small mb-2"><i class="bi bi-exclamation-circle me-1"></i> ${message}</div>
+                <button class="btn btn-outline-primary btn-sm w-100" onclick="loadPaymentMethods()"><i class="bi bi-arrow-clockwise me-1"></i> Coba Lagi</button>
+            `;
+        }
+
+        document.getElementById('purchaseForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+
+            const submitBtn = document.getElementById('submitBtn');
+            const spinner = submitBtn.querySelector('.spinner-border');
+            
+            spinner.classList.remove('d-none');
+            submitBtn.disabled = true;
+
+            try {
+                const formData = new FormData(this);
+
+                const response = await fetch('/voucher/purchase', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        packageId: formData.get('packageId'),
+                        customerName: formData.get('customerName'),
+                        customerPhone: formData.get('customerPhone'),
+                        quantity: formData.get('quantity'),
+                        gateway: formData.get('selectedGateway'),
+                        method: formData.get('selectedMethod')
+                    })
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    const purchaseData = {
+                        packageId: formData.get('packageId'),
+                        customerName: formData.get('customerName'),
+                        purchaseId: result.data.purchaseId,
+                        timestamp: new Date().toISOString()
+                    };
+                    localStorage.setItem('lastVoucherPurchase', JSON.stringify(purchaseData));
+
+                    if(result.data.paymentUrl) {
+                        window.location.href = result.data.paymentUrl;
+                    } else {
+                        throw new Error("URL pembayaran tidak ditemukan");
+                    }
+                } else {
+                    throw new Error(result.message || 'Gagal memproses pembelian');
+                }
+
+            } catch (error) {
+                console.error('Purchase error:', error);
+                const errorDiv = document.getElementById('paymentError');
+                errorDiv.textContent = error.message.includes('Voucher tidak ditemukan') ? 
+                    'Maaf, stok voucher sedang kosong. Hubungi admin.' : error.message;
+                errorDiv.classList.remove('d-none');
+            } finally {
+                spinner.classList.add('d-none');
+                submitBtn.disabled = false;
+            }
+        });
+
+        // Format Phone (delegated to MTBPhone when active)
+        document.getElementById('customerPhone').addEventListener('input', function(e) {
+            if (window.MTBPhone && window.MTBPhone.getInstance(this)) return;
+            let val = e.target.value;
+            e.target.value = val.replace(/(?!^\+)[^\d]/g, '');
+        });
+        
+        // Mengenai masalah gambar Landing Page yang tidak muncul:
+        // Kemungkinan URL gambar eksternal (iconscout) diblokir atau broken.
+        // Solusi: Ganti src gambar di landing.ejs dengan gambar lokal di folder public/img/
+        // atau gunakan URL CDN lain yang stabil seperti unDraw (https://undraw.co/).
+    </script>
+</body>
+</html>

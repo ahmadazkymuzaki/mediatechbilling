@@ -1,0 +1,717 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin PPPoE - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .icon-square {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.4rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile */
+        @media (max-width: 767.98px) {
+            .table-custom {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            .table-custom thead {
+                display: table-header-group !important;
+            }
+            .table-custom tbody {
+                display: table-row-group !important;
+            }
+            .table-custom tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            .table-custom th,
+            .table-custom td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            .table-custom td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Modal Inputs */
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 1040;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">User PPPoE Mikrotik</h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Kelola pengguna layanan internet PPPoE dari router Mikrotik</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-1 shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <!-- PILIH ROUTER -->
+                    <div class="me-2" style="min-width: 200px;">
+                        <select class="form-select border-2 shadow-sm rounded-pill fw-bold" id="routerSelect" onchange="changeRouter(this.value)">
+                            <% if (routers && routers.length > 0) { %>
+                                <% routers.forEach(router => { %>
+                                    <option value="<%= router.id %>" <%= (selectedRouterId == router.id) ? 'selected' : '' %>>
+                                        <%= router.name %> (<%= router.ip_address %>)
+                                    </option>
+                                <% }); %>
+                            <% } else { %>
+                                <option value="">Tidak ada router</option>
+                            <% } %>
+                        </select>
+                    </div>
+                    <!-- DROPDOWN EXPORT -->
+                    <div class="dropdown">
+                        <button class="btn btn-outline-secondary border-2 btn-sm fw-bold px-3 shadow-sm rounded-pill dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                            <i class="bi bi-download me-2 fs-6"></i> Export
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="z-index: 1050; background: var(--card-bg);">
+                            <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportExcel(event)"><i class="bi bi-file-earmark-excel me-2"></i>Export Excel</a></li>
+                            <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPDF(event)"><i class="bi bi-file-earmark-pdf me-2"></i>Export PDF</a></li>
+                        </ul>
+                    </div>
+                    <button class="btn btn-outline-info border-2 btn-sm fw-bold px-3 shadow-sm rounded-pill d-flex align-items-center h-100" id="btnRefreshStats">
+                        <i class="bi bi-arrow-clockwise me-2 fs-6"></i> Refresh
+                    </button>
+                    <button class="btn btn-primary btn-sm px-4 shadow-sm rounded-pill fw-bold d-flex align-items-center h-100" id="btnTambahUser">
+                        <i class="bi bi-plus-lg me-2 fs-6"></i> Tambah User Baru
+                    </button>
+                </div>
+            </div>
+
+            <!-- Statistics Cards -->
+            <div class="row g-3 g-md-4 mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-people-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total User</div>
+                            <div class="stat-value text-main" id="totalUsers">-</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"><i class="bi bi-wifi"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Sedang Online</div>
+                            <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);" id="activeUsers">-</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-rose-subtle text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"><i class="bi bi-wifi-off"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Sedang Offline</div>
+                            <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);" id="offlineUsers">-</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-cyan-subtle text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"><i class="bi bi-tags-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total Profile</div>
+                            <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);" id="profileCount">-</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s; background: var(--card-bg);">
+                <div class="card-header bg-transparent py-4 px-4 border-0 d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold fs-5 text-main" style="text-shadow: var(--text-shadow);"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Daftar Pengguna PPPoE</h6>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive px-4 pt-0 custom-scrollbar">
+                        <table class="table table-custom align-middle w-100 mb-0" id="pppoeTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">No</th>
+                                    <th>Username</th>
+                                    <th>Password</th>
+                                    <th>Profile</th>
+                                    <th>Comment</th>
+                                    <th>Status</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- DIKOSONGKAN. Akan diisi secara dinamis oleh DataTables untuk mencegah Lag/Freeze -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Form (Add/Edit) -->
+    <div class="modal fade" id="userModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="userForm" class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" id="userModalLabel" style="text-shadow: var(--text-shadow);"><i class="bi bi-person-plus-fill text-primary me-2"></i>Tambah User PPPoE</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body px-4">
+                    <input type="hidden" id="userId" name="id">
+                    <input type="hidden" id="modalRouterId" name="router_id" value="<%= selectedRouterId %>">
+                    
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">USERNAME LOGIN *</label>
+                        <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                            <span class="input-group-text border-0 bg-transparent text-primary"><i class="bi bi-person"></i></span>
+                            <input type="text" class="form-control border-0 ps-0 fw-bold" id="username" name="username" required placeholder="Ketik tanpa spasi" style="background: var(--input-bg);">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">PASSWORD *</label>
+                        <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                            <span class="input-group-text border-0 bg-transparent text-warning"><i class="bi bi-key-fill"></i></span>
+                            <input type="text" class="form-control border-0 ps-0 fw-bold font-monospace" id="password" name="password" required placeholder="Minimal 6 karakter" style="background: var(--input-bg);">
+                        </div>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">BANDWIDTH PROFILE *</label>
+                        <select class="form-select shadow-sm fw-medium" id="profile" name="profile" required>
+                            <option value="">Sedang memuat profil...</option>
+                        </select>
+                        <div class="form-text mt-2 text-muted fw-medium"><i class="bi bi-info-circle me-1"></i>Profile menentukan limit kecepatan bandwidth dari pelanggan.</div>
+                    </div>
+                    
+                    <div class="mb-2">
+                        <label class="form-label text-secondary small fw-bold">KOMENTAR / CATATAN</label>
+                        <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                            <span class="input-group-text border-0 bg-transparent text-info"><i class="bi bi-chat-text"></i></span>
+                            <input type="text" class="form-control border-0 ps-0" id="comment" name="comment" placeholder="Opsional" style="background: var(--input-bg);">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4 mt-2">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Simpan User</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+
+        $(document).ready(function() {
+            // Inisialisasi DataTables dengan Delay sedikt agar transisi mulus
+            setTimeout(() => {
+                const currentRouterId = $('#routerSelect').val();
+                window.pppoeTable = $('#pppoeTable').DataTable({
+                    processing: true,
+                    serverSide: true, // Server-side processing untuk performa tinggi dan pencarian berfungsi penuh
+                    ajax: {
+                        url: `/admin/mikrotik/api/users?router_id=${currentRouterId}`,
+                        dataSrc: 'data',
+                        error: function(xhr, error, code) {
+                            showToast('error', 'Error', 'Gagal memuat data dari cache mirror.');
+                        }
+                    },
+                    deferRender: true, // Optimasi: Jangan render DOM sebelum dibutuhkan (di view)
+                    autoWidth: false, // Optimasi: Jangan biarkan datatable ngitung manual setiap th td
+                    language: { 
+                        url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                        search: "", 
+                        searchPlaceholder: "Ketik untuk mencari..." 
+                    },
+                    pageLength: 25,
+                    lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+                    dom: "<'row mb-3 px-0 pt-0'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                         "<'row'<'col-sm-12'tr>>" +
+                         "<'row mt-3 px-0'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                    columns: [
+                        { 
+                            data: null, 
+                            className: 'ps-md-4 fw-bold text-muted',
+                            render: function (data, type, row, meta) { 
+                                return meta.settings._iDisplayStart + meta.row + 1; 
+                            }
+                        },
+                        { 
+                            data: 'name', 
+                            render: function(data) {
+                                return `<span class="fw-bold text-main font-monospace" style="font-size: 1.05rem; text-shadow: 0 0 10px rgba(99,102,241,0.1);">${data}</span>`;
+                            }
+                        },
+                        { 
+                            data: 'password',
+                            render: function(data) {
+                                return `<code class="text-secondary border px-2 py-1 rounded-3" style="background: var(--input-bg); border-color: var(--card-border) !important;">${data || '-'}</code>`;
+                            }
+                        },
+                        { 
+                            data: 'profile',
+                            render: function(data) {
+                                return `<span class="badge bg-slate-subtle text-secondary border border-light px-2 py-1"><i class="bi bi-router text-muted me-1"></i>${data}</span>`;
+                            }
+                        },
+                        { 
+                            data: 'comment',
+                            render: function(data) {
+                                return `<span class="text-secondary small fw-medium">${data ? data : '-'}</span>`;
+                            }
+                        },
+                        { 
+                            data: 'active',
+                            render: function(data) {
+                                if(data) {
+                                    return `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-check-circle-fill me-1"></i>Online</span>`;
+                                } else {
+                                    return `<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill">Offline</span>`;
+                                }
+                            }
+                        },
+                        {
+                            data: null,
+                            className: 'text-end pe-md-4',
+                            orderable: false,
+                            render: function(data, type, row) {
+                                let kickBtn = '';
+                                if(row.active) {
+                                    kickBtn = `<button class="btn btn-sm btn-light border rounded shadow-sm text-warning py-1 px-2 disconnect-session-btn" data-username="${row.name}" data-router-id="${row.router_id}" title="Putuskan Koneksi (Kick)"><i class="bi bi-scissors"></i></button>`;
+                                }
+                                return `
+                                    <div class="d-flex gap-1 flex-nowrap justify-content-start justify-content-md-end">
+                                        <button class="btn btn-sm btn-light border rounded shadow-sm text-primary py-1 px-2 edit-user-btn" 
+                                                data-id="${row.id}" 
+                                                data-username="${row.name}" 
+                                                data-password="${row.password}" 
+                                                data-profile="${row.profile}" 
+                                                data-comment="${row.comment ? row.comment : ''}"
+                                                data-router-id="${row.router_id}"
+                                                title="Edit Data">
+                                            <i class="bi bi-pencil-square"></i>
+                                        </button>
+                                        ${kickBtn}
+                                        <button class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2 delete-user-btn" 
+                                                data-id="${row.id}" 
+                                                data-username="${row.name}" 
+                                                data-router-id="${row.router_id}"
+                                                title="Hapus Permanen">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+                                `;
+                            }
+                        }
+                    ],
+                    initComplete: function() {
+                        $('.dataTables_filter input').addClass('form-control shadow-sm border-light-subtle bg-white').css('width', '250px'); 
+                        $('.dataTables_length select').css('width', 'auto').addClass('form-select shadow-sm border-light-subtle');
+                    }
+                });
+
+                // Memuat Data Stats & API sesudah Tabel Selesai
+                updateUserStats();
+                loadProfiles();
+                // Polling stats every 30s
+                window.statsInterval = setInterval(updateUserStats, 30000);
+                
+            }, 100);
+
+            // Modern Toast Helper Function
+            window.showToast = function(type, title, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bgClass;
+                if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill');
+                const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                        <div class="d-flex p-2">
+                            <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                <i class="${iconClass} fs-4"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${title}</strong>
+                                    <span class="small" style="opacity:0.9;">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '2000';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const t = new bootstrap.Toast(el, { delay: 4000 });
+                t.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            };
+
+            // === FITUR EKSTRAK DATA DARI DATATABLES (Diupdate untuk format data object) ===
+            window.getTableDataForExport = function() {
+                let data = [];
+                data.push(['No.', 'Username', 'Password', 'Profile', 'Comment', 'Status']); 
+                
+                let dtTable = $('#pppoeTable').DataTable();
+                let rowData = dtTable.rows({ search: 'applied' }).data().toArray();
+
+                rowData.forEach((row, index) => {
+                    let no = index + 1;
+                    let username = row.name;
+                    let password = row.password;
+                    let profile = row.profile;
+                    let comment = row.comment || '-';
+                    let status = row.active ? 'Online' : 'Offline';
+
+                    data.push([no, username, password, profile, comment, status]);
+                });
+                
+                return data;
+            };
+
+            // === FITUR EXPORT EXCEL ===
+            window.exportExcel = function(e) {
+                if(e) e.preventDefault();
+                const data = getTableDataForExport();
+                if(data.length <= 1) {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-export.');
+                    return;
+                }
+
+                const ws = XLSX.utils.aoa_to_sheet(data);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "User PPPoE");
+                
+                ws['!cols'] = [{wch:5}, {wch:25}, {wch:20}, {wch:20}, {wch:30}, {wch:15}];
+                
+                XLSX.writeFile(wb, "Laporan_User_PPPoE.xlsx");
+                showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+            };
+
+            // === FITUR EXPORT PDF ===
+            window.exportPDF = function(e) {
+                if(e) e.preventDefault();
+                const data = getTableDataForExport();
+                if(data.length <= 1) {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-print.');
+                    return;
+                }
+
+                window.jsPDF = window.jspdf.jsPDF;
+                const doc = new jsPDF({ orientation: 'portrait' });
+                
+                doc.text("Laporan Data User PPPoE Mikrotik", 14, 15);
+                doc.setFontSize(10);
+                doc.text("Dicetak pada: " + new Date().toLocaleString('id-ID'), 14, 22);
+
+                doc.autoTable({
+                    head: [data[0]],
+                    body: data.slice(1),
+                    startY: 28,
+                    theme: 'grid',
+                    headStyles: { fillColor: [79, 70, 229] },
+                    styles: { fontSize: 9 }
+                });
+
+                doc.save('Laporan_User_PPPoE.pdf');
+                showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+            };
+
+            // -- Logic Functions --
+            window.changeRouter = function(routerId) {
+                // Update hidden field in modal
+                $('#modalRouterId').val(routerId);
+                
+                // Update table AJAX and reload
+                const table = $('#pppoeTable').DataTable();
+                table.ajax.url(`/admin/mikrotik/api/users?router_id=${routerId}`).load();
+                
+                // Update profiles and stats
+                loadProfiles();
+                updateUserStats();
+                
+                showToast('info', 'Router Berubah', 'Memuat data dari router yang dipilih...');
+            };
+
+            function loadProfiles(selected) {
+                const routerId = $('#routerSelect').val();
+                $.get(`/admin/mikrotik/profiles/api?router_id=${routerId}`, res => {
+                    if(res.success) {
+                        const $sel = $('#profile').empty().append('<option value="">-- Silakan Pilih Profile --</option>');
+                        if (res.profiles && res.profiles.length > 0) {
+                            res.profiles.forEach(p => {
+                                const val = p.name || p['.name'];
+                                $sel.append(`<option value="${val}">${val}</option>`);
+                            });
+                        } else {
+                            $sel.append('<option value="default">default</option>');
+                        }
+                        
+                        if(selected) $sel.val(selected);
+                        $('#profileCount').text(res.profiles ? res.profiles.length : 0);
+                    } else {
+                        $('#profile').empty().append('<option value="default">default (Gagal memuat profil)</option>');
+                    }
+                }).fail(() => {
+                    $('#profile').empty().append('<option value="default">default (Server Error)</option>');
+                });
+            }
+
+            function updateUserStats() {
+                const routerId = $('#routerSelect').val();
+                $.get(`/admin/mikrotik/user-stats?router_id=${routerId}`, res => {
+                    if(res.success) {
+                        $('#totalUsers').text(res.totalUsers || 0);
+                        $('#activeUsers').text(res.activeUsers || 0);
+                        $('#offlineUsers').text(res.offlineUsers || 0);
+                    }
+                }).fail(() => {
+                    console.error("Gagal update statistik PPPoE");
+                });
+            }
+
+            // -- Event Handlers --
+            $('#btnRefreshStats').click(function() {
+                const btn = $(this);
+                const originalHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>');
+                updateUserStats();
+                $('#pppoeTable').DataTable().ajax.reload(null, false);
+                setTimeout(() => btn.prop('disabled', false).html(originalHtml), 1000);
+            });
+
+            $('#btnTambahUser').click(() => {
+                $('#userForm')[0].reset();
+                $('#userId').val('');
+                $('#modalRouterId').val($('#routerSelect').val());
+                $('#userModalLabel').html('<i class="bi bi-person-plus-fill text-primary me-2"></i>Tambah User PPPoE Baru');
+                $('#userModal').modal('show');
+            });
+
+            $(document).on('click', '.edit-user-btn', function() {
+                const d = $(this).data();
+                $('#userId').val(d.id);
+                $('#username').val(d.username);
+                $('#password').val(d.password);
+                $('#comment').val(d.comment); 
+                $('#modalRouterId').val(d.routerId);
+                loadProfiles(d.profile);
+                $('#userModalLabel').html('<i class="bi bi-pencil-square text-warning me-2"></i>Edit User PPPoE');
+                $('#userModal').modal('show');
+            });
+
+            $('#userForm').on('submit', function(e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const oriHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+
+                const data = {
+                    id: $('#userId').val(),
+                    username: $('#username').val(),
+                    password: $('#password').val(),
+                    profile: $('#profile').val(),
+                    comment: $('#comment').val(),
+                    router_id: $('#modalRouterId').val()
+                };
+                
+                const url = data.id ? '/admin/mikrotik/edit-user' : '/admin/mikrotik/add-user';
+                
+                $.post(url, data, res => {
+                    if(res.success) { 
+                        showToast('success', 'Berhasil Tersimpan', 'Data PPPoE diperbarui di server Mikrotik.');
+                        $('#userModal').modal('hide');
+                        $('#pppoeTable').DataTable().ajax.reload(null, false);
+                        updateUserStats();
+                    } else {
+                        showToast('error', 'Gagal', res.message || 'Terjadi kesalahan sistem.');
+                    }
+                }).fail(() => showToast('error', 'Error', 'Gagal menghubungi server API.'))
+                  .always(() => btn.prop('disabled', false).html(oriHtml));
+            });
+
+            $(document).on('click', '.delete-user-btn', function() {
+                const d = $(this).data();
+                const username = d.username;
+                if(confirm(`Yakin ingin menghapus permanen user ${username} dari Router Mikrotik?`)) {
+                    $.post('/admin/mikrotik/delete-user', { 
+                        id: d.id,
+                        router_id: d.routerId 
+                    }, res => {
+                        if(res.success) { 
+                            showToast('success', 'Dihapus', 'User berhasil dihapus dari router.');
+                            $('#pppoeTable').DataTable().ajax.reload(null, false);
+                            updateUserStats();
+                        } else showToast('error', 'Gagal', res.message || 'Gagal menghapus user.');
+                    }).fail(() => showToast('error', 'Error', 'Terjadi kesalahan sistem.'));
+                }
+            });
+
+            $(document).on('click', '.disconnect-session-btn', function() {
+                const d = $(this).data();
+                const username = d.username;
+                if(confirm(`Putuskan koneksi internet (Kick) untuk pelanggan ${username}? Pelanggan akan reconnect otomatis jika router/modem mereka aktif.`)) {
+                    fetch('/admin/mikrotik/disconnect-session', {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: JSON.stringify({ 
+                            username: username,
+                            router_id: d.routerId
+                        })
+                    }).then(r => r.json()).then(res => {
+                        if(res.success) { 
+                            showToast('success', 'Diputuskan', 'Sesi aktif berhasil diputus.');
+                            $('#pppoeTable').DataTable().ajax.reload(null, false);
+                            updateUserStats();
+                        } else showToast('error', 'Gagal', res.message || 'Gagal memutuskan sesi.');
+                    }).catch(() => showToast('error', 'Error', 'Terjadi kesalahan jaringan.'));
+                }
+            });
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

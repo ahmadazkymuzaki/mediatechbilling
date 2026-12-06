@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Laporan Keuangan' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK FIX ERROR EJS -->
+    <% 
+        // Mengamankan parameter dan memastikan ada property search
+        const safeFilters = typeof filters !== 'undefined' ? filters : { start_date: '', end_date: '', type: 'all', search: '' };
+        const safeData = typeof financialData !== 'undefined' ? financialData : { summary: {}, transactions: [] };
+        const summary = safeData.summary || {};
+        const transactions = safeData.transactions || [];
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= typeof title !== 'undefined' ? title : 'Laporan Keuangan' %></h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Analisis pemasukan, pengeluaran, dan laba bersih</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <div class="dropdown">
+                    <button class="btn btn-outline-success border-2 btn-sm fw-bold px-3 shadow-sm dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-download me-2 fs-5 align-middle"></i> Export
+                    </button>
+                    <!-- Ditambahkan event untuk memparsing tanpa melakukan scroll ke atas -->
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg mt-2" style="z-index: 10000;">
+                        <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportExcel(event)"><i class="bi bi-file-earmark-excel me-2"></i>Export Excel</a></li>
+                        <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPDF(event)"><i class="bi bi-file-earmark-pdf me-2"></i>Export PDF</a></li>
+                    </ul>
+                </div>
+                <a href="/admin/billing/dashboard" class="btn btn-primary btn-sm px-4 fw-bold shadow-sm d-flex align-items-center h-100">
+                    <i class="bi bi-speedometer2 me-1 fs-5 align-middle"></i> Dashboard
+                </a>
+            </div>
+        </div>
+
+        <!-- Filter Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="card-body p-4">
+                <form method="GET" action="/admin/billing/financial-report" class="row g-3 align-items-end">
+                    <!-- Ditambahkan fitur form search global di sini dengan lebar kolom disesuaikan -->
+                    <div class="col-6 col-md-2">
+                        <label class="filter-label"><i class="bi bi-calendar-event me-1 text-primary"></i>Mulai</label>
+                        <input type="date" class="form-control fw-medium" name="start_date" value="<%= safeFilters.start_date %>" required>
+                    </div>
+                    <div class="col-6 col-md-2">
+                        <label class="filter-label"><i class="bi bi-calendar-check me-1 text-primary"></i>Selesai</label>
+                        <input type="date" class="form-control fw-medium" name="end_date" value="<%= safeFilters.end_date %>" required>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-list-check me-1 text-primary"></i>Tipe Laporan</label>
+                        <select class="form-select fw-medium" name="type">
+                            <option value="all" <%= safeFilters.type === 'all' ? 'selected' : '' %>>Semua Transaksi</option>
+                            <option value="income" <%= safeFilters.type === 'income' ? 'selected' : '' %>>Hanya Pemasukan</option>
+                            <option value="expense" <%= safeFilters.type === 'expense' ? 'selected' : '' %>>Hanya Pengeluaran</option>
+                        </select>
+                    </div>
+                    <!-- FITUR SEARCH SERVER-SIDE DITAMBAHKAN -->
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-search me-1 text-primary"></i>Pencarian</label>
+                        <input type="text" class="form-control fw-medium" name="search" value="<%= safeFilters.search || '' %>" placeholder="Cari keterangan / invoice...">
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <button type="submit" class="btn btn-primary w-100 py-2 shadow-sm fw-bold">
+                            <i class="bi bi-funnel-fill me-1"></i> Filter
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Summary Stats -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <!-- Pemasukan -->
+            <div class="col-12 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-icon bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);">
+                        <i class="bi bi-graph-up-arrow"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Total Pemasukan</div>
+                        <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">
+                            Rp <%= Number(summary.totalIncome || 0).toLocaleString('id-ID') %>
+                        </div>
+                        <div class="stat-desc">
+                            <i class="bi bi-receipt me-1"></i><%= summary.incomeCount || 0 %> transaksi tercatat
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Pengeluaran -->
+            <div class="col-12 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-icon bg-rose-subtle text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);">
+                        <i class="bi bi-graph-down-arrow"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Total Pengeluaran</div>
+                        <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);">
+                            Rp <%= Number(summary.totalExpense || 0).toLocaleString('id-ID') %>
+                        </div>
+                        <div class="stat-desc">
+                            <i class="bi bi-receipt me-1"></i><%= summary.expenseCount || 0 %> transaksi tercatat
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Laba Bersih -->
+            <div class="col-12 col-md-4">
+                <div class="stat-card">
+                    <div class="stat-icon bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">
+                        <i class="bi bi-wallet2"></i>
+                    </div>
+                    <div>
+                        <div class="stat-label">Laba Bersih</div>
+                        <div class="stat-value text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.3);">
+                            Rp <%= Number(summary.netProfit || 0).toLocaleString('id-ID') %>
+                        </div>
+                        <div class="stat-desc">
+                            <i class="bi bi-calculator me-1"></i>Pemasukan dikurangi pengeluaran
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Transactions Table -->
+        <div class="card animate-fade" style="animation-delay: 0.4s;">
+            <div class="card-header bg-transparent py-4 border-0 d-flex justify-content-between align-items-center border-bottom" style="border-color: var(--table-border) !important;">
+                <h6 class="mb-0 fw-bold fs-5 text-white" style="text-shadow: var(--text-shadow);"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Detail Transaksi</h6>
+                <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-1 shadow-sm">
+                    <%= transactions.length %> Data Ditemukan
+                </span>
+            </div>
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 rounded-0 mx-3 mt-3">
+                    <table class="table table-custom w-100 mb-0" id="financialTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Tanggal</th>
+                                <th>Tipe</th>
+                                <th>Keterangan</th>
+                                <th>Jumlah</th>
+                                <th>Metode</th>
+                                <th class="pe-4">Oleh</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (transactions.length > 0) { %>
+                                <% transactions.forEach(function(item) { %>
+                                    <tr>
+                                        <td data-label="Tanggal" class="ps-md-4">
+                                            <div class="fw-bold text-white" style="text-shadow: var(--text-shadow);"><%= new Date(item.date).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) %></div>
+                                            <small class="text-muted"><i class="bi bi-clock me-1"></i><%= new Date(item.date).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}) %></small>
+                                        </td>
+                                        <td data-label="Tipe">
+                                            <% if (item.type === 'income') { %>
+                                                <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1">
+                                                    <i class="bi bi-arrow-down-left-circle-fill me-1"></i>Pemasukan
+                                                </span>
+                                            <% } else { %>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1">
+                                                    <i class="bi bi-arrow-up-right-circle-fill me-1"></i>Pengeluaran
+                                                </span>
+                                            <% } %>
+                                        </td>
+                                        <td data-label="Keterangan">
+                                            <span class="fw-bold text-white d-block text-truncate" style="max-width: 250px; text-shadow: var(--text-shadow);" title="<%= item.description %>"><%= item.description || '-' %></span>
+                                            <% if (item.invoice_number) { %>
+                                                <small class="text-primary fw-medium font-monospace bg-primary-subtle px-2 rounded border border-primary border-opacity-25 mt-1 d-inline-block">#<%= item.invoice_number %></small>
+                                            <% } %>
+                                        </td>
+                                        <td data-label="Jumlah">
+                                            <span class="fw-bold fs-6 <%= item.type === 'income' ? 'text-success' : 'text-danger' %>" style="text-shadow: 0 0 10px <%= item.type === 'income' ? 'rgba(16,185,129,0.3)' : 'rgba(244,63,94,0.3)' %>;">
+                                                <%= item.type === 'income' ? '+' : '-' %> Rp <%= Number(item.amount || 0).toLocaleString('id-ID') %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Metode">
+                                            <span class="badge bg-slate-subtle text-secondary border border-secondary border-opacity-25 px-2">
+                                                <%= item.payment_method || '-' %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Oleh" class="pe-md-4">
+                                            <div class="d-flex align-items-center">
+                                                <i class="bi bi-person-circle text-muted me-2 fs-5 opacity-50"></i>
+                                                <span class="fw-medium text-white" style="text-shadow: var(--text-shadow);"><%= item.pic || item.collector_name || 'Sistem Auto' %></span>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } else { %>
+                                <tr>
+                                    <td colspan="6" class="text-center py-5 text-muted">
+                                        <i class="bi bi-inbox fs-1 d-block mb-3 opacity-50"></i>
+                                        <h6 class="fw-bold text-white" style="text-shadow: var(--text-shadow);">Data Kosong</h6>
+                                        <p class="small mb-0">Tidak ada data transaksi yang sesuai.</p>
+                                    </td>
+                                </tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 
+      FIX PENTING:
+      Menggunakan <%- %> (Unescaped) untuk data JSON agar tidak merubah tanda kutip (") menjadi HTML entity (&#34;). 
+      Hal ini yang menyebabkan fitur export PDF dan Excel rusak sebelumnya karena gagal diparsing oleh Javascript.
+    -->
+    <script id="financialData" type="application/json"><%- JSON.stringify(transactions || []).replace(/</g, '\\u003c') %></script>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        
+
+         
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                updateThemeIcons(savedTheme);
+            });
+        })();
+
+        $(document).ready(function() {
+            // DataTables Modern Initialization
+            var table = $('#financialTable').DataTable({
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "", 
+                    searchPlaceholder: "Cari data di tabel..." 
+                },
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]],
+                order: [[0, 'desc']], // Urutkan berdasarkan tanggal terbaru
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-0 bg-white').css('width', '250px'); 
+                    $('.dataTables_length select').css('width', 'auto');
+                }
+            });
+
+            // Modern Toast Helper Function
+            window.showToast = function(type, title, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bgClass;
+                if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+                const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; animation-duration: 0.3s; background: ${bgClass}; backdrop-filter: blur(10px);">
+                        <div class="d-flex p-2">
+                            <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                <i class="${iconClass} fs-4"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${title}</strong>
+                                    <span class="small" style="opacity:0.9;">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '1100';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const t = new bootstrap.Toast(el, { delay: 4000 });
+                t.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            };
+
+            // === FITUR EXPORT EXCEL (SUDAH DIPERBAIKI) ===
+            window.exportExcel = function(e) {
+                if(e) e.preventDefault(); // Mencegah scroll ke top
+
+                const dataElement = document.getElementById('financialData');
+                if (!dataElement || !dataElement.textContent || dataElement.textContent.trim() === '') {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-export.');
+                    return;
+                }
+
+                try {
+                    const data = JSON.parse(dataElement.textContent);
+                    if (data.length === 0) {
+                        showToast('warning', 'Data Kosong', 'Tidak ada data transaksi.');
+                        return;
+                    }
+
+                    const exportData = data.map(item => ({
+                        'Tanggal': new Date(item.date).toLocaleDateString('id-ID') + ' ' + new Date(item.date).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}),
+                        'Tipe': item.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
+                        'Keterangan': item.description || '-',
+                        'Jumlah (Rp)': Number(item.amount || 0), // Di-cast ke Number agar Excel bisa melakukan kalkulasi Sum otomatis
+                        'Metode': item.payment_method || '-',
+                        'Oleh': item.pic || item.collector_name || 'System',
+                        'Invoice Ref': item.invoice_number || '-'
+                    }));
+
+                    const ws = XLSX.utils.json_to_sheet(exportData);
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, "Laporan Keuangan");
+                    
+                    // Adjust column widths visually
+                    ws['!cols'] = [{wch:20}, {wch:15}, {wch:35}, {wch:15}, {wch:15}, {wch:15}, {wch:15}];
+                    
+                    const startDateInput = document.querySelector('input[name="start_date"]');
+                    const startDate = (startDateInput && startDateInput.value) ? startDateInput.value : 'all';
+                    
+                    XLSX.writeFile(wb, `Laporan_Keuangan_${startDate}.xlsx`);
+                    showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+                } catch (error) {
+                    console.error("Error Exporting Excel: ", error);
+                    showToast('danger', 'Error', 'Gagal membaca data untuk Excel.');
+                }
+            };
+
+            // === FITUR EXPORT PDF (SUDAH DIPERBAIKI) ===
+            window.exportPDF = function(e) {
+                if(e) e.preventDefault(); // Mencegah scroll ke top
+
+                const dataElement = document.getElementById('financialData');
+                if (!dataElement || !dataElement.textContent || dataElement.textContent.trim() === '') {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-print.');
+                    return;
+                }
+
+                try {
+                    const data = JSON.parse(dataElement.textContent);
+                    if (data.length === 0) {
+                        showToast('warning', 'Data Kosong', 'Tidak ada data transaksi.');
+                        return;
+                    }
+
+                    // Pastikan jsPDF constructor bisa diakses
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF({ orientation: 'landscape' });
+                    
+                    doc.text("Laporan Keuangan", 14, 15);
+                    doc.setFontSize(10);
+                    
+                    const startDateInput = document.querySelector('input[name="start_date"]');
+                    const endDateInput = document.querySelector('input[name="end_date"]');
+                    
+                    const startDate = (startDateInput && startDateInput.value) ? startDateInput.value : '-';
+                    const endDate = (endDateInput && endDateInput.value) ? endDateInput.value : '-';
+                    
+                    doc.text(`Periode: ${startDate} s/d ${endDate}`, 14, 22);
+
+                    const tableData = data.map(item => [
+                        new Date(item.date).toLocaleDateString('id-ID') + ' ' + new Date(item.date).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'}),
+                        item.type === 'income' ? 'Pemasukan' : 'Pengeluaran',
+                        item.description || '-',
+                        'Rp ' + Number(item.amount || 0).toLocaleString('id-ID'),
+                        item.payment_method || '-',
+                        item.pic || item.collector_name || 'System',
+                        item.invoice_number || '-'
+                    ]);
+
+                    doc.autoTable({
+                        head: [['Tanggal', 'Tipe', 'Keterangan', 'Jumlah', 'Metode', 'Oleh', 'Invoice']],
+                        body: tableData,
+                        startY: 28,
+                        theme: 'grid',
+                        headStyles: { fillColor: [79, 70, 229] }, // Warna ungu sesuai tema CSS
+                        styles: { fontSize: 9 }
+                    });
+
+                    doc.save(`Laporan_Keuangan_${startDate === '-' ? 'all' : startDate}.pdf`);
+                    showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+                } catch (error) {
+                    console.error("Error Exporting PDF: ", error);
+                    showToast('danger', 'Error', 'Gagal membuat file PDF.');
+                }
+            };
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

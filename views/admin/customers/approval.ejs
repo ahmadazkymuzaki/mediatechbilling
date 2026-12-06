@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+
+    <style>
+        .approval-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 20px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            overflow: hidden;
+            height: 100%;
+        }
+        .approval-card:hover {
+            transform: translateY(-5px);
+            border-color: var(--primary-color);
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+        .status-badge {
+            font-size: 0.75rem;
+            font-weight: 700;
+            padding: 5px 12px;
+            border-radius: 20px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .avatar-preview {
+            width: 50px;
+            height: 50px;
+            border-radius: 12px;
+            background: rgba(99, 102, 241, 0.1);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--primary-color);
+            font-size: 1.5rem;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex justify-content-between align-items-center mb-4">
+            <div>
+                <h3 class="fw-extrabold text-main mb-1 text-shadow"><%= title %></h3>
+                <p class="text-secondary mb-0">Antrean pendaftaran mandiri pelanggan yang memerlukan validasi</p>
+            </div>
+            <div class="d-flex gap-2">
+                 <button type="button" class="theme-toggle-btn" onclick="toggleTheme()">
+                    <i class="bi bi-moon-stars-fill theme-icon"></i>
+                </button>
+            </div>
+        </div>
+
+        <% if (customers && customers.length > 0) { %>
+            <div class="row g-4">
+                <% customers.forEach(customer => { %>
+                    <div class="col-md-6 col-xl-4 animate-fade">
+                        <div class="approval-card p-4 shadow-stat">
+                            <div class="d-flex justify-content-between align-items-start mb-3">
+                                <div class="avatar-preview">
+                                    <i class="bi bi-person-circle"></i>
+                                </div>
+                                <div class="d-flex flex-column align-items-end gap-1">
+                                    <span class="status-badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">
+                                        Menunggu Review
+                                    </span>
+                                    <% if (customer.registration_source === 'technician') { %>
+                                        <span class="status-badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">
+                                            <i class="bi bi-tools me-1"></i> Teknisi
+                                        </span>
+                                    <% } else { %>
+                                        <span class="status-badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25">
+                                            <i class="bi bi-person me-1"></i> Mandiri
+                                        </span>
+                                    <% } %>
+                                </div>
+                            </div>
+                            
+                            <h5 class="text-main fw-bold mb-1"><%= customer.name %></h5>
+                            <p class="text-secondary small mb-3"><i class="bi bi-whatsapp me-2"></i><%= customer.phone %></p>
+                            
+                            <div class="mb-3 p-3 rounded-4 bg-light">
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="text-muted small">Username</span>
+                                    <span class="text-main small fw-bold">@<%= customer.username %></span>
+                                </div>
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="text-muted small">Alamat</span>
+                                    <span class="text-main small text-end" style="max-width: 150px; line-height: 1.2;"><%= customer.address || '-' %></span>
+                                </div>
+                                <div class="d-flex justify-content-between">
+                                    <span class="text-muted small">Tgl Daftar</span>
+                                    <span class="text-main small"><%= new Date(customer.join_date).toLocaleDateString('id-ID') %></span>
+                                </div>
+                                <% if (customer.onu_sn) { %>
+                                    <div class="mt-2 pt-2 border-top border-secondary border-opacity-10">
+                                        <div class="d-flex justify-content-between mb-1">
+                                            <span class="text-muted x-small text-uppercase fw-bold">SN Modem</span>
+                                            <span class="text-primary x-small fw-bold font-mono"><%= customer.onu_sn %></span>
+                                        </div>
+                                        <% if (customer.olt_name) { %>
+                                            <div class="d-flex justify-content-between mb-1">
+                                                <span class="text-muted x-small text-uppercase fw-bold">OLT</span>
+                                                <span class="text-main x-small fw-bold"><%= customer.olt_name %></span>
+                                            </div>
+                                        <% } %>
+                                        <% if (customer.olt_shelf !== null) { %>
+                                            <div class="d-flex justify-content-between mb-1">
+                                                <span class="text-muted x-small text-uppercase fw-bold">Port</span>
+                                                <span class="text-main x-small fw-bold">
+                                                    <%= customer.olt_rack || 1 %>/<%= customer.olt_shelf %>/<%= customer.olt_slot %>/<%= customer.olt_pon %>
+                                                </span>
+                                            </div>
+                                        <% } %>
+                                        <% if (customer.onu_index !== null) { %>
+                                            <div class="d-flex justify-content-between mb-1">
+                                                <span class="text-muted x-small text-uppercase fw-bold">ONU Index</span>
+                                                <span class="text-primary x-small fw-bold">#<%= customer.onu_index %></span>
+                                            </div>
+                                        <% } %>
+                                        <% if (customer.odp_name) { %>
+                                            <div class="d-flex justify-content-between">
+                                                <span class="text-muted x-small text-uppercase fw-bold">ODP & Port</span>
+                                                <span class="text-main x-small fw-bold"><%= customer.odp_name %> <%= customer.port_number ? `(Port ${customer.port_number})` : '' %></span>
+                                            </div>
+                                        <% } %>
+                                    </div>
+                                <% } %>
+                                <% if (customer.ktp_filename) { %>
+                                    <div class="mt-3 pt-2 border-top border-secondary border-opacity-10 d-flex justify-content-between align-items-center">
+                                        <span class="text-muted small">Lampiran KTP</span>
+                                        <a href="/uploads/ktp/<%= customer.ktp_filename %>" target="_blank" class="btn btn-sm btn-light py-1 px-3 fw-bold border" style="font-size: 0.7rem;">
+                                            <i class="bi bi-image me-1"></i> LIHAT KTP
+                                        </a>
+                                    </div>
+                                <% } %>
+                            </div>
+                            
+                            <div class="d-grid gap-2">
+                                <a href="/admin/billing/customers/register?pending_id=<%= customer.id %>" class="btn btn-primary py-2 fw-bold shadow-sm">
+                                    <i class="bi bi-check-circle-fill me-2"></i> Review & Approve
+                                </a>
+                                <div class="btn-group">
+                                    <a href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf" class="btn btn-outline-secondary py-2 fw-bold" title="Unduh formulir pendaftaran (PDF) — tersedia walau masih pending">
+                                        <i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i> Download Formulir PDF
+                                    </a>
+                                    <button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Opsi formulir"></button>
+                                    <ul class="dropdown-menu dropdown-menu-end">
+                                        <li><a class="dropdown-item" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?inline=1" target="_blank" rel="noopener"><i class="bi bi-printer me-2"></i>Buka &amp; Cetak</a></li>
+                                        <li><a class="dropdown-item" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?new=1"><i class="bi bi-arrow-repeat me-2"></i>Buat versi terbaru (data saat ini)</a></li>
+                                    </ul>
+                                </div>
+                                <button 
+                                    data-id="<%= customer.id %>" 
+                                    data-name="<%= customer.name %>" 
+                                    onclick="rejectRegistration(this.getAttribute('data-id'), this.getAttribute('data-name'))" 
+                                    class="btn btn-outline-danger py-2">
+                                    <i class="bi bi-x-circle me-2"></i> Tolak Pendaftaran
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                <% }) %>
+            </div>
+        <% } else { %>
+            <div class="card border-0 shadow-sm text-center py-5">
+                <div class="card-body">
+                    <div class="mb-4">
+                        <i class="bi bi-inboxes display-1 text-muted opacity-25"></i>
+                    </div>
+                    <h4 class="text-main fw-bold">Antrean Kosong</h4>
+                    <p class="text-secondary">Tidak ada pendaftaran baru yang menunggu persetujuan saat ini.</p>
+                </div>
+            </div>
+        <% } %>
+    </main>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        function rejectRegistration(id, name) {
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            Swal.fire({
+                title: 'Hapus Pendaftaran?',
+                text: "Pendaftaran " + name + " akan dihapus secara permanen.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#ef4444',
+                cancelButtonColor: '#6b7280',
+                confirmButtonText: 'Ya, Tolak & Hapus',
+                cancelButtonText: 'Batal',
+                background: isDark ? '#1e1e2e' : '#ffffff',
+                color: isDark ? '#ffffff' : '#1e293b'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    $.ajax({
+                        url: '/admin/billing/customers/approval/' + id,
+                        type: 'DELETE',
+                        success: function(res) {
+                            if (res.success) {
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: 'Berhasil',
+                                    text: res.message,
+                                    timer: 1500,
+                                    showConfirmButton: false,
+                                    background: isDark ? '#1e1e2e' : '#ffffff',
+                                    color: isDark ? '#ffffff' : '#1e293b'
+                                }).then(() => location.reload());
+                            }
+                        }
+                    });
+                }
+            });
+        }
+    </script>
+</body>
+</html>

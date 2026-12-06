@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Manajemen Titik Tiang' %> - Admin Portal</title>
+    
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    
+    <!-- Leaflet CSS for Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+
+    <!-- Export Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Styles (Anti-Gravity Theme) -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Manajemen Tiang (Poles)</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola dan pantau lokasi infrastruktur tiang jaringan</p>
+            </div>
+            <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <div class="dropdown">
+                    <button class="btn btn-outline-secondary border-2 px-3 py-2 shadow-sm fw-bold dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown" aria-expanded="false" style="background: var(--card-bg);">
+                        <i class="bi bi-download me-2 text-primary"></i> Export Data
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="z-index: 1050;">
+                        <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportPolesExcel()"><i class="bi bi-file-earmark-excel me-2 fs-5 align-middle"></i>Export Excel</a></li>
+                        <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPolesPDF()"><i class="bi bi-file-earmark-pdf me-2 fs-5 align-middle"></i>Export PDF</a></li>
+                    </ul>
+                </div>
+                <button class="btn btn-primary px-4 py-2 shadow-sm fw-bold d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#poleModal" onclick="openModal('add')">
+                    <i class="bx bx-plus me-2 fs-5"></i> Tambah Tiang
+                </button>
+            </div>
+        </div>
+
+        <!-- Peta Visualisasi Full Width -->
+        <div class="card border-0 shadow-sm mb-5 animate-fade" style="animation-delay: 0.2s; background: transparent;">
+            <div class="card-header bg-transparent border-bottom p-4 d-flex justify-content-between align-items-center flex-wrap gap-3" style="background: var(--card-bg); border-radius: var(--card-radius) var(--card-radius) 0 0; border-color: var(--table-border) !important;">
+                <h5 class="mb-0 fw-bold text-main fs-5" style="text-shadow: var(--text-shadow);"><i class="bx bx-map-alt text-primary me-2 fs-4" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Peta Lokasi Tiang</h5>
+                <div class="d-flex align-items-center gap-3">
+                    <div class="form-check form-switch mb-0 bg-transparent border-0 ps-0 d-flex align-items-center shadow-none">
+                        <input class="form-check-input m-0" type="checkbox" id="mapModeToggle" style="cursor: pointer; transform: scale(1.2);">
+                        <label class="form-check-label fw-bold small text-muted ms-2" for="mapModeToggle" style="cursor: pointer;">Mode Satelit</label>
+                    </div>
+                    <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill"><i class="bi bi-eye-fill me-1"></i> Live View</span>
+                </div>
+            </div>
+            <div class="card-body p-0">
+                <div class="map-container mb-0" style="border-radius: 0 0 20px 20px; border: 1px solid var(--card-border); border-top: none;">
+                    <div id="mainMap"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter and Search -->
+        <div class="row mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-12">
+                <div class="card filter-card">
+                    <div class="card-body p-4">
+                        <div class="row g-3 align-items-end">
+                            <div class="col-md-4">
+                                <label class="filter-label"><i class="bx bx-filter-alt text-primary me-1"></i> Filter Status</label>
+                                <select class="form-select" id="statusFilter">
+                                    <option value="">Semua Status</option>
+                                    <option value="active">Baik / Aktif</option>
+                                    <option value="maintenance">Perlu Perawatan</option>
+                                    <option value="damaged">Rusak</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="filter-label"><i class="bx bx-category text-primary me-1"></i> Tipe Tiang</label>
+                                <select class="form-select" id="typeFilter">
+                                    <option value="">Semua Tipe</option>
+                                    <option value="Beton">Beton</option>
+                                    <option value="Besi">Besi / Galvanis</option>
+                                    <option value="Kayu">Kayu</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="filter-label"><i class="bx bx-search text-primary me-1"></i> Pencarian</label>
+                                <input type="text" class="form-control" id="searchInput" placeholder="Cari kode tiang...">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Poles List -->
+        <h5 class="fw-bold mb-4 mt-2 d-flex align-items-center text-white animate-fade" style="animation-delay: 0.4s; text-shadow: var(--text-shadow);">
+            <i class="bx bx-list-ul text-primary me-2 fs-4 bg-primary-subtle p-2 rounded-circle" style="border: 1px solid rgba(99,102,241,0.3);"></i> Daftar Data Tiang
+        </h5>
+        
+        <div class="row g-4 animate-fade" id="polesList" style="animation-delay: 0.5s;">
+            <% if (typeof poles !== 'undefined' && poles.length > 0) { %>
+                <% poles.forEach(pole => { %>
+                <div class="col-md-6 col-xl-3 pole-item" 
+                     data-status="<%= pole.status %>" 
+                     data-type="<%= pole.pole_type %>"
+                     data-code="<%= pole.pole_code %>">
+                    
+                    <div class="card pole-card h-100 pole-<%= pole.status %>">
+                        <div class="card-body p-4 d-flex flex-column h-100">
+                            
+                            <div class="d-flex justify-content-between align-items-start mb-3">
+                                <div>
+                                    <h5 class="fw-bold mb-1 text-main fs-5" style="text-shadow: var(--text-shadow);"><%= pole.pole_code %></h5>
+                                </div>
+                                <span class="badge <%= 
+                                    pole.status === 'active' ? 'bg-success-subtle text-success border border-success border-opacity-25' :
+                                    pole.status === 'maintenance' ? 'bg-warning-subtle text-warning border border-warning border-opacity-25' :
+                                    'bg-danger-subtle text-danger border border-danger border-opacity-25'
+                                %> status-badge border">
+                                    <%= pole.status === 'active' ? 'BAIK' : pole.status === 'maintenance' ? 'PERAWATAN' : 'RUSAK' %>
+                                </span>
+                            </div>
+
+                            <div class="row text-center mb-4 rounded-3 p-2 mx-0 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <div class="col-6 border-end border-secondary border-opacity-10">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Material</small>
+                                    <h6 class="mb-0 mt-1 fw-bold text-main" style="font-size: 0.85rem;"><%= pole.pole_type.toUpperCase() %></h6>
+                                </div>
+                                <div class="col-6">
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Tinggi</small>
+                                    <h6 class="mb-0 mt-1 fw-bold text-success" style="font-size: 0.85rem;"><%= pole.height %> Meter</h6>
+                                </div>
+                            </div>
+                            
+                            <div class="mb-3 flex-grow-1">
+                                <div class="small text-muted mb-1"><i class="bi bi-geo-alt me-1"></i><%= pole.latitude %>, <%= pole.longitude %></div>
+                                <% if(pole.notes) { %>
+                                    <div class="small text-main mt-2 fst-italic p-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">"<%= pole.notes %>"</div>
+                                <% } %>
+                            </div>
+
+                            <div class="d-flex justify-content-end border-top border-secondary border-opacity-10 pt-3 mt-auto" style="border-color: var(--table-border) !important;">
+                                <button class="btn btn-sm btn-light border text-primary me-2 px-3 shadow-sm fw-bold" onclick="openModal('edit', <%= JSON.stringify(pole) %>)">
+                                    <i class="bx bx-edit-alt me-1"></i> Edit
+                                </button>
+                                <button class="btn btn-sm btn-light border text-danger px-3 shadow-sm fw-bold" onclick="deletePole(<%= pole.id %>)">
+                                    <i class="bx bx-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <% }); %>
+            <% } else { %>
+                <div class="col-12 animate-fade" style="animation-delay: 0.5s;">
+                    <div class="card border-0 shadow-sm" style="border-radius: 20px; background: var(--card-bg); backdrop-filter: blur(12px);">
+                        <div class="card-body text-center py-5">
+                            <div class="bg-light text-muted mx-auto mb-3 border border-secondary border-opacity-10" style="width: 80px; height: 80px; border-radius: 50%; display: flex; align-items: center; justify-content: center;">
+                                <i class="bx bx-map-pin" style="font-size: 40px; opacity: 0.5;"></i>
+                            </div>
+                            <h5 class="fw-bold text-main mb-2" style="text-shadow: var(--text-shadow);">Belum Ada Data Tiang</h5>
+                            <p class="text-secondary mb-4">Tambahkan data infrastruktur tiang pertama Anda ke dalam sistem.</p>
+                            <button class="btn btn-primary px-4 shadow-sm py-2 rounded-pill fw-bold" data-bs-toggle="modal" data-bs-target="#poleModal" onclick="openModal('add')">
+                                <i class="bx bx-plus me-1"></i> Tambah Tiang
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+    </main>
+
+    <!-- Modal Form Pole -->
+    <div class="modal fade" id="poleModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="poleForm" class="modal-content shadow border-0">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);">
+                        <i class="bx bx-map-pin text-primary me-3 fs-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i><span id="modalTitle">Tambah Tiang Baru</span>
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row g-4">
+                        <input type="hidden" id="poleId" name="id">
+
+                        <div class="col-md-6">
+                            <label for="poleCode" class="form-label">Kode / Nama Tiang *</label>
+                            <input type="text" class="form-control border-primary border-opacity-25 fw-bold" id="poleCode" name="pole_code" placeholder="Misal: T-001" required style="color: var(--text-main) !important;">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="poleType" class="form-label">Material / Jenis Tiang *</label>
+                            <select class="form-select border-primary border-opacity-25" id="poleType" name="pole_type" required style="color: var(--text-main) !important;">
+                                <option value="Beton">Beton</option>
+                                <option value="Besi">Besi / Galvanis</option>
+                                <option value="Kayu">Kayu</option>
+                                <option value="Lainnya">Lainnya</option>
+                            </select>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label for="poleHeight" class="form-label">Tinggi Tiang (Meter) *</label>
+                            <input type="number" class="form-control bg-light" id="poleHeight" name="height" placeholder="Misal: 7" required style="color: var(--text-main) !important;">
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label for="poleStatus" class="form-label">Kondisi / Status *</label>
+                            <select class="form-select fw-bold text-success border-success border-opacity-50" id="poleStatus" name="status" required style="background: var(--card-bg);">
+                                <option value="active" selected class="text-success">Baik / Aktif</option>
+                                <option value="maintenance" class="text-warning">Perlu Perawatan</option>
+                                <option value="damaged" class="text-danger">Rusak / Roboh</option>
+                            </select>
+                        </div>
+                        
+                        <div class="col-12">
+                            <label for="installDate" class="form-label">Tanggal Pemasangan</label>
+                            <input type="date" class="form-control shadow-none bg-light text-main" id="installDate" name="installation_date">
+                        </div>
+
+                        <div class="col-12 mt-4 pt-3 border-top border-secondary border-opacity-10" style="border-color: var(--table-border) !important;">
+                            <label class="form-label text-primary fw-bold mb-3"><i class="bx bx-map-alt me-1"></i> Penentuan Titik Koordinat GPS *</label>
+                            <div class="row g-2 mb-3">
+                                <div class="col-6">
+                                    <input type="number" step="any" class="form-control bg-light text-muted" id="formLat" name="latitude" placeholder="Latitude" readonly required>
+                                </div>
+                                <div class="col-6">
+                                    <input type="number" step="any" class="form-control bg-light text-muted" id="formLng" name="longitude" placeholder="Longitude" readonly required>
+                                </div>
+                            </div>
+                            
+                            <div class="card border-primary border-opacity-25 shadow-sm rounded-4 overflow-hidden mb-3" style="background: var(--card-bg);">
+                                <div class="card-header bg-transparent d-flex align-items-center justify-content-between py-2 border-bottom border-primary border-opacity-10">
+                                    <span class="fw-bold text-main small" style="text-shadow: var(--text-shadow);"><i class="bx bx-pointer text-primary me-1"></i>Klik Peta atau Geser Marker</span>
+                                    <button type="button" class="btn btn-sm btn-outline-primary fw-bold shadow-sm" onclick="getGPS()"><i class="bx bx-current-location me-1"></i>Gunakan Lokasi Saya</button>
+                                </div>
+                                <div class="card-body p-0">
+                                    <div id="modalMap" style="height: 300px; width: 100%; z-index: 1; border: 1px solid var(--card-border); border-top: none;"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 mt-3">
+                            <label for="poleNotes" class="form-label">Catatan / Detail Lokasi</label>
+                            <textarea class="form-control bg-light text-main" id="poleNotes" name="notes" rows="2" placeholder="Di depan rumah pak RT..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-top-0 pt-0 mt-3">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Simpan Tiang</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Alert Container for Toasts -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    
+    <script>
+        // Map Tile Variables
+        const lightTileUrl = 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png';
+        const darkTileUrl = 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png';
+        let mapMain, modalMap;
+        let currentMainTile = null, currentModalTile = null;
+
+        function updateMapTiles(theme) {
+            const isSatellite = $('#mapModeToggle').is(':checked');
+            if (isSatellite) return; 
+            
+            const url = theme === 'light' ? lightTileUrl : darkTileUrl;
+            
+            if(mapMain && currentMainTile) {
+                mapMain.removeLayer(currentMainTile);
+                currentMainTile = L.tileLayer(url, { attribution: '© OpenStreetMap', maxZoom: 20 }).addTo(mapMain);
+            }
+            if(modalMap && currentModalTile) {
+                modalMap.removeLayer(currentModalTile);
+                currentModalTile = L.tileLayer(url, { attribution: '© OpenStreetMap', maxZoom: 20 }).addTo(modalMap);
+            }
+        }
+
+        const allPoles = <%- typeof poles !== 'undefined' ? JSON.stringify(poles) : '[]' %>;
+        let actionType = 'add';
+
+        // --- FITUR EXPORT EXCEL & PDF ---
+        function getFilteredPolesData() {
+            // Ambil hanya data yang sedang tampil di layar berdasarkan filter
+            const visibleCodes = Array.from(document.querySelectorAll('.pole-item'))
+                .filter(el => el.style.display !== 'none')
+                .map(el => el.dataset.code);
+            
+            return allPoles.filter(p => visibleCodes.includes(p.pole_code));
+        }
+
+        function exportPolesExcel() {
+            const dataToExport = getFilteredPolesData();
+            if(dataToExport.length === 0) {
+                showToast('warning', 'Perhatian', 'Tidak ada data tiang untuk di-export.');
+                return;
+            }
+
+            const excelData = dataToExport.map(p => ({
+                'Kode Tiang': p.pole_code,
+                'Material / Tipe': p.pole_type,
+                'Tinggi (Meter)': p.height,
+                'Status': p.status === 'active' ? 'BAIK' : p.status === 'maintenance' ? 'PERAWATAN' : 'RUSAK',
+                'Latitude': p.latitude,
+                'Longitude': p.longitude,
+                'Tanggal Pemasangan': p.installation_date ? new Date(p.installation_date).toLocaleDateString('id-ID') : '-',
+                'Catatan': p.notes || '-'
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(excelData);
+            
+            // Adjust column widths visually
+            ws['!cols'] = [{wch:15}, {wch:15}, {wch:12}, {wch:12}, {wch:15}, {wch:15}, {wch:18}, {wch:30}];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Data Tiang");
+            
+            XLSX.writeFile(wb, "Laporan_Data_Tiang.xlsx");
+            showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+        }
+
+        function exportPolesPDF() {
+            const dataToExport = getFilteredPolesData();
+            if(dataToExport.length === 0) {
+                showToast('warning', 'Perhatian', 'Tidak ada data tiang untuk di-export.');
+                return;
+            }
+
+            window.jsPDF = window.jspdf.jsPDF;
+            const doc = new jsPDF({ orientation: 'landscape' });
+            
+            doc.text("Laporan Data Infrastruktur Tiang (Poles)", 14, 15);
+            doc.setFontSize(10);
+            doc.text("Dicetak pada: " + new Date().toLocaleString('id-ID'), 14, 22);
+
+            const tableData = dataToExport.map(p => [
+                p.pole_code,
+                p.pole_type,
+                p.height + ' m',
+                p.status === 'active' ? 'BAIK' : p.status === 'maintenance' ? 'PERAWATAN' : 'RUSAK',
+                p.latitude,
+                p.longitude,
+                p.installation_date ? new Date(p.installation_date).toLocaleDateString('id-ID') : '-',
+                p.notes || '-'
+            ]);
+
+            doc.autoTable({
+                head: [['Kode Tiang', 'Tipe', 'Tinggi', 'Status', 'Latitude', 'Longitude', 'Tgl Pasang', 'Catatan']],
+                body: tableData,
+                startY: 28,
+                theme: 'grid',
+                headStyles: { fillColor: [79, 70, 229] },
+                styles: { fontSize: 9 }
+            });
+
+            doc.save('Laporan_Data_Tiang.pdf');
+            showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+        }
+
+        // Custom Toast Helper Modern
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bgClass;
+            if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // --- DASHBOARD MAP ---
+        function initMainMap() {
+            const mapContainer = document.getElementById('mainMap');
+            if(!mapContainer) return;
+
+            mapMain = L.map('mainMap').setView([-6.2088, 106.8456], 13);
+            
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const tUrl = currentTheme === 'light' ? lightTileUrl : darkTileUrl;
+
+            currentMainTile = L.tileLayer(tUrl, {
+                attribution: '© OpenStreetMap', maxZoom: 20
+            }).addTo(mapMain);
+
+            const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '© Esri', maxZoom: 19
+            });
+
+            $('#mapModeToggle').change(function() {
+                if (this.checked) {
+                    mapMain.removeLayer(currentMainTile);
+                    satelliteLayer.addTo(mapMain);
+                } else {
+                    mapMain.removeLayer(satelliteLayer);
+                    const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+                    currentMainTile = L.tileLayer(theme === 'light' ? lightTileUrl : darkTileUrl, {
+                        attribution: '© OpenStreetMap', maxZoom: 20
+                    }).addTo(mapMain);
+                }
+            });
+
+            const bounds = L.latLngBounds();
+            let hasData = false;
+
+            allPoles.forEach(pole => {
+                if(pole.latitude && pole.longitude) {
+                    let color = '#10b981'; // active/baik
+                    if(pole.status === 'maintenance') color = '#f59e0b';
+                    if(pole.status === 'damaged') color = '#ef4444';
+
+                    const poleIcon = L.divIcon({
+                        className: 'custom-pole-icon',
+                        html: `<div class="pole-marker" style="background:var(--card-bg); border:3px solid ${color}; width:24px; height:24px; box-shadow:0 4px 10px rgba(0,0,0,0.5);"></div>`,
+                        iconSize: [24, 24], iconAnchor: [12, 12]
+                    });
+
+                    L.marker([pole.latitude, pole.longitude], {icon: poleIcon})
+                     .bindPopup(`<div class="map-popup-header">${pole.pole_code}</div><div class="map-popup-body"><b>Tipe:</b> ${pole.pole_type}<br><b>Tinggi:</b> ${pole.height}m<br><b>Status:</b> ${pole.status}</div>`)
+                     .addTo(mapMain);
+                    bounds.extend([pole.latitude, pole.longitude]);
+                    hasData = true;
+                }
+            });
+
+            if (hasData) mapMain.fitBounds(bounds, {padding: [40, 40]});
+        }
+
+        // --- FILTER LOGIC ---
+        document.getElementById('statusFilter').addEventListener('change', filterPoles);
+        document.getElementById('typeFilter').addEventListener('change', filterPoles);
+        document.getElementById('searchInput').addEventListener('input', filterPoles);
+
+        function filterPoles() {
+            const statusFilter = document.getElementById('statusFilter').value;
+            const typeFilter = document.getElementById('typeFilter').value;
+            const searchInput = document.getElementById('searchInput').value.toLowerCase();
+
+            const items = document.querySelectorAll('.pole-item');
+            
+            items.forEach(item => {
+                const status = item.dataset.status;
+                const type = item.dataset.type;
+                const code = item.dataset.code.toLowerCase();
+                
+                const statusMatch = !statusFilter || status === statusFilter;
+                const typeMatch = !typeFilter || type === typeFilter;
+                const searchMatch = !searchInput || code.includes(searchInput);
+                
+                if (statusMatch && typeMatch && searchMatch) {
+                    item.style.display = 'block';
+                } else {
+                    item.style.display = 'none';
+                }
+            });
+        }
+
+        // --- MODAL & FORM LOGIC ---
+        let modalMarker;
+        const defaultLat = -6.2088, defaultLng = 106.8456;
+
+        function openModal(action, data = null) {
+            actionType = action;
+            document.getElementById('poleForm').reset();
+            document.getElementById('poleId').value = '';
+            
+            if (action === 'add') {
+                document.getElementById('modalTitle').textContent = 'Tambah Tiang Baru';
+                document.getElementById('formLat').value = defaultLat;
+                document.getElementById('formLng').value = defaultLng;
+            } else {
+                document.getElementById('modalTitle').textContent = 'Edit Data Tiang';
+                document.getElementById('poleId').value = data.id;
+                document.getElementById('poleCode').value = data.pole_code;
+                document.getElementById('poleType').value = data.pole_type;
+                document.getElementById('poleHeight').value = data.height;
+                document.getElementById('poleStatus').value = data.status;
+                if(data.installation_date) {
+                    document.getElementById('installDate').value = new Date(data.installation_date).toISOString().split('T')[0];
+                }
+                document.getElementById('formLat').value = data.latitude;
+                document.getElementById('formLng').value = data.longitude;
+                document.getElementById('poleNotes').value = data.notes || '';
+            }
+
+            // Init Map after modal is fully shown
+            setTimeout(() => {
+                const lat = parseFloat(document.getElementById('formLat').value) || defaultLat;
+                const lng = parseFloat(document.getElementById('formLng').value) || defaultLng;
+
+                if (!modalMap) {
+                    modalMap = L.map('modalMap', {zoomControl: false}).setView([lat, lng], 15);
+                    L.control.zoom({ position: 'bottomright' }).addTo(modalMap);
+                    
+                    const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+                    const tUrl = theme === 'light' ? lightTileUrl : darkTileUrl;
+                    currentModalTile = L.tileLayer(tUrl, { maxZoom: 20 }).addTo(modalMap);
+                    
+                    const icon = L.divIcon({ 
+                        className: 'custom-icon', 
+                        html: '<div style="background:#6366f1;width:18px;height:18px;border-radius:50%;border:3px solid white;box-shadow:0 0 8px rgba(0,0,0,0.5);"></div>', 
+                        iconSize: [18, 18], iconAnchor: [9, 9]
+                    });
+
+                    modalMarker = L.marker([lat, lng], {draggable: true, icon: icon}).addTo(modalMap);
+                    
+                    // Events
+                    modalMap.on('click', (e) => {
+                        modalMarker.setLatLng(e.latlng);
+                        updateFormCoords(e.latlng.lat, e.latlng.lng);
+                    });
+                    
+                    modalMarker.on('dragend', (e) => {
+                        const pos = e.target.getLatLng();
+                        updateFormCoords(pos.lat, pos.lng);
+                    });
+                } else {
+                    modalMap.invalidateSize();
+                    modalMap.setView([lat, lng], 15);
+                    modalMarker.setLatLng([lat, lng]);
+                }
+            }, 300);
+        }
+
+        function updateFormCoords(lat, lng) {
+            document.getElementById('formLat').value = lat.toFixed(8);
+            document.getElementById('formLng').value = lng.toFixed(8);
+        }
+
+        function getGPS() {
+            if(navigator.geolocation) {
+                showToast('info', 'Mencari...', 'Mendapatkan lokasi GPS Anda...');
+                navigator.geolocation.getCurrentPosition(pos => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    updateFormCoords(lat, lng);
+                    if(modalMap && modalMarker) {
+                        modalMarker.setLatLng([lat, lng]);
+                        modalMap.setView([lat, lng], 18);
+                    }
+                    showToast('success', 'Berhasil', 'Koordinat GPS diperbarui.');
+                }, () => showToast('danger', 'Gagal', 'Tidak bisa mendapatkan akses GPS.'));
+            }
+        }
+
+        // Form Submit 
+        document.getElementById('poleForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const data = Object.fromEntries(formData.entries());
+            
+            const btn = e.target.querySelector('button[type="submit"]');
+            const origText = btn.innerHTML;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span> Menyimpan...';
+            btn.disabled = true;
+
+            const url = actionType === 'add' ? '/admin/billing/api/poles' : `/admin/billing/api/poles/${data.id}`;
+            const method = actionType === 'add' ? 'POST' : 'PUT';
+
+            try {
+                const response = await fetch(url, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                
+                if (!response.ok) {
+                    const errData = await response.text();
+                    try {
+                        const errJson = JSON.parse(errData);
+                        throw new Error(errJson.message || 'Gagal tersimpan');
+                    } catch(e) {
+                        throw new Error(`HTTP Error: ${response.status}`);
+                    }
+                }
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showToast('success', 'Berhasil', `Data tiang berhasil di${actionType === 'add' ? 'tambahkan' : 'perbarui'}`);
+                    setTimeout(()=> location.reload(), 1000);
+                } else {
+                    showToast('danger', 'Error', result.message);
+                }
+            } catch (error) {
+                showToast('danger', 'Error', 'Terjadi kesalahan pada server: ' + error.message);
+            } finally {
+                btn.innerHTML = origText;
+                btn.disabled = false;
+            }
+        });
+
+        // Delete Logic 
+        window.deletePole = async function(id) {
+            if (confirm('Apakah Anda yakin ingin menghapus data tiang ini?')) {
+                try {
+                    const response = await fetch(`/admin/billing/api/poles/${id}`, { method: 'DELETE' });
+                    const res = await response.json();
+                    if(res.success) {
+                        showToast('success', 'Berhasil', 'Tiang berhasil dihapus');
+                        setTimeout(()=>location.reload(), 1000);
+                    } else {
+                        showToast('danger', 'Gagal', res.message || 'Gagal menghapus');
+                    }
+                } catch(e) {
+                    showToast('danger', 'Error', 'Terjadi kesalahan sistem');
+                }
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            initMainMap();
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

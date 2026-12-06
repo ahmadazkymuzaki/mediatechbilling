@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Payment Gateway Management' %> - MediaTechBilling</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .main-content { padding: 1.75rem 2rem; }
+        .pg-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            padding: 1.5rem;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+            transition: all 0.25s ease;
+            position: relative;
+        }
+        .pg-card:hover {
+            border-color: rgba(99, 102, 241, 0.35);
+            box-shadow: 0 10px 26px rgba(15, 23, 42, 0.07);
+        }
+        .pg-card.is-primary {
+            border: 2px solid var(--primary-color);
+        }
+        .pg-logo-box {
+            width: 50px;
+            height: 50px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.45rem;
+            color: #fff;
+            flex-shrink: 0;
+        }
+        .pg-meta-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 0.5rem 0;
+            border-bottom: 1px dashed var(--card-border);
+            font-size: 0.86rem;
+        }
+        .pg-meta-row:last-child { border-bottom: none; }
+        .pg-webhook-box {
+            background: rgba(99, 102, 241, 0.04);
+            border: 1px solid var(--card-border);
+            border-radius: 10px;
+            padding: 0.55rem 0.75rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+            font-size: 0.76rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            word-break: break-all;
+        }
+        .pg-actions {
+            margin-top: auto;
+            padding-top: 1.15rem;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+        .secret-status-pill {
+            font-size: 0.72rem;
+            padding: 0.2rem 0.55rem;
+            border-radius: 999px;
+            font-weight: 600;
+        }
+        .env-security-banner {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.08), rgba(16, 185, 129, 0.06));
+            border: 1px solid rgba(99, 102, 241, 0.2);
+            border-radius: 16px;
+            padding: 1rem 1.25rem;
+        }
+        @media (max-width: 768px) {
+            .main-content { padding: 1rem !important; }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid px-0">
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 gap-3">
+                <div>
+                    <nav aria-label="breadcrumb" class="mb-1">
+                        <ol class="breadcrumb mb-1 small">
+                            <li class="breadcrumb-item"><a href="/admin/billing/dashboard" class="text-decoration-none text-muted">Dashboard</a></li>
+                            <li class="breadcrumb-item text-muted">Settings</li>
+                            <li class="breadcrumb-item active text-primary fw-semibold">Payment Gateway</li>
+                        </ol>
+                    </nav>
+                    <h3 class="fw-bold text-main mb-1">Centralized Payment Gateway Management</h3>
+                    <p class="text-muted small mb-0">Kelola konfigurasi, kredensial rahasia (.env), pengujian koneksi, dan aktivasi provider pembayaran secara terpusat.</p>
+                </div>
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" id="btnRefreshAll">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Refresh Status
+                    </button>
+                </div>
+            </div>
+
+            <!-- Security Info Banner -->
+            <div class="env-security-banner d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2 mb-4">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="bg-primary bg-opacity-10 text-primary rounded-3 p-2 fs-4">
+                        <i class="bi bi-shield-lock-fill"></i>
+                    </div>
+                    <div>
+                        <div class="fw-bold text-main small">Penyimpanan Kredensial Aman di <code>.env</code> Server</div>
+                        <div class="text-muted small">Seluruh API Key, Private Key, Server Key, dan Webhook Token ditulis secara atomik ke file <code>.env</code> dengan backup otomatis. Tidak ada secret plaintext di <code>settings.json</code> atau database, dan secret lama tidak pernah dikirim ke browser.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gateway Cards Grid -->
+            <div class="row g-4" id="gatewayCardsGrid"></div>
+        </div>
+    </main>
+
+    <!-- Configure Provider Modal -->
+    <div class="modal fade" id="configureGatewayModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 18px; overflow: hidden;">
+                <div class="modal-header border-bottom px-4 py-3" style="background: rgba(99, 102, 241, 0.04);">
+                    <div class="d-flex align-items-center gap-3">
+                        <div id="modalLogoBox" class="pg-logo-box" style="width:42px;height:42px;font-size:1.2rem;"></div>
+                        <div>
+                            <h5 class="modal-title fw-bold mb-0" id="modalTitle">Konfigurasi Gateway</h5>
+                            <small class="text-muted" id="modalSubtitle">Kredensial rahasia disimpan langsung ke .env server</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <form id="configureGatewayForm">
+                    <input type="hidden" id="modalProviderId" value="">
+                    <div class="modal-body p-4">
+                        <div id="modalFieldsContainer" class="row g-3"></div>
+                        <div class="alert alert-light border mt-4 mb-0 small text-muted">
+                            <i class="bi bi-info-circle-fill text-primary me-1"></i>
+                            Biarkan field secret kosong untuk mempertahankan kredensial yang sudah tersimpan di <code>.env</code>. Centang <strong>Hapus secret ini</strong> jika ingin menghapus kredensial tertentu secara eksplisit.
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3 d-flex justify-content-between">
+                        <button type="button" class="btn btn-outline-danger btn-sm rounded-pill px-3" id="btnClearAllSecrets">
+                            <i class="bi bi-trash3 me-1"></i>Hapus Semua Secret
+                        </button>
+                        <div class="d-flex gap-2">
+                            <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                            <button type="submit" class="btn btn-primary rounded-pill px-4 fw-semibold" id="btnSaveGatewayConfig">
+                                <i class="bi bi-save me-1"></i>Simpan ke .env
+                            </button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        let overviewState = <%- JSON.stringify(gatewayOverview || { activeGateway: null, providers: {} }) %>;
+        let configModal = null;
+
+        function esc(str) {
+            return String(str ?? '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        function formatDateTime(iso) {
+            if (!iso) return 'Belum pernah diuji';
+            try {
+                return new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
+            } catch (_) {
+                return iso;
+            }
+        }
+
+        function renderGatewayCards() {
+            const grid = document.getElementById('gatewayCardsGrid');
+            if (!grid) return;
+            const providers = Object.values(overviewState.providers || {});
+
+            grid.innerHTML = providers.map((gw) => {
+                const statusBadge = gw.enabled
+                    ? `<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2"><i class="bi bi-check-circle-fill me-1"></i>Aktif</span>`
+                    : `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill px-2"><i class="bi bi-pause-circle me-1"></i>Nonaktif</span>`;
+
+                const primaryBadge = gw.isPrimary
+                    ? `<span class="badge bg-primary text-white rounded-pill px-2"><i class="bi bi-star-fill me-1"></i>Primary</span>`
+                    : '';
+
+                const modeBadge = gw.mode === 'production'
+                    ? `<span class="badge bg-danger-subtle text-danger rounded-pill px-2">Production</span>`
+                    : `<span class="badge bg-warning-subtle text-warning-emphasis rounded-pill px-2">Sandbox</span>`;
+
+                const configBadge = gw.configured
+                    ? `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Lengkap</span>`
+                    : `<span class="text-danger fw-semibold"><i class="bi bi-exclamation-circle-fill me-1"></i>Belum Lengkap (${gw.missingFields.length})</span>`;
+
+                let connBadge = `<span class="text-muted"><i class="bi bi-dash-circle me-1"></i>Belum diuji</span>`;
+                if (gw.lastTest) {
+                    if (gw.lastTest.success) {
+                        connBadge = `<span class="text-success fw-semibold"><i class="bi bi-wifi me-1"></i>Gateway Ready (${gw.lastTest.latency_ms || 0}ms)</span>`;
+                    } else {
+                        connBadge = `<span class="text-danger fw-semibold"><i class="bi bi-wifi-off me-1"></i>${esc(gw.lastTest.statusLabel || 'Connection Failed')}</span>`;
+                    }
+                }
+
+                const lastTestNote = gw.lastTest
+                    ? `<div class="small text-muted mt-1" title="${esc(gw.lastTest.message)}"><i class="bi bi-clock-history me-1"></i>${formatDateTime(gw.lastTest.tested_at)} — ${esc(gw.lastTest.message)}</div>`
+                    : '';
+
+                const toggleBtnClass = gw.enabled ? 'btn-outline-danger' : 'btn-success';
+                const toggleBtnText = gw.enabled ? '<i class="bi bi-power me-1"></i>Deactivate' : '<i class="bi bi-power me-1"></i>Activate';
+
+                return `
+                    <div class="col-12 col-lg-4">
+                        <div class="pg-card ${gw.isPrimary ? 'is-primary' : ''}">
+                            <div class="d-flex align-items-start justify-content-between gap-2 mb-3">
+                                <div class="d-flex align-items-center gap-3">
+                                    <div class="pg-logo-box" style="background: ${esc(gw.accentColor)};">
+                                        <i class="bi ${esc(gw.logoIcon)}"></i>
+                                    </div>
+                                    <div>
+                                        <h5 class="fw-bold text-main mb-0">${esc(gw.name)}</h5>
+                                        <div class="d-flex gap-1 flex-wrap mt-1">
+                                            ${statusBadge}
+                                            ${modeBadge}
+                                            ${primaryBadge}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <p class="text-muted small mb-3">${esc(gw.description)}</p>
+
+                            <div class="mb-3">
+                                <div class="pg-meta-row">
+                                    <span class="text-muted">Status Konfigurasi</span>
+                                    <div>${configBadge}</div>
+                                </div>
+                                <div class="pg-meta-row">
+                                    <span class="text-muted">Status Koneksi</span>
+                                    <div>${connBadge}</div>
+                                </div>
+                                <div class="pg-meta-row">
+                                    <span class="text-muted">Penyimpanan Secret</span>
+                                    <span class="badge bg-light text-dark border"><code>.env</code></span>
+                                </div>
+                            </div>
+
+                            <div class="mb-2">
+                                <div class="small text-muted fw-semibold mb-1">Webhook / Callback URL</div>
+                                <div class="pg-webhook-box">
+                                    <span>${esc(gw.webhookUrl)}</span>
+                                    <button type="button" class="btn btn-sm btn-link p-0 text-primary" onclick="copyText('${esc(gw.webhookUrl)}')" title="Salin URL">
+                                        <i class="bi bi-clipboard"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            ${lastTestNote}
+
+                            <div class="pg-actions">
+                                <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 fw-semibold" onclick="openConfigureModal('${esc(gw.id)}')">
+                                    <i class="bi bi-sliders me-1"></i>Configure
+                                </button>
+                                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3 fw-semibold" id="btnTest_${esc(gw.id)}" onclick="testConnection('${esc(gw.id)}')">
+                                    <i class="bi bi-plug me-1"></i>Test Connection
+                                </button>
+                                <button type="button" class="btn ${toggleBtnClass} btn-sm rounded-pill px-3 fw-semibold" onclick="toggleGateway('${esc(gw.id)}', ${!gw.enabled})">
+                                    ${toggleBtnText}
+                                </button>
+                                ${gw.enabled && !gw.isPrimary ? `
+                                    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold" onclick="setPrimaryGateway('${esc(gw.id)}')">
+                                        <i class="bi bi-star me-1"></i>Jadikan Primary
+                                    </button>
+                                ` : ''}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function openConfigureModal(providerId) {
+            const gw = overviewState.providers[providerId];
+            if (!gw) return;
+
+            document.getElementById('modalProviderId').value = gw.id;
+            document.getElementById('modalTitle').textContent = `Konfigurasi ${gw.name}`;
+            document.getElementById('modalSubtitle').textContent = `Seluruh kredensial ${gw.name} disimpan aman di file .env server.`;
+            const logoBox = document.getElementById('modalLogoBox');
+            logoBox.style.background = gw.accentColor;
+            logoBox.innerHTML = `<i class="bi ${esc(gw.logoIcon)}"></i>`;
+
+            const container = document.getElementById('modalFieldsContainer');
+            container.innerHTML = gw.fields.map((f) => {
+                const reqMark = f.required ? '<span class="text-danger">*</span>' : '';
+                if (f.type === 'select') {
+                    const opts = (f.options || []).map((opt) =>
+                        `<option value="${esc(opt)}" ${f.value === opt ? 'selected' : ''}>${opt === 'production' ? 'Production (Live)' : 'Sandbox (Testing)'}</option>`
+                    ).join('');
+                    return `
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">${esc(f.label)} ${reqMark}</label>
+                            <select class="form-select" name="${esc(f.name)}">${opts}</select>
+                        </div>
+                    `;
+                }
+                if (f.secret) {
+                    const statusPill = f.isSet
+                        ? `<span class="secret-status-pill bg-success-subtle text-success">Tersimpan (${esc(f.maskedValue)})</span>`
+                        : `<span class="secret-status-pill bg-warning-subtle text-warning-emphasis">Belum diisi</span>`;
+                    return `
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label fw-semibold small mb-0">${esc(f.label)} ${reqMark} <code class="text-muted ms-1">${esc(f.envKey || '')}</code></label>
+                                ${statusPill}
+                            </div>
+                            <div class="input-group">
+                                <input type="password" class="form-control font-monospace" name="${esc(f.name)}" id="field_${esc(f.name)}"
+                                    autocomplete="new-password"
+                                    placeholder="${f.isSet ? 'Kosongkan untuk pertahankan secret lama, atau isi nilai baru' : esc(f.placeholder || 'Masukkan secret baru')}">
+                                <button class="btn btn-outline-secondary" type="button" onclick="toggleInputVis('field_${esc(f.name)}', this)" title="Tampilkan/Sembunyikan">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                            ${f.isSet ? `
+                                <div class="form-check mt-1">
+                                    <input class="form-check-input clear-secret-check" type="checkbox" value="${esc(f.name)}" id="clear_${esc(f.name)}">
+                                    <label class="form-check-label small text-danger" for="clear_${esc(f.name)}">Hapus secret ${esc(f.label)} dari .env saat disimpan</label>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="col-md-6">
+                        <label class="form-label fw-semibold small">${esc(f.label)} ${reqMark} ${f.envKey ? `<code class="text-muted ms-1">${esc(f.envKey)}</code>` : ''}</label>
+                        <input type="${esc(f.type || 'text')}" class="form-control" name="${esc(f.name)}" value="${esc(f.value)}" placeholder="${esc(f.placeholder || '')}">
+                    </div>
+                `;
+            }).join('');
+
+            if (!configModal) {
+                configModal = new bootstrap.Modal(document.getElementById('configureGatewayModal'));
+            }
+            configModal.show();
+        }
+
+        function toggleInputVis(inputId, btn) {
+            const el = document.getElementById(inputId);
+            if (!el) return;
+            const isPass = el.type === 'password';
+            el.type = isPass ? 'text' : 'password';
+            btn.querySelector('i').className = isPass ? 'bi bi-eye-slash' : 'bi bi-eye';
+        }
+
+        function copyText(text) {
+            navigator.clipboard.writeText(text).then(() => {
+                Swal.fire({ icon: 'success', title: 'Disalin', text: 'Webhook URL disalin ke clipboard.', timer: 1400, showConfirmButton: false });
+            });
+        }
+
+        async function refreshStatus() {
+            const resp = await fetch('/admin/billing/payment-settings/api/status', { credentials: 'same-origin' });
+            const json = await resp.json();
+            if (json.success && json.data) {
+                overviewState = json.data;
+                renderGatewayCards();
+            }
+        }
+
+        document.getElementById('btnRefreshAll').addEventListener('click', refreshStatus);
+
+        document.getElementById('configureGatewayForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const providerId = document.getElementById('modalProviderId').value;
+            const btn = document.getElementById('btnSaveGatewayConfig');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan...';
+
+            const payload = {};
+            const fd = new FormData(this);
+            for (const [k, v] of fd.entries()) {
+                payload[k] = v;
+            }
+            const clearSecrets = Array.from(this.querySelectorAll('.clear-secret-check:checked')).map((el) => el.value);
+            if (clearSecrets.length > 0) payload.clear_secrets = clearSecrets;
+
+            try {
+                const resp = await fetch(`/admin/billing/payment-settings/${encodeURIComponent(providerId)}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                const json = await resp.json();
+                if (!resp.ok || !json.success) {
+                    throw new Error(json.message || 'Gagal menyimpan konfigurasi');
+                }
+                if (json.data) overviewState = json.data;
+                renderGatewayCards();
+                if (configModal) configModal.hide();
+
+                Swal.fire({
+                    icon: 'success',
+                    title: json.statusLabel || 'Configuration Saved',
+                    text: json.message,
+                    timer: 2200,
+                    showConfirmButton: false
+                });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Configuration Invalid', text: err.message });
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        });
+
+        document.getElementById('btnClearAllSecrets').addEventListener('click', async function () {
+            const providerId = document.getElementById('modalProviderId').value;
+            const confirmRes = await Swal.fire({
+                icon: 'warning',
+                title: 'Hapus Semua Secret?',
+                text: `Seluruh kredensial rahasia ${providerId.toUpperCase()} akan dihapus dari .env dan gateway akan dinonaktifkan.`,
+                showCancelButton: true,
+                confirmButtonColor: '#dc3545',
+                confirmButtonText: 'Ya, Hapus Secret',
+                cancelButtonText: 'Batal'
+            });
+            if (!confirmRes.isConfirmed) return;
+
+            try {
+                const resp = await fetch(`/admin/billing/payment-settings/${encodeURIComponent(providerId)}/clear-secrets`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                });
+                const json = await resp.json();
+                if (!resp.ok || !json.success) throw new Error(json.message || 'Gagal menghapus secret');
+                if (json.data) overviewState = json.data;
+                renderGatewayCards();
+                if (configModal) configModal.hide();
+                Swal.fire({ icon: 'success', title: 'Secret Dihapus', text: json.message });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Gagal', text: err.message });
+            }
+        });
+
+        async function testConnection(providerId) {
+            const btn = document.getElementById(`btnTest_${providerId}`);
+            const origHtml = btn ? btn.innerHTML : '';
+            if (btn) {
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menguji...';
+            }
+            try {
+                const resp = await fetch(`/admin/billing/payment-settings/test/${encodeURIComponent(providerId)}`, {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin'
+                });
+                const json = await resp.json();
+                if (json.data) overviewState = json.data;
+                renderGatewayCards();
+
+                Swal.fire({
+                    icon: json.success ? 'success' : 'error',
+                    title: json.statusLabel || (json.success ? 'Gateway Ready' : 'Connection Failed'),
+                    text: json.message
+                });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Connection Failed', text: err.message });
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.innerHTML = origHtml;
+                }
+            }
+        }
+
+        async function toggleGateway(providerId, enabled) {
+            try {
+                const resp = await fetch(`/admin/billing/payment-settings/${encodeURIComponent(providerId)}/toggle`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ enabled })
+                });
+                const json = await resp.json();
+                if (!resp.ok || !json.success) throw new Error(json.message || 'Gagal mengubah status gateway');
+                if (json.data) overviewState = json.data;
+                renderGatewayCards();
+                Swal.fire({ icon: 'success', title: json.statusLabel || 'Berhasil', text: json.message, timer: 1800, showConfirmButton: false });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Tidak Dapat Mengaktifkan', text: err.message });
+            }
+        }
+
+        async function setPrimaryGateway(providerId) {
+            try {
+                const resp = await fetch('/admin/billing/payment-settings/active-gateway', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ activeGateway: providerId })
+                });
+                const json = await resp.json();
+                if (!resp.ok || !json.success) throw new Error(json.message || 'Gagal mengubah gateway utama');
+                if (json.data) overviewState = json.data;
+                renderGatewayCards();
+                Swal.fire({ icon: 'success', title: 'Primary Diperbarui', text: json.message, timer: 1800, showConfirmButton: false });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Gagal', text: err.message });
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', renderGatewayCards);
+    </script>
+</body>
+</html>

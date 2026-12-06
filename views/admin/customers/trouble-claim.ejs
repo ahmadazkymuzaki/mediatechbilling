@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        body {
+            background: #0f0f14;
+            color: white;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            margin: 0;
+            padding: 20px;
+        }
+        .claim-card {
+            background: rgba(255, 255, 255, 0.03);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 32px;
+            padding: 40px;
+            width: 100%;
+            max-width: 450px;
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+        .ticket-id {
+            background: rgba(99, 102, 241, 0.1);
+            color: #6366f1;
+            padding: 6px 16px;
+            border-radius: 100px;
+            font-weight: 800;
+            font-size: 0.85rem;
+            display: inline-block;
+            margin-bottom: 20px;
+        }
+        .tech-select {
+            background: rgba(0, 0, 0, 0.2);
+            border: 2px solid rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            color: white;
+            padding: 12px 20px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+        }
+        .tech-select:focus {
+            background: rgba(0, 0, 0, 0.3);
+            border-color: #6366f1;
+            box-shadow: none;
+            color: white;
+        }
+        .btn-claim {
+            background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
+            border: none;
+            border-radius: 16px;
+            padding: 14px;
+            font-weight: 800;
+            letter-spacing: 0.5px;
+            margin-top: 20px;
+            box-shadow: 0 10px 20px -10px rgba(99, 102, 241, 0.5);
+        }
+        .btn-claim:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 15px 25px -10px rgba(99, 102, 241, 0.6);
+        }
+    </style>
+</head>
+<body>
+    <div class="claim-card text-center animate-fade">
+        <div class="ticket-id">TICKET #<%= report.id %></div>
+        <h3 class="fw-extrabold mb-2">Claim Tiket</h3>
+        <p class="text-secondary small mb-4">Silakan pilih nama Anda untuk mengambil tanggung jawab penanganan tiket ini.</p>
+        
+        <div class="text-start mb-4 p-3 rounded-4 bg-dark bg-opacity-25 border border-secondary border-opacity-10">
+            <div class="small text-secondary fw-bold text-uppercase mb-1">Pelanggan</div>
+            <div class="fw-bold"><%= report.name %></div>
+            <div class="small text-muted mt-2"><%= report.category %></div>
+        </div>
+
+        <form id="claimForm">
+            <div class="text-start mb-3">
+                <label class="small fw-bold text-secondary text-uppercase ms-2 mb-2">Pilih Teknisi</label>
+                <select name="technician_id" class="form-select tech-select" required>
+                    <option value="" disabled selected>-- Pilih Nama Anda --</option>
+                    <% technicians.forEach(tech => { %>
+                        <option value="<%= tech.id %>"><%= tech.name %></option>
+                    <% }); %>
+                </select>
+            </div>
+            
+            <button type="submit" class="btn btn-primary w-100 btn-claim" id="submitBtn">
+                <i class="bi bi-check2-circle me-2"></i> Konfirmasi Claim
+            </button>
+        </form>
+
+        <div id="resultMsg" class="mt-4 d-none">
+            <div class="alert alert-success border-0 rounded-4 py-3">
+                <i class="bi bi-check-circle-fill me-2"></i> 
+                <span id="msgContent">Berhasil diklaim!</span>
+            </div>
+            <a href="/admin/trouble/detail/<%= report.id %>" class="btn btn-link text-primary fw-bold text-decoration-none">
+                Lihat Detail Tiket <i class="bi bi-arrow-right ms-1"></i>
+            </a>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script>
+        $('#claimForm').on('submit', async function(e) {
+            e.preventDefault();
+            const btn = $('#submitBtn');
+            const originalHtml = btn.innerHTML;
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span> Memproses...');
+            
+            try {
+                const res = await fetch('/admin/trouble/claim/<%= report.id %>', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        technician_id: $('[name="technician_id"]').val()
+                    })
+                });
+                const data = await res.json();
+                
+                if (data.success) {
+                    $('#claimForm').fadeOut(300, function() {
+                        $('#msgContent').text(data.message);
+                        $('#resultMsg').removeClass('d-none').hide().fadeIn();
+                    });
+                } else {
+                    alert(data.message || 'Gagal klaim tiket');
+                    btn.prop('disabled', false).html(originalHtml);
+                }
+            } catch (err) {
+                alert('Terjadi kesalahan sistem');
+                btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+    </script>
+</body>
+</html>

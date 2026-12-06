@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detail Tagihan - #<%= invoice.invoice_number %></title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+            <div>
+                <nav aria-label="breadcrumb">
+                    <ol class="breadcrumb mb-1">
+                        <li class="breadcrumb-item"><a href="/admin/billing/invoice-list">Semua Tagihan</a></li>
+                        <li class="breadcrumb-item active">Detail #<%= invoice.invoice_number %></li>
+                    </ol>
+                </nav>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Detail Invoice #<%= invoice.invoice_number %></h3>
+                <p class="text-muted small mb-0">Informasi lengkap dan status pembayaran tagihan</p>
+            </div>
+            
+            <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2 align-items-center">
+                <button type="button" class="theme-toggle-btn d-none d-md-flex no-print me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/billing/invoice-list" class="btn btn-outline-secondary btn-sm shadow-sm d-flex align-items-center gap-2 no-print">
+                    <i class="bi bi-arrow-left"></i> Kembali
+                </a>
+                <a href="/admin/billing/invoices/<%= invoice.id %>/edit" class="btn btn-outline-warning btn-sm shadow-sm d-flex align-items-center gap-2 no-print">
+                    <i class="bi bi-pencil-square"></i> Edit
+                </a>
+                <a href="/admin/billing/invoices/<%= invoice.id %>/print" target="_blank" class="btn btn-outline-info btn-sm shadow-sm d-flex align-items-center gap-2 no-print">
+                    <i class="bi bi-printer"></i> Cetak A4
+                </a>
+                <a href="/admin/billing/invoices/print/thermal/<%= invoice.id %>" target="_blank" class="btn btn-outline-primary btn-sm shadow-sm d-flex align-items-center gap-2 no-print">
+                    <i class="bi bi-receipt"></i> Cetak Thermal
+                </a>
+            </div>
+        </div>
+
+        <div id="export-container" class="row g-4 mb-5">
+            <!-- Kolom Kiri: Info Invoice & Pelanggan -->
+            <div class="col-lg-8 animate-fade" style="animation-delay: 0.2s;">
+                <!-- Info Utama -->
+                <div class="card h-100">
+                    <div class="card-header">
+                        <h6 class="card-title">
+                            <div class="bg-primary bg-opacity-20 p-2 rounded text-primary d-inline-flex align-items-center justify-content-center me-2" style="box-shadow: inset 0 0 10px rgba(99,102,241,0.2);">
+                                <i class="bi bi-info-circle"></i>
+                            </div>
+                            Informasi Tagihan
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="detail-row">
+                                    <span class="detail-label">No. Invoice</span>
+                                    <span class="detail-value text-primary font-monospace" style="text-shadow: 0 0 10px rgba(99,102,241,0.3);">#<%= invoice.invoice_number %></span>
+                                </div>
+                                <div class="detail-row">
+                                    <span class="detail-label">Tanggal Dibuat</span>
+                                    <% 
+                                        let createdAt = invoice.created_at;
+                                        if (createdAt && !createdAt.includes('Z') && !createdAt.includes('+')) {
+                                            createdAt = createdAt.replace(' ', 'T') + 'Z';
+                                        }
+                                    %>
+                                    <span class="detail-value"><%= new Date(createdAt).toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'}) %></span>
+                                </div>
+                                <div class="detail-row">
+                                    <span class="detail-label">Jatuh Tempo</span>
+                                    <% 
+                                        let dueDate = invoice.due_date;
+                                        if (dueDate && !dueDate.includes('Z') && !dueDate.includes('+')) {
+                                            dueDate = dueDate.replace(' ', 'T') + 'Z';
+                                        }
+                                    %>
+                                    <span class="detail-value <%= (new Date(dueDate) < new Date() && (invoice.status || '').toLowerCase() === 'unpaid') ? 'text-danger fw-extrabold' : '' %>" style="<%= (new Date(dueDate) < new Date() && (invoice.status || '').toLowerCase() === 'unpaid') ? 'text-shadow: 0 0 10px rgba(244,63,94,0.4);' : '' %>">
+                                        <%= new Date(dueDate).toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'}) %>
+                                    </span>
+                                </div>
+                                <div class="detail-row">
+                                    <span class="detail-label">Status</span>
+                                    <span class="detail-value">
+                                        <% const invStatus = (invoice.status || '').toLowerCase(); %>
+                                        <% if (invStatus === 'paid') { %>
+                                            <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-3 py-2"><i class="bi bi-check-circle-fill me-1"></i> Lunas</span>
+                                        <% } else if (invStatus === 'partial' || invStatus === 'partially_paid') { %>
+                                            <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-3 py-2"><i class="bi bi-pie-chart-fill me-1"></i> Cicilan</span>
+                                        <% } else if (invStatus === 'carried_over') { %>
+                                            <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-3 py-2"><i class="bi bi-arrow-right-circle-fill me-1"></i> Dipindahkan</span>
+                                        <% } else if (invStatus === 'overdue') { %>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-3 py-2"><i class="bi bi-exclamation-circle-fill me-1"></i> Jatuh Tempo</span>
+                                        <% } else if (invStatus === 'cancelled') { %>
+                                            <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-3 py-2"><i class="bi bi-x-circle-fill me-1"></i> Dibatalkan</span>
+                                        <% } else { %>
+                                            <span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-3 py-2"><i class="bi bi-clock-fill me-1"></i> Belum Lunas</span>
+                                        <% } %>
+                                    </span>
+                                </div>
+                            </div>
+                            <div class="col-md-6 mt-4 mt-md-0">
+                                <div class="p-3 rounded-3 h-100" style="background: var(--input-bg); border: 1px solid var(--card-border);">
+                                    <h6 class="small text-uppercase fw-bold text-muted mb-3" style="letter-spacing: 0.5px;">Rincian Pelanggan</h6>
+                                    <div class="d-flex align-items-center mb-3">
+                                        <div class="p-3 rounded-circle shadow-sm me-3 border d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; background: var(--card-bg); border-color: var(--card-border);">
+                                            <i class="bi bi-person-fill text-primary fs-4" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>
+                                        </div>
+                                        <div>
+                                            <div class="fw-extrabold text-white" style="text-shadow: var(--text-shadow);"><%= invoice.customer_name %></div>
+                                            <div class="small text-secondary fw-medium"><%= invoice.customer_phone %></div>
+                                        </div>
+                                    </div>
+                                    <div class="detail-row border-0 py-1">
+                                        <span class="detail-label">Username</span>
+                                        <span class="detail-value text-break">@<%= invoice.username || '-' %></span>
+                                    </div>
+                                    <div class="detail-row border-0 py-1">
+                                        <span class="detail-label">Status Layanan</span>
+                                        <span class="detail-value">
+                                            <% if (invoice.customer_status === 'active') { %>
+                                                <span class="badge bg-success-subtle text-success">Aktif</span>
+                                            <% } else if (invoice.customer_status === 'suspended') { %>
+                                                <span class="badge bg-danger-subtle text-danger">Isolir</span>
+                                            <% } else { %>
+                                                <span class="badge bg-secondary-subtle text-secondary">Nonaktif</span>
+                                            <% } %>
+                                        </span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <hr class="my-4 border-light opacity-50" style="border-color: var(--table-border) !important;">
+
+                        <!-- Rincian Biaya -->
+                        <h6 class="small text-uppercase fw-bold text-muted mb-3" style="letter-spacing: 0.5px;">Rincian Item Tagihan</h6>
+                        <div class="table-responsive rounded-3 border" style="border-color: var(--table-border);">
+                            <table class="table table-custom mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Deskripsi / Paket</th>
+                                        <th class="text-end" style="width: 200px;">Jumlah</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr>
+                                        <td data-label="Deskripsi">
+                                            <div class="fw-bold text-white fs-6" style="text-shadow: var(--text-shadow);"><%= invoice.package_name %></div>
+                                            <small class="text-secondary"><%= invoice.notes || 'Biaya langganan internet bulanan' %></small>
+                                        </td>
+                                        <td data-label="Jumlah" class="text-end fw-bold text-white fs-6" style="text-shadow: var(--text-shadow);">
+                                            Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                                <tfoot class="bg-light-tfoot" style="background: rgba(0,0,0,0.2);">
+                                    <tr>
+                                        <td class="text-end fw-bold text-muted text-uppercase pt-2 pb-2" style="font-size: 0.8rem;">Total Layanan Bulan Ini</td>
+                                        <td class="text-end fw-bold text-white pt-2 pb-2">
+                                            Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                    <% if (invoice.arrears_amount && parseFloat(invoice.arrears_amount) > 0) { %>
+                                    <tr>
+                                        <td class="text-end fw-bold text-warning text-uppercase pt-2 pb-2" style="font-size: 0.8rem;">
+                                            <i class="bi bi-exclamation-circle-fill me-1"></i>Kekurangan Bulan Lalu
+                                        </td>
+                                        <td class="text-end fw-bold text-warning pt-2 pb-2">
+                                            + Rp <%= Math.round(parseFloat(invoice.arrears_amount)).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                    <% } %>
+                                    <% if (invoice.discount && parseFloat(invoice.discount) > 0) { %>
+                                    <tr>
+                                        <td class="text-end fw-bold text-danger text-uppercase pt-2 pb-2" style="font-size: 0.8rem;">Kompensasi / Diskon</td>
+                                        <td class="text-end fw-bold text-danger pt-2 pb-2">
+                                            - Rp <%= Math.round(parseFloat(invoice.discount)).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                    <% } %>
+                                    <% if (invoice.amount_paid > 0) { %>
+                                    <tr>
+                                        <td class="text-end fw-bold text-success text-uppercase pt-2 pb-2" style="font-size: 0.8rem;">Sudah Dibayar</td>
+                                        <td class="text-end fw-bold text-success pt-2 pb-2">
+                                            - Rp <%= Math.round(parseFloat(invoice.amount_paid)).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                    <% } %>
+                                    <tr class="border-top" style="border-top: var(--table-border) !important;">
+                                        <td class="text-end fw-bold text-primary text-uppercase pt-3 pb-3" style="font-size: 0.85rem;">Total Sisa Tagihan</td>
+                                        <td class="text-end fw-extrabold text-primary fs-5 pt-3 pb-3" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">
+                                            Rp <%= Math.max(0, Math.round(parseFloat(invoice.amount) + parseFloat(invoice.arrears_amount || 0) - (invoice.discount || 0) - parseFloat(invoice.amount_paid || 0))).toLocaleString('id-ID') %>
+                                        </td>
+                                    </tr>
+                                </tfoot>
+
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Riwayat Transaksi & Cicilan -->
+                <div class="card mt-4 no-print">
+                    <div class="card-header d-flex justify-content-between align-items-center">
+                        <h6 class="card-title">
+                            <div class="bg-info bg-opacity-20 p-2 rounded text-info d-inline-flex align-items-center justify-content-center me-2" style="box-shadow: inset 0 0 10px rgba(14,165,233,0.2);">
+                                <i class="bi bi-clock-history"></i>
+                            </div>
+                            Riwayat Pembayaran
+                        </h6>
+                        <button class="btn btn-sm btn-light-action border shadow-sm rounded-circle p-2" onclick="loadAllHistory()" title="Refresh">
+                            <i class="bi bi-arrow-clockwise"></i>
+                        </button>
+                    </div>
+                    <div class="card-body">
+                        <!-- Tabs -->
+                        <ul class="nav nav-tabs mb-3" style="border-color: var(--table-border);">
+                            <li class="nav-item">
+                                <button class="nav-link active" id="tab-cicilan" onclick="switchTab('cicilan')" style="font-size:0.85rem;">
+                                    <i class="bi bi-cash-stack me-1"></i> Cicilan Manual
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button class="nav-link" id="tab-online" onclick="switchTab('online')" style="font-size:0.85rem;">
+                                    <i class="bi bi-credit-card me-1"></i> Transaksi Online
+                                </button>
+                            </li>
+                        </ul>
+
+                        <!-- Panel Cicilan Manual -->
+                        <div id="panelCicilan">
+                            <div id="cicilanHistory" class="text-center py-4 text-muted">
+                                <span class="spinner-border spinner-border-sm me-2"></span> Memuat...
+                            </div>
+                        </div>
+
+                        <!-- Panel Transaksi Online -->
+                        <div id="panelOnline" class="d-none">
+                            <div id="paymentTransactions">
+                                <div class="text-center py-4 text-muted">
+                                    <span class="spinner-border spinner-border-sm me-2"></span> Memuat data transaksi...
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kolom Kanan: Aksi & Payment -->
+            <div class="col-lg-4 animate-fade no-print" style="animation-delay: 0.3s;">
+                
+                <!-- Status Pembayaran & Aksi -->
+                <% const statusLower = (invoice.status || '').toLowerCase(); %>
+                <% if (statusLower === 'unpaid' || statusLower === 'partial' || statusLower === 'partially_paid') { %>
+                <div class="card border border-primary shadow-sm" style="box-shadow: 0 0 20px rgba(99,102,241,0.1) !important;">
+                    <div class="card-body">
+                        <h6 class="fw-extrabold text-primary mb-3 text-center fs-5" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">Aksi Pembayaran</h6>
+                        
+                        <button type="button" class="btn btn-success w-100 mb-3 py-2 shadow-sm fs-6" data-bs-toggle="modal" data-bs-target="#markAsPaidModal">
+                            <i class="bi bi-check-circle-fill me-2"></i> Tandai Lunas (Manual)
+                        </button>
+                        
+                        <div class="position-relative my-4 text-center">
+                            <hr class="border-secondary opacity-25">
+                            <span class="position-absolute top-50 start-50 translate-middle px-3 text-muted small fw-bold text-uppercase" style="background: var(--card-bg);">Atau Link Online</span>
+                        </div>
+                        
+                        <div class="d-grid gap-2">
+                            <button class="btn btn-outline-primary btn-sm text-start py-2 d-flex align-items-center fw-bold shadow-sm" onclick="createPayment('midtrans')">
+                                <div class="bg-primary bg-opacity-10 p-1 rounded me-2"><i class="bi bi-credit-card text-primary px-1"></i></div> Midtrans
+                            </button>
+                            <button class="btn btn-outline-info btn-sm text-start py-2 d-flex align-items-center fw-bold shadow-sm" onclick="createPayment('xendit')">
+                                <div class="bg-info bg-opacity-10 p-1 rounded me-2"><i class="bi bi-wallet2 text-info px-1"></i></div> Xendit
+                            </button>
+                        </div>
+
+                        <!-- Result Area -->
+                        <div id="paymentResult" class="mt-4 p-3 bg-success bg-opacity-10 rounded-3 border border-success border-opacity-25 d-none animate-fade">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1">Link Terbuat</span>
+                                <button class="btn btn-xs btn-link p-0 text-success" onclick="$('#paymentResult').addClass('d-none')"><i class="bi bi-x-circle-fill fs-5"></i></button>
+                            </div>
+                            <input type="text" id="paymentUrlInput" class="form-control form-control-sm mb-3 border-success text-success fw-medium" readonly onclick="this.select()" style="background: rgba(16, 185, 129, 0.05);">
+                            <div class="d-flex gap-2">
+                                <button class="btn btn-sm btn-success flex-grow-1 shadow-sm fw-bold" onclick="copyPaymentUrl()"><i class="bi bi-clipboard me-1"></i> Copy</button>
+                                <a id="paymentLinkBtn" href="#" target="_blank" class="btn btn-sm btn-outline-success fw-bold shadow-sm" style="background: var(--card-bg);"><i class="bi bi-box-arrow-up-right"></i> Buka</a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <% } else if (statusLower === 'carried_over') { %>
+                <div class="card border border-secondary shadow-sm" style="background: rgba(100, 116, 139, 0.05); border-color: var(--card-border) !important;">
+                    <div class="card-body text-center py-4">
+                        <div class="bg-secondary bg-opacity-15 rounded-circle d-inline-flex align-items-center justify-content-center p-3 mb-3">
+                            <i class="bi bi-arrow-right-circle-fill display-5 text-secondary"></i>
+                        </div>
+                        <h5 class="fw-bold mb-2 text-white">Tagihan Dipindahkan</h5>
+                        <p class="mb-3 text-muted small">Sisa tagihan ini telah dipindahkan (carry-over) ke tagihan berikutnya. Pembayaran harus dilakukan pada tagihan terbaru.</p>
+                        <% if (invoice.notes) { %>
+                            <div class="alert alert-secondary text-start small mb-0 py-2 border-0 bg-secondary bg-opacity-10 text-secondary-emphasis" style="border: 1px solid rgba(100,116,139,0.15) !important;">
+                                <i class="bi bi-info-circle me-1"></i> <%= invoice.notes %>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+                <% } else { %>
+                <div class="card bg-success text-white shadow-sm" style="background: linear-gradient(135deg, #10b981 0%, #059669 100%);">
+                    <div class="card-body text-center py-5">
+                        <div class="bg-white bg-opacity-25 rounded-circle d-inline-flex align-items-center justify-content-center p-3 mb-3" style="box-shadow: 0 0 20px rgba(255,255,255,0.2);">
+                            <i class="bi bi-check-circle-fill display-4 text-white"></i>
+                        </div>
+                        <h4 class="fw-extrabold mb-1" style="text-shadow: 0 0 10px rgba(255,255,255,0.5);">Tagihan Lunas</h4>
+                        <p class="mb-0 opacity-75 small">Tidak ada aksi pembayaran yang diperlukan.</p>
+                    </div>
+                </div>
+                <% } %>
+
+                <!-- Kontrol Layanan (Mikrotik) -->
+                <div class="card">
+                    <div class="card-header bg-transparent border-0 pt-4 pb-2">
+                        <h6 class="mb-0 fw-bold text-white d-flex align-items-center" style="text-shadow: var(--text-shadow);">
+                            <div class="bg-danger bg-opacity-20 p-2 rounded text-danger d-inline-flex align-items-center justify-content-center me-2" style="box-shadow: inset 0 0 10px rgba(244,63,94,0.2);">
+                                <i class="bi bi-router"></i>
+                            </div>
+                            Kontrol Layanan
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="p-3 rounded-3 border mb-3" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                            <div class="d-flex justify-content-between mb-2 pb-2 border-bottom" style="border-color: var(--table-border) !important;">
+                                <span class="small text-muted fw-bold text-uppercase">Status Sistem</span>
+                                <span class="small fw-extrabold">
+                                    <% if (invoice.customer_status === 'active') { %>
+                                        <span class="text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><i class="bi bi-wifi me-1"></i>Aktif</span>
+                                    <% } else if (invoice.customer_status === 'suspended') { %>
+                                        <span class="text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);"><i class="bi bi-wifi-off me-1"></i>Terisolir</span>
+                                    <% } else { %>
+                                        <span class="text-secondary"><i class="bi bi-dash-circle me-1"></i>Nonaktif</span>
+                                    <% } %>
+                                </span>
+                            </div>
+                            <div class="d-flex justify-content-between">
+                                <span class="small text-muted fw-bold text-uppercase">Profile</span>
+                                <span class="small fw-bold font-monospace bg-white text-dark border px-2 py-1 rounded"><%= invoice.package_profile || 'default' %></span>
+                            </div>
+                        </div>
+
+                        <div class="d-grid gap-2">
+                            <% if (invoice.customer_status === 'active') { %>
+                                <button id="btnIsolir" class="btn btn-outline-danger btn-sm fw-bold shadow-sm py-2" onclick="isolirManual()">
+                                    <i class="bi bi-slash-circle me-1"></i> Suspend Layanan
+                                </button>
+                            <% } else if (invoice.customer_status === 'suspended') { %>
+                                <button id="btnRestore" class="btn btn-success btn-sm fw-bold shadow-sm py-2" onclick="restoreManual()">
+                                    <i class="bi bi-arrow-counterclockwise me-1"></i> Restore Layanan
+                                </button>
+                            <% } %>
+                        </div>
+                        <small class="d-block mt-3 text-muted" style="font-size: 0.75rem; line-height: 1.4;">
+                            <i class="bi bi-info-circle me-1 text-primary"></i>Aksi ini akan mengubah status di database dan profil user di Router Mikrotik secara *real-time*.
+                        </small>
+                    </div>
+                </div>
+
+                <!-- Gateway Status Mini -->
+                <div class="card border-0 shadow-sm" style="background: var(--input-bg);">
+                    <div class="card-body py-3">
+                        <h6 class="small fw-extrabold text-secondary text-uppercase mb-3 d-flex align-items-center gap-2">
+                            <i class="bi bi-hdd-network"></i> Status Gateway
+                        </h6>
+                        <div id="gatewayStatus" class="small fw-medium">
+                            <span class="spinner-border spinner-border-sm text-primary"></span> Mengecek koneksi...
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Modal Mark as Paid -->
+    <div class="modal fade" id="markAsPaidModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-bottom-0 pb-0">
+                    <h5 class="modal-title fw-extrabold text-white fs-5" style="text-shadow: var(--text-shadow);">Input Pembayaran</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body pt-3">
+                    <!-- Info Ringkas Tagihan -->
+                    <div class="rounded-3 p-3 mb-4" style="background: var(--input-bg); border: 1px solid var(--card-border);">
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="text-muted fw-bold">Total Tagihan</span>
+                            <span class="fw-bold text-white" id="modalTotalAmount">-</span>
+                        </div>
+                        <div class="d-flex justify-content-between small mb-1">
+                            <span class="text-muted fw-bold">Sudah Dibayar</span>
+                            <span class="fw-bold text-success" id="modalAlreadyPaid">-</span>
+                        </div>
+                        <div class="d-flex justify-content-between small border-top pt-2 mt-1" style="border-color: var(--table-border) !important;">
+                            <span class="text-primary fw-extrabold">Sisa Tagihan</span>
+                            <span class="fw-extrabold text-primary" id="modalRemaining">-</span>
+                        </div>
+                    </div>
+
+                    <form id="markAsPaidForm">
+                        <input type="hidden" name="invoice_id" value="<%= invoice.id %>">
+                        
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Jumlah Dibayar <span class="text-danger">*</span></label>
+                            <div class="input-group">
+                                <span class="input-group-text fw-bold" style="background: var(--input-bg); border-color: var(--card-border); color: var(--text-main);">Rp</span>
+                                <input type="number" class="form-control fw-bold fs-5" name="amount" id="payAmountInput"
+                                       min="1" step="1" required placeholder="0"
+                                       style="border-radius: 0 12px 12px 0; padding: 0.7rem; border-color: var(--card-border) !important; background: var(--input-bg); color: var(--text-main);">
+                            </div>
+                            <div class="d-flex gap-2 mt-2">
+                                <button type="button" class="btn btn-xs btn-outline-secondary px-2 py-1" style="font-size:0.75rem;" onclick="setPayAmount('half')">Setengah</button>
+                                <button type="button" class="btn btn-xs btn-outline-primary px-2 py-1" style="font-size:0.75rem;" onclick="setPayAmount('full')">Lunas Semua</button>
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Metode Pembayaran <span class="text-danger">*</span></label>
+                            <select class="form-select fw-medium border-2" name="payment_method" required style="border-radius: 12px; padding: 0.7rem; border-color: var(--card-border) !important; background: var(--input-bg); color: var(--text-main);">
+                                <option value="cash">Tunai (Cash)</option>
+                                <option value="transfer">Transfer Bank</option>
+                                <option value="other">Lainnya</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-muted text-uppercase">No. Referensi / Bukti (Opsional)</label>
+                            <input type="text" class="form-control" name="reference_number" placeholder="Contoh: TRF-20240601-001" 
+                                   style="border-radius: 12px; padding: 0.7rem; border-color: var(--card-border) !important; background: var(--input-bg); color: var(--text-main);">
+                        </div>
+                        
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Catatan Tambahan (Opsional)</label>
+                            <textarea class="form-control" name="notes" rows="2" placeholder="Contoh: Diterima oleh admin kasir..." style="border-radius: 12px; padding: 0.7rem; border-color: var(--card-border) !important; background: var(--input-bg); color: var(--text-main);"></textarea>
+                        </div>
+
+                        <div class="mb-4">
+                            <label class="form-label small fw-bold text-muted text-uppercase">Foto Bukti Bayar <span class="text-muted fw-normal">(Opsional)</span></label>
+                            <div id="proofDropZone" onclick="document.getElementById('proofFileInput').click()" 
+                                 style="border: 2px dashed var(--card-border); border-radius: 12px; cursor: pointer; min-height: 90px; display:flex; flex-direction:column; align-items:center; justify-content:center; transition: border-color 0.2s;"
+                                 ondragover="event.preventDefault(); this.style.borderColor='#6366f1';" 
+                                 ondragleave="this.style.borderColor='';" 
+                                 ondrop="handleProofDrop(event)">
+                                <div id="proofPlaceholder" class="text-center py-3">
+                                    <i class="bi bi-image text-secondary fs-2 d-block mb-1"></i>
+                                    <span class="text-muted small">Klik atau drag foto bukti transfer/kuitansi</span>
+                                </div>
+                                <div id="proofPreviewContainer" class="d-none w-100 p-2">
+                                    <img id="proofPreviewImg" src="" class="img-fluid rounded-2" style="max-height:120px; object-fit:contain; display:block; margin:0 auto;">
+                                    <button type="button" class="btn btn-xs btn-link text-danger mt-1 d-block mx-auto" onclick="clearProof(event)"><i class="bi bi-x-circle me-1"></i>Hapus foto</button>
+                                </div>
+                            </div>
+                            <input type="file" id="proofFileInput" name="proof_image" accept="image/*" class="d-none" onchange="handleProofFile(this.files[0])">
+                        </div>
+                        
+                        <div class="d-grid">
+                            <button type="submit" class="btn btn-success fw-bold py-2 shadow-sm" style="border-radius: 12px; font-size: 1rem;">
+                                <i class="bi bi-check-lg me-1 fs-5 align-middle"></i> Simpan Pembayaran
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Lihat Bukti Cicilan -->
+    <div class="modal fade" id="proofViewModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content" style="background: var(--card-bg);">
+                <div class="modal-header border-0">
+                    <h6 class="modal-title fw-bold text-white"><i class="bi bi-image me-2"></i>Bukti Pembayaran</h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body text-center p-2">
+                    <img id="proofViewImg" src="" class="img-fluid rounded-3" style="max-height: 80vh;">
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Data Injection for JS -->
+    <div id="pageData" 
+         data-invoice-id="<%= invoice.id %>" 
+         data-amount="<%= invoice.amount %>" 
+         data-arrears="<%= invoice.arrears_amount || 0 %>"
+         data-amount-paid="<%= invoice.amount_paid || 0 %>" 
+         data-discount="<%= invoice.discount || 0 %>">
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+
+    <script>
+
+        // Data from server
+        const pageData = document.getElementById('pageData');
+        const INVOICE_ID = pageData.dataset.invoiceId;
+        const INVOICE_AMOUNT = parseFloat(pageData.dataset.amount || 0);
+        const ARREARS_AMOUNT = parseFloat(pageData.dataset.arrears || 0);
+        const AMOUNT_PAID = parseFloat(pageData.dataset.amountPaid || 0);
+        const DISCOUNT = parseFloat(pageData.dataset.discount || 0);
+        const TOTAL_ACCUMULATED = INVOICE_AMOUNT + ARREARS_AMOUNT;
+        const REMAINING = Math.max(0, TOTAL_ACCUMULATED - DISCOUNT - AMOUNT_PAID);
+
+        // Format currency
+        function fmtRp(n) { return 'Rp ' + Math.round(n).toLocaleString('id-ID'); }
+
+        // Load Initial Data
+        document.addEventListener('DOMContentLoaded', () => {
+            loadGatewayStatus();
+            loadAllHistory();
+            // Init modal info
+            document.getElementById('modalTotalAmount').textContent = fmtRp(TOTAL_ACCUMULATED - DISCOUNT);
+            document.getElementById('modalAlreadyPaid').textContent = fmtRp(AMOUNT_PAID);
+            document.getElementById('modalRemaining').textContent = fmtRp(REMAINING);
+            // Set default amount = remaining
+            const amtInput = document.getElementById('payAmountInput');
+            if (amtInput) amtInput.value = Math.round(REMAINING);
+        });
+
+        // Tab switching
+        function switchTab(tab) {
+            document.getElementById('panelCicilan').classList.toggle('d-none', tab !== 'cicilan');
+            document.getElementById('panelOnline').classList.toggle('d-none', tab !== 'online');
+            document.getElementById('tab-cicilan').classList.toggle('active', tab === 'cicilan');
+            document.getElementById('tab-online').classList.toggle('active', tab === 'online');
+        }
+
+        function loadAllHistory() {
+            loadCicilanHistory();
+            loadPaymentTransactions();
+        }
+
+        // Quick set amount buttons
+        function setPayAmount(type) {
+            const input = document.getElementById('payAmountInput');
+            if (type === 'full') input.value = Math.round(REMAINING);
+            else if (type === 'half') input.value = Math.round(REMAINING / 2);
+        }
+
+        // 1. Load Gateway Status
+        async function loadGatewayStatus() {
+            try {
+                const res = await fetch('/payment/gateway-status');
+                const data = await res.json();
+                
+                if(data.success) {
+                    const status = data.data;
+                    let html = '';
+                    const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                    const itemBgClass = currentTheme === 'light' ? 'bg-white' : 'bg-transparent';
+                    
+                    // Loop gateways
+                    ['midtrans', 'xendit', 'tripay'].forEach(gw => {
+                        if(status[gw]) {
+                            const color = status[gw].enabled ? 'text-success' : 'text-muted';
+                            const icon = status[gw].enabled ? 'bi-check-circle-fill' : 'bi-dash-circle';
+                            html += `<div class="d-flex justify-content-between align-items-center mb-2 ${itemBgClass} p-2 rounded border border-light shadow-sm" style="border-color: var(--card-border) !important;">
+                                <span class="text-uppercase fw-bold text-main" style="font-size: 0.8rem;">${gw}</span>
+                                <span class="${color} fw-bold" style="font-size: 0.8rem;"><i class="bi ${icon} me-1"></i> ${status[gw].enabled ? 'Aktif' : 'Nonaktif'}</span>
+                            </div>`;
+                        }
+                    });
+                    document.getElementById('gatewayStatus').innerHTML = html;
+                }
+            } catch(e) { console.error(e); }
+        }
+
+        // 2. Load Transactions
+        async function loadPaymentTransactions() {
+            const container = document.getElementById('paymentTransactions');
+            try {
+                const res = await fetch(`/payment/transactions?invoice_id=${INVOICE_ID}`);
+                const result = await res.json();
+                
+                if(result.success && result.data.length > 0) {
+                    let html = `<div class="table-responsive rounded-3 border"><table class="table table-custom table-hover mb-0 text-small" style="font-size:0.85rem">
+                        <thead><tr><th class="ps-3">Gateway</th><th>Status</th><th class="text-end">Jumlah</th><th class="pe-3">Waktu</th></tr></thead><tbody>`;
+                    
+                    result.data.forEach(tx => {
+                        let badgeColor = 'secondary';
+                        if(tx.status === 'PAID' || tx.status === 'settlement' || tx.status === 'success') badgeColor = 'success';
+                        else if(tx.status === 'pending') badgeColor = 'warning';
+                        else if(tx.status === 'expire' || tx.status === 'failure') badgeColor = 'danger';
+
+                        html += `<tr>
+                            <td class="ps-3"><span class="fw-bold text-main">${tx.gateway.toUpperCase()}</span><br><span class="text-muted" style="font-size:0.7rem">${tx.payment_type || '-'}</span></td>
+                            <td><span class="badge bg-${badgeColor}-subtle text-${badgeColor} border border-${badgeColor} border-opacity-25">${tx.status}</span></td>
+                            <td class="text-end fw-bold text-main">Rp ${parseFloat(tx.amount).toLocaleString('id-ID')}</td>
+                             <td class="pe-3 text-secondary">
+                                ${ (function() {
+                                    let d = tx.created_at;
+                                    if (d && !d.includes('Z') && !d.includes('+')) {
+                                        d = d.replace(' ', 'T') + 'Z';
+                                    }
+                                    return new Date(d).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'});
+                                })() }
+                            </td>
+                        </tr>`;
+                    });
+                    html += `</tbody></table></div>`;
+                    container.innerHTML = html;
+                } else {
+                    container.innerHTML = `<div class="text-center py-5 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                            <i class="bi bi-inbox fs-1 text-secondary opacity-50 mb-2 d-block"></i>
+                                            <span class="text-muted fw-medium">Belum ada riwayat transaksi online.</span>
+                                           </div>`;
+                }
+            } catch(e) {
+                container.innerHTML = `<div class="text-danger small fw-bold p-3 bg-danger bg-opacity-10 rounded"><i class="bi bi-exclamation-triangle-fill me-2"></i> Gagal memuat riwayat.</div>`;
+            }
+        }
+
+        // 3. Create Payment Link
+        async function createPayment(gateway) {
+            const btn = event.currentTarget; // Get button clicked
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true; // disable
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+
+            try {
+                const res = await fetch('/payment/create', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ invoice_id: INVOICE_ID, gateway: gateway })
+                });
+                const result = await res.json();
+                
+                if(result.success) {
+                    const url = result.data.payment_url;
+                    $('#paymentUrlInput').val(url);
+                    $('#paymentLinkBtn').attr('href', url);
+                    $('#paymentResult').removeClass('d-none');
+                    showToast('Link Terbuat. Silakan kirim atau copy link ke pelanggan', 'success');
+                    loadPaymentTransactions(); // Refresh log
+                } else {
+                    showToast(result.message || 'Gagal membuat link', 'error');
+                }
+            } catch(e) {
+                showToast('Kesalahan koneksi saat menghubungi server', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            }
+        }
+
+        function copyPaymentUrl() {
+            const copyText = document.getElementById("paymentUrlInput");
+            copyText.select();
+            copyText.setSelectionRange(0, 99999); 
+            navigator.clipboard.writeText(copyText.value);
+            showToast('Link pembayaran telah disalin ke clipboard', 'success');
+        }
+
+        // 4a. Load Cicilan History
+        async function loadCicilanHistory() {
+            const container = document.getElementById('cicilanHistory');
+            try {
+                const res = await fetch(`/admin/billing/invoices/${INVOICE_ID}/payment-history`);
+                const result = await res.json();
+                
+                if (result.success && result.data.length > 0) {
+                    let totalPaid = 0;
+                    let html = `<div class="table-responsive rounded-3 border" style="border-color: var(--table-border);"><table class="table table-custom table-hover mb-0" style="font-size:0.85rem">
+                        <thead><tr>
+                            <th class="ps-3">Tgl Bayar</th>
+                            <th>Jumlah</th>
+                            <th>Metode</th>
+                            <th>Ref / Catatan</th>
+                            <th>Bukti</th>
+                            <th class="pe-3">Oleh</th>
+                        </tr></thead><tbody>`;
+                    
+                    result.data.forEach((p, idx) => {
+                        totalPaid += parseFloat(p.amount || 0);
+                        let d = p.created_at;
+                        if (d && !d.includes('Z') && !d.includes('+')) d = d.replace(' ', 'T') + 'Z';
+                        const tgl = new Date(d).toLocaleString('id-ID', {day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+                        const methodBadge = p.payment_method === 'cash' ? 'success' : p.payment_method === 'transfer' ? 'info' : 'secondary';
+                        let imgPath = '';
+                        if (p.proof_image) {
+                            if (p.proof_image.startsWith('receipt-')) {
+                                imgPath = `/public/uploads/receipts/${p.proof_image}`;
+                            } else {
+                                imgPath = `/uploads/payment-proofs/${p.proof_image}`;
+                            }
+                        }
+
+                        const proofCell = p.proof_image 
+                            ? `<td><img src="${imgPath}" alt="bukti" 
+                                   style="height:38px; width:38px; object-fit:cover; border-radius:6px; cursor:pointer; border:1px solid var(--card-border);" 
+                                   onclick="viewProofImage('${imgPath}')" 
+                                   title="Klik untuk perbesar"></td>`
+                            : `<td><span class="text-muted" style="font-size:0.8rem;">-</span></td>`;
+
+                        html += `<tr>
+                            <td class="ps-3 text-secondary" style="white-space:nowrap">
+                                <i class="bi bi-calendar3 me-1"></i>${tgl}
+                            </td>
+                            <td class="fw-extrabold text-success">${fmtRp(p.amount)}</td>
+                            <td><span class="badge bg-${methodBadge}-subtle text-${methodBadge} border border-${methodBadge} border-opacity-25">${p.payment_method}</span></td>
+                            <td class="text-muted" style="font-size:0.8rem;max-width:140px;">${p.reference_number || ''} ${p.notes ? '<br><em>'+p.notes+'</em>' : ''}</td>
+                            ${proofCell}
+                            <td class="pe-3 text-secondary">${p.admin_name || '-'}</td>
+                        </tr>`;
+                    });
+
+                    html += `</tbody></table></div>`;
+
+                    // Summary
+                    html += `<div class="d-flex justify-content-between align-items-center mt-3 px-1">
+                        <span class="small text-muted">${result.data.length} cicilan tercatat</span>
+                        <span class="fw-bold text-success small">Total Diterima: ${fmtRp(totalPaid)}</span>
+                    </div>`;
+
+                    container.innerHTML = html;
+                } else {
+                    container.innerHTML = `<div class="text-center py-5 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                        <i class="bi bi-cash-stack fs-1 text-secondary opacity-50 mb-2 d-block"></i>
+                        <span class="text-muted fw-medium">Belum ada cicilan yang tercatat.</span>
+                    </div>`;
+                }
+            } catch(e) {
+                container.innerHTML = `<div class="text-danger small fw-bold p-3 bg-danger bg-opacity-10 rounded"><i class="bi bi-exclamation-triangle-fill me-2"></i> Gagal memuat riwayat cicilan.</div>`;
+            }
+        }
+
+        // 4b. Manual Payment Submit
+        $('#markAsPaidForm').on('submit', async function(e) {
+            e.preventDefault();
+            const btn = $(this).find('button[type="submit"]');
+            const originalHtml = btn.html();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+
+            const formData = new FormData(this);
+            // FormData automatically includes the file input (proof_image)
+
+            const payAmt = parseFloat(formData.get('amount'));
+            if (!payAmt || payAmt <= 0) {
+                showToast('Jumlah bayar tidak valid', 'error');
+                btn.prop('disabled', false).html(originalHtml);
+                return;
+            }
+            if (payAmt > REMAINING + 1) { // allow 1 rupiah rounding
+                showToast(`Jumlah melebihi sisa tagihan (${fmtRp(REMAINING)})`, 'error');
+                btn.prop('disabled', false).html(originalHtml);
+                return;
+            }
+            
+            try {
+                const res = await fetch('/admin/billing/payments', {
+                    method: 'POST',
+                    body: formData   // send as multipart/form-data (includes file)
+                    // NO Content-Type header — browser sets it with boundary automatically
+                });
+                const result = await res.json();
+                
+                if(result.success) {
+                    const isPartial = payAmt < REMAINING - 1;
+                    showToast(isPartial ? `Pembayaran Rp ${payAmt.toLocaleString('id-ID')} tersimpan (cicilan)` : 'Tagihan berhasil dilunasi!', 'success');
+                    $('#markAsPaidModal').modal('hide');
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast(result.message, 'error');
+                }
+            } catch(e) {
+                showToast('Gagal menghubungi server', 'error');
+            } finally {
+                btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+
+        // --- Proof Image Helpers ---
+        function handleProofFile(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = e => {
+                document.getElementById('proofPreviewImg').src = e.target.result;
+                document.getElementById('proofPlaceholder').classList.add('d-none');
+                document.getElementById('proofPreviewContainer').classList.remove('d-none');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function clearProof(e) {
+            e.stopPropagation();
+            document.getElementById('proofFileInput').value = '';
+            document.getElementById('proofPreviewImg').src = '';
+            document.getElementById('proofPlaceholder').classList.remove('d-none');
+            document.getElementById('proofPreviewContainer').classList.add('d-none');
+        }
+
+        function handleProofDrop(e) {
+            e.preventDefault();
+            document.getElementById('proofDropZone').style.borderColor = '';
+            const file = e.dataTransfer.files[0];
+            if (file && file.type.startsWith('image/')) {
+                // set file to input
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                document.getElementById('proofFileInput').files = dt.files;
+                handleProofFile(file);
+            }
+        }
+
+        function viewProofImage(url) {
+            document.getElementById('proofViewImg').src = url;
+            new bootstrap.Modal(document.getElementById('proofViewModal')).show();
+        }
+
+        // Reset proof input when modal is closed
+        document.getElementById('markAsPaidModal').addEventListener('hidden.bs.modal', () => {
+            clearProof({ stopPropagation: () => {} });
+        });
+
+        // 5. Isolir / Restore Manual
+        async function isolirManual() {
+            if(!confirm('Yakin ingin mengisolir (suspend) layanan internet pelanggan ini?')) return;
+            const btn = document.getElementById('btnIsolir');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+            
+            try {
+                const res = await fetch(`/admin/billing/invoices/${INVOICE_ID}/isolir`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                if(data.success) {
+                    showToast('Akses internet telah dimatikan sementara', 'success');
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch(e) { showToast('Kesalahan sistem jaringan', 'error'); }
+            finally { btn.disabled = false; btn.innerHTML = '<i class="bi bi-slash-circle me-1"></i> Suspend Layanan'; }
+        }
+
+        async function restoreManual() {
+            if(!confirm('Yakin ingin memulihkan (restore) layanan internet pelanggan ini?')) return;
+            const btn = document.getElementById('btnRestore');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+            
+            try {
+                const res = await fetch(`/admin/billing/invoices/${INVOICE_ID}/restore`, {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'}
+                });
+                const data = await res.json();
+                if(data.success) {
+                    showToast('Akses internet telah kembali aktif', 'success');
+                    setTimeout(() => location.reload(), 1500);
+                } else {
+                    showToast(data.message, 'error');
+                }
+            } catch(e) { showToast('Kesalahan sistem jaringan', 'error'); }
+            finally { btn.disabled = false; btn.innerHTML = '<i class="bi bi-arrow-counterclockwise me-1"></i> Restore Layanan'; }
+        }
+        
+        function editCustomer(phone) {
+            if (phone) window.location.href = `/admin/billing/customers?edit=${phone}`;
+        }
+
+        // Modern Toast Helper
+        function showToast(message, type = 'info') {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            let icon = 'bi-info-circle-fill';
+            if (type === 'success') icon = 'bi-check-circle-fill';
+            if (type === 'error') icon = 'bi-x-circle-fill';
+            if (type === 'warning') icon = 'bi-exclamation-triangle-fill';
+            
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; animation-duration: 0.3s; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex">
+                        <div class="toast-body d-flex align-items-center gap-3 py-3 px-4">
+                            <i class="bi ${icon} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${type === 'success' ? 'Berhasil' : type === 'warning' ? 'Perhatian' : type === 'error' ? 'Gagal' : 'Info'}</strong>
+                                <span class="small opacity-75">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            
+            // Create container if not exists
+            let container = document.getElementById('toastContainer');
+            if(!container) {
+                container = document.createElement('div');
+                container.id = 'toastContainer';
+                container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                container.style.zIndex = '1100';
+                document.body.appendChild(container);
+            }
+            
+            container.insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 5000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // ==========================================
+        // FITUR EXPORT EXCEL & PDF
+        // ==========================================
+
+        function exportToExcel() {
+            // 1. Data Detail Tagihan
+            const invoiceData = [
+                ["Detail Tagihan", "Keterangan"],
+                ["No. Invoice", "<%= invoice.invoice_number %>"],
+                ["Tanggal Dibuat", (function(){
+                    let d = "<%= invoice.created_at %>";
+                    if(d && !d.includes('Z') && !d.includes('+')) d = d.replace(' ', 'T') + 'Z';
+                    return new Date(d).toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'});
+                })()],
+                ["Jatuh Tempo", (function(){
+                    let d = "<%= invoice.due_date %>";
+                    if(d && !d.includes('Z') && !d.includes('+')) d = d.replace(' ', 'T') + 'Z';
+                    return new Date(d).toLocaleDateString('id-ID', {day: 'numeric', month: 'long', year: 'numeric'});
+                })()],
+                ["Status", "<%= (invoice.status || '').toLowerCase() === 'paid' ? 'Lunas' : ((invoice.status || '').toLowerCase() === 'overdue' ? 'Jatuh Tempo' : ((invoice.status || '').toLowerCase() === 'cancelled' ? 'Dibatalkan' : 'Belum Lunas')) %>"],
+                ["", ""],
+                ["Rincian Pelanggan", ""],
+                ["Nama Pelanggan", "<%= invoice.customer_name %>"],
+                ["Nomor Telepon", "<%= invoice.customer_phone %>"],
+                ["Username", "@<%= invoice.username || '-' %>"],
+                ["Status Layanan", "<%= invoice.customer_status === 'active' ? 'Aktif' : (invoice.customer_status === 'suspended' ? 'Isolir' : 'Nonaktif') %>"],
+                ["", ""],
+                ["Rincian Item Tagihan", ""],
+                ["Paket / Deskripsi", "<%= invoice.package_name %>"],
+                ["Catatan", "<%= invoice.notes || 'Biaya langganan internet bulanan' %>"],
+                ["Total Tagihan", "Rp <%= Math.round(parseFloat(invoice.amount)).toLocaleString('id-ID') %>"]
+            ];
+
+            const wsInvoice = XLSX.utils.aoa_to_sheet(invoiceData);
+            wsInvoice['!cols'] = [{ wch: 25 }, { wch: 50 }];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, wsInvoice, "Detail Tagihan");
+
+            const fileName = `Detail_Tagihan_<%= invoice.invoice_number %>.xlsx`;
+            XLSX.writeFile(wb, fileName);
+            showToast('File Excel berhasil diunduh', 'success');
+        }
+
+        function exportToPDF() {
+            // Sembunyikan elemen-elemen tombol / aksi yang memiliki class "no-print"
+            const elementsToHide = document.querySelectorAll('.no-print');
+            elementsToHide.forEach(el => el.style.display = 'none');
+
+            // Ambil kontainer yang ingin dicetak
+            const element = document.getElementById('export-container');
+            const fileName = `Detail_Tagihan_<%= invoice.invoice_number %>.pdf`;
+
+            // Agar background render benar saat mode gelap, ubah bg PDF ke terang
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const bgColor = currentTheme === 'light' ? '#f4f7fe' : '#05050f';
+
+            const originalBg = element.style.backgroundColor;
+            element.style.backgroundColor = bgColor;
+            element.style.padding = '20px';
+
+            const opt = {
+                margin:       15,
+                filename:     fileName,
+                image:        { type: 'jpeg', quality: 0.98 },
+                html2canvas:  { scale: 2, useCORS: true, letterRendering: true, backgroundColor: bgColor },
+                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
+            };
+
+            html2pdf().set(opt).from(element).save().then(() => {
+                elementsToHide.forEach(el => el.style.display = '');
+                element.style.backgroundColor = originalBg;
+                element.style.padding = '';
+                showToast('File PDF berhasil diunduh', 'success');
+            });
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

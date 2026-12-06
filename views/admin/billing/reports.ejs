@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Laporan Analisis - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK -->
+    <% 
+        const safeSettings = typeof appSettings !== 'undefined' ? appSettings : (typeof settings !== 'undefined' ? settings : {}); 
+        
+        const safeQuery = typeof query !== 'undefined' ? query : { start_date: '', end_date: '' };
+        
+        // Defaults for date inputs
+        const today = new Date();
+        const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+        const fmtDate = d => d.toISOString().split('T')[0];
+        const defaultStart = safeQuery.start_date || fmtDate(firstDay);
+        const defaultEnd = safeQuery.end_date || fmtDate(today);
+
+        // Safety for stats object to prevent NaN
+        const rawStats = typeof stats !== 'undefined' ? stats : {};
+        const safeStats = { 
+            revenue: Number(rawStats.revenue || rawStats.totalRevenue || 0), 
+            revenueGrowth: Number(rawStats.revenueGrowth || 0), 
+            newCustomers: Number(rawStats.newCustomers || 0), 
+            customerGrowth: Number(rawStats.customerGrowth || 0),
+            activeRatio: rawStats.activeRatio || 0,
+            arpu: Number(rawStats.arpu || 0)
+        };
+
+        // Check Chart Data
+        const safeChartData = typeof chartData !== 'undefined' ? chartData : {
+            dates: [], revenue: [], expenses: [], paymentMethods: { labels: [], data: [] }
+        };
+        
+        const safePackageStats = typeof packageStats !== 'undefined' ? packageStats : [];
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- Content -->
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Analisis Bisnis</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Wawasan pertumbuhan dan performa keuangan</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <button class="btn btn-outline-secondary btn-sm rounded-pill px-4 shadow-sm fw-bold" onclick="location.reload()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+            </div>
+        </div>
+
+        <!-- Filter -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="card-body p-4">
+                <form method="GET" action="/admin/billing/reports" class="row g-3 align-items-end">
+                    <div class="col-6 col-md-4">
+                        <label class="filter-label"><i class="bi bi-calendar-event text-primary me-1"></i>Tanggal Mulai</label>
+                        <input type="date" class="form-control fw-medium shadow-sm border-0" name="start_date" value="<%= defaultStart %>">
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <label class="filter-label"><i class="bi bi-calendar-check text-primary me-1"></i>Tanggal Selesai</label>
+                        <input type="date" class="form-control fw-medium shadow-sm border-0" name="end_date" value="<%= defaultEnd %>">
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <button type="submit" class="btn btn-primary w-100 py-2 shadow-sm">
+                            <i class="bi bi-funnel-fill me-1"></i> Filter Data
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- KPI Cards -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card text-center text-md-start">
+                    <div class="kpi-title">Total Pendapatan</div>
+                    <div class="kpi-value text-primary">Rp <%= safeStats.revenue.toLocaleString('id-ID') %></div>
+                    <div class="kpi-trend justify-content-center justify-content-md-start">
+                        <% if (safeStats.revenueGrowth >= 0) { %>
+                            <span class="text-trend-up shadow-sm"><i class="bi bi-arrow-up-short"></i><%= safeStats.revenueGrowth %>%</span>
+                        <% } else { %>
+                            <span class="text-trend-down shadow-sm"><i class="bi bi-arrow-down-short"></i><%= safeStats.revenueGrowth %>%</span>
+                        <% } %>
+                        <span class="text-muted small ms-1">vs periode lalu</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card text-center text-md-start">
+                    <div class="kpi-title">Pelanggan Baru</div>
+                    <div class="kpi-value text-white"><%= safeStats.newCustomers %></div>
+                    <div class="kpi-trend justify-content-center justify-content-md-start">
+                        <% if (safeStats.customerGrowth >= 0) { %>
+                            <span class="text-trend-up shadow-sm"><i class="bi bi-arrow-up-short"></i><%= safeStats.customerGrowth %>%</span>
+                        <% } else { %>
+                            <span class="text-trend-down shadow-sm"><i class="bi bi-arrow-down-short"></i><%= safeStats.customerGrowth %>%</span>
+                        <% } %>
+                        <span class="text-muted small ms-1">pendaftar</span>
+                    </div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card text-center text-md-start">
+                    <div class="kpi-title">Rasio Aktif</div>
+                    <div class="kpi-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"><%= safeStats.activeRatio %>%</div>
+                    <div class="text-muted small mt-1 d-none d-md-block">Dari total pelanggan terdaftar</div>
+                </div>
+            </div>
+            <div class="col-6 col-xl-3">
+                <div class="kpi-card text-center text-md-start">
+                    <div class="kpi-title">ARPU (Rata-rata)</div>
+                    <div class="kpi-value text-warning mt-2" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);">Rp <%= safeStats.arpu.toLocaleString('id-ID') %></div>
+                    <div class="text-muted small mt-1 d-none d-md-block">Pendapatan per user aktif</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Charts Row 1 -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.4s;">
+            <div class="col-lg-8">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent border-0 py-4 d-flex justify-content-between align-items-center border-bottom" style="border-color: var(--table-border) !important;">
+                        <h5 class="card-title fw-bold fs-5 text-white m-0" style="text-shadow: var(--text-shadow);"><i class="bi bi-graph-up-arrow me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Tren Pendapatan & Pengeluaran</h5>
+                        <button class="btn btn-sm btn-light border rounded-pill px-3 fw-bold shadow-sm" onclick="downloadChart('revenueChart')">
+                            <i class="bi bi-download me-1 text-primary"></i> <span class="d-none d-sm-inline text-main">Unduh</span>
+                        </button>
+                    </div>
+                    <div class="card-body pt-3 px-4 pb-4">
+                        <div class="chart-container">
+                            <canvas id="revenueChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-lg-4">
+                <div class="card h-100">
+                    <div class="card-header bg-transparent border-0 py-4 text-center text-md-start border-bottom" style="border-color: var(--table-border) !important;">
+                        <h5 class="card-title fw-bold fs-5 text-white m-0" style="text-shadow: var(--text-shadow);"><i class="bi bi-pie-chart-fill me-2 text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"></i>Metode Pembayaran</h5>
+                    </div>
+                    <div class="card-body pt-3 px-4 pb-4 d-flex align-items-center justify-content-center">
+                        <div class="chart-container-sm w-100">
+                            <canvas id="paymentMethodChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Packages / Analysis -->
+        <div class="row g-4 animate-fade" style="animation-delay: 0.5s;">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header bg-transparent border-0 py-4 border-bottom" style="border-color: var(--table-border) !important;">
+                        <h5 class="card-title fw-bold fs-5 text-white m-0" style="text-shadow: var(--text-shadow);"><i class="bi bi-box-seam me-2 text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i>Performa Paket Layanan</h5>
+                    </div>
+                    <div class="card-body p-0 pb-3">
+                        <div class="table-responsive border-0 rounded-0 mx-3 mt-3">
+                            <table class="table table-custom table-hover align-middle w-100 mb-0">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-4">Nama Paket</th>
+                                        <th>Pelanggan Aktif</th>
+                                        <th>Kontribusi Pendapatan</th>
+                                        <th class="text-end pe-4">Total Nilai</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (safePackageStats && safePackageStats.length > 0) { %>
+                                        <% safePackageStats.forEach(pkg => { %>
+                                            <tr>
+                                                <td data-label="Nama Paket" class="fw-bold text-white ps-md-4" style="text-shadow: var(--text-shadow);"><%= pkg.name %></td>
+                                                <td data-label="Pelanggan Aktif">
+                                                    <span class="badge bg-light text-secondary border px-3 py-1"><i class="bi bi-people-fill me-1"></i><%= pkg.count %> User</span>
+                                                </td>
+                                                <td data-label="Kontribusi">
+                                                    <div class="d-flex align-items-center justify-content-end justify-content-md-start">
+                                                        <div class="progress shadow-sm me-3" style="height: 8px; width: 120px; border-radius: 10px; background-color: rgba(255,255,255,0.1);">
+                                                            <div class="progress-bar bg-primary" role="progressbar" style="width: <%= pkg.percentage %>%; border-radius: 10px; box-shadow: 0 0 10px rgba(99,102,241,0.5);"></div>
+                                                        </div>
+                                                        <span class="fw-bold text-white small" style="text-shadow: var(--text-shadow);"><%= pkg.percentage %>%</span>
+                                                    </div>
+                                                </td>
+                                                <td data-label="Total Nilai" class="text-end pe-md-4 fw-bold text-success fs-6" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">Rp <%= Number(pkg.total).toLocaleString('id-ID') %></td>
+                                            </tr>
+                                        <% }); %>
+                                    <% } else { %>
+                                        <tr>
+                                            <td colspan="4" class="text-center py-5 text-muted">
+                                                <i class="bi bi-inbox d-block fs-1 opacity-50 mb-3"></i>
+                                                Belum ada data paket yang cukup untuk dianalisis pada periode ini.
+                                            </td>
+                                        </tr>
+                                    <% } %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+    <!-- Chart Logic -->
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        
+
+         
+
+        function updateChartTheme(theme) {
+            const isLight = theme === 'light';
+            const textColor = isLight ? '#64748b' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+            const tooltipBg = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+            const tooltipTitle = isLight ? '#1e293b' : '#fff';
+            const tooltipBody = isLight ? '#475569' : '#e2e8f0';
+
+            if(window.revChart) {
+                window.revChart.options.scales.y.grid.color = gridColor;
+                window.revChart.options.scales.x.ticks.color = textColor;
+                window.revChart.options.scales.y.ticks.color = textColor;
+                window.revChart.options.plugins.legend.labels.color = textColor;
+                window.revChart.options.plugins.tooltip.backgroundColor = tooltipBg;
+                window.revChart.options.plugins.tooltip.titleColor = tooltipTitle;
+                window.revChart.options.plugins.tooltip.bodyColor = tooltipBody;
+                window.revChart.update();
+            }
+            if(window.payChart) {
+                window.payChart.options.plugins.legend.labels.color = textColor;
+                window.payChart.options.plugins.tooltip.backgroundColor = tooltipBg;
+                window.payChart.options.plugins.tooltip.titleColor = tooltipTitle;
+                window.payChart.options.plugins.tooltip.bodyColor = tooltipBody;
+                window.payChart.update();
+            }
+        }
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                updateThemeIcons(savedTheme);
+            });
+        })();
+
+        // Set default font for modern look
+        Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+
+        // Inject Data from Server safely
+        const chartData = <%- JSON.stringify(safeChartData).replace(/</g, '\\u003c') %>;
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const isLight = currentTheme === 'light';
+            const textColor = isLight ? '#64748b' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+            const tooltipBg = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+            const tooltipTitle = isLight ? '#1e293b' : '#fff';
+            const tooltipBody = isLight ? '#475569' : '#e2e8f0';
+
+            // 1. Revenue Chart (Line)
+            const ctxRev = document.getElementById('revenueChart').getContext('2d');
+            
+            // Create gradients
+            const gradientIncome = ctxRev.createLinearGradient(0, 0, 0, 300);
+            gradientIncome.addColorStop(0, 'rgba(79, 70, 229, 0.5)');
+            gradientIncome.addColorStop(1, 'rgba(79, 70, 229, 0.0)');
+            
+            const gradientExpense = ctxRev.createLinearGradient(0, 0, 0, 300);
+            gradientExpense.addColorStop(0, 'rgba(239, 68, 68, 0.5)');
+            gradientExpense.addColorStop(1, 'rgba(239, 68, 68, 0.0)');
+
+            // Handle Empty Data for Chart
+            const dates = chartData.dates && chartData.dates.length > 0 ? chartData.dates : ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+            const revenue = chartData.revenue && chartData.revenue.length > 0 ? chartData.revenue : [0, 0, 0, 0, 0, 0, 0];
+            const expenses = chartData.expenses && chartData.expenses.length > 0 ? chartData.expenses : [0, 0, 0, 0, 0, 0, 0];
+
+            window.revChart = new Chart(ctxRev, {
+                type: 'line',
+                data: {
+                    labels: dates,
+                    datasets: [
+                        {
+                            label: 'Pemasukan',
+                            data: revenue,
+                            borderColor: '#818cf8',
+                            backgroundColor: gradientIncome,
+                            borderWidth: 3,
+                            pointRadius: 0,
+                            pointHoverRadius: 6,
+                            pointBackgroundColor: '#ffffff',
+                            pointBorderColor: '#818cf8',
+                            pointBorderWidth: 2,
+                            fill: true,
+                            tension: 0.4
+                        },
+                        {
+                            label: 'Pengeluaran',
+                            data: expenses,
+                            borderColor: '#fb7185',
+                            backgroundColor: gradientExpense,
+                            borderWidth: 3,
+                            pointRadius: 0,
+                            pointHoverRadius: 6,
+                            pointBackgroundColor: '#ffffff',
+                            pointBorderColor: '#fb7185',
+                            pointBorderWidth: 2,
+                            fill: true,
+                            tension: 0.4
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { position: 'top', align: 'end', labels: { color: textColor, boxWidth: 10, usePointStyle: true, font: {weight: '600'} } },
+                        tooltip: {
+                            mode: 'index',
+                            intersect: false,
+                            backgroundColor: tooltipBg,
+                            titleColor: tooltipTitle,
+                            bodyColor: tooltipBody,
+                            borderColor: 'rgba(255,255,255,0.1)',
+                            borderWidth: 1,
+                            padding: 12,
+                            cornerRadius: 8,
+                            titleFont: { size: 13, weight: 'bold' },
+                            bodyFont: { size: 12, weight: 'medium' },
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) label += ': ';
+                                    if (context.parsed.y !== null) {
+                                        label += new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(context.parsed.y);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: gridColor, borderDash: [5, 5] },
+                            border: { display: false },
+                            ticks: {
+                                color: textColor,
+                                callback: function(value) {
+                                    if (value >= 1000000) return (value / 1000000) + ' Jt';
+                                    if (value >= 1000) return (value / 1000) + ' Rb';
+                                    return value;
+                                },
+                                font: { size: 11, weight: '600' },
+                                padding: 10
+                            }
+                        },
+                        x: {
+                            grid: { display: false },
+                            border: { display: false },
+                            ticks: { color: textColor, font: { size: 11, weight: '600' }, maxRotation: 45, padding: 10 }
+                        }
+                    },
+                    interaction: {
+                        mode: 'nearest',
+                        axis: 'x',
+                        intersect: false
+                    }
+                }
+            });
+
+            // 2. Payment Method Chart (Doughnut)
+            const ctxPay = document.getElementById('paymentMethodChart').getContext('2d');
+            const hasPaymentData = chartData.paymentMethods && chartData.paymentMethods.data && chartData.paymentMethods.data.length > 0;
+            
+            if(hasPaymentData) {
+                window.payChart = new Chart(ctxPay, {
+                    type: 'doughnut',
+                    data: {
+                        labels: chartData.paymentMethods.labels,
+                        datasets: [{
+                            data: chartData.paymentMethods.data,
+                            backgroundColor: [
+                                '#818cf8', // Primary
+                                '#34d399', // Success
+                                '#fbbf24', // Warning
+                                '#fb7185', // Danger
+                                '#38bdf8'  // Info
+                            ],
+                            borderWidth: 0,
+                            hoverOffset: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '70%',
+                        plugins: {
+                            legend: { 
+                                position: 'bottom', 
+                                labels: { color: textColor, boxWidth: 10, usePointStyle: true, padding: 20, font: { weight: '600' } } 
+                            },
+                            tooltip: {
+                                backgroundColor: tooltipBg,
+                                titleColor: tooltipTitle,
+                                bodyColor: tooltipBody,
+                                padding: 12,
+                                cornerRadius: 8,
+                                titleFont: { size: 13, weight: 'bold' },
+                                bodyFont: { size: 12, weight: 'medium' },
+                                callbacks: {
+                                    label: function(context) {
+                                        let label = context.label || '';
+                                        if (label) label += ': ';
+                                        if (context.raw !== null) {
+                                            label += new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(context.raw);
+                                        }
+                                        return label;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+            } else {
+                // Show placeholder if no data
+                const container = document.querySelector('.chart-container-sm');
+                container.innerHTML = '<div class="d-flex flex-column align-items-center justify-content-center h-100 text-muted w-100"><i class="bi bi-pie-chart display-4 opacity-25"></i><span class="small mt-3 fw-medium">Belum ada data pembayaran</span></div>';
+            }
+        });
+
+        // Helper to download chart
+        function downloadChart(canvasId) {
+            const canvas = document.getElementById(canvasId);
+            const link = document.createElement('a');
+            link.download = `Chart_Pendapatan_${new Date().toISOString().split('T')[0]}.png`;
+            
+            // Add background before saving based on theme
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const bgColor = currentTheme === 'light' ? '#ffffff' : '#05050f';
+
+            const ctx = canvas.getContext('2d');
+            ctx.globalCompositeOperation = 'destination-over';
+            ctx.fillStyle = bgColor;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            link.href = canvas.toDataURL('image/png', 1.0);
+            ctx.globalCompositeOperation = 'source-over'; // reset
+            link.click();
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

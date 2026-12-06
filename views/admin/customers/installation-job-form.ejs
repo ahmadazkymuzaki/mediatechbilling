@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof job !== 'undefined' && job ? 'Edit Instalasi' : 'Instalasi Baru' %> - Admin Panel</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    
+    <style>
+        /* Form Inputs Custom */
+        .form-control, .form-select, .input-group-text {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+        .form-control::placeholder {
+            color: var(--text-muted);
+            opacity: 0.7;
+        }
+
+        /* Priority Radio Buttons Override */
+        .btn-check:checked + .btn-outline-secondary {
+            background-color: var(--primary) !important;
+            border-color: var(--primary) !important;
+            color: white !important;
+            box-shadow: 0 4px 10px rgba(99, 102, 241, 0.3);
+        }
+        .btn-outline-secondary {
+            border-color: var(--card-border);
+            color: var(--text-muted);
+            background-color: var(--input-bg);
+        }
+        .btn-outline-secondary:hover {
+            background-color: var(--hover-bg);
+            color: var(--text-main);
+        }
+
+        /* Search Result Floating Box */
+        .customer-search-result {
+            position: absolute;
+            top: calc(100% + 5px);
+            left: 0;
+            right: 0;
+            z-index: 1050;
+            background-color: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            box-shadow: 0 10px 25px var(--shadow-float);
+            max-height: 300px;
+            overflow-y: auto;
+            display: none;
+        }
+        .list-group-item {
+            background-color: transparent;
+            border-color: var(--card-border);
+            color: var(--text-main);
+            transition: all 0.2s;
+        }
+        .list-group-item:hover, .list-group-item:focus {
+            background-color: var(--hover-bg);
+            color: var(--text-main);
+            cursor: pointer;
+        }
+
+        /* Cards Validation */
+        .form-label {
+            font-size: 0.8rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+
+            <!-- Action Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div class="d-flex align-items-center gap-3">
+                    <a href="/admin/installations" class="btn btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center shadow-sm" style="width: 42px; height: 42px; background: var(--card-bg); border-color: var(--card-border); color: var(--text-main);">
+                        <i class="bi bi-arrow-left fs-5"></i>
+                    </a>
+                    <div>
+                        <h3 class="fw-extrabold text-main mb-0" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">
+                            <%= typeof job !== 'undefined' && job ? 'Edit Data Tugas' : 'Buat Jadwal Instalasi' %>
+                        </h3>
+                        <p class="text-secondary mb-0 small fw-medium">Pastikan data pelanggan dan paket sudah sesuai.</p>
+                    </div>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                </div>
+            </div>
+
+            <% const safeJob = (typeof job !== 'undefined' && job !== null) ? job : null; %>
+            
+            <form id="installationForm" method="POST" action="<%= safeJob ? '/admin/installations/update/' + safeJob.id : '/admin/installations/create' %>">
+                <div class="row g-4">
+                    
+                    <!-- LEFT COLUMN (Customer Info) -->
+                    <div class="col-lg-7 col-xl-8 animate-fade" style="animation-delay: 0.2s;">
+                        <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg); border-radius: 20px;">
+                            <div class="card-body p-4 p-md-5">
+                                <h5 class="fw-bold text-main mb-4 d-flex align-items-center pb-3 border-bottom" style="border-color: var(--card-border) !important;">
+                                    <i class="bi bi-person-bounding-box text-primary me-2 fs-4" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Informasi Pelanggan
+                                </h5>
+
+                                <% if (!safeJob) { %>
+                                    <div class="mb-4 position-relative">
+                                        <label class="form-label">CARI PELANGGAN TERDAFTAR</label>
+                                        <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                            <span class="input-group-text border-0 bg-transparent text-primary"><i class="bi bi-search"></i></span>
+                                            <input type="text" class="form-control border-0 ps-0" id="customerSearch" placeholder="Ketik nama, telepon, atau alamat..." autocomplete="off">
+                                            <button class="btn btn-primary px-4 fw-bold shadow-sm" type="button" onclick="searchCustomer()">Cari Data</button>
+                                        </div>
+                                        <!-- Container untuk Hasil Pencarian -->
+                                        <div id="customerSearchResult" class="customer-search-result custom-scrollbar"></div>
+                                    </div>
+                                    
+                                    <div class="text-center my-4 position-relative">
+                                        <hr class="opacity-10" style="border-color: var(--text-muted);">
+                                        <span class="px-3 position-absolute start-50 translate-middle text-muted small fw-bold" style="background: var(--card-bg); border-radius: 10px; letter-spacing: 1px;">ATAU INPUT MANUAL</span>
+                                    </div>
+                                <% } %>
+
+                                <div class="row g-4" id="mainFields">
+                                    <div class="col-md-6">
+                                        <label class="form-label">NAMA PELANGGAN *</label>
+                                        <input type="text" class="form-control fw-bold shadow-sm" id="customer_name" name="customer_name" value="<%= safeJob ? safeJob.customer_name : '' %>" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">NOMOR WHATSAPP *</label>
+                                        <input type="tel" class="form-control fw-bold shadow-sm" id="customer_phone" name="customer_phone" value="<%= safeJob ? safeJob.customer_phone : '' %>" required placeholder="Contoh: 0812xxxx atau +65xxxx" pattern="\+?[0-9]{8,15}">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">ALAMAT PEMASANGAN LENGKAP *</label>
+                                        <textarea class="form-control shadow-sm" id="customer_address" name="customer_address" rows="3" required placeholder="Tuliskan alamat detail..."><%= safeJob ? safeJob.customer_address : '' %></textarea>
+                                    </div>
+                                    <input type="hidden" id="customer_id" name="customer_id" value="<%= safeJob ? safeJob.customer_id : '' %>">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- RIGHT COLUMN (Job Details) -->
+                    <div class="col-lg-5 col-xl-4 animate-fade" style="animation-delay: 0.3s;">
+                        <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg); border-radius: 20px;">
+                            <div class="card-body p-4 p-md-5">
+                                <h5 class="fw-bold text-main mb-4 d-flex align-items-center pb-3 border-bottom" style="border-color: var(--card-border) !important;">
+                                    <i class="bi bi-calendar2-check-fill text-warning me-2 fs-4" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i> Detail Pengerjaan
+                                </h5>
+
+                                <div class="mb-4">
+                                    <label class="form-label">PILIH PAKET LAYANAN *</label>
+                                    <select class="form-select fw-bold shadow-sm" name="package_id" required>
+                                        <option value="">-- Pilih Paket --</option>
+                                        <% if (typeof packages !== 'undefined') { packages.forEach(p => { %>
+                                            <option value="<%= p.id %>" <%= safeJob && safeJob.package_id == p.id ? 'selected' : '' %>><%= p.name %> (<%= p.speed %>)</option>
+                                        <% }); } %>
+                                    </select>
+                                </div>
+
+                                <div class="row g-3 mb-4">
+                                    <div class="col-6">
+                                        <label class="form-label">TGL RENCANA *</label>
+                                        <input type="date" class="form-control fw-bold shadow-sm" name="installation_date" value="<%= safeJob && safeJob.installation_date ? new Date(safeJob.installation_date).toISOString().split('T')[0] : '' %>" required>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label">WAKTU ESTIMASI</label>
+                                        <input type="time" class="form-control shadow-sm" name="installation_time" value="<%= safeJob ? safeJob.installation_time : '09:00' %>">
+                                    </div>
+                                </div>
+
+                                <div class="mb-4">
+                                    <label class="form-label">TUGASKAN TEKNISI</label>
+                                    <select class="form-select shadow-sm" name="assigned_technician_id">
+                                        <option value="">-- Belum Ditugaskan --</option>
+                                        <% if (typeof technicians !== 'undefined') { technicians.forEach(t => { %>
+                                            <option value="<%= t.id %>" <%= safeJob && safeJob.assigned_technician_id == t.id ? 'selected' : '' %>><%= t.name %></option>
+                                        <% }); } %>
+                                    </select>
+                                </div>
+
+                                <div class="mb-4">
+                                    <label class="form-label">PRIORITAS TUGAS</label>
+                                    <div class="d-flex gap-2">
+                                        <% ['normal', 'high', 'urgent'].forEach(prio => { %>
+                                            <input type="radio" class="btn-check" name="priority" id="prio_<%= prio %>" value="<%= prio %>" <%= (safeJob && safeJob.priority === prio) || (!safeJob && prio === 'normal') ? 'checked' : '' %>>
+                                            <label class="btn btn-outline-secondary btn-sm flex-grow-1 fw-bold rounded-pill" for="prio_<%= prio %>">
+                                                <%= prio.toUpperCase() %>
+                                            </label>
+                                        <% }); %>
+                                    </div>
+                                </div>
+
+                                <div class="mb-2">
+                                    <label class="form-label">CATATAN TAMBAHAN</label>
+                                    <textarea class="form-control shadow-sm" name="notes" rows="4" placeholder="Koordinat lokasi, patokan alamat, dsb..."><%= safeJob ? safeJob.notes : '' %></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- FOOTER ACTIONS -->
+                    <div class="col-12 animate-fade" style="animation-delay: 0.4s;">
+                        <div class="card border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px;">
+                            <div class="card-body p-4 d-flex flex-column flex-md-row justify-content-between align-items-center gap-3">
+                                <div class="text-secondary small fw-medium d-none d-md-flex align-items-center">
+                                    <i class="bi bi-info-circle-fill text-info me-2 fs-5"></i> Kolom yang memiliki tanda (*) wajib diisi dengan benar.
+                                </div>
+                                <div class="d-flex gap-2 w-100 w-md-auto">
+                                    <button type="button" class="btn btn-light-action flex-grow-1 px-4 fw-bold rounded-pill" onclick="location.href='/admin/installations'">Batal</button>
+                                    <button type="submit" class="btn btn-primary flex-grow-1 px-5 shadow-sm fw-bold rounded-pill" id="btnSubmit">
+                                        <i class="bi bi-check-circle-fill me-2"></i> 
+                                        <%= safeJob ? 'Simpan Perubahan' : 'Simpan Jadwal' %>
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </form>
+
+            <!-- SUCCESS STATE (Hidden Initially) -->
+            <div id="successState" style="display:none;" class="animate-fade">
+                <div class="card border-0 shadow-sm text-center py-5" style="border-radius: 20px; background: var(--card-bg);">
+                    <div class="card-body p-5">
+                        <div class="bg-success bg-opacity-10 text-success rounded-circle d-inline-flex align-items-center justify-content-center mb-4 border border-success border-opacity-25" style="width: 100px; height: 100px; box-shadow: 0 0 20px rgba(16,185,129,0.2);">
+                            <i class="bi bi-check-circle-fill" style="font-size: 3.5rem;"></i>
+                        </div>
+                        <h2 class="fw-bolder text-main mb-3" style="text-shadow: var(--text-shadow);">Pekerjaan Berhasil Disimpan!</h2>
+                        <p class="text-secondary fs-6 mb-4 fw-medium">Jadwal instalasi baru telah berhasil diperbarui dalam sistem.</p>
+                        <a href="/admin/installations" class="btn btn-primary px-5 py-3 fw-bold shadow-sm rounded-pill mt-2">
+                            Kembali ke Daftar Instalasi
+                        </a>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        // --- THEME TOGGLE ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
+                
+                // Real-time Phone/WA Sanitization
+                const phoneInput = document.getElementById('customer_phone');
+                if (phoneInput) {
+                    phoneInput.addEventListener('input', function() {
+                        let val = this.value;
+                        let cleaned = val.replace(/(?!^\+)[^\d]/g, '');
+                        if (cleaned !== val) {
+                            this.value = cleaned;
+                        }
+                    });
+                }
+            });
+        })();
+
+        // --- MODERN TOAST HELPER ---
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)';
+            else if (type === 'danger' || type === 'error') bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)';
+            else bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)';
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill');
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small opacity-75">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            
+            let container = document.getElementById('toastContainer');
+            if(!container) {
+                container = document.createElement('div');
+                container.id = 'toastContainer';
+                container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                container.style.zIndex = '1100';
+                document.body.appendChild(container);
+            }
+
+            container.insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // --- SEARCH CUSTOMER ---
+        async function searchCustomer() {
+            const query = document.getElementById('customerSearch').value;
+            const resDiv = document.getElementById('customerSearchResult');
+            
+            if (!query || query.length < 2) return showToast('warning', 'Validasi', 'Ketik minimal 2 karakter.');
+
+            resDiv.innerHTML = '<div class="p-4 text-center text-muted"><span class="spinner-border spinner-border-sm me-2 text-primary"></span>Mencari data...</div>';
+            resDiv.style.display = 'block';
+
+            try {
+                const response = await fetch(`/admin/installations/api/search-customers?q=${encodeURIComponent(query)}`);
+                const data = await response.json();
+
+                if (data.success && data.customers && data.customers.length > 0) {
+                    resDiv.innerHTML = `
+                        <div class="list-group list-group-flush rounded-3">
+                            ${data.customers.map(c => `
+                                <button type="button" class="list-group-item list-group-item-action text-start p-3 border-bottom" style="border-color: var(--card-border) !important;" onclick="selectCustomer(${JSON.stringify(c).replace(/"/g, '&quot;')})">
+                                    <div class="fw-bold mb-1" style="color: var(--text-main); font-size: 1.05rem;">${c.name}</div>
+                                    <div class="small d-flex flex-column gap-1" style="color: var(--text-muted);">
+                                        <span><i class="bi bi-whatsapp text-success me-1"></i> ${c.phone}</span>
+                                        <span class="text-truncate"><i class="bi bi-geo-alt text-primary me-1"></i> ${c.address || '-'}</span>
+                                    </div>
+                                </button>
+                            `).join('')}
+                        </div>
+                    `;
+                } else {
+                    resDiv.innerHTML = `
+                        <div class="p-4 text-center text-muted">
+                            <i class="bi bi-search d-block fs-3 mb-2 opacity-50"></i>
+                            Pelanggan tidak ditemukan.
+                        </div>`;
+                }
+            } catch (err) {
+                resDiv.innerHTML = `
+                    <div class="p-4 text-center text-danger fw-medium">
+                        <i class="bi bi-exclamation-triangle-fill d-block fs-3 mb-2"></i>
+                        Terjadi kesalahan sistem.
+                    </div>`;
+            }
+        }
+
+        function selectCustomer(c) {
+            document.getElementById('customer_id').value = c.id;
+            document.getElementById('customer_name').value = c.name;
+            document.getElementById('customer_phone').value = c.phone;
+            document.getElementById('customer_address').value = c.address || '';
+            document.getElementById('customerSearchResult').style.display = 'none';
+            document.getElementById('customerSearch').value = '';
+            showToast('success', 'Tersambung', `Data profil ${c.name} berhasil dimuat.`);
+        }
+
+        // --- FORM SUBMISSION ---
+        document.getElementById('installationForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnSubmit');
+            const oriText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...';
+
+            const formData = new FormData(this);
+            const data = Object.fromEntries(formData.entries());
+            
+            // Determine method: PUT for update, POST for create
+            const isUpdate = this.action.includes('/update/');
+            const method = isUpdate ? 'PUT' : 'POST';
+
+            try {
+                const response = await fetch(this.action, {
+                    method: method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    document.getElementById('installationForm').style.display = 'none';
+                    document.getElementById('successState').style.display = 'block';
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                } else {
+                    showToast('danger', 'Gagal', result.message || 'Terjadi kesalahan sistem.');
+                    btn.disabled = false;
+                    btn.innerHTML = oriText;
+                }
+            } catch (err) {
+                showToast('danger', 'Error', 'Gagal menghubungi server.');
+                btn.disabled = false;
+                btn.innerHTML = oriText;
+            }
+        });
+
+        // Close search result on click outside
+        document.addEventListener('click', function(e) {
+            const searchInput = document.getElementById('customerSearch');
+            const searchResult = document.getElementById('customerSearchResult');
+            
+            if (searchInput && searchResult) {
+                if (!searchInput.contains(e.target) && !searchResult.contains(e.target)) {
+                    searchResult.style.display = 'none';
+                }
+            }
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

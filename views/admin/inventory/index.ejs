@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manajemen Inventori & Aset</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css">
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/select2-bootstrap-5-theme@1.3.0/dist/select2-bootstrap-5-theme.min.css">
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; }
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .stat-icon {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.4rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        <div class="container-fluid p-4">
+            
+            <div class="saas-page-header">
+                <div>
+                    <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Inventaris Gudang</div>
+                    <h1 class="saas-page-title">Manajemen Inventori &amp; Aset</h1>
+                    <p class="saas-page-subtitle">Kelola stok material kabel optik, ONU/modem, splitter, dan peralatan kerja lapangan.</p>
+                </div>
+                <div class="saas-page-actions">
+                    <button class="btn btn-primary" onclick="openAddModal()">
+                        <i class="bi bi-plus-lg"></i> Tambah Item
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="row g-4 mb-4">
+                <div class="col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-primary-subtle text-primary">
+                            <i class="bi bi-cash-stack"></i>
+                        </div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total Nilai Aset</div>
+                            <div class="stat-value text-main">Rp <%= Math.round(stats.total_value).toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-info-subtle text-info">
+                            <i class="bi bi-router"></i>
+                        </div>
+                        <div class="stat-content">
+                            <div class="stat-label">Aset Unik (Perangkat)</div>
+                            <div class="stat-value text-info"><%= stats.unique_items %> Item</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-success-subtle text-success">
+                            <i class="bi bi-diagram-2"></i>
+                        </div>
+                        <div class="stat-content">
+                            <div class="stat-label">Stok & Material</div>
+                            <div class="stat-value text-success"><%= stats.bulk_items %> Jenis</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-warning-subtle text-warning">
+                            <i class="bi bi-person-workspace"></i>
+                        </div>
+                        <div class="stat-content">
+                            <div class="stat-label">Aset Terpasang</div>
+                            <div class="stat-value text-warning"><%= stats.deployed_items %> Item</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filters & Table -->
+            <div class="card border-0 shadow-sm" style="background: var(--card-bg);">
+                <div class="card-body p-4">
+                    <div class="row g-3 mb-4 align-items-center">
+                        <div class="col-md-3">
+                            <label class="form-label text-secondary small fw-bold">KATEGORI</label>
+                            <select id="filterCategory" class="form-select shadow-sm rounded-pill fw-medium" onchange="reloadTable()">
+                                <option value="">Semua Kategori</option>
+                                <% categories.forEach(cat => { %>
+                                    <option value="<%= cat.id %>"><%= cat.name %> (<%= cat.type %>)</option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label text-secondary small fw-bold">STATUS</label>
+                            <select id="filterStatus" class="form-select shadow-sm rounded-pill fw-medium" onchange="reloadTable()">
+                                <option value="">Semua Status</option>
+                                <option value="available">Tersedia (Gudang)</option>
+                                <option value="deployed">Terpasang/Dipinjam</option>
+                                <option value="maintenance">Maintenance/Rusak</option>
+                                <option value="lost">Hilang</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive px-0 pt-0 custom-scrollbar">
+                        <table id="inventoryTable" class="table table-custom align-middle w-100 mb-0">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">ID</th>
+                                    <th>Nama Item</th>
+                                    <th>Merk/Model</th>
+                                    <th>Kategori</th>
+                                    <th>Status / Stok</th>
+                                    <th>Pemegang Saat Ini</th>
+                                    <th>Nilai (Rp)</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Add/Edit Modal -->
+    <div class="modal fade" id="itemModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content">
+                <form id="itemForm" onsubmit="saveItem(event)">
+                    <div class="modal-header">
+                        <h5 class="modal-title" id="itemModalTitle">Tambah Item</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="itemId">
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Kategori <span class="text-danger">*</span></label>
+                                <select id="itemCategory" class="form-select" required onchange="toggleCategoryFields()">
+                                    <option value="">Pilih Kategori...</option>
+                                    <% categories.forEach(cat => { %>
+                                        <option value="<%= cat.id %>" data-type="<%= cat.type %>"><%= cat.name %></option>
+                                    <% }); %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Nama Item <span class="text-danger">*</span></label>
+                                <input type="text" id="itemName" class="form-control" required placeholder="Cth: OLT ZTE C320">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Merk</label>
+                                <input type="text" id="itemBrand" class="form-control" placeholder="Cth: ZTE">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Model</label>
+                                <input type="text" id="itemModel" class="form-control" placeholder="Cth: C320">
+                            </div>
+
+                            <!-- Unique Items Only -->
+                            <div class="col-md-6 unique-field">
+                                <label class="form-label">Serial Number</label>
+                                <input type="text" id="itemSn" class="form-control">
+                            </div>
+                            <div class="col-md-6 unique-field">
+                                <label class="form-label">MAC Address</label>
+                                <input type="text" id="itemMac" class="form-control">
+                            </div>
+
+                            <!-- Bulk Items Only -->
+                            <div class="col-md-6 bulk-field" style="display:none;">
+                                <label class="form-label">Kuantitas Stok Awal</label>
+                                <input type="number" id="itemStock" class="form-control" min="0" step="0.01">
+                            </div>
+                            <div class="col-md-6 bulk-field" style="display:none;">
+                                <label class="form-label">Satuan</label>
+                                <select id="itemUnit" class="form-select">
+                                    <option value="pcs">Pcs</option>
+                                    <option value="meter">Meter</option>
+                                    <option value="roll">Roll</option>
+                                    <option value="box">Box</option>
+                                    <option value="unit">Unit</option>
+                                </select>
+                            </div>
+
+                            <div class="col-md-6">
+                                <label class="form-label">Harga Beli (Satuan)</label>
+                                <input type="number" id="itemPrice" class="form-control" min="0">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Tanggal Pembelian</label>
+                                <input type="date" id="itemPurchaseDate" class="form-control">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label">Catatan</label>
+                                <textarea id="itemNotes" class="form-control" rows="2"></textarea>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary">Simpan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Mutate Modal -->
+    <div class="modal fade" id="mutateModal" tabindex="-1">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <form id="mutateForm" onsubmit="saveMutation(event)">
+                    <div class="modal-header">
+                        <h5 class="modal-title">Mutasi / Penugasan Aset</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="mutateItemId">
+                        <input type="hidden" id="mutateItemType">
+                        
+                        <div class="alert alert-info py-2" id="mutateItemDesc"></div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Jenis Mutasi <span class="text-danger">*</span></label>
+                            <select id="mutateType" class="form-select" required onchange="toggleMutateFields()">
+                                <option value="">Pilih...</option>
+                                <!-- Bulk options -->
+                                <option value="stock_in" class="opt-bulk">Barang Masuk (Tambah Stok)</option>
+                                <option value="stock_out" class="opt-bulk">Barang Keluar (Pakai Stok)</option>
+                                <option value="audit" class="opt-bulk">Audit (Set Stok Absolut)</option>
+                                
+                                <!-- Unique options -->
+                                <option value="assign_tech" class="opt-all">Serahkan ke Teknisi</option>
+                                <option value="assign_cust" class="opt-all">Pasang di Pelanggan</option>
+                                <option value="return" class="opt-all">Tarik Kembali ke Gudang</option>
+                                <option value="status_change" class="opt-unique">Ubah Status (Rusak/Hilang)</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3 field-qty" style="display:none;">
+                            <label class="form-label">Jumlah / Kuantitas <span class="text-danger">*</span></label>
+                            <input type="number" id="mutateQty" class="form-control" step="0.01" min="0.01">
+                        </div>
+
+                        <div class="mb-3 field-tech" style="display:none;">
+                            <label class="form-label">Pilih Teknisi <span class="text-danger">*</span></label>
+                            <select id="mutateTechId" class="form-select select2">
+                                <option value="">Pilih Teknisi...</option>
+                                <% technicians.forEach(t => { %>
+                                    <option value="<%= t.id %>"><%= t.name %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+
+                        <div class="mb-3 field-cust" style="display:none;">
+                            <label class="form-label">Pilih Pelanggan <span class="text-danger">*</span></label>
+                            <select id="mutateCustId" class="form-select select2">
+                                <option value="">Pilih Pelanggan...</option>
+                                <% customers.forEach(c => { %>
+                                    <option value="<%= c.id %>"><%= c.name %> (<%= c.username %>)</option>
+                                <% }); %>
+                            </select>
+                        </div>
+
+                        <div class="mb-3 field-status" style="display:none;">
+                            <label class="form-label">Ubah Status Menjadi <span class="text-danger">*</span></label>
+                            <select id="mutateStatus" class="form-select">
+                                <option value="maintenance">Rusak / Maintenance</option>
+                                <option value="lost">Hilang</option>
+                                <option value="retired">Pensiun / Dibuang</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label">Catatan / Keterangan</label>
+                            <textarea id="mutateNotes" class="form-control" rows="2" placeholder="Cth: Dipasang di rumah pak RT"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary">Proses Mutasi</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    
+    <script>
+        let table;
+        
+        $(document).ready(function() {
+            $('.select2').select2({
+                theme: 'bootstrap-5',
+                dropdownParent: $('#mutateModal')
+            });
+
+            table = $('#inventoryTable').DataTable({
+                processing: true,
+                serverSide: true,
+                ajax: {
+                    url: '/admin/inventory/api/items',
+                    data: function(d) {
+                        d.categoryId = $('#filterCategory').val();
+                        d.status = $('#filterStatus').val();
+                    }
+                },
+                columns: [
+                    { 
+                        data: 'id',
+                        className: 'ps-4 fw-bold text-muted'
+                    },
+                    { 
+                        data: 'name',
+                        render: function(data, type, row) {
+                            return `<div class="fw-bold text-main" style="text-shadow: 0 0 10px rgba(99,102,241,0.1);">${data}</div>
+                                    <div class="small text-secondary">${row.serial_number ? 'SN: '+row.serial_number : ''}</div>`;
+                        }
+                    },
+                    { data: 'brand', render: (data, type, row) => data ? `${data} ${row.model || ''}` : '-' },
+                    { data: 'category_name' },
+                    { 
+                        data: 'status',
+                        render: function(data, type, row) {
+                            if (row.category_type === 'bulk') {
+                                return `<span class="badge bg-info-subtle text-info border border-info border-opacity-10 px-2 py-1">${row.stock_quantity} ${row.unit || 'pcs'}</span>`;
+                            }
+                            
+                            const badges = {
+                                'available': 'bg-success-subtle text-success border border-success border-opacity-10',
+                                'deployed': 'bg-primary-subtle text-primary border border-primary border-opacity-10',
+                                'maintenance': 'bg-warning-subtle text-warning border border-warning border-opacity-10',
+                                'lost': 'bg-danger-subtle text-danger border border-danger border-opacity-10',
+                                'retired': 'bg-secondary-subtle text-secondary border border-secondary border-opacity-10'
+                            };
+                            const labels = {
+                                'available': 'Tersedia',
+                                'deployed': 'Terpasang/Dipinjam',
+                                'maintenance': 'Maintenance',
+                                'lost': 'Hilang',
+                                'retired': 'Pensiun'
+                            };
+                            return `<span class="badge ${badges[data] || 'bg-secondary'} px-2 py-1 rounded-pill">${labels[data] || data}</span>`;
+                        }
+                    },
+                    {
+                        data: 'holder_name',
+                        render: function(data, type, row) {
+                            if (row.current_holder_type === 'warehouse') return '<span class="text-secondary small fw-medium"><i class="bi bi-box me-1"></i> Gudang</span>';
+                            if (row.current_holder_type === 'technician') return `<span class="text-primary small fw-bold"><i class="bi bi-tools me-1"></i> ${data}</span>`;
+                            if (row.current_holder_type === 'customer') return `<span class="text-success small fw-bold"><i class="bi bi-person me-1"></i> ${data}</span>`;
+                            return '-';
+                        }
+                    },
+                    { 
+                        data: 'price',
+                        render: function(data, type, row) {
+                            const val = row.category_type === 'bulk' ? (data * row.stock_quantity) : data;
+                            return '<span class="fw-bold text-main">Rp ' + Math.round(val).toLocaleString('id-ID') + '</span>';
+                        }
+                    },
+                    {
+                        data: 'id',
+                        orderable: false,
+                        className: 'text-end pe-4',
+                        render: function(data, type, row) {
+                            const itemData = encodeURIComponent(JSON.stringify(row));
+                            return `
+                                <div class="dropdown d-inline-block">
+                                    <button class="btn btn-sm btn-light border rounded shadow-sm dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                        <i class="bi bi-gear"></i>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                                        <li><a class="dropdown-item text-primary fw-bold" href="javascript:void(0)" onclick="openMutateModal('${itemData}')"><i class="bi bi-arrow-left-right me-2"></i> Mutasi / Assign</a></li>
+                                        <li><hr class="dropdown-divider"></li>
+                                        <li><a class="dropdown-item" href="javascript:void(0)" onclick="editItem('${itemData}')"><i class="bi bi-pencil me-2"></i> Edit</a></li>
+                                        <li><a class="dropdown-item text-danger" href="javascript:void(0)" onclick="deleteItem(${data})"><i class="bi bi-trash me-2"></i> Hapus</a></li>
+                                    </ul>
+                                </div>
+                            `;
+                        }
+                    }
+                ],
+                order: [[0, 'desc']],
+                dom: "<'row mb-3 px-0 pt-0'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3 px-0'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "", 
+                    searchPlaceholder: "Ketik untuk mencari..." 
+                },
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-light-subtle bg-white').css('width', '250px'); 
+                    $('.dataTables_length select').css('width', 'auto').addClass('form-select shadow-sm border-light-subtle');
+                }
+            });
+        });
+
+        function reloadTable() {
+            table.ajax.reload();
+        }
+
+        function toggleCategoryFields() {
+            const selectedOpt = $('#itemCategory').find('option:selected');
+            const type = selectedOpt.data('type');
+            if (type === 'bulk') {
+                $('.unique-field').hide();
+                $('.bulk-field').show();
+            } else {
+                $('.unique-field').show();
+                $('.bulk-field').hide();
+            }
+        }
+
+        function openAddModal() {
+            $('#itemForm')[0].reset();
+            $('#itemId').val('');
+            $('#itemModalTitle').text('Tambah Item / Aset');
+            toggleCategoryFields();
+            new bootstrap.Modal(document.getElementById('itemModal')).show();
+        }
+
+        function editItem(encodedData) {
+            const data = JSON.parse(decodeURIComponent(encodedData));
+            $('#itemId').val(data.id);
+            $('#itemCategory').val(data.category_id);
+            $('#itemName').val(data.name);
+            $('#itemBrand').val(data.brand);
+            $('#itemModel').val(data.model);
+            $('#itemSn').val(data.serial_number);
+            $('#itemMac').val(data.mac_address);
+            $('#itemStock').val(data.stock_quantity);
+            $('#itemUnit').val(data.unit);
+            $('#itemPrice').val(data.price);
+            
+            if (data.purchase_date) {
+                $('#itemPurchaseDate').val(data.purchase_date.split('T')[0]);
+            } else {
+                $('#itemPurchaseDate').val('');
+            }
+            $('#itemNotes').val(data.notes);
+            
+            $('#itemModalTitle').text('Edit Item');
+            toggleCategoryFields();
+            new bootstrap.Modal(document.getElementById('itemModal')).show();
+        }
+
+        async function saveItem(e) {
+            e.preventDefault();
+            const id = $('#itemId').val();
+            const data = {
+                category_id: $('#itemCategory').val(),
+                name: $('#itemName').val(),
+                brand: $('#itemBrand').val(),
+                model: $('#itemModel').val(),
+                serial_number: $('#itemSn').val(),
+                mac_address: $('#itemMac').val(),
+                stock_quantity: $('#itemStock').val(),
+                unit: $('#itemUnit').val(),
+                price: $('#itemPrice').val(),
+                purchase_date: $('#itemPurchaseDate').val(),
+                notes: $('#itemNotes').val()
+            };
+
+            const url = id ? `/admin/inventory/api/items/${id}` : '/admin/inventory/api/items';
+            const method = id ? 'PUT' : 'POST';
+
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const json = await res.json();
+                
+                if (json.success) {
+                    Swal.fire('Berhasil', json.message, 'success');
+                    bootstrap.Modal.getInstance(document.getElementById('itemModal')).hide();
+                    reloadTable();
+                } else {
+                    Swal.fire('Gagal', json.message, 'error');
+                }
+            } catch (err) {
+                Swal.fire('Error', 'Gagal menyimpan data', 'error');
+            }
+        }
+
+        function deleteItem(id) {
+            Swal.fire({
+                title: 'Hapus Item?',
+                text: "Item yang dihapus tidak bisa dikembalikan!",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#d33',
+                confirmButtonText: 'Ya, Hapus!'
+            }).then(async (result) => {
+                if (result.isConfirmed) {
+                    try {
+                        const res = await fetch(`/admin/inventory/api/items/${id}`, { method: 'DELETE' });
+                        const json = await res.json();
+                        if (json.success) {
+                            Swal.fire('Terhapus!', json.message, 'success');
+                            reloadTable();
+                        } else {
+                            Swal.fire('Gagal', json.message, 'error');
+                        }
+                    } catch (err) {
+                        Swal.fire('Error', 'Gagal menghapus', 'error');
+                    }
+                }
+            });
+        }
+
+        // --- Mutasi Logic ---
+        function openMutateModal(encodedData) {
+            const item = JSON.parse(decodeURIComponent(encodedData));
+            $('#mutateForm')[0].reset();
+            $('#mutateItemId').val(item.id);
+            $('#mutateItemType').val(item.category_type);
+            
+            $('#mutateItemDesc').html(`<strong>Mutasi untuk:</strong> ${item.name} <br><small class="text-muted">${item.category_type === 'bulk' ? 'Stok saat ini: '+item.stock_quantity+' '+item.unit : 'Status saat ini: '+item.status}</small>`);
+            
+            // Show/hide options based on type
+            $('#mutateType option').hide();
+            $('#mutateType option[value=""]').show();
+            if (item.category_type === 'bulk') {
+                $('.opt-bulk').show();
+                $('.opt-all').show();
+            } else {
+                $('.opt-unique').show();
+                $('.opt-all').show();
+            }
+            $('#mutateType').val('');
+            
+            // Re-init select2
+            $('#mutateTechId, #mutateCustId').val('').trigger('change');
+            
+            toggleMutateFields();
+            new bootstrap.Modal(document.getElementById('mutateModal')).show();
+        }
+
+        function toggleMutateFields() {
+            const type = $('#mutateType').val();
+            const itemType = $('#mutateItemType').val();
+
+            $('.field-qty, .field-tech, .field-cust, .field-status').hide();
+            
+            // Required elements setup
+            $('#mutateQty, #mutateTechId, #mutateCustId, #mutateStatus').prop('required', false);
+
+            if (itemType === 'bulk' || type === 'stock_in' || type === 'stock_out' || type === 'audit') {
+                if (type !== 'status_change') {
+                    $('.field-qty').show();
+                    $('#mutateQty').prop('required', true);
+                }
+            }
+
+            if (type === 'assign_tech') {
+                $('.field-tech').show();
+                $('#mutateTechId').prop('required', true);
+            } else if (type === 'assign_cust') {
+                $('.field-cust').show();
+                $('#mutateCustId').prop('required', true);
+            } else if (type === 'status_change') {
+                $('.field-status').show();
+                $('#mutateStatus').prop('required', true);
+            }
+        }
+
+        async function saveMutation(e) {
+            e.preventDefault();
+            const id = $('#mutateItemId').val();
+            const type = $('#mutateType').val();
+            
+            if (!type) return Swal.fire('Error', 'Pilih jenis mutasi', 'warning');
+
+            const data = {
+                mutation_type: type,
+                quantity: $('#mutateQty').val(),
+                notes: $('#mutateNotes').val()
+            };
+
+            if (type === 'assign_tech') {
+                data.new_holder_type = 'technician';
+                data.new_holder_id = $('#mutateTechId').val();
+            } else if (type === 'assign_cust') {
+                data.new_holder_type = 'customer';
+                data.new_holder_id = $('#mutateCustId').val();
+            } else if (type === 'status_change') {
+                data.status = $('#mutateStatus').val();
+            } else if (type === 'return' || type === 'stock_in' || type === 'audit') {
+                data.new_holder_type = 'warehouse';
+                data.new_holder_id = null;
+            }
+
+            try {
+                const res = await fetch(`/admin/inventory/api/items/${id}/mutate`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+                const json = await res.json();
+                
+                if (json.success) {
+                    Swal.fire('Berhasil', json.message, 'success');
+                    bootstrap.Modal.getInstance(document.getElementById('mutateModal')).hide();
+                    reloadTable();
+                } else {
+                    Swal.fire('Gagal', json.message, 'error');
+                }
+            } catch (err) {
+                Swal.fire('Error', 'Gagal memproses mutasi', 'error');
+            }
+        }
+    </script>
+</body>
+</html>

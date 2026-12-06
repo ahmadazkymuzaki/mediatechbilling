@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Verifikasi Pembayaran - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        
+        <div class="container-fluid py-2">
+            <div class="saas-page-header">
+                <div>
+                    <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Invoice Management</div>
+                    <h1 class="saas-page-title">Verifikasi Pembayaran Manual</h1>
+                    <p class="saas-page-subtitle">Tinjau bukti transfer dan setoran manual pelanggan sebelum pelunasan otomatis.</p>
+                </div>
+                <div class="saas-page-actions">
+                    <div class="btn-group">
+                        <a href="/admin/billing/confirmations?status=pending" class="btn btn-<%= filters.status === 'pending' ? 'primary' : 'light' %>">Pending</a>
+                        <a href="/admin/billing/confirmations?status=approved" class="btn btn-<%= filters.status === 'approved' ? 'primary' : 'light' %>">Approved</a>
+                        <a href="/admin/billing/confirmations?status=rejected" class="btn btn-<%= filters.status === 'rejected' ? 'primary' : 'light' %>">Rejected</a>
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm border-0 overflow-hidden">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="bg-light">
+                            <tr>
+                                <th class="ps-4">No. Invoice</th>
+                                <th>Pelanggan</th>
+                                <th>Metode</th>
+                                <th>Nominal</th>
+                                <th>Tgl Bayar</th>
+                                <th>Status</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (confirmations.length === 0) { %>
+                                <tr>
+                                    <td colspan="7" class="text-center py-5">
+                                        <i class="bi bi-inbox fs-1 text-muted d-block mb-3"></i>
+                                        <span class="text-muted">Tidak ada data konfirmasi ditemukan</span>
+                                    </td>
+                                </tr>
+                            <% } %>
+                            <% confirmations.forEach(pc => { %>
+                                <tr>
+                                    <td class="ps-4">
+                                        <span class="fw-bold">#<%= pc.invoice_number %></span>
+                                        <div class="small text-muted"><%= new Date(pc.created_at).toLocaleString('id-ID') %></div>
+                                    </td>
+                                    <td>
+                                        <div class="fw-medium"><%= pc.customer_name %></div>
+                                        <div class="small text-muted"><%= pc.customer_username %></div>
+                                    </td>
+                                    <td>
+                                        <span class="badge border text-dark bg-white">
+                                            <i class="bi bi-<%= pc.payment_method === 'transfer' ? 'bank' : 'person-badge' %> me-1"></i>
+                                            <%= pc.payment_method === 'transfer' ? 'Manual Transfer' : 'Kolektor' %>
+                                        </span>
+                                        <% if (pc.collector_name) { %>
+                                            <div class="small text-primary mt-1"><i class="bi bi-arrow-return-right me-1"></i><%= pc.collector_name %></div>
+                                        <% } %>
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold">Rp <%= parseFloat(pc.amount_paid).toLocaleString('id-ID') %></div>
+                                        <% if (pc.bank_name) { %>
+                                            <div class="small text-muted">A/N: <%= pc.bank_name %></div>
+                                        <% } %>
+                                    </td>
+                                    <td><%= new Date(pc.payment_date).toLocaleDateString('id-ID') %></td>
+                                    <td>
+                                        <% if (pc.status === 'pending') { %>
+                                            <span class="badge bg-warning text-dark"><i class="bi bi-clock me-1"></i>Pending</span>
+                                        <% } else if (pc.status === 'approved') { %>
+                                            <span class="badge bg-success"><i class="bi bi-check-circle me-1"></i>Approved</span>
+                                        <% } else { %>
+                                            <span class="badge bg-danger"><i class="bi bi-x-circle me-1"></i>Rejected</span>
+                                        <% } %>
+                                    </td>
+                                    <td class="text-end pe-4">
+                                        <button class="btn btn-sm btn-info text-white btn-view-detail" 
+                                            data-invoice="<%= pc.invoice_number %>"
+                                            data-customer="<%= pc.customer_name %> (<%= pc.customer_username %>)"
+                                            data-method="<%= pc.payment_method %>"
+                                            data-collector="<%= pc.collector_name || '' %>"
+                                            data-amount="<%= pc.amount_paid %>"
+                                            data-date="<%= pc.payment_date %>"
+                                            data-created="<%= pc.created_at %>"
+                                            data-notes="<%= pc.notes || '' %>"
+                                            data-proof="<%= pc.proof_image || '' %>"
+                                            title="Lihat Detail & Bukti">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                        <% if (pc.status === 'pending') { %>
+                                            <button class="btn btn-sm btn-success" onclick="approveConfirmation(<%= pc.id %>, '<%= pc.invoice_number %>')" title="Setujui">
+                                                <i class="bi bi-check-lg"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-danger" onclick="rejectConfirmation(<%= pc.id %>, '<%= pc.invoice_number %>')" title="Tolak">
+                                                <i class="bi bi-x-lg"></i>
+                                            </button>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Detail -->
+    <div class="modal fade" id="detailModal" tabindex="-1">
+        <div class="modal-dialog modal-lg">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Detail Konfirmasi Pembayaran</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="row">
+                        <div class="col-md-6">
+                            <h6 class="fw-bold mb-3 border-bottom pb-2">Data Laporan</h6>
+                            <table class="table table-sm table-borderless fs-6">
+                                <tr><td width="40%" class="text-muted">No. Invoice:</td><td id="detInvoice" class="fw-bold"></td></tr>
+                                <tr><td class="text-muted">Nama Pelanggan:</td><td id="detCustomer"></td></tr>
+                                <tr><td class="text-muted">Metode:</td><td><span id="detMethod" class="badge bg-light text-dark"></span></td></tr>
+                                <tr><td class="text-muted">Jml Bayar:</td><td id="detAmount" class="fw-bold text-primary"></td></tr>
+                                <tr><td class="text-muted">Tgl Bayar:</td><td id="detDate"></td></tr>
+                                <tr><td class="text-muted">Diterima:</td><td id="detCreated"></td></tr>
+                            </table>
+                            <div class="bg-light p-3 rounded-3 mt-3">
+                                <h6 class="small fw-bold text-muted mb-1">Catatan Pelanggan:</h6>
+                                <p id="detNotes" class="mb-0 small"></p>
+                            </div>
+                        </div>
+                        <div class="col-md-6 text-center">
+                            <h6 class="fw-bold mb-3 border-bottom pb-2">Bukti Bayar</h6>
+                            <div id="noImage" class="py-5 bg-light rounded-3 d-none">
+                                <i class="bi bi-image text-muted fs-1"></i>
+                                <p class="small text-muted">Tidak ada foto bukti</p>
+                            </div>
+                            <a href="#" id="proofLink" target="_blank">
+                                <img id="detProof" src="" class="img-fluid rounded-3 shadow-sm" style="max-height: 400px; object-fit: contain;">
+                            </a>
+                            <p class="small text-muted mt-2"><i class="bi bi-zoom-in me-1"></i>Klik gambar untuk memperbesar</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        const detailModal = new bootstrap.Modal(document.getElementById('detailModal'));
+
+        // Bind click events to view detail buttons
+        document.querySelectorAll('.btn-view-detail').forEach(btn => {
+            btn.addEventListener('click', function() {
+                const pc = {
+                    invoice_number: this.dataset.invoice,
+                    customer_name_full: this.dataset.customer,
+                    payment_method: this.dataset.method,
+                    collector_name: this.dataset.collector,
+                    amount_paid: this.dataset.amount,
+                    payment_date: this.dataset.date,
+                    created_at: this.dataset.created,
+                    notes: this.dataset.notes,
+                    proof_image: this.dataset.proof
+                };
+                viewDetail(pc);
+            });
+        });
+
+        function viewDetail(pc) {
+            document.getElementById('detInvoice').innerText = '#' + pc.invoice_number;
+            document.getElementById('detCustomer').innerText = pc.customer_name_full;
+            document.getElementById('detMethod').innerText = pc.payment_method === 'transfer' ? 'Bank Transfer' : (pc.collector_name ? 'Kolektor: ' + pc.collector_name : 'Kolektor');
+            document.getElementById('detAmount').innerText = 'Rp ' + parseFloat(pc.amount_paid).toLocaleString('id-ID');
+            document.getElementById('detDate').innerText = new Date(pc.payment_date).toLocaleDateString('id-ID');
+            document.getElementById('detCreated').innerText = new Date(pc.created_at).toLocaleString('id-ID');
+            document.getElementById('detNotes').innerText = pc.notes || '-';
+            
+            const img = document.getElementById('detProof');
+            const noImage = document.getElementById('noImage');
+            const proofLink = document.getElementById('proofLink');
+
+            if (pc.proof_image) {
+                img.src = '/uploads/proofs/' + pc.proof_image;
+                img.classList.remove('d-none');
+                proofLink.href = '/uploads/proofs/' + pc.proof_image;
+                noImage.classList.add('d-none');
+            } else {
+                img.classList.add('d-none');
+                noImage.classList.remove('d-none');
+            }
+
+            detailModal.show();
+        }
+
+        async function approveConfirmation(id, invNum) {
+            if (!confirm(`Setujui konfirmasi pembayaran untuk tagihan #${invNum}? Status tagihan akan berubah menjadi Lunas.`)) return;
+            
+            try {
+                const res = await fetch(`/admin/billing/confirmations/${id}/approve`, { method: 'POST' });
+                const data = await res.json();
+                if (data.success) {
+                    alert('Berhasil disetujui');
+                    location.reload();
+                } else {
+                    alert('Gagal: ' + data.message);
+                }
+            } catch (error) {
+                alert('Terjadi kesalahan network');
+            }
+        }
+
+        async function rejectConfirmation(id, invNum) {
+            const notes = prompt(`Alasan penolakan untuk tagihan #${invNum}:`, 'Foto bukti tidak terbaca / palsu');
+            if (notes === null) return;
+
+            try {
+                const res = await fetch(`/admin/billing/confirmations/${id}/reject`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ notes })
+                });
+                const data = await res.json();
+                if (data.success) {
+                    alert('Berhasil ditolak');
+                    location.reload();
+                } else {
+                    alert('Gagal: ' + data.message);
+                }
+            } catch (error) {
+                alert('Terjadi kesalahan network');
+            }
+        }
+    </script>
+</body>
+</html>

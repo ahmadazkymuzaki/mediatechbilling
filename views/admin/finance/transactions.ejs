@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> | MediaTech Digital</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href='https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css' rel='stylesheet'>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float);
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #transactionsTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #transactionsTable thead {
+                display: table-header-group !important;
+            }
+            #transactionsTable tbody {
+                display: table-row-group !important;
+            }
+            #transactionsTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #transactionsTable th,
+            #transactionsTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #transactionsTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Semua Transaksi</h3>
+                    <p class="text-secondary mb-0" style="font-size: 0.95rem;">Laporan rincian seluruh histori transaksi (Kolektor, Gateway, Manual)</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                     <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center" onclick="openCreateModal()">
+                        <i class="bi bi-plus-lg me-1"></i> Buat Transaksi
+                    </button>
+                </div>
+            </div>
+            
+            <!-- Summary Cards -->
+            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.15s;">
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-success-subtle text-success mb-3">
+                            <i class="bi bi-arrow-down-left-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Pemasukan</div>
+                            <div class="h3 fw-bold text-success mb-0" id="totIncome" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-danger-subtle text-danger mb-3">
+                            <i class="bi bi-arrow-up-right-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Pengeluaran</div>
+                            <div class="h3 fw-bold text-danger mb-0" id="totExpense" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-primary-subtle text-primary mb-3">
+                            <i class="bi bi-wallet2"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Saldo Bersih</div>
+                            <div class="h3 fw-bold text-main mb-0" id="totBalance" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Grafik Transaksi Masuk & Keluar</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container">
+                        <canvas id="allTrxChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Card -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.25s;">
+                <div class="card-body p-4">
+                    <form id="filterForm" class="row g-3 align-items-end">
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Dari Tanggal</label>
+                            <input type="date" class="form-control" id="startDate" name="startDate">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Sampai Tanggal</label>
+                            <input type="date" class="form-control" id="endDate" name="endDate">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label">Sumber / Kategori</label>
+                            <select class="form-select" id="categoryFilter" name="category">
+                                <option value="">Semua Kategori</option>
+                                <option value="Online Payment">Online Payment / Gateway</option>
+                                <option value="Collector Payment">Collector Payment</option>
+                                <option value="Direct Payment">Direct / Admin Payment</option>
+                                <option value="Operasional">Pengeluaran Operasional</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <button type="submit" class="btn btn-outline-dark w-100 fw-bold"><i class="bi bi-filter me-2"></i>Terapkan Filter</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4">
+                        <table class="table table-custom w-100 mb-0" id="transactionsTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Tanggal</th>
+                                    <th>Invoice / Ref</th>
+                                    <th>Pelanggan</th>
+                                    <th>Tipe & Kategori</th>
+                                    <th>Metode / Prosesor</th>
+                                    <th class="text-center">Status</th>
+                                    <th class="text-end">Nominal</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- Loaded dynamically via API -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Transaction Modal (Create/Edit) -->
+    <div class="modal fade" id="transactionModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="background: var(--card-bg); backdrop-filter: blur(15px);">
+                <div class="modal-header border-0 pb-0 pt-4 px-4">
+                    <h5 class="modal-title fw-bold text-main" id="modalTitle">Tambah Transaksi</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body px-4 py-4">
+                    <form id="transactionForm">
+                        <input type="hidden" id="editId">
+                        
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Tipe Transaksi</label>
+                            <select class="form-select bg-input border-0 py-2" name="type" id="trxType" required>
+                                <option value="Income">Pemasukan (Income)</option>
+                                <option value="Expense">Pengeluaran (Expense)</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Kategori</label>
+                            <input type="text" class="form-control bg-input border-0 py-2" name="category" id="trxCategory" placeholder="Contoh: Operasional, Pemasukan Lain" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Nominal (Rp)</label>
+                            <input type="number" class="form-control bg-input border-0 py-2" name="amount" id="trxAmount" placeholder="Contoh: 100000" required>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Metode Pembayaran</label>
+                            <select class="form-select bg-input border-0 py-2" name="payment_method" id="trxMethod" required>
+                                <option value="Cash">Tunai (Cash)</option>
+                                <option value="Transfer">Transfer</option>
+                                <option value="Adjustment">Adjustment</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Tanggal & Waktu</label>
+                            <input type="datetime-local" class="form-control bg-input border-0 py-2" name="timestamp" id="trxTimestamp" required>
+                        </div>
+
+                        <div class="mb-0">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Catatan / Keterangan</label>
+                            <textarea class="form-control bg-input border-0 py-2" name="notes" id="trxNotes" rows="2" placeholder="Catatan tambahan..."></textarea>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 px-4 pb-4 pt-0">
+                    <button type="button" class="btn btn-outline-secondary px-4 fw-bold rounded-pill" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary px-4 fw-bold rounded-pill shadow-sm" onclick="saveTransaction()">Simpan Transaksi</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') {
+                    updateThemeIcons(savedTheme);
+                }
+            });
+        })();
+
+        let table;
+        let allTrxChart;
+
+        $(document).ready(function() {
+            // Inisialisasi default dates (bulan ini sampai hari ini)
+            const now = new Date();
+            const firstDay = new Date(now.getFullYear(), now.getMonth(), 1);
+            
+            // Format YYYY-MM-DD
+            const formatDate = (date) => {
+                const d = new Date(date);
+                let month = '' + (d.getMonth() + 1);
+                let day = '' + d.getDate();
+                const year = d.getFullYear();
+
+                if (month.length < 2) month = '0' + month;
+                if (day.length < 2) day = '0' + day;
+
+                return [year, month, day].join('-');
+            };
+
+            $('#startDate').val(formatDate(firstDay));
+            $('#endDate').val(formatDate(now));
+
+            initChart();
+
+            table = $('#transactionsTable').DataTable({
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.7/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari data..."
+                },
+                order: [[0, 'desc']],
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').css('width', '300px');
+                },
+                processing: true,
+                serverSide: false, // Client side filtering as the API returns all
+                ajax: {
+                    url: '/admin/finance/api/all-transactions',
+                    data: function(d) {
+                        d.startDate = $('#startDate').val();
+                        d.endDate = $('#endDate').val();
+                        d.category = $('#categoryFilter').val();
+                    },
+                    dataSrc: function(json) {
+                        const data = json.data || [];
+                        updateSummaryAndChart(data);
+                        return data;
+                    }
+                },
+                columns: [
+                    { 
+                        data: 'timestamp', 
+                        className: 'ps-4',
+                        render: function(d) { 
+                            return `<span class="fw-medium text-secondary">${new Date(d).toLocaleString('id-ID', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute:'2-digit' })}</span>`; 
+                        } 
+                    },
+                    { 
+                        data: null, 
+                        render: function(row) { 
+                            if(row.invoice_number) return `<span class="font-monospace text-primary fw-medium">${row.invoice_number}</span>`;
+                            if(row.invoice_id) return `<span class="font-monospace text-primary fw-medium">INV-${row.invoice_id}</span>`;
+                            return '<span class="text-muted fst-italic">-</span>';
+                        } 
+                    },
+                    { 
+                        data: 'customer_name',
+                        render: function(d) {
+                            return d ? `<span class="fw-bold text-main" style="text-shadow: var(--text-shadow);">${d}</span>` : '<span class="text-muted">-</span>';
+                        }
+                    },
+                    { 
+                        data: null, 
+                        render: function(row) {
+                            let typeBadge = row.type === 'Income' 
+                                ? '<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill me-1"><i class="bi bi-arrow-down-left-circle-fill me-1"></i>IN</span>' 
+                                : '<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill me-1"><i class="bi bi-arrow-up-right-circle-fill me-1"></i>OUT</span>';
+                            
+                            let catBadge = '';
+                            if(row.category === 'Online Payment') catBadge = '<span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-2 py-1 rounded-pill">Gateway</span>';
+                            else if(row.category === 'Collector Payment') catBadge = '<span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-2 py-1 rounded-pill">Kolektor</span>';
+                            else if(row.category === 'Direct Payment') catBadge = '<span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-2 py-1 rounded-pill">Admin</span>';
+                            else catBadge = '<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill">'+row.category+'</span>';
+
+                            return '<div class="d-flex align-items-center">' + typeBadge + catBadge + '</div>';
+                        }
+                    },
+                    { 
+                        data: null,
+                        render: function(row) {
+                            let processor = '';
+                            if (row.category === 'Collector Payment' && row.collector_name) {
+                                processor = '<br><small class="text-muted d-flex align-items-center mt-1"><i class="bi bi-person-badge me-1"></i>' + row.collector_name + '</small>';
+                            } else if (row.category === 'Direct Payment' && row.admin_name) {
+                                processor = '<br><small class="text-muted d-flex align-items-center mt-1"><i class="bi bi-person-badge me-1"></i>' + row.admin_name + '</small>';
+                            }
+                            let notesText = row.notes ? `<br><small class="text-muted d-block mt-1 fst-italic"><i class="bi bi-info-circle me-1"></i>${row.notes}</small>` : '';
+                            return `<span class="fw-medium">${row.payment_method || '-'}</span>${processor}${notesText}`;
+                        }
+                    },
+                    { 
+                        data: 'status',
+                        className: 'text-center',
+                        render: function(d) { 
+                            if(d === 'Verified') return '<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-check-circle-fill me-1"></i>Verified</span>';
+                            if(d === 'Pending Setoran') return '<span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-clock-fill me-1"></i>Pending</span>';
+                            if(d === 'Paid') return '<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-check-circle-fill me-1"></i>Paid</span>';
+                            return `<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill">${d}</span>`;
+                        } 
+                    },
+                    { 
+                        data: 'amount', 
+                        className: 'text-end',
+                        render: function(d, type, row) { 
+                            let prefix = row.type === 'Expense' ? '- ' : '+ ';
+                            let color = row.type === 'Expense' ? 'text-danger' : 'text-success';
+                            return `<span class="fw-bold fs-6 ${color}">${prefix}Rp ${parseInt(d).toLocaleString('id-ID')}</span>`; 
+                        } 
+                    },
+                    {
+                        data: 'id',
+                        className: 'text-end pe-4',
+                        orderable: false,
+                        render: function(id, type, row) {
+                            return `
+                                <div class="btn-group btn-group-sm">
+                                    <button class="btn btn-light border" onclick="openEditModal(${id})" title="Edit">
+                                        <i class="bi bi-pencil text-primary"></i>
+                                    </button>
+                                    <button class="btn btn-light border" onclick="deleteTransaction(${id})" title="Hapus">
+                                        <i class="bi bi-trash text-danger"></i>
+                                    </button>
+                                </div>
+                            `;
+                        }
+                    }
+                ]
+            });
+
+            $('#filterForm').on('submit', function(e) {
+                e.preventDefault();
+                table.ajax.reload();
+            });
+        });
+
+        // --- CHART & SUMMARY LOGIC ---
+        function initChart() {
+            const ctx = document.getElementById('allTrxChart').getContext('2d');
+            Chart.defaults.color = '#64748b';
+            Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+            
+            allTrxChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Pemasukan',
+                            backgroundColor: '#10b981', // emerald-500
+                            borderRadius: 4,
+                            data: []
+                        },
+                        {
+                            label: 'Pengeluaran',
+                            backgroundColor: '#f43f5e', // rose-500
+                            borderRadius: 4,
+                            data: []
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { intersect: false, mode: 'index' },
+                    plugins: {
+                        legend: { position: 'top', align: 'end' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    return context.dataset.label + ': Rp ' + context.parsed.y.toLocaleString('id-ID');
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(100, 116, 139, 0.1)', drawBorder: false },
+                            ticks: { callback: function(value) { return 'Rp ' + (value/1000) + 'k'; } }
+                        },
+                        x: { grid: { display: false, drawBorder: false } }
+                    }
+                }
+            });
+        }
+
+        function updateSummaryAndChart(data) {
+            let totalIncome = 0;
+            let totalExpense = 0;
+            const dailyData = {};
+
+            data.forEach(item => {
+                const amt = parseFloat(item.amount) || 0;
+                const isIncome = item.type === 'Income';
+
+                if (isIncome) totalIncome += amt;
+                else totalExpense += amt;
+
+                const dateObj = new Date(item.timestamp);
+                const dateStr = dateObj.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
+
+                if (!dailyData[dateStr]) {
+                    dailyData[dateStr] = { income: 0, expense: 0, sortKey: dateObj.getTime() };
+                }
+                
+                if (isIncome) dailyData[dateStr].income += amt;
+                else dailyData[dateStr].expense += amt;
+            });
+
+            // Update Stat Cards
+            $('#totIncome').text('Rp ' + totalIncome.toLocaleString('id-ID'));
+            $('#totExpense').text('Rp ' + totalExpense.toLocaleString('id-ID'));
+            const balance = totalIncome - totalExpense;
+            $('#totBalance').text('Rp ' + balance.toLocaleString('id-ID'));
+            
+            // Set Color for Balance
+            if (balance < 0) {
+                $('#totBalance').removeClass('text-main').addClass('text-danger');
+            } else {
+                $('#totBalance').removeClass('text-danger').addClass('text-main');
+            }
+
+            // Update Chart
+            const sortedLabels = Object.keys(dailyData).sort((a, b) => dailyData[a].sortKey - dailyData[b].sortKey);
+            const chartInc = sortedLabels.map(l => dailyData[l].income);
+            const chartExp = sortedLabels.map(l => dailyData[l].expense);
+
+            allTrxChart.data.labels = sortedLabels;
+            allTrxChart.data.datasets[0].data = chartInc;
+            allTrxChart.data.datasets[1].data = chartExp;
+            allTrxChart.update();
+        }
+
+        // --- CRUD ACTIONS ---
+        function openCreateModal() {
+            $('#editId').val('');
+            $('#modalTitle').text('Tambah Transaksi');
+            $('#transactionForm')[0].reset();
+            
+            // Set default timestamp to now (local)
+            const now = new Date();
+            now.setMinutes(now.getMinutes() - now.getTimezoneOffset());
+            $('#trxTimestamp').val(now.toISOString().slice(0, 16));
+            
+            new bootstrap.Modal(document.getElementById('transactionModal')).show();
+        }
+
+        async function openEditModal(id) {
+            try {
+                const res = await fetch(`/admin/finance/api/transactions/${id}`);
+                const result = await res.json();
+                
+                if (result.success) {
+                    const trx = result.data;
+                    $('#editId').val(trx.id);
+                    $('#modalTitle').text('Edit Transaksi #' + trx.id);
+                    $('#trxType').val(trx.type);
+                    $('#trxCategory').val(trx.category);
+                    $('#trxAmount').val(trx.amount);
+                    $('#trxMethod').val(trx.payment_method);
+                    $('#trxNotes').val(trx.notes || '');
+                    
+                    // Format timestamp for datetime-local
+                    const d = new Date(trx.timestamp);
+                    d.setMinutes(d.getMinutes() - d.getTimezoneOffset());
+                    $('#trxTimestamp').val(d.toISOString().slice(0, 16));
+                    
+                    new bootstrap.Modal(document.getElementById('transactionModal')).show();
+                } else {
+                    Swal.fire('Error', result.message, 'error');
+                }
+            } catch (err) {
+                Swal.fire('Error', 'Gagal memuat data transaksi', 'error');
+            }
+        }
+
+        async function saveTransaction() {
+            const id = $('#editId').val();
+            const formData = {
+                type: $('#trxType').val(),
+                category: $('#trxCategory').val(),
+                amount: $('#trxAmount').val(),
+                payment_method: $('#trxMethod').val(),
+                timestamp: $('#trxTimestamp').val().replace('T', ' ') + ':00',
+                notes: $('#trxNotes').val()
+            };
+
+            if (!formData.category || !formData.amount || !formData.timestamp) {
+                Swal.fire('Error', 'Mohon lengkapi field wajib!', 'error');
+                return;
+            }
+
+            const url = id ? `/admin/finance/api/transactions/${id}` : '/admin/finance/api/transactions';
+            const method = id ? 'PUT' : 'POST';
+
+            try {
+                const res = await fetch(url, {
+                    method,
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(formData)
+                });
+                const result = await res.json();
+                
+                if (result.success) {
+                    Swal.fire('Berhasil!', result.message, 'success').then(() => {
+                        location.reload();
+                    });
+                } else {
+                    Swal.fire('Gagal!', result.message, 'error');
+                }
+            } catch (err) {
+                Swal.fire('Error!', 'Gagal menghubungi server', 'error');
+            }
+        }
+
+        function deleteTransaction(id) {
+            Swal.fire({
+                title: 'Hapus Transaksi?',
+                text: "Data permanen akan dihapus. Jika ini adalah pembayaran tagihan, status tagihan akan kembali menjadi 'Belum Lunas'.",
+                icon: 'warning',
+                showCancelButton: true,
+                confirmButtonColor: '#f43f5e',
+                confirmButtonText: 'Ya, Hapus!',
+                cancelButtonText: 'Batal'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    fetch(`/admin/finance/api/transactions/${id}`, { method: 'DELETE' })
+                    .then(res => res.json())
+                    .then(data => {
+                        if (data.success) {
+                            Swal.fire('Terhapus!', data.message, 'success').then(() => location.reload());
+                        } else {
+                            Swal.fire('Gagal!', data.message, 'error');
+                        }
+                    });
+                }
+            });
+        }
+    </script>
+</body>
+</html>

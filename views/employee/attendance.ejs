@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Presensi Karyawan</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
+    <style>
+        body { background-color: #f8f9fa; }
+        .attendance-card {
+            max-width: 500px;
+            margin: 40px auto;
+            border-radius: 16px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.08);
+            background: white;
+            padding: 24px;
+        }
+        #camera-feed {
+            width: 100%;
+            height: auto;
+            border-radius: 12px;
+            background: #e9ecef;
+            object-fit: cover;
+        }
+        .btn-clock {
+            border-radius: 12px;
+            padding: 12px 24px;
+            font-weight: bold;
+            font-size: 1.1rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <div class="attendance-card text-center">
+        <h3 class="fw-bold mb-1">Presensi Digital</h3>
+        <p class="text-muted mb-2">Pastikan wajah dan lokasi Anda terdeteksi</p>
+        <div class="mb-4">
+            <a href="/employee/history" class="btn btn-sm btn-link text-decoration-none">
+                <i class="bi bi-clock-history"></i> Lihat Riwayat Absensi
+            </a>
+        </div>
+
+        <% if (locals.attendance && locals.attendance.clock_in && !locals.attendance.clock_out) { %>
+            <div class="alert alert-info py-2 small mb-3">
+                <i class="bi bi-info-circle-fill"></i> Anda sudah Clock In pada pukul <%= new Date(attendance.clock_in).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) %>. Jangan lupa Clock Out saat pulang!
+            </div>
+        <% } %>
+
+        <!-- Video Stream -->
+        <div class="position-relative mb-3">
+            <video id="camera-feed" autoplay playsinline></video>
+            <canvas id="photo-canvas" style="display: none;"></canvas>
+            
+            <div id="location-status" class="alert alert-secondary mt-3 mb-0 small py-2">
+                <i class="bi bi-geo-alt-fill text-primary"></i> Sedang melacak lokasi GPS...
+            </div>
+        </div>
+
+        <div class="d-grid gap-3 mt-4">
+            <button id="btn-clockin" class="btn btn-primary btn-clock" onclick="handleClock('in')" <%= (locals.attendance && locals.attendance.clock_in) ? 'disabled' : '' %>>
+                <i class="bi bi-box-arrow-in-right"></i> CLOCK IN (Masuk)
+            </button>
+            <button id="btn-clockout" class="btn btn-outline-danger btn-clock" onclick="handleClock('out')" <%= (!locals.attendance || !locals.attendance.clock_in || locals.attendance.clock_out) ? 'disabled' : '' %>>
+                <i class="bi bi-box-arrow-right"></i> CLOCK OUT (Pulang)
+            </button>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+<script>
+    const USER_ID = parseInt('<%= userId || 1 %>'); 
+    const video = document.getElementById('camera-feed');
+    const canvas = document.getElementById('photo-canvas');
+    let currentLat = null;
+    let currentLng = null;
+
+    // 1. Initialize Camera (Front Camera)
+    async function initCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+            video.srcObject = stream;
+        } catch (err) {
+            Swal.fire('Akses Ditolak', 'Silakan izinkan akses Kamera untuk presensi.', 'error');
+            console.error('Kamera error:', err);
+        }
+    }
+
+    // 2. Initialize GPS Location
+    function initGPS() {
+        if (navigator.geolocation) {
+            navigator.geolocation.watchPosition(
+                (position) => {
+                    currentLat = position.coords.latitude;
+                    currentLng = position.coords.longitude;
+                    document.getElementById('location-status').innerHTML = 
+                        `<i class="bi bi-geo-alt-fill text-success"></i> Lokasi Terkunci: ${currentLat.toFixed(5)}, ${currentLng.toFixed(5)}`;
+                    document.getElementById('location-status').className = 'alert alert-success mt-3 mb-0 small py-2';
+                },
+                (error) => {
+                    Swal.fire('GPS Error', 'Nyalakan GPS/Lokasi perangkat Anda!', 'warning');
+                },
+                { enableHighAccuracy: true }
+            );
+        } else {
+            Swal.fire('Error', 'Browser tidak mendukung Geolocation.', 'error');
+        }
+    }
+
+    // Main Clock handler
+    async function handleClock(type) {
+        if (!currentLat || !currentLng) {
+            return Swal.fire('Tunggu', 'Lokasi GPS belum terkunci, harap tunggu sebentar.', 'warning');
+        }
+
+        // Take snapshot (only explicitly needed for clock in, but let's send for both or just mock out)
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
+        const context = canvas.getContext('2d');
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const base64Photo = canvas.toDataURL('image/jpeg', 0.8);
+
+        // UI Loading
+        Swal.fire({
+            title: 'Memproses...',
+            text: 'Mencatat presensi & menghitung jarak server.',
+            allowOutsideClick: false,
+            didOpen: () => Swal.showLoading()
+        });
+
+        try {
+            const url = type === 'in' ? '/employee/api/clock-in' : '/employee/api/clock-out';
+            const response = await fetch(url, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    user_id: USER_ID,
+                    base64Photo: base64Photo,
+                    lat: currentLat,
+                    lng: currentLng
+                })
+            });
+
+            const data = await response.json();
+            
+            if (data.success) {
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Berhasil!',
+                    text: `${data.message} (Jarak: ${data.distance}m)`,
+                    timer: 3000
+                });
+            } else {
+                Swal.fire('Gagal', data.message, 'error');
+            }
+        } catch (error) {
+            Swal.fire('Error', 'Terjadi kesalahan sistem', 'error');
+            console.error(error);
+        }
+    }
+
+    // Startup
+    window.onload = () => {
+        initCamera();
+        initGPS();
+    };
+</script>
+
+</body>
+</html>

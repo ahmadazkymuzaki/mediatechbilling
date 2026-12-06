@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beranda Kolektor - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Dashboard operasional kolektor MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <script src="https://unpkg.com/html5-qrcode"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        /* ─── Dashboard Structured Layout (Non-Uniform, Information-First) ─── */
+        .db-welcome-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 16px;
+            flex-wrap: wrap;
+            margin-bottom: 18px;
+        }
+        .db-date-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 5px 11px;
+            border-radius: 999px;
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            color: var(--col-muted);
+            font-size: 12.5px;
+            font-weight: 500;
+        }
+
+        /* Notification Notice Strip */
+        .db-notif-banner {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            background: var(--col-primary-soft);
+            border: 1px solid var(--col-primary-border);
+            border-radius: var(--radius-md);
+            padding: 10px 14px;
+            margin-bottom: 18px;
+        }
+        .db-notif-content {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            min-width: 0;
+            flex: 1;
+        }
+        .db-notif-icon {
+            width: 30px;
+            height: 30px;
+            border-radius: 6px;
+            background: #ffffff;
+            border: 1px solid var(--col-primary-border);
+            color: var(--col-primary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-size: 16px;
+        }
+
+        /* Primary Settlement Overview Panel (Not a generic uniform card) */
+        .db-settlement-panel {
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-lg);
+            margin-bottom: 18px;
+            overflow: hidden;
+            box-shadow: var(--shadow-xs);
+        }
+        .db-settlement-top {
+            padding: 20px 22px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 20px;
+            flex-wrap: wrap;
+            border-bottom: 1px solid var(--col-border-subtle);
+        }
+        .db-settlement-kicker {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 6px;
+        }
+        .db-settlement-label {
+            font-size: 12px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--col-muted);
+        }
+        .db-settlement-amount {
+            font-family: var(--font-heading);
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: -0.025em;
+            line-height: 1.15;
+            font-variant-numeric: tabular-nums;
+        }
+        .db-settlement-amount.has-due { color: var(--col-danger); }
+        .db-settlement-amount.is-clear { color: var(--col-success); }
+        .db-settlement-note {
+            margin-top: 4px;
+            font-size: 12.5px;
+            color: var(--col-muted);
+        }
+        .db-settlement-actions {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+
+        .db-settlement-ledger {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            background: var(--col-surface-subtle);
+        }
+        .db-ledger-cell {
+            padding: 13px 22px;
+            border-right: 1px solid var(--col-border-subtle);
+        }
+        .db-ledger-cell:last-child { border-right: none; }
+        .db-ledger-key {
+            font-size: 11.5px;
+            font-weight: 500;
+            color: var(--col-muted);
+            margin-bottom: 3px;
+        }
+        .db-ledger-val {
+            font-size: 15px;
+            font-weight: 700;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Activity Metrics Strip (Single Unified Bordered Ledger) */
+        .db-metrics-strip {
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-lg);
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+        .db-metric-cell {
+            padding: 15px 16px;
+            border-right: 1px solid var(--col-border-subtle);
+        }
+        .db-metric-cell:last-child { border-right: none; }
+        .db-metric-label {
+            font-size: 11.5px;
+            font-weight: 600;
+            color: var(--col-muted);
+            margin-bottom: 6px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 4px;
+        }
+        .db-metric-val {
+            font-family: var(--font-heading);
+            font-size: 17.5px;
+            font-weight: 700;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+            line-height: 1.2;
+        }
+        .db-metric-sub {
+            margin-top: 3px;
+            font-size: 11.5px;
+            color: var(--col-muted);
+        }
+
+        /* Two-Column Main Operational Grid */
+        .db-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        /* Shortcut Menu List / Grid */
+        .db-shortcuts-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 10px;
+        }
+        .db-shortcut-item {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            padding: 12px 13px;
+            border-radius: var(--radius-md);
+            border: 1px solid var(--col-border);
+            background: var(--col-surface);
+            color: var(--col-ink);
+            text-decoration: none;
+            cursor: pointer;
+            text-align: left;
+            font-family: inherit;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .db-shortcut-item:hover {
+            border-color: var(--col-primary-border);
+            background: var(--col-surface-subtle);
+        }
+        .db-shortcut-icon {
+            width: 36px;
+            height: 36px;
+            border-radius: var(--radius-md);
+            background: var(--col-surface-subtle);
+            border: 1px solid var(--col-border);
+            color: var(--col-primary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            flex-shrink: 0;
+        }
+        .db-shortcut-title {
+            font-size: 13px;
+            font-weight: 600;
+            color: var(--col-ink);
+            line-height: 1.25;
+        }
+        .db-shortcut-sub {
+            font-size: 11px;
+            color: var(--col-muted);
+            margin-top: 2px;
+        }
+
+        /* Compact Recent Transactions List */
+        .db-tx-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding: 12px 18px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            transition: background-color 0.12s;
+        }
+        .db-tx-row:last-child { border-bottom: none; }
+        .db-tx-row:hover { background-color: var(--col-surface-subtle); }
+
+        .db-tx-left {
+            display: flex;
+            align-items: center;
+            gap: 11px;
+            min-width: 0;
+            flex: 1;
+        }
+        .db-tx-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            background: var(--col-success-bg);
+            border: 1px solid var(--col-success-border);
+            color: var(--col-success);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            flex-shrink: 0;
+        }
+        .db-tx-name {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: var(--col-ink);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .db-tx-meta {
+            font-size: 12px;
+            color: var(--col-muted);
+            margin-top: 1px;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .db-tx-right {
+            text-align: right;
+            flex-shrink: 0;
+        }
+        .db-tx-amount {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+        }
+        .db-tx-comm {
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--col-success);
+            font-variant-numeric: tabular-nums;
+            margin-top: 2px;
+        }
+
+        /* Account Pill in Dark Header */
+        .db-account-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            height: 36px;
+            padding: 0 11px 0 6px;
+            border-radius: 999px;
+            border: 1px solid #26354d;
+            background: #131f33;
+            color: #f8fafc;
+            text-decoration: none;
+            font-size: 13px;
+            font-weight: 600;
+        }
+        .db-account-pill:hover {
+            background: #1c2c47;
+            border-color: #3b82f6;
+            color: #ffffff;
+        }
+        .db-avatar {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            background: #1d6bf3;
+            color: #ffffff;
+            font-size: 11px;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            text-transform: uppercase;
+        }
+
+        @media (max-width: 1100px) {
+            .db-metrics-strip {
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+            .db-metric-cell:nth-child(3) { border-right: none; }
+            .db-metric-cell:nth-child(1),
+            .db-metric-cell:nth-child(2),
+            .db-metric-cell:nth-child(3) { border-bottom: 1px solid var(--col-border-subtle); }
+            .db-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .db-settlement-top {
+                padding: 16px;
+                gap: 14px;
+            }
+            .db-settlement-amount {
+                font-size: 24px;
+            }
+            .db-settlement-actions {
+                width: 100%;
+            }
+            .db-settlement-actions .col-btn {
+                flex: 1;
+            }
+            .db-settlement-ledger {
+                grid-template-columns: 1fr;
+            }
+            .db-ledger-cell {
+                padding: 10px 16px;
+                border-right: none;
+                border-bottom: 1px solid var(--col-border-subtle);
+                display: flex;
+                align-items: center;
+                justify-content: space-between;
+            }
+            .db-ledger-cell:last-child { border-bottom: none; }
+            .db-ledger-key { margin-bottom: 0; }
+            .db-ledger-val { font-size: 13.5px; }
+
+            .db-metrics-strip {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+            .db-metric-cell {
+                padding: 12px 14px;
+                border-right: 1px solid var(--col-border-subtle) !important;
+                border-bottom: 1px solid var(--col-border-subtle) !important;
+            }
+            .db-metric-cell:nth-child(2n) { border-right: none !important; }
+            .db-metric-cell:last-child {
+                grid-column: span 2;
+                border-right: none !important;
+                border-bottom: none !important;
+            }
+            .db-metric-val { font-size: 16px; }
+
+            .db-tx-row {
+                padding: 11px 14px;
+            }
+        }
+
+        @media (max-width: 380px) {
+            .db-shortcuts-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <%
+        const commRate = parseFloat(collector.commission_rate || 0);
+        const todayPayments = parseFloat(statistics.todayPayments || 0);
+        const todayCount = parseInt(statistics.todayCount || 0, 10);
+        const todayCommission = todayPayments * (commRate / 100);
+        const currentMonthPayments = parseFloat(statistics.totalAmount || 0);
+        const currentMonthCommission = parseFloat(statistics.totalCommission || 0);
+        const allTimePayments = parseFloat(statistics.allTimePaymentAmount || 0);
+        const allTimeCommission = parseFloat(statistics.allTimeCommission || 0);
+        const allTimeNetReceived = Math.max(0, allTimePayments - allTimeCommission);
+        const totalRemitted = parseFloat(statistics.totalRemitted || 0);
+        const harusSetorKeseluruhan = parseFloat(statistics.totalSetoran || 0);
+        const allTimeTrx = parseInt(statistics.allTimeTransaksi || 0, 10);
+        const initials = String(collector.name || 'KL').trim().substring(0, 2).toUpperCase();
+        const todayFormatted = new Date().toLocaleDateString('id-ID', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric'
+        });
+    %>
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <div style="min-width:0;">
+                    <h1 class="col-page-title">Beranda</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right">
+                <a href="/collector/notifications" class="col-icon-btn" aria-label="Pusat Notifikasi" title="Notifikasi">
+                    <i class="ph ph-bell"></i>
+                    <% if (typeof unreadNotifCount !== 'undefined' && unreadNotifCount > 0) { %>
+                        <span class="col-notif-badge"><%= unreadNotifCount > 9 ? '9+' : unreadNotifCount %></span>
+                    <% } %>
+                </a>
+
+                <a href="/collector/profile" class="db-account-pill col-hide-mobile" title="Profil Akun">
+                    <span class="db-avatar"><%= initials %></span>
+                    <span><%= collector.name %></span>
+                </a>
+
+                <button type="button" onclick="logout()" class="col-icon-btn col-only-mobile" aria-label="Keluar Akun" title="Keluar">
+                    <i class="ph ph-sign-out" style="color:#f87171;"></i>
+                </button>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main">
+
+            <!-- RECENT NOTIFICATIONS BANNER (IF AVAILABLE) -->
+            <% if (typeof recentNotifications !== 'undefined' && recentNotifications && recentNotifications.length > 0) { %>
+                <div class="db-notif-banner">
+                    <div class="db-notif-content">
+                        <span class="db-notif-icon"><i class="ph ph-bell-ringing"></i></span>
+                        <div style="min-width:0;flex:1;">
+                            <% recentNotifications.forEach((notif, index) => { %>
+                                <div class="notif-slide" id="notif-coll-<%= index %>" style="<%= index > 0 ? 'display:none;' : '' %>">
+                                    <div style="font-size:13px;font-weight:700;color:var(--col-ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                        <%= notif.title %>
+                                    </div>
+                                    <div style="font-size:12px;color:var(--col-ink-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                        <%= notif.message %>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    </div>
+                    <a href="/collector/notifications" class="col-btn col-btn-sm" style="flex-shrink:0;">Lihat Semua</a>
+                </div>
+                <script>
+                    document.addEventListener('DOMContentLoaded', function () {
+                        let current = 0;
+                        const total = <%= recentNotifications.length %>;
+                        if (total > 1) {
+                            setInterval(() => {
+                                const prevEl = document.getElementById('notif-coll-' + current);
+                                if (prevEl) prevEl.style.display = 'none';
+                                current = (current + 1) % total;
+                                const nextEl = document.getElementById('notif-coll-' + current);
+                                if (nextEl) nextEl.style.display = 'block';
+                            }, 6000);
+                        }
+                    });
+                </script>
+            <% } %>
+
+            <!-- C. RINGKASAN PENYETORAN (PRIMARY OPERATIONAL OVERVIEW) -->
+            <section class="db-settlement-panel" aria-label="Ringkasan Penyetoran">
+                <div class="db-settlement-top">
+                    <div>
+                        <div class="db-settlement-kicker">
+                            <span class="db-settlement-label">Sisa Wajib Setor ke Admin</span>
+                            <% if (harusSetorKeseluruhan > 0) { %>
+                                <span class="col-badge col-badge-danger">
+                                    <span class="col-badge-dot"></span>
+                                    <span>Perlu Disetor</span>
+                                </span>
+                            <% } else { %>
+                                <span class="col-badge col-badge-success">
+                                    <span class="col-badge-dot"></span>
+                                    <span>Setoran Lunas</span>
+                                </span>
+                            <% } %>
+                        </div>
+                        <div class="db-settlement-amount <%= harusSetorKeseluruhan > 0 ? 'has-due' : 'is-clear' %>">
+                            Rp <%= Math.round(harusSetorKeseluruhan).toLocaleString('id-ID') %>
+                        </div>
+                        <div class="db-settlement-note">
+                            Selisih penerimaan bersih kolektor dikurangi total setoran yang telah tercatat di kas admin.
+                        </div>
+                    </div>
+
+                    <div class="db-settlement-actions">
+                        <a href="/collector/payment" class="col-btn">
+                            <i class="ph ph-plus-circle"></i>
+                            <span>Bayar Tagihan</span>
+                        </a>
+                        <a href="/collector/remittance" class="col-btn col-btn-primary">
+                            <i class="ph ph-bank"></i>
+                            <span>Setor Sekarang</span>
+                        </a>
+                    </div>
+                </div>
+
+                <div class="db-settlement-ledger">
+                    <div class="db-ledger-cell">
+                        <div class="db-ledger-key">Total Diterima dari Pelanggan</div>
+                        <div class="db-ledger-val">Rp <%= Math.round(allTimePayments).toLocaleString('id-ID') %></div>
+                    </div>
+                    <div class="db-ledger-cell">
+                        <div class="db-ledger-key">Hak Komisi Kolektor (<%= Math.round(commRate * 10) / 10 %>%)</div>
+                        <div class="db-ledger-val" style="color:var(--col-primary);">Rp <%= Math.round(allTimeCommission).toLocaleString('id-ID') %></div>
+                    </div>
+                    <div class="db-ledger-cell">
+                        <div class="db-ledger-key">Total Sudah Disetorkan</div>
+                        <div class="db-ledger-val" style="color:var(--col-success);">Rp <%= Math.round(totalRemitted).toLocaleString('id-ID') %></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- B. RINGKASAN AKTIVITAS HARIAN & BULANAN -->
+            <section class="db-metrics-strip" aria-label="Ringkasan Aktivitas Penagihan">
+                <div class="db-metric-cell">
+                    <div class="db-metric-label">
+                        <span>Pembayaran Hari Ini</span>
+                        <i class="ph ph-calendar-check" style="color:var(--col-primary);"></i>
+                    </div>
+                    <div class="db-metric-val">Rp <%= Math.round(todayPayments).toLocaleString('id-ID') %></div>
+                    <div class="db-metric-sub"><%= todayCount %> transaksi hari ini</div>
+                </div>
+
+                <div class="db-metric-cell">
+                    <div class="db-metric-label">
+                        <span>Komisi Hari Ini</span>
+                        <i class="ph ph-coins" style="color:var(--col-success);"></i>
+                    </div>
+                    <div class="db-metric-val" style="color:var(--col-success);">Rp <%= Math.round(todayCommission).toLocaleString('id-ID') %></div>
+                    <div class="db-metric-sub">Estimasi rate <%= Math.round(commRate * 10) / 10 %>%</div>
+                </div>
+
+                <div class="db-metric-cell">
+                    <div class="db-metric-label">
+                        <span>Total Tagihan Bulan Ini</span>
+                        <i class="ph ph-chart-bar"></i>
+                    </div>
+                    <div class="db-metric-val">Rp <%= Math.round(currentMonthPayments).toLocaleString('id-ID') %></div>
+                    <div class="db-metric-sub">Akumulasi bulan berjalan</div>
+                </div>
+
+                <div class="db-metric-cell">
+                    <div class="db-metric-label">
+                        <span>Komisi Bulan Ini</span>
+                        <i class="ph ph-trend-up" style="color:var(--col-primary);"></i>
+                    </div>
+                    <div class="db-metric-val">Rp <%= Math.round(currentMonthCommission).toLocaleString('id-ID') %></div>
+                    <div class="db-metric-sub">Komisi terverifikasi</div>
+                </div>
+
+                <div class="db-metric-cell">
+                    <div class="db-metric-label">
+                        <span>Total Transaksi</span>
+                        <i class="ph ph-receipt"></i>
+                    </div>
+                    <div class="db-metric-val"><%= allTimeTrx.toLocaleString('id-ID') %></div>
+                    <div class="db-metric-sub">Seluruh riwayat selesai</div>
+                </div>
+            </section>
+
+            <!-- D & E. MENU UTAMA & TRANSAKSI TERBARU -->
+            <div class="db-grid">
+
+                <!-- Left Column: Operational Shortcuts -->
+                <section class="col-card">
+                    <div class="col-card-header">
+                        <div>
+                            <h2 class="col-card-title">Akses Cepat Operasional</h2>
+                            <div class="col-card-subtitle">Pintasan fitur utama penagihan lapangan</div>
+                        </div>
+                    </div>
+                    <div class="col-card-body">
+                        <div class="db-shortcuts-grid">
+                            <a href="/collector/payment" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-hand-coins"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Bayar Tagihan</div>
+                                    <div class="db-shortcut-sub">Input pembayaran</div>
+                                </div>
+                            </a>
+
+                            <a href="/collector/customers" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-users"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Daftar Customer</div>
+                                    <div class="db-shortcut-sub">Data &amp; status tagihan</div>
+                                </div>
+                            </a>
+
+                            <a href="/collector/payments" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-clock-counter-clockwise"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Riwayat</div>
+                                    <div class="db-shortcut-sub">Arsip pembayaran</div>
+                                </div>
+                            </a>
+
+                            <a href="/collector/remittance" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-bank"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Setoran</div>
+                                    <div class="db-shortcut-sub">Setor kas ke admin</div>
+                                </div>
+                            </a>
+
+                            <button type="button" onclick="openScanner()" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-qr-code"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Scan QR Modem</div>
+                                    <div class="db-shortcut-sub">Pindai kode pelanggan</div>
+                                </div>
+                            </button>
+
+                            <a href="/collector/profile" class="db-shortcut-item">
+                                <span class="db-shortcut-icon"><i class="ph ph-user-gear"></i></span>
+                                <div>
+                                    <div class="db-shortcut-title">Profil Akun</div>
+                                    <div class="db-shortcut-sub">Data &amp; keamanan</div>
+                                </div>
+                            </a>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Right Column: Compact Recent Transactions -->
+                <section class="col-card">
+                    <div class="col-card-header">
+                        <div>
+                            <h2 class="col-card-title">Transaksi Terbaru</h2>
+                            <div class="col-card-subtitle">5 pembayaran terakhir yang telah terverifikasi</div>
+                        </div>
+                        <a href="/collector/payments" class="col-btn col-btn-sm">
+                            <span>Lihat Semua</span>
+                            <i class="ph ph-arrow-right"></i>
+                        </a>
+                    </div>
+
+                    <% if (recentPayments && recentPayments.length > 0) { %>
+                        <div>
+                            <% recentPayments.forEach(function(payment) { %>
+                                <div class="db-tx-row">
+                                    <div class="db-tx-left">
+                                        <span class="db-tx-icon"><i class="ph ph-check"></i></span>
+                                        <div style="min-width:0;">
+                                            <div class="db-tx-name"><%= payment.customer_name || 'Pelanggan' %></div>
+                                            <div class="db-tx-meta">
+                                                <span>
+                                                    <%= payment.collected_at ? new Date(payment.collected_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-' %>
+                                                </span>
+                                                <span class="col-badge col-badge-success" style="padding:1px 7px;font-size:10.5px;">Selesai</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="db-tx-right">
+                                        <div class="db-tx-amount">Rp <%= parseFloat(payment.payment_amount || 0).toLocaleString('id-ID') %></div>
+                                        <% if (parseFloat(payment.commission_amount || 0) > 0) { %>
+                                            <div class="db-tx-comm">Komisi Rp <%= parseFloat(payment.commission_amount).toLocaleString('id-ID') %></div>
+                                        <% } %>
+                                    </div>
+                                </div>
+                            <% }); %>
+                        </div>
+                    <% } else { %>
+                        <div class="col-empty">
+                            <div class="col-empty-icon"><i class="ph ph-receipt"></i></div>
+                            <div class="col-empty-title">Belum Ada Transaksi</div>
+                            <p class="col-empty-desc">Pembayaran tagihan pelanggan yang telah diproses akan ditampilkan di sini.</p>
+                            <a href="/collector/payment" class="col-btn col-btn-primary col-btn-sm">
+                                <i class="ph ph-plus"></i>
+                                <span>Catat Pembayaran</span>
+                            </a>
+                        </div>
+                    <% } %>
+                </section>
+
+            </div>
+
+        </main>
+
+        <!-- NAVIGATION -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'dashboard' }) %>
+
+        <!-- UNIFIED QR MODEM SCANNER MODAL -->
+        <div id="scannerModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="scannerTitle" onclick="if(event.target===this)closeScanner()">
+            <div class="col-modal" style="max-width:390px;">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="scannerTitle">Scan QR Modem Pelanggan</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closeScanner()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body">
+                    <div id="reader" style="width:100%;border-radius:8px;overflow:hidden;border:1px solid var(--col-border);background:var(--col-surface-subtle);margin-bottom:12px;"></div>
+                    <div class="col-alert col-alert-info" style="margin-bottom:0;">
+                        <i class="ph ph-info" style="font-size:16px;flex-shrink:0;margin-top:1px;"></i>
+                        <span>Arahkan kamera ke stiker QR pada modem pelanggan untuk langsung membuka halaman input pembayaran.</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(res => res.json())
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+
+        // QR Scanner Logic (Preserved)
+        let html5QrCode;
+
+        async function openScanner() {
+            const modal = document.getElementById('scannerModal');
+            modal.classList.add('open');
+
+            try {
+                if (!navigator.mediaDevices) {
+                    throw new Error('Kamera memerlukan koneksi aman (HTTPS) atau izin browser.');
+                }
+                const devices = await Html5Qrcode.getCameras();
+                if (devices && devices.length > 0) {
+                    html5QrCode = new Html5Qrcode('reader');
+                    await html5QrCode.start(
+                        { facingMode: 'environment' },
+                        { fps: 10, qrbox: { width: 240, height: 240 } },
+                        onScanSuccess,
+                        function () {}
+                    );
+                } else {
+                    throw new Error('Kamera tidak ditemukan pada perangkat ini.');
+                }
+            } catch (err) {
+                console.error('Gagal menjalankan scanner:', err);
+                let message = 'Gagal mengakses kamera.';
+                if (err.name === 'NotAllowedError') {
+                    message += ' Mohon izinkan akses kamera pada pengaturan browser Anda.';
+                } else if (err.message) {
+                    message += ' ' + err.message;
+                }
+                alert(message);
+                closeScanner();
+            }
+        }
+
+        function closeScanner() {
+            const modal = document.getElementById('scannerModal');
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().then(() => {
+                    html5QrCode.clear();
+                    modal.classList.remove('open');
+                }).catch(() => modal.classList.remove('open'));
+            } else {
+                if (html5QrCode) {
+                    try { html5QrCode.clear(); } catch (_) {}
+                }
+                modal.classList.remove('open');
+            }
+        }
+
+        function onScanSuccess(decodedText) {
+            try {
+                const url = new URL(decodedText);
+                const customerId = url.searchParams.get('id');
+                if (customerId) {
+                    if (html5QrCode && html5QrCode.isScanning) {
+                        html5QrCode.stop().then(() => {
+                            window.location.href = `/collector/payment?customer_id=${encodeURIComponent(customerId)}`;
+                        });
+                    } else {
+                        window.location.href = `/collector/payment?customer_id=${encodeURIComponent(customerId)}`;
+                    }
+                } else {
+                    alert('QR Code tidak valid. Pastikan memindai QR Modem pelanggan.');
+                }
+            } catch (_) {
+                if (decodedText && !isNaN(decodedText)) {
+                    window.location.href = `/collector/payment?customer_id=${encodeURIComponent(decodedText.trim())}`;
+                } else {
+                    alert('Format QR Code tidak dikenali.');
+                }
+            }
+        }
+
+        // Multi-device FCM registration is handled globally across all Collector pages by /js/fcm-client-sync.js
+    </script>
+</body>
+</html>

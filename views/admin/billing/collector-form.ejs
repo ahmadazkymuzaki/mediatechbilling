@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= action === 'add' ? 'Tambah' : 'Edit' %> Tukang Tagih - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles (Anti-Gravity Theme) -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .form-actions-grid {
+            display: flex;
+            gap: 15px;
+        }
+
+        @media (max-width: 767.98px) {
+            html body .form-actions-grid {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr !important;
+                gap: 12px !important;
+                width: 100% !important;
+                margin-top: 2.5rem !important;
+            }
+            html body .form-actions-grid .btn {
+                width: 100% !important;
+                min-width: 0 !important;
+                height: 48px !important;
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                font-size: 0.85rem !important;
+                font-weight: 700 !important;
+                margin: 0 !important;
+                border-radius: 12px !important;
+                padding: 0 10px !important;
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+                border-width: 2px !important;
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            }
+            html body .form-actions-grid .btn i {
+                font-size: 1.1rem !important;
+                flex-shrink: 0;
+            }
+            html body .form-actions-grid .btn-cancel {
+                background: rgba(244, 63, 94, 0.1) !important;
+                border-color: #f43f5e !important;
+                color: #f43f5e !important;
+            }
+            html body .form-actions-grid .btn-submit {
+                background: #3b82f6 !important;
+                border-color: #3b82f6 !important;
+                color: white !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- Content -->
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">
+                    <%= action === 'add' ? 'Tambah' : 'Edit' %> Kolektor
+                </h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Lengkapi informasi data diri petugas penagihan</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/collectors" class="btn btn-cancel shadow-sm rounded-pill">
+                    <i class="bi bi-arrow-left me-2"></i>Kembali
+                </a>
+            </div>
+        </div>
+
+        <!-- Form Container -->
+        <div class="form-container animate-fade" style="animation-delay: 0.2s;">
+            <form id="collectorForm">
+                <% const currentCollector = typeof collector !== 'undefined' ? collector : null; %>
+                
+                <!-- Personal Information -->
+                <h5 class="form-section-title"><i class="bi bi-person-vcard"></i> Informasi Pribadi</h5>
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <label for="name" class="form-label">Nama Lengkap *</label>
+                        <input type="text" class="form-control" id="name" name="name" value="<%= currentCollector ? currentCollector.name : '' %>" required placeholder="Masukkan nama lengkap">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="phone" class="form-label">Nomor Telepon (WhatsApp) *</label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-whatsapp"></i></span>
+                            <input type="tel" class="form-control" id="phone" name="phone" value="<%= currentCollector ? currentCollector.phone : '' %>" required placeholder="Contoh: 0812xxxx atau +65xxxx" pattern="\+?[0-9]{8,15}">
+                        </div>
+                        <div class="form-text">Masukkan nomor WhatsApp (minimal 8-15 digit)</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="email" class="form-label">Email (Opsional)</label>
+                        <input type="email" class="form-control" id="email" name="email" value="<%= currentCollector ? currentCollector.email : '' %>" placeholder="email@contoh.com">
+                    </div>
+                    <div class="col-md-6">
+                        <label for="status" class="form-label">Status Akun</label>
+                        <select class="form-select fw-medium" id="status" name="status">
+                            <option value="active" <%= currentCollector && currentCollector.status === 'active' ? 'selected' : '' %>>Aktif - Bisa Login</option>
+                            <option value="inactive" <%= currentCollector && currentCollector.status === 'inactive' ? 'selected' : '' %>>Nonaktif - Diblokir</option>
+                        </select>
+                    </div>
+                </div>
+
+                <hr class="custom-divider">
+
+                <!-- Security Information -->
+                <h5 class="form-section-title"><i class="bi bi-shield-lock"></i> Keamanan Akun</h5>
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <label for="password" class="form-label">
+                            Password <%= action === 'add' ? '*' : '' %>
+                            <% if (action === 'edit') { %>
+                                <span class="text-secondary fw-normal ms-1">(Kosongkan jika tidak ingin mengubah)</span>
+                            <% } %>
+                        </label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-key"></i></span>
+                            <input type="password" class="form-control font-monospace" id="password" name="password" <%= action === 'add' ? 'required' : '' %> placeholder="Minimal 6 karakter">
+                            <button class="btn btn-outline-secondary" type="button" id="togglePassword">
+                                <i class="bi bi-eye" id="passwordIcon"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="confirmPassword" class="form-label">Konfirmasi Password <%= action === 'add' ? '*' : '' %></label>
+                        <div class="input-group">
+                            <span class="input-group-text"><i class="bi bi-key-fill"></i></span>
+                            <input type="password" class="form-control font-monospace" id="confirmPassword" name="confirmPassword" <%= action === 'add' ? 'required' : '' %> placeholder="Ulangi password di atas">
+                            <button class="btn btn-outline-secondary" type="button" id="toggleConfirmPassword">
+                                <i class="bi bi-eye" id="confirmPasswordIcon"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <hr class="custom-divider">
+
+                <!-- Address Information -->
+                <h5 class="form-section-title"><i class="bi bi-geo-alt"></i> Area Penugasan & Alamat</h5>
+                <div class="row g-4">
+                    <div class="col-md-6">
+                        <label class="form-label d-block">Pilih Area Penugasan (Coverage)</label>
+                        <div class="coverage-selector card border-0 bg-dark-subtle p-3" style="max-height: 200px; overflow-y: auto; border-radius: 12px;">
+                            <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                                <% coverageAreas.forEach(area => { %>
+                                    <div class="form-check mb-2">
+                                        <input class="form-check-input" type="checkbox" name="areaIds" value="<%= area.id %>" id="area_<%= area.id %>"
+                                               <%= typeof assignedAreas !== 'undefined' && assignedAreas.includes(area.id) ? 'checked' : '' %>>
+                                        <label class="form-check-label fw-medium cursor-pointer" for="area_<%= area.id %>">
+                                            <%= area.name %> <span class="badge bg-secondary-subtle text-secondary ms-1 small"><%= area.code %></span>
+                                        </label>
+                                    </div>
+                                <% }); %>
+                            <% } else { %>
+                                <div class="text-center py-3">
+                                    <i class="bi bi-exclamation-triangle text-warning fs-4 d-block mb-2"></i>
+                                    <span class="text-secondary small">Belum ada data area coverage.</span>
+                                </div>
+                            <% } %>
+                        </div>
+                        <div class="form-text mt-2">Pilih satu atau lebih area yang menjadi tanggung jawab kolektor ini.</div>
+                    </div>
+                    <div class="col-md-6">
+                        <label for="address" class="form-label">Alamat Lengkap (Opsional)</label>
+                        <textarea class="form-control" id="address" name="address" rows="5" placeholder="Masukkan alamat lengkap kolektor"><%= currentCollector ? currentCollector.address : '' %></textarea>
+                    </div>
+                </div>
+
+                <hr class="custom-divider">
+
+                <!-- Commission Information -->
+                <h5 class="form-section-title"><i class="bi bi-cash-stack"></i> Komisi & Penghasilan</h5>
+                <div class="row g-4 mb-4">
+                    <div class="col-md-6">
+                        <label for="commission_rate" class="form-label">Persentase Komisi (%)</label>
+                        <div class="input-group">
+                            <input type="number" class="form-control fw-bold text-success fs-5" id="commission_rate" name="commission_rate" 
+                                   value="<%= currentCollector ? currentCollector.commission_rate : 5 %>" min="0" max="100" step="0.01">
+                            <span class="input-group-text bg-success-subtle text-success fw-bold border-success border-opacity-25" style="border-left: none;">%</span>
+                        </div>
+                        <div class="form-text text-success mt-2"><i class="bi bi-info-circle me-1"></i>Persentase ini akan otomatis dihitung dari setiap tagihan yang berhasil ditarik.</div>
+                    </div>
+                </div>
+
+                <!-- Form Actions -->
+                <div class="mt-5 pt-4 border-top" style="border-color: var(--table-border) !important;">
+                    <div class="form-actions-grid">
+                        <a href="/admin/collectors" class="btn btn-cancel shadow-sm">
+                            <i class="bi bi-x-circle me-2"></i>Batal
+                        </a>
+                        <button type="submit" class="btn btn-submit shadow-sm" id="submitBtn">
+                            <i class="bi bi-check-circle-fill me-2 fs-5"></i><%= action === 'add' ? 'Simpan Kolektor' : 'Simpan Perubahan' %>
+                        </button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </main>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+        })();
+
+        // Custom Toast Helper Modern
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bgClass;
+            if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' || type === 'error' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        const action = '<%= action %>';
+        const collectorId = '<%= typeof collector !== 'undefined' && collector ? collector.id : "" %>';
+        
+        // Form submission
+        document.getElementById('collectorForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const submitBtn = document.getElementById('submitBtn');
+            
+            // Show loading state
+            submitBtn.disabled = true;
+            submitBtn.style.opacity = '0.7';
+            
+            try {
+                const formData = new FormData(this);
+                const password = formData.get('password');
+                const confirmPassword = formData.get('confirmPassword');
+                let phoneValue = formData.get('phone').replace(/\D/g, '');
+                
+                // Ensure number is valid
+                if (phoneValue.length < 9) {
+                    showToast('error', 'Validasi Gagal', 'Nomor telepon tidak valid');
+                    throw new Error('Validation failed');
+                }
+                
+                if (action === 'add' && (!password || password.length < 6)) {
+                    showToast('error', 'Validasi Gagal', 'Password minimal 6 karakter');
+                    throw new Error('Validation failed');
+                }
+                
+                if (password && password !== confirmPassword) {
+                    showToast('error', 'Validasi Gagal', 'Password dan konfirmasi password tidak sama');
+                    throw new Error('Validation failed');
+                }
+
+                const areaIds = [];
+                document.querySelectorAll('input[name="areaIds"]:checked').forEach(cb => {
+                    areaIds.push(cb.value);
+                });
+                
+                const collectorData = {
+                    name: formData.get('name'),
+                    phone: phoneValue,
+                    email: formData.get('email'),
+                    address: formData.get('address'),
+                    commission_rate: formData.get('commission_rate') !== "" ? parseFloat(formData.get('commission_rate')) : 5,
+                    status: formData.get('status'),
+                    password: password || undefined,
+                    areaIds: areaIds
+                };
+                
+                const url = action === 'add' ? '/admin/collectors' : `/admin/collectors/${collectorId}`;
+                const method = action === 'add' ? 'POST' : 'PUT';
+                
+                const response = await fetch(url, {
+                    method: method,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    },
+                    body: JSON.stringify(collectorData)
+                });
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    showToast('success', 'Berhasil!', result.message || 'Data kolektor disimpan.');
+                    setTimeout(() => {
+                        window.location.href = '/admin/collectors';
+                    }, 1500);
+                } else {
+                    showToast('error', 'Gagal Menyimpan', result.message || 'Terjadi kesalahan saat memproses data.');
+                }
+                
+            } catch (error) {
+                if(error.message !== 'Validation failed') {
+                    console.error('Form submission error:', error);
+                    showToast('error', 'Koneksi Error', 'Terjadi kesalahan jaringan. Silakan coba lagi.');
+                }
+            } finally {
+                // Hide loading state
+                submitBtn.disabled = false;
+                submitBtn.style.opacity = '1';
+            }
+        });
+        
+        // Phone number formatting
+        document.getElementById('phone').addEventListener('input', function(e) {
+            let value = e.target.value.replace(/\D/g, '');
+            // Just keep the digits, don't strip leading zeros anymore
+            e.target.value = value;
+        });
+        
+        // Password toggle functionality
+        document.getElementById('togglePassword').addEventListener('click', function() {
+            const pwd = document.getElementById('password');
+            const icon = document.getElementById('passwordIcon');
+            if (pwd.type === 'password') { pwd.type = 'text'; icon.className = 'bi bi-eye-slash'; }
+            else { pwd.type = 'password'; icon.className = 'bi bi-eye'; }
+        });
+        
+        document.getElementById('toggleConfirmPassword').addEventListener('click', function() {
+            const pwd = document.getElementById('confirmPassword');
+            const icon = document.getElementById('confirmPasswordIcon');
+            if (pwd.type === 'password') { pwd.type = 'text'; icon.className = 'bi bi-eye-slash'; }
+            else { pwd.type = 'password'; icon.className = 'bi bi-eye'; }
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

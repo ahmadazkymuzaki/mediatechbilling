@@ -1,0 +1,2151 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Network Mapping - Admin Portal</title>
+
+    <!-- Google Fonts: Plus Jakarta Sans -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Leaflet Geoman CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
+
+    <!-- Leaflet MarkerCluster CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css" />
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <!-- Bootstrap Icons & Font Awesome -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Map Container */
+        .map-container {
+            position: relative;
+            height: calc(100vh - 250px);
+            min-height: 500px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+            border: 1px solid var(--card-border);
+            background: var(--card-bg);
+            z-index: 1; /* Supaya dropdown header tetap di atas map */
+        }
+
+        #map {
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+
+        /* Loading Overlay */
+        .loading {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(var(--card-bg-rgb), 0.85); /* Fallback */
+            background: var(--card-bg);
+            opacity: 0.9;
+            z-index: 1000;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(8px);
+            transition: opacity 0.5s ease;
+        }
+
+        /* Control Panels */
+        .control-panel, .stats-panel {
+            background: var(--card-bg);
+            border-radius: 16px;
+            padding: 24px;
+            height: 100%;
+            border: 1px solid var(--card-border);
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.03);
+        }
+
+        .panel-header-wrapper {
+            margin-bottom: 20px;
+            padding-bottom: 12px;
+            border-bottom: 1px solid var(--table-border);
+        }
+
+        .panel-header-wrapper h5, .panel-header-wrapper h6 {
+            margin: 0;
+            font-weight: 700;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        /* Custom Checkbox Layers */
+        .form-check {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 12px 16px 12px 40px;
+            margin-bottom: 0;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            position: relative;
+        }
+
+        .form-check:hover {
+            border-color: var(--primary-color);
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(99, 102, 241, 0.1);
+        }
+
+        .form-check-input {
+            margin-top: 0;
+            position: absolute;
+            left: 16px;
+            top: 50%;
+            transform: translateY(-50%);
+            width: 1.2rem;
+            height: 1.2rem;
+            cursor: pointer;
+        }
+
+        .form-check-label {
+            cursor: pointer;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-main);
+        }
+
+        /* Stats Items */
+        .stats-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: 600;
+            font-size: 0.9rem;
+            color: var(--text-muted);
+            transition: all 0.2s ease;
+        }
+
+        .stats-item span:first-child {
+            display: flex;
+            align-items: center;
+        }
+
+        .stats-item span:last-child {
+            font-size: 1.1rem;
+            font-weight: 800;
+            padding: 4px 12px;
+            border-radius: 8px;
+            background: var(--card-bg);
+        }
+
+        /* Legends */
+        .legend-area {
+            background: var(--input-bg);
+            border-radius: 12px;
+            padding: 16px;
+            border: 1px solid var(--card-border);
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            font-size: 0.85rem;
+            font-weight: 600;
+            color: var(--text-muted);
+        }
+
+        .legend-color {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            margin-right: 12px;
+        }
+
+        .legend-color.online { background: #10b981; box-shadow: 0 0 8px #10b981; }
+        .legend-color.offline { background: #ef4444; box-shadow: 0 0 8px #ef4444; }
+        .legend-color.cable-connected { background: #10b981; border-radius: 0; height: 3px; width: 20px; box-shadow: 0 0 8px #10b981; }
+        .legend-color.cable-disconnected { background: #ef4444; border-radius: 0; height: 3px; width: 20px; box-shadow: 0 0 8px #ef4444; border-bottom: 2px dashed #1e1e2d; } /* Added dash effect simulation on dark bg */
+
+        /* Premium Anti Gravity Popups */
+        .leaflet-popup-content-wrapper {
+            background: rgba(var(--card-bg-rgb), 0.95) !important;
+            backdrop-filter: blur(16px) !important;
+            color: var(--text-main) !important;
+            border-radius: 20px !important;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.15), inset 0 1px 0 rgba(255,255,255,0.05) !important;
+            border: 1px solid rgba(148, 163, 184, 0.1) !important;
+            padding: 0 !important;
+            overflow: hidden;
+        }
+        
+        [data-theme="light"] .leaflet-popup-content-wrapper {
+            background: rgba(255, 255, 255, 0.95) !important;
+            box-shadow: 0 12px 40px rgba(0,0,0,0.08) !important;
+            border: 1px solid rgba(0,0,0,0.05) !important;
+        }
+        
+        .leaflet-popup-tip {
+            background: var(--card-bg) !important;
+            border: 1px solid rgba(148, 163, 184, 0.1) !important;
+        }
+        
+        .leaflet-popup-content {
+            margin: 0 !important;
+            width: 320px !important;
+            font-family: 'Plus Jakarta Sans', sans-serif;
+        }
+        
+        .custom-popup .popup-header {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(168, 85, 247, 0.05));
+            padding: 16px 20px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+        }
+        
+        .custom-popup .popup-header h6 {
+            margin: 0;
+            font-weight: 800;
+            font-size: 1.1rem;
+            color: var(--text-main);
+            display: flex;
+            align-items: center;
+            letter-spacing: -0.3px;
+        }
+        
+        .custom-popup .popup-body {
+            padding: 16px 20px;
+        }
+        
+        .custom-popup .popup-body p {
+            margin-bottom: 10px;
+            font-size: 0.92rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+            padding-bottom: 8px;
+        }
+        
+        .custom-popup .popup-body p:last-child {
+            border-bottom: none;
+            margin-bottom: 0;
+            padding-bottom: 0;
+        }
+        
+        .custom-popup .popup-body strong {
+            color: var(--text-muted);
+            font-weight: 600;
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        
+        .custom-popup .badge {
+            font-weight: 700;
+            padding: 5px 10px;
+            border-radius: 6px;
+        }
+        
+        .custom-popup .popup-footer {
+            padding: 0 20px 20px;
+            background: transparent;
+        }
+        
+        .custom-popup .popup-footer .btn {
+            border-radius: 12px;
+            padding: 10px 0;
+            transition: all 0.3s ease;
+        }
+        
+        .custom-popup .popup-footer .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 15px rgba(99, 102, 241, 0.3);
+        }
+        
+        .leaflet-container a.leaflet-popup-close-button {
+            top: 12px;
+            right: 12px;
+            color: var(--text-muted);
+            width: 24px;
+            height: 24px;
+            background: var(--input-bg);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-decoration: none;
+            font-weight: bold;
+            transition: all 0.2s ease;
+        }
+        
+        .leaflet-container a.leaflet-popup-close-button:hover {
+            color: #ef4444;
+            background: rgba(239, 68, 68, 0.1);
+        }
+
+        /* Live Search Component Styles - Theme Harmonious Solid Card */
+        .search-bar-wrapper .input-group {
+            background: var(--card-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.08) !important;
+        }
+        .search-bar-wrapper #map-search-input {
+            color: var(--text-main) !important;
+        }
+        .search-bar-wrapper #map-search-input::placeholder {
+            color: var(--text-muted) !important;
+        }
+
+        .search-results-dropdown {
+            background: var(--card-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            box-shadow: 0 12px 32px rgba(0, 0, 0, 0.15) !important;
+            color: var(--text-main) !important;
+            scrollbar-width: thin;
+            opacity: 1 !important;
+        }
+        .search-results-dropdown::-webkit-scrollbar {
+            width: 6px;
+        }
+        .search-results-dropdown::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.3);
+            border-radius: 4px;
+        }
+        .search-result-item {
+            border-bottom: 1px solid var(--card-border);
+        }
+        .search-result-item:hover {
+            background: rgba(99, 102, 241, 0.08) !important;
+            transform: translateX(4px);
+        }
+        .search-result-item .text-main {
+            color: var(--text-main) !important;
+        }
+        .search-result-item .text-muted {
+            color: var(--text-muted) !important;
+        }
+        .search-result-item mark {
+            background: rgba(245, 158, 11, 0.25) !important;
+            color: #d97706 !important;
+            font-weight: 700;
+            padding: 1px 4px;
+            border-radius: 3px;
+        }
+        .cursor-pointer {
+            cursor: pointer;
+        }
+
+        /* Pulse Marker Animation for Search Highlight */
+        @keyframes searchPulseRing {
+            0% { transform: scale(0.6); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: scale(2.2); opacity: 0; }
+        }
+        .search-pulse-highlight {
+            animation: searchPulseRing 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+        }
+
+        /* External Panel Elevated Styling */
+        #external-details-panel {
+            padding: 20px !important;
+            transition: all 0.3s ease;
+        }
+        #external-details-panel .custom-popup {
+            width: 100% !important;
+            background: transparent !important;
+            box-shadow: none !important;
+            border: none !important;
+            backdrop-filter: none !important;
+        }
+        #external-details-panel .popup-header {
+            background: linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(168, 85, 247, 0.06));
+            border-radius: 16px 16px 0 0;
+            padding: 20px;
+        }
+        #external-details-panel .popup-body {
+            display: block !important;
+            padding: 20px 0 0 0;
+        }
+
+        .marker-cluster-custom div {
+            width: 32px;
+            height: 32px;
+            background-color: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            box-shadow: 0 4px 10px rgba(99, 102, 241, 0.4);
+        }
+
+        /* NEW PIN MARKERS */
+        .pin-marker {
+            width: 30px;
+            height: 30px;
+            border-radius: 50% 50% 50% 0;
+            background: #0ea5e9;
+            position: absolute;
+            transform: rotate(-45deg);
+            left: 50%;
+            top: 50%;
+            margin: -15px 0 0 -15px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.3);
+            border: 2px solid #fff;
+        }
+        
+        .pin-marker i {
+            transform: rotate(45deg);
+            color: white;
+            font-size: 12px;
+        }
+
+        .pin-marker.customer { background: #3b82f6; }
+        .pin-marker.onu-online { background: #10b981; }
+        .pin-marker.onu-offline { background: #ef4444; }
+
+        .pin-marker::after {
+            content: '';
+            width: 14px;
+            height: 14px;
+            margin: 8px 0 0 8px;
+            background: rgba(0,0,0,0.1);
+            position: absolute;
+            border-radius: 50%;
+            z-index: -1;
+        }
+        /* Data Flow Animations on Map */
+        /* Marker Cluster Custom Styling */
+        .marker-cluster-custom {
+            background-color: rgba(99, 102, 241, 0.15);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid rgba(99, 102, 241, 0.5);
+            backdrop-filter: blur(4px);
+            transition: all 0.3s ease;
+        }
+        
+        .marker-cluster-custom:hover {
+            transform: scale(1.1);
+            background-color: rgba(99, 102, 241, 0.25);
+            border-color: rgba(99, 102, 241, 0.8);
+            z-index: 1000 !important;
+        }
+
+        .marker-cluster-custom div {
+            width: 32px;
+            height: 32px;
+            background-color: var(--primary-color);
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 14px;
+            box-shadow: 0 4px 10px rgba(99, 102, 241, 0.4);
+        }
+        
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: scale(2.5); box-shadow: 0 0 0 15px rgba(16, 185, 129, 0); opacity: 0; }
+        }
+
+        @keyframes pulse-ring-offline {
+            0% { transform: scale(0.8); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); opacity: 1; }
+            50% { opacity: 0.8; }
+            100% { transform: scale(2.5); box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); opacity: 0; }
+        }
+
+        .onu-marker.online::before {
+            content: '';
+            position: absolute;
+            left: -4px; top: -4px; right: -4px; bottom: -4px;
+            border-radius: 50%;
+            animation: pulse-ring 2s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            z-index: -1;
+        }
+
+        .onu-marker.offline::before {
+            content: '';
+            position: absolute;
+            left: -4px; top: -4px; right: -4px; bottom: -4px;
+            border-radius: 50%;
+            animation: pulse-ring-offline 2s infinite cubic-bezier(0.215, 0.61, 0.355, 1);
+            z-index: -1;
+        }
+
+        /* Data Flow Packet Animation */
+        .data-flow-container {
+            width: 100%;
+            height: 100%;
+            position: relative;
+        }
+        
+        .data-flow-dot {
+            width: 12px;
+            height: 12px;
+            background: #fff;
+            border-radius: 50%;
+            position: absolute;
+            top: 0; left: 0;
+            z-index: 2;
+        }
+
+        .cable-flow .data-flow-dot { box-shadow: 0 0 12px 4px #10b981; }
+        .backbone-flow .data-flow-dot { width: 16px; height: 16px; box-shadow: 0 0 15px 5px #c084fc; border: 2px solid #fff; }
+
+        /* Responsive Android & Mobile Optimization */
+        @media (max-width: 576px) {
+            .main-content {
+                padding: 12px !important;
+            }
+            .stats-kpi-grid {
+                --bs-gutter-x: 0.5rem !important;
+                --bs-gutter-y: 0.5rem !important;
+            }
+            .stats-kpi-card {
+                padding: 10px 12px !important;
+                border-radius: 12px !important;
+            }
+            .stats-kpi-card h3 {
+                font-size: 1.25rem !important;
+                margin-top: 4px !important;
+            }
+            .stats-kpi-card .badge-icon {
+                width: 26px !important;
+                height: 26px !important;
+                font-size: 10px !important;
+            }
+            .stats-kpi-card .kpi-label {
+                font-size: 9px !important;
+                letter-spacing: 0.2px !important;
+            }
+            .legend-grid-mobile {
+                display: grid !important;
+                grid-template-columns: repeat(2, 1fr) !important;
+                gap: 8px 12px !important;
+            }
+            #map-layer-filter-menu {
+                width: calc(100vw - 32px) !important;
+                max-width: 280px !important;
+                right: 0 !important;
+            }
+            .map-container {
+                border-radius: 16px !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header Section with Live Search -->
+        <div class="page-header d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 1020;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Network Mapping</h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Overview & Infrastructure topology</p>
+            </div>
+
+            <!-- LIVE MULTI-FIELD SEARCH BAR -->
+            <div class="search-bar-wrapper flex-grow-1 mx-lg-3 my-2 my-lg-0 position-relative" style="max-width: 520px; z-index: 1025;">
+                <div class="input-group input-group-lg shadow-sm rounded-4 overflow-hidden border border-secondary border-opacity-25" style="background: var(--card-bg);">
+                    <span class="input-group-text border-0 bg-transparent text-primary ps-3 pe-2">
+                        <i class="fas fa-search fs-6"></i>
+                    </span>
+                    <input type="text" id="map-search-input" class="form-control border-0 bg-transparent text-main shadow-none fs-6 fw-semibold" placeholder="Cari Nama, Alamat, PPPoE, Paket, ODP, Status..." autocomplete="off">
+                    <button class="btn btn-transparent border-0 text-muted px-3 d-none" id="clear-search-btn" type="button" onclick="clearSearch()">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <!-- Dropdown Results Container -->
+                <div id="map-search-results" class="search-results-dropdown shadow-lg rounded-4 mt-2 d-none" style="position: absolute; top: 100%; left: 0; right: 0; max-height: 420px; overflow-y: auto; z-index: 1050; padding: 8px;">
+                </div>
+            </div>
+
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/billing/monitoring-map" target="_blank" class="btn btn-outline-info d-flex align-items-center gap-2 shadow-sm fw-medium" title="Buka Mode Layar Penuh">
+                    <i class="fas fa-expand-arrows-alt"></i> NOC View
+                </a>
+                <!-- DROPDOWN TAMBAH DATA -->
+                <div class="dropdown">
+                    <button class="btn btn-primary d-flex align-items-center gap-2 dropdown-toggle shadow-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="fas fa-plus"></i> Tambah Data
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 mt-2" style="border-radius: 12px; min-width: 220px; z-index: 1021;">
+                        <li>
+                            <a class="dropdown-item py-2 fw-medium d-flex align-items-center" href="/admin/cable-network/odp">
+                                <i class="bi bi-box-seam me-3 fs-5 text-warning"></i> Tambah ODP
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item py-2 fw-medium d-flex align-items-center" href="/admin/cable-network/odp-connections">
+                                <i class="bi bi-hdd-network me-3 fs-5" style="color: #c084fc;"></i> Koneksi Backbone
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+
+        <div class="map-container animate-fade position-relative" style="animation-delay: 0.2s;">
+            <!-- Loading Indicator -->
+            <div id="loading" class="loading text-main">
+                <div class="spinner-border text-primary mb-3" style="width: 3rem; height: 3rem;" role="status">
+                    <span class="visually-hidden">Loading...</span>
+                </div>
+                <h5 class="fw-bold m-0" style="text-shadow: var(--text-shadow);">Memuat Peta...</h5>
+                <small class="text-secondary">Menyiapkan data infrastruktur</small>
+            </div>
+
+            <!-- FLOATING LAYER FILTER BUTTON & MENU -->
+            <div class="floating-layer-filter position-absolute" style="top: 16px; right: 16px; z-index: 1000;">
+                <button type="button" id="map-layer-filter-btn" class="btn shadow-lg rounded-circle d-flex align-items-center justify-content-center text-primary" style="width: 44px; height: 44px; font-size: 1.1rem; border: 1px solid var(--card-border); background: var(--card-bg); cursor: pointer; transition: all 0.2s ease;" onclick="toggleLayerFilterMenu()" title="Filter Layer Peta">
+                    <i class="fas fa-layer-group"></i>
+                </button>
+
+                <!-- Floating Layer Filter Menu Popover -->
+                <div id="map-layer-filter-menu" class="shadow-lg rounded-4 p-3 d-none position-absolute" style="top: 54px; right: 0; width: 290px; z-index: 1005; background: var(--card-bg); border: 1px solid var(--card-border); animation: fadeIn 0.2s ease;">
+                    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-secondary border-opacity-10">
+                        <h6 class="fw-bold m-0 fs-6 text-main"><i class="fas fa-layer-group me-2 text-primary"></i>Filter Layer Peta</h6>
+                        <button type="button" class="btn-close btn-close-white small" style="font-size: 10px;" onclick="toggleLayerFilterMenu()"></button>
+                    </div>
+                    <div class="d-flex flex-column gap-2">
+                        <!-- Item 1: Pelanggan (ONU) -->
+                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-info-subtle text-info d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(6,182,212,0.3);">
+                                    <i class="fas fa-user" style="font-size: 11px;"></i>
+                                </div>
+                                <span class="small fw-semibold text-main">Pelanggan (ONU)</span>
+                            </div>
+                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkCust" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
+                            </div>
+                        </div>
+
+                        <!-- Item 2: ONU Devices -->
+                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-success-subtle text-success d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(16,185,129,0.3);">
+                                    <i class="fas fa-wifi" style="font-size: 11px;"></i>
+                                </div>
+                                <span class="small fw-semibold text-main">ONU Devices</span>
+                            </div>
+                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkONU" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
+                            </div>
+                        </div>
+
+                        <!-- Item 3: ODP & ODC -->
+                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-primary-subtle text-primary d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(99,102,241,0.3);">
+                                    <i class="fas fa-server" style="font-size: 11px;"></i>
+                                </div>
+                                <span class="small fw-semibold text-main">ODP & ODC</span>
+                            </div>
+                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkODP" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
+                            </div>
+                        </div>
+
+                        <!-- Item 4: Rute Kabel -->
+                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-warning-subtle text-warning d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(245,158,11,0.3);">
+                                    <i class="fas fa-project-diagram" style="font-size: 11px;"></i>
+                                </div>
+                                <span class="small fw-semibold text-main">Rute Kabel</span>
+                            </div>
+                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkCables" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
+                            </div>
+                        </div>
+
+                        <!-- Item 5: Mode Satelit Earth View -->
+                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10 mt-1" style="background: var(--input-bg);">
+                            <div class="d-flex align-items-center gap-2">
+                                <div class="bg-indigo-subtle text-primary d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(99,102,241,0.3);">
+                                    <i class="bi bi-globe" style="font-size: 13px;"></i>
+                                </div>
+                                <span class="small fw-bold text-main">Satelit Earth View</span>
+                            </div>
+                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="mapModeToggle" style="width: 2.3em; height: 1.15em; cursor: pointer;">
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Map -->
+            <div id="map"></div>
+        </div>
+
+        <!-- External Details Panel -->
+        <div class="row mt-3 animate-fade" style="animation-delay: 0.25s;" id="external-details-container">
+            <div class="col-12">
+                <div class="stats-panel" style="min-height: 150px;" id="external-details-panel">
+                    <div class="d-flex flex-column align-items-center justify-content-center text-muted py-5">
+                        <i class="fas fa-hand-pointer fa-3x mb-3 text-primary" style="opacity: 0.5;"></i>
+                        <h5 class="fw-bold m-0" style="color: var(--text-main);">Pilih Titik di Peta</h5>
+                        <p class="small mt-1 mb-0 text-secondary">Klik ikon pelanggan, ONU, ODP, atau Rute Kabel untuk melihat detail lengkap di sini.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Panels Below Map -->
+        <div class="row g-4 mt-2 animate-fade" style="animation-delay: 0.3s;">
+            <!-- Statistics Panel (Full Width) -->
+            <div class="col-12">
+                <div class="stats-panel">
+                    <div class="panel-header-wrapper">
+                        <h6><i class="fas fa-chart-pie" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Statistik Infrastruktur</h6>
+                    </div>
+                    
+                    <div class="row row-cols-2 row-cols-md-3 row-cols-xl-6 g-3 stats-kpi-grid">
+                        <!-- 1. Total Pelanggan -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="bg-primary-subtle text-primary rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px;">
+                                    <i class="fas fa-users fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">Pelanggan</span>
+                                <h3 class="fw-extrabold text-primary mb-0" id="totalCustomers">-</h3>
+                            </div>
+                        </div>
+
+                        <!-- 2. Total ONU -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="bg-info-subtle text-info rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px;">
+                                    <i class="fas fa-wifi fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">Total ONU</span>
+                                <h3 class="fw-extrabold text-info mb-0" id="totalONU">-</h3>
+                            </div>
+                        </div>
+
+                        <!-- 3. Online ONU -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="bg-success-subtle text-success rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px;">
+                                    <i class="fas fa-signal fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">ONU Online</span>
+                                <h3 class="fw-extrabold text-success mb-0" id="onlineONU">-</h3>
+                            </div>
+                        </div>
+
+                        <!-- 4. Offline ONU -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="bg-danger-subtle text-danger rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px;">
+                                    <i class="fas fa-exclamation-triangle fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">ONU Offline</span>
+                                <h3 class="fw-extrabold text-danger mb-0" id="offlineONU">-</h3>
+                            </div>
+                        </div>
+
+                        <!-- 5. Total ODP -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="bg-warning-subtle text-warning rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px;">
+                                    <i class="fas fa-server fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">ODP & ODC</span>
+                                <h3 class="fw-extrabold text-warning mb-0" id="totalODP">-</h3>
+                            </div>
+                        </div>
+
+                        <!-- 6. Total Kabel -->
+                        <div class="col">
+                            <div class="p-3 rounded-4 border h-100 d-flex flex-column align-items-center justify-content-center text-center stats-kpi-card" style="background: var(--input-bg); border-color: var(--card-border) !important; transition: transform 0.2s ease;">
+                                <div class="rounded-3 d-flex align-items-center justify-content-center mb-2 badge-icon" style="width: 36px; height: 36px; background: rgba(192, 132, 252, 0.15); color: #c084fc;">
+                                    <i class="fas fa-project-diagram fs-5"></i>
+                                </div>
+                                <span class="small fw-bold text-muted text-uppercase kpi-label mb-1" style="font-size: 10px; letter-spacing: 0.5px;">Total Kabel</span>
+                                <h3 class="fw-extrabold mb-0" style="color: #c084fc;" id="totalCables">-</h3>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Clean Horizontal Legend -->
+                    <div class="legend-area mt-4 pt-3 border-top border-secondary border-opacity-10">
+                        <div class="d-flex flex-wrap align-items-center justify-content-start justify-content-md-between gap-3 px-2 legend-grid-mobile">
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-circle bg-success flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                                <span class="small fw-semibold text-main">ONU Online</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-circle bg-danger flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                                <span class="small fw-semibold text-main">ONU Offline</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-circle bg-primary flex-shrink-0" style="width: 10px; height: 10px;"></span>
+                                <span class="small fw-semibold text-main">ODP / ODC Box</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-pill bg-success flex-shrink-0" style="width: 20px; height: 4px;"></span>
+                                <span class="small fw-semibold text-main">Kabel Terhubung</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-pill bg-danger flex-shrink-0" style="width: 20px; height: 4px; border-style: dashed;"></span>
+                                <span class="small fw-semibold text-main">Kabel Terputus</span>
+                            </div>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="d-inline-block rounded-pill flex-shrink-0" style="width: 20px; height: 4px; background: #c084fc; box-shadow: 0 0 6px #c084fc;"></span>
+                                <span class="small fw-semibold text-main">Kabel Backbone</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Include Details Modals -->
+    <%- include('mapping-details-modal.ejs') %>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
+        <div id="saveToast" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" style="background: rgba(16, 185, 129, 0.9); backdrop-filter: blur(10px); border-radius: 12px;" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex p-2">
+                <div class="toast-body d-flex align-items-center gap-3 py-2">
+                    <i class="bi bi-check-circle-fill fs-4"></i>
+                    <div>
+                        <strong class="d-block mb-1">Berhasil</strong>
+                        <span class="small" style="opacity:0.9;">Rute kabel berhasil disimpan!</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Leaflet MarkerCluster JS -->
+    <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+    <!-- Leaflet Geoman JS (Plugin Edit Kabel) -->
+    <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        function updateThemeIcons(theme) {
+            const btn = document.querySelector('.theme-toggle-btn i');
+            if (btn) {
+                if (theme === 'light') {
+                    btn.classList.remove('bi-moon-stars-fill');
+                    btn.classList.add('bi-sun-fill');
+                    btn.classList.replace('text-primary', 'text-warning');
+                } else {
+                    btn.classList.remove('bi-sun-fill');
+                    btn.classList.add('bi-moon-stars-fill');
+                    btn.classList.replace('text-warning', 'text-primary');
+                }
+            }
+
+            // Also update map layer if map is initialized
+            if (typeof map !== 'undefined' && map && lightThemeMap && darkThemeMap) {
+                const isSatellite = document.getElementById('mapModeToggle') && document.getElementById('mapModeToggle').checked;
+                if (!isSatellite) {
+                    if (theme === 'light') {
+                        map.removeLayer(darkThemeMap);
+                        map.addLayer(lightThemeMap);
+                    } else {
+                        map.removeLayer(lightThemeMap);
+                        map.addLayer(darkThemeMap);
+                    }
+                }
+            }
+        }
+
+        // Global variables
+        let map;
+        let networkData = {};
+        let customerLayer, onuLayer, odpLayer, cableLayer, backboneLayer;
+        let lightThemeMap, darkThemeMap, satelliteTheme;
+        let isInitialLoad = true;
+
+        // Initialize map
+        function initMap() {
+            console.log('ðŸ—ºï¸ Initializing map...');
+
+            // Create map with preferCanvas for massive performance boost with thousands of lines
+            map = L.map('map', { zoomControl: false, scrollWheelZoom: false, preferCanvas: true }).setView([-6.2088, 106.8456], 13);
+            L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+            // Enable scroll wheel zoom after click on map
+            map.on('focus', function() { map.scrollWheelZoom.enable(); });
+            map.on('blur', function() { map.scrollWheelZoom.disable(); });
+
+            // Add enhanced tile layers
+            lightThemeMap = L.tileLayer('http://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+                maxZoom: 20,
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                attribution: 'Â© Google Maps'
+            });
+            
+            darkThemeMap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+                attribution: 'Â© OpenStreetMap Â© CartoDB',
+                subdomains: 'abcd',
+                maxZoom: 20
+            });
+
+            satelliteTheme = L.tileLayer('http://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+                maxZoom: 20,
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                attribution: 'Â© Google Maps'
+            });
+
+            // Set default base map based on theme
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            if(currentTheme === 'light') {
+                lightThemeMap.addTo(map);
+            } else {
+                darkThemeMap.addTo(map);
+            }
+
+            // Custom create icon function for clusters
+            const createClusterIcon = function (cluster) {
+                const childCount = cluster.getChildCount();
+                let size = 40;
+                if (childCount > 50) size = 50;
+                if (childCount > 100) size = 60;
+                
+                return new L.DivIcon({
+                    html: `<div><span>` + childCount + `</span></div>`,
+                    className: 'marker-cluster-custom',
+                    iconSize: new L.Point(size, size)
+                });
+            };
+
+            const clusterOptions = {
+                maxClusterRadius: 50,
+                iconCreateFunction: createClusterIcon,
+                spiderfyOnMaxZoom: true,
+                showCoverageOnHover: false,
+                zoomToBoundsOnClick: true
+            };
+
+            // Initialize layers
+            customerLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            onuLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            odpLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            cableLayer = L.layerGroup().addTo(map);
+            backboneLayer = L.layerGroup().addTo(map);
+
+            // Setup Leaflet Geoman for line editing
+            map.pm.addControls({
+                position: 'topleft',
+                drawMarker: false,
+                drawCircleMarker: false,
+                drawPolyline: false,
+                drawRectangle: false,
+                drawPolygon: false,
+                drawCircle: false,
+                drawText: false,
+                editMode: true,    // Mengizinkan geser/tambah titik (vertex)
+                dragMode: true,    // Mengizinkan geser seluruh garis
+                cutPolygon: false,
+                removalMode: true,
+            });
+            
+            // Ubah tooltip bahasa geoman
+            map.pm.setLang('id');
+
+            console.log('âœ… Map initialized successfully');
+
+            // Load network data
+            loadNetworkData();
+
+            // Setup Toggle Handlers
+            $('#checkCust').change(function() { this.checked ? map.addLayer(customerLayer) : map.removeLayer(customerLayer); });
+            $('#checkONU').change(function() { this.checked ? map.addLayer(onuLayer) : map.removeLayer(onuLayer); });
+            $('#checkODP').change(function() { this.checked ? map.addLayer(odpLayer) : map.removeLayer(odpLayer); });
+            $('#checkCables').change(function() { 
+                if(this.checked) {
+                    map.addLayer(cableLayer); map.addLayer(backboneLayer);
+                } else {
+                    map.removeLayer(cableLayer); map.removeLayer(backboneLayer);
+                }
+            });
+
+            // Satellite Mode Toggle
+            $('#mapModeToggle').change(function() {
+                if (this.checked) {
+                    map.removeLayer(lightThemeMap);
+                    map.removeLayer(darkThemeMap);
+                    map.addLayer(satelliteTheme);
+                } else {
+                    map.removeLayer(satelliteTheme);
+                    const t = document.documentElement.getAttribute('data-theme') || 'dark';
+                    if(t === 'light') map.addLayer(lightThemeMap);
+                    else map.addLayer(darkThemeMap);
+                }
+            });
+        }
+
+        // Create custom marker icons
+        function createODPIcon() {
+            return L.divIcon({
+                className: 'custom-odp-icon',
+                html: `
+                <div class="odp-marker">
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <path d="M12 1L3 5V11C3 16.55 6.16 21.74 12 23C17.84 21.74 21 16.55 21 11V5L12 1Z" fill="#6366f1"/>
+                        <path d="M12 1L3 5V11C3 16.55 6.16 21.74 12 23V1Z" fill="#818cf8"/>
+                        <path d="M12 13C13.6569 13 15 11.6569 15 10C15 8.34315 13.6569 7 12 7C10.3431 7 9 8.34315 9 10C9 11.6569 10.3431 13 12 13Z" fill="white"/>
+                    </svg>
+                </div>
+            `,
+                iconSize: [32, 32],
+                iconAnchor: [16, 16]
+            });
+        }
+
+        function createCustomerIcon() {
+            return L.divIcon({
+                className: 'custom-customer-icon',
+                html: '<div class="pin-marker customer"><i class="fas fa-home"></i></div>',
+                iconSize: [30, 30],
+                iconAnchor: [15, 30]
+            });
+        }
+
+        function createONUIcon(status = 'online') {
+            const isOffline = status && status.toLowerCase() === 'offline';
+            const iconClass = isOffline ? 'fas fa-wifi-slash' : 'fas fa-wifi';
+            const markerClass = isOffline ? 'pin-marker onu-offline' : 'pin-marker onu-online';
+
+            return L.divIcon({
+                className: 'custom-onu-icon',
+                html: `<div class="${markerClass}"><i class="${iconClass}"></i></div>`,
+                iconSize: [30, 30],
+                iconAnchor: [15, 30]
+            });
+        }
+
+        // Load network data from API
+        async function loadNetworkData() {
+            try {
+                console.log('ðŸ“¡ Loading network data...');
+                const response = await fetch('/admin/api/mapping/new');
+                const result = await response.json();
+
+                if (result.success) {
+                    networkData = result.data;
+                    console.log('✅ Network data loaded:', networkData);
+
+                    // Build search index for zero-lag live searching
+                    buildSearchIndex();
+
+                    // Initialize search listeners
+                    initSearchListeners();
+
+                    // Render all data
+                    renderNetworkData();
+
+                    // Update statistics
+                    updateStatistics();
+
+                    // Hide loading
+                    document.getElementById('loading').style.display = 'none';
+                } else {
+                    throw new Error(result.error || 'Failed to load network data');
+                }
+            } catch (error) {
+                console.error('❌ Error loading network data:', error);
+                document.getElementById('loading').innerHTML = `
+                <div class="text-center text-danger">
+                    <i class="fas fa-exclamation-triangle fa-2x mb-3" style="text-shadow: 0 0 10px rgba(239,68,68,0.5);"></i>
+                    <h5 class="fw-bold mb-1">Error loading map data</h5>
+                    <p class="small text-muted">${error.message}</p>
+                </div>
+            `;
+            }
+        }
+
+        // --- FAST MULTI-FIELD SEARCH LOGIC ---
+        let searchIndex = [];
+        let activeSearchMarkerHighlight = null;
+        let searchDebounceTimer = null;
+
+        function buildSearchIndex() {
+            searchIndex = [];
+            if (!networkData) return;
+
+            // Index ONU Devices & Customers
+            if (Array.isArray(networkData.onuDevices)) {
+                networkData.onuDevices.forEach(d => {
+                    const searchText = [
+                        d.customerName || d.name || '',
+                        d.customerPhone || '',
+                        d.customerPPPoE || '',
+                        d.customerAddress || '',
+                        d.customerPackage || '',
+                        d.odpName || '',
+                        d.status || '',
+                        d.serialNumber || '',
+                        d.id || ''
+                    ].join(' ').toLowerCase();
+
+                    searchIndex.push({
+                        type: 'onu',
+                        title: d.customerName || d.name || 'ONU Device',
+                        subtitle: `${d.customerPPPoE ? 'PPPoE: ' + d.customerPPPoE + ' • ' : ''}${d.customerPackage ? d.customerPackage : ''}`,
+                        address: d.customerAddress || d.odpName || 'Tidak ada alamat',
+                        status: d.status || 'Offline',
+                        badgeBg: d.status?.toLowerCase() === 'online' ? 'success' : 'danger',
+                        icon: d.status?.toLowerCase() === 'online' ? 'fas fa-wifi' : 'fas fa-wifi-slash',
+                        lat: parseFloat(d.latitude),
+                        lng: parseFloat(d.longitude),
+                        data: d,
+                        searchText: searchText
+                    });
+                });
+            }
+
+            // Index ODPs
+            if (Array.isArray(networkData.odps)) {
+                networkData.odps.forEach(o => {
+                    const searchText = [
+                        o.name || '',
+                        o.code || '',
+                        o.address || '',
+                        o.status || '',
+                        'odp'
+                    ].join(' ').toLowerCase();
+
+                    searchIndex.push({
+                        type: 'odp',
+                        title: o.name || 'ODP',
+                        subtitle: `Kode: ${o.code || '-'} • Ports: ${o.used_ports || 0}/${o.capacity || 0}`,
+                        address: o.address || 'Lokasi ODP',
+                        status: o.status || 'Active',
+                        badgeBg: 'primary',
+                        icon: 'fas fa-server',
+                        lat: parseFloat(o.latitude),
+                        lng: parseFloat(o.longitude),
+                        data: o,
+                        searchText: searchText
+                    });
+                });
+            }
+            console.log(`🔍 Built search index with ${searchIndex.length} searchable items`);
+        }
+
+        function initSearchListeners() {
+            const input = document.getElementById('map-search-input');
+            const resultsContainer = document.getElementById('map-search-results');
+            const clearBtn = document.getElementById('clear-search-btn');
+
+            if (!input) return;
+
+            input.addEventListener('input', function() {
+                const query = this.value.trim().toLowerCase();
+                if (query.length > 0) {
+                    clearBtn.classList.remove('d-none');
+                } else {
+                    clearBtn.classList.add('d-none');
+                    resultsContainer.classList.add('d-none');
+                    resultsContainer.innerHTML = '';
+                    return;
+                }
+
+                // Debounce search by 200ms for smooth, non-laggy typing
+                clearTimeout(searchDebounceTimer);
+                searchDebounceTimer = setTimeout(() => {
+                    performSearch(query);
+                }, 200);
+            });
+
+            input.addEventListener('focus', function() {
+                const query = this.value.trim().toLowerCase();
+                if (query.length > 0 && resultsContainer.children.length > 0) {
+                    resultsContainer.classList.remove('d-none');
+                }
+            });
+
+            document.addEventListener('click', function(e) {
+                if (!e.target.closest('.search-bar-wrapper')) {
+                    resultsContainer.classList.add('d-none');
+                }
+                if (!e.target.closest('.floating-layer-filter')) {
+                    const layerMenu = document.getElementById('map-layer-filter-menu');
+                    if (layerMenu) layerMenu.classList.add('d-none');
+                }
+            });
+        }
+
+        function toggleLayerFilterMenu() {
+            const layerMenu = document.getElementById('map-layer-filter-menu');
+            if (layerMenu) {
+                layerMenu.classList.toggle('d-none');
+            }
+        }
+
+        function clearSearch() {
+            const input = document.getElementById('map-search-input');
+            const resultsContainer = document.getElementById('map-search-results');
+            const clearBtn = document.getElementById('clear-search-btn');
+            if (input) input.value = '';
+            if (clearBtn) clearBtn.classList.add('d-none');
+            if (resultsContainer) {
+                resultsContainer.classList.add('d-none');
+                resultsContainer.innerHTML = '';
+            }
+        }
+
+        function performSearch(query) {
+            const resultsContainer = document.getElementById('map-search-results');
+            if (!resultsContainer) return;
+
+            if (!query) {
+                resultsContainer.classList.add('d-none');
+                return;
+            }
+
+            const terms = query.split(/\s+/).filter(t => t.length > 0);
+            const matches = searchIndex.filter(item => terms.every(term => item.searchText.includes(term)));
+
+            if (matches.length === 0) {
+                resultsContainer.innerHTML = `
+                    <div class="p-3 text-center text-muted">
+                        <i class="fas fa-search-minus fa-2x mb-2 text-secondary"></i>
+                        <p class="mb-0 fw-medium">Tidak ditemukan hasil untuk "${query}"</p>
+                        <small class="text-muted">Coba kata kunci lain seperti nama, alamat, atau paket.</small>
+                    </div>
+                `;
+                resultsContainer.classList.remove('d-none');
+                return;
+            }
+
+            // Cap display at 15 items to prevent DOM lag
+            const displayedMatches = matches.slice(0, 15);
+
+            let html = `
+                <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom border-secondary border-opacity-10 mb-1" style="background: var(--input-bg);">
+                    <span class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.5px; font-size: 11px;">Hasil Pencarian</span>
+                    <span class="badge bg-primary text-white rounded-pill font-monospace" style="font-size: 11px;">${matches.length} ditemukan</span>
+                </div>
+            `;
+
+            displayedMatches.forEach((item, idx) => {
+                const isOnline = item.status?.toLowerCase() === 'online' || item.status?.toLowerCase() === 'active';
+                const avatarBgStyle = isOnline ? 'background: rgba(16, 185, 129, 0.12); color: #10b981;' : 'background: rgba(239, 68, 68, 0.12); color: #ef4444;';
+                const badgeClass = isOnline ? 'bg-success' : item.type === 'odp' ? 'bg-primary' : 'bg-danger';
+
+                html += `
+                    <div class="search-result-item p-2 rounded-3 mb-1 cursor-pointer" onclick="selectSearchResult(${idx})" style="transition: all 0.2s ease;">
+                        <div class="d-flex align-items-center justify-content-between">
+                            <div class="d-flex align-items-center gap-2 overflow-hidden me-2">
+                                <div class="avatar-icon p-2 rounded-3 d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; min-width: 38px; ${avatarBgStyle}">
+                                    <i class="${item.icon} fs-6"></i>
+                                </div>
+                                <div class="text-truncate">
+                                    <h6 class="mb-0 fw-bold fs-6 text-truncate text-main">${highlightText(item.title, query)}</h6>
+                                    <p class="mb-0 small text-truncate text-muted" style="font-size: 12px;">${item.subtitle}</p>
+                                    <small class="text-truncate text-muted d-block" style="font-size: 11px;"><i class="fas fa-location-dot me-1 text-primary"></i>${item.address}</small>
+                                </div>
+                            </div>
+                            <span class="badge ${badgeClass} flex-shrink-0 px-2 py-1" style="font-size: 11px; font-weight: 700;">${item.status}</span>
+                        </div>
+                    </div>
+                `;
+            });
+
+            resultsContainer.innerHTML = html;
+            resultsContainer.classList.remove('d-none');
+        }
+
+        function highlightText(text, query) {
+            if (!query) return text;
+            const terms = query.split(/\s+/).filter(t => t.length > 0);
+            let result = text;
+            terms.forEach(term => {
+                const regex = new RegExp(`(${term})`, 'gi');
+                result = result.replace(regex, '<mark style="background: rgba(245, 158, 11, 0.25); color: #d97706; font-weight: 700; padding: 0 3px; border-radius: 3px;">$1</mark>');
+            });
+            return result;
+        }
+
+        function selectSearchResult(matchIndex) {
+            const query = document.getElementById('map-search-input').value.trim().toLowerCase();
+            const terms = query.split(/\s+/).filter(t => t.length > 0);
+            const matches = searchIndex.filter(item => terms.every(term => item.searchText.includes(term)));
+            const item = matches[matchIndex];
+
+            if (!item || isNaN(item.lat) || isNaN(item.lng)) return;
+
+            document.getElementById('map-search-results').classList.add('d-none');
+
+            // Pan and zoom smoothly
+            map.flyTo([item.lat, item.lng], 18, {
+                duration: 1.2,
+                easeLinearity: 0.25
+            });
+
+            if (activeSearchMarkerHighlight) {
+                map.removeLayer(activeSearchMarkerHighlight);
+            }
+
+            activeSearchMarkerHighlight = L.circleMarker([item.lat, item.lng], {
+                radius: 24,
+                color: '#6366f1',
+                fillColor: '#818cf8',
+                fillOpacity: 0.4,
+                weight: 4
+            }).addTo(map);
+
+            setTimeout(() => {
+                if (activeSearchMarkerHighlight) {
+                    map.removeLayer(activeSearchMarkerHighlight);
+                    activeSearchMarkerHighlight = null;
+                }
+            }, 4000);
+
+            if (item.type === 'onu') {
+                const device = item.data;
+                const statusClass = device.status?.toLowerCase() === 'offline' ? 'status-offline' : 'status-online';
+                const statusIcon = device.status?.toLowerCase() === 'offline' ? 'fas fa-wifi-slash' : 'fas fa-wifi';
+                const rxPower = parseFloat(device.rxPower);
+                let rxPowerClass = 'danger';
+                if (rxPower > -25) rxPowerClass = 'success';
+                else if (rxPower > -30) rxPowerClass = 'warning';
+
+                const popupContent = generateONUPanelHTML(device, rxPowerClass, statusIcon);
+                renderToExternalPanel(popupContent);
+            } else if (item.type === 'odp') {
+                const odp = item.data;
+                const popupContent = `
+                    <div class="custom-popup border-0">
+                        <div class="popup-header d-flex align-items-center justify-content-between">
+                            <h6><i class="fas fa-server text-primary me-2"></i> ${odp.name}</h6>
+                            <span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status}</span>
+                        </div>
+                        <div class="popup-body p-3">
+                            <p><strong>Code:</strong> ${odp.code}</p>
+                            <p><strong>Capacity:</strong> ${odp.capacity} ports</p>
+                            <p><strong>Used:</strong> ${odp.used_ports} ports</p>
+                            <p><strong>Address:</strong> ${odp.address || 'N/A'}</p>
+                        </div>
+                        <div class="popup-footer border-0 pb-3">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewODPDetails(${odp.id})">
+                                <i class="fas fa-eye me-1"></i> View Details
+                            </button>
+                        </div>
+                    </div>
+                `;
+                renderToExternalPanel(popupContent);
+            }
+        }
+
+        // Render all network data
+        function renderNetworkData() {
+            try {
+                clearLayers();
+                if (networkData.customers?.length > 0) renderCustomers(networkData.customers);
+                if (networkData.onuDevices?.length > 0) renderONUDevices(networkData.onuDevices);
+                if (networkData.odps?.length > 0) renderODPs(networkData.odps);
+                if (networkData.cables?.length > 0) renderCables(networkData.cables);
+                if (networkData.backboneCables?.length > 0) renderBackboneCables(networkData.backboneCables);
+
+                addDataFlowAnimations();
+                if (isInitialLoad) {
+                    fitToBounds();
+                    isInitialLoad = false;
+                }
+            } catch (error) {
+                console.error('❌ Error rendering network data:', error);
+            }
+        }
+
+
+        // Render details to external panel instead of popup
+        function renderToExternalPanel(htmlContent) {
+            const panel = document.getElementById('external-details-panel');
+            
+            panel.innerHTML = `
+                <div class="w-100 h-100 animate-fade p-2">
+                    ${htmlContent}
+                </div>
+            `;
+            
+            // Scroll down automatically on mobile screens
+            if (window.innerWidth < 992) {
+                document.getElementById('external-details-container').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        }
+
+        // Clear all layers
+        function clearLayers() {
+            if (customerLayer) customerLayer.clearLayers();
+            if (onuLayer) onuLayer.clearLayers();
+            if (odpLayer) odpLayer.clearLayers();
+            if (cableLayer) cableLayer.clearLayers();
+            if (backboneLayer) backboneLayer.clearLayers();
+        }
+
+        // Render customers
+        function renderCustomers(customers) {
+            const markers = [];
+            customers.forEach(customer => {
+                if (customer.latitude && customer.longitude) {
+                    const marker = L.marker([customer.latitude, customer.longitude], {
+                        icon: createCustomerIcon()
+                    });
+
+                    const popupContent = `
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-home text-info me-2"></i> ${customer.name}</h6>
+                        </div>
+                        <div class="popup-body">
+                            <p><strong>Phone:</strong> ${customer.phone || 'N/A'}</p>
+                            <p><strong>Address:</strong> ${customer.address || 'N/A'}</p>
+                            <p><strong>Status:</strong> <span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status}</span></p>
+                            <p><strong>Package:</strong> ${customer.package || 'N/A'}</p>
+                        </div>
+                        <div class="popup-footer border-0 pb-3">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewCustomerDetails(${customer.id})">
+                                <i class="fas fa-eye me-1"></i> View Details
+                            </button>
+                        </div>
+                    </div>
+                `;
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) customerLayer.addLayers(markers);
+        }
+
+        // Helper function for external panel ONU layout
+        function generateONUPanelHTML(device, rxPowerClass, statusIcon) {
+            return `
+            <div class="custom-popup border-0">
+                <div class="popup-header d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 rounded-top-4" style="background: linear-gradient(135deg, rgba(99, 102, 241, 0.15), rgba(168, 85, 247, 0.08)); border-bottom: 1px solid rgba(148, 163, 184, 0.15);">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="avatar-icon bg-primary text-white rounded-3 p-2 d-flex align-items-center justify-content-center" style="width: 42px; height: 42px;">
+                            <i class="${statusIcon} fs-5"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0 fw-extrabold text-main" style="letter-spacing: -0.3px;">${device.customerName || device.name || 'ONU Device'}</h5>
+                            <span class="small text-secondary"><i class="fas fa-id-card me-1"></i>${device.customerPPPoE || device.id}</span>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-${device.status?.toLowerCase() === 'offline' ? 'danger' : 'success'} px-3 py-2 fs-6 rounded-pill">
+                            <i class="fas fa-circle me-1" style="font-size: 8px;"></i> ${device.status || 'Unknown'}
+                        </span>
+                    </div>
+                </div>
+                
+                <div class="popup-body p-4">
+                    <div class="row g-4">
+                        <!-- DEVICE INFO SECTION -->
+                        <div class="col-lg-6">
+                            <div class="detail-card-section p-3 rounded-4 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <h6 class="fw-bold text-primary mb-3 d-flex align-items-center gap-2" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    <i class="fas fa-microchip"></i> Device Info
+                                </h6>
+                                <div class="row g-2">
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">ID</small><span class="fw-semibold text-main text-truncate d-block" style="font-size: 13px;">${device.id || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">SERIAL NUMBER</small><span class="fw-semibold text-main text-truncate d-block" style="font-size: 13px;">${device.serialNumber || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">MODEL</small><span class="fw-semibold text-main text-truncate d-block" style="font-size: 13px;">${device.model || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">IP ADDRESS</small><span class="fw-semibold text-main text-truncate d-block" style="font-size: 13px;">${device.ipAddress || 'N/A'}</span></div></div>
+                                    <div class="col-12"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">MAC ADDRESS</small><span class="fw-semibold text-main text-truncate d-block" style="font-size: 13px;">${device.macAddress || 'N/A'}</span></div></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- WIFI & SIGNAL SECTION -->
+                        <div class="col-lg-6">
+                            <div class="detail-card-section p-3 rounded-4 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <h6 class="fw-bold text-primary mb-3 d-flex align-items-center gap-2" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    <i class="fas fa-wifi"></i> Signal & Optik
+                                </h6>
+                                <div class="row g-2 mb-3">
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">RX POWER</small><span class="badge bg-${rxPowerClass} fs-6 px-2 py-1">${device.rxPower || 'N/A'} dBm</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">TX POWER</small><span class="fw-semibold text-main d-block" style="font-size: 13px;">${device.txPower || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">TEMPERATURE</small><span class="fw-semibold text-main d-block" style="font-size: 13px;">${device.temperature || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">UPTIME</small><span class="fw-semibold text-main d-block" style="font-size: 13px;">${device.uptime || 'N/A'}</span></div></div>
+                                </div>
+
+                                <!-- WIFI EDIT FORM -->
+                                <div class="p-3 rounded-3 border border-primary border-opacity-25" style="background: rgba(99, 102, 241, 0.04);">
+                                    <small class="fw-bold text-main d-block mb-2"><i class="fas fa-cog me-1"></i> Edit Pengaturan WiFi</small>
+                                    <div class="row g-2">
+                                        <div class="col-md-6">
+                                            <label class="form-label mb-1 text-muted" style="font-size: 11px; font-weight: 600;">SSID (Nama WiFi)</label>
+                                            <div class="input-group input-group-sm shadow-sm rounded-3">
+                                                <input type="text" class="form-control fw-bold" id="popup-ssid-${device.id}" value="${device.ssid || ''}" placeholder="Nama SSID">
+                                                <button class="btn btn-primary px-3" type="button" onclick="savePopupSSID('${device.id}')" title="Simpan SSID">
+                                                    <i class="fas fa-save"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label mb-1 text-muted" style="font-size: 11px; font-weight: 600;">Password WiFi</label>
+                                            <div class="input-group input-group-sm shadow-sm rounded-3">
+                                                <input type="password" class="form-control fw-bold font-monospace" id="popup-password-${device.id}" placeholder="Password Baru">
+                                                <button class="btn btn-outline-secondary border-start-0 border-end-0" type="button" onclick="togglePopupPassword('${device.id}')">
+                                                    <i class="fas fa-eye text-muted"></i>
+                                                </button>
+                                                <button class="btn btn-warning text-dark px-3 fw-bold" type="button" onclick="savePopupPassword('${device.id}')" title="Simpan Password">
+                                                    <i class="fas fa-key"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- CUSTOMER INFO SECTION -->
+                        <div class="col-lg-6">
+                            <div class="detail-card-section p-3 rounded-4 border border-secondary border-opacity-10 h-100" style="background: var(--input-bg);">
+                                <h6 class="fw-bold text-primary mb-3 d-flex align-items-center gap-2" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    <i class="fas fa-user-circle"></i> Info Pelanggan
+                                </h6>
+                                <div class="row g-2">
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">NAMA PELANGGAN</small><span class="fw-bold text-main d-block" style="font-size: 13px;">${device.customerName || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">NO TELEPON</small><span class="fw-semibold text-main d-block" style="font-size: 13px;">${device.customerPhone || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">USERNAME PPPoE</small><span class="fw-semibold text-main d-block text-truncate" style="font-size: 13px;">${device.customerPPPoE || 'N/A'}</span></div></div>
+                                    <div class="col-6"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">PAKET BERLANGGANAN</small><span class="fw-semibold text-main d-block text-truncate" style="font-size: 13px;">${device.customerPackage || 'N/A'}</span></div></div>
+                                    <div class="col-12"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10 d-flex justify-content-between align-items-center"><small class="text-muted fw-bold" style="font-size: 10px;">STATUS LAYANAN</small><span class="badge bg-${device.customerStatus === 'active' ? 'success' : device.customerStatus === 'suspended' ? 'warning' : 'danger'} px-3 py-1 fs-6">${device.customerStatus === 'active' ? 'Aktif' : device.customerStatus === 'suspended' ? 'Suspend' : (device.customerStatus || 'N/A')}</span></div></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- LOCATION & COVERAGE SECTION -->
+                        <div class="col-lg-6">
+                            <div class="detail-card-section p-3 rounded-4 border border-secondary border-opacity-10 h-100" style="background: var(--input-bg);">
+                                <h6 class="fw-bold text-primary mb-3 d-flex align-items-center gap-2" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    <i class="fas fa-location-dot"></i> Lokasi & Coverage
+                                </h6>
+                                <div class="row g-2">
+                                    <div class="col-12"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">ODP TERHUBUNG</small><span class="fw-bold text-primary d-block" style="font-size: 13px;"><i class="fas fa-server me-1"></i>${device.odpName || 'N/A'}</span></div></div>
+                                    <div class="col-12"><div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10"><small class="text-muted d-block fw-bold" style="font-size: 10px;">ALAMAT LENGKAP</small><span class="fw-semibold text-main d-block" style="font-size: 13px; line-height: 1.4;">${device.customerAddress || 'N/A'}</span></div></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- DOKUMENTASI FOTO PELANGGAN & RUMAH SECTION -->
+                        <div class="col-12 mt-3">
+                            <div class="detail-card-section p-3 rounded-4 border border-secondary border-opacity-10" style="background: var(--input-bg);">
+                                <h6 class="fw-bold text-primary mb-3 d-flex align-items-center gap-2" style="font-size: 0.85rem; text-transform: uppercase; letter-spacing: 0.5px;">
+                                    <i class="fas fa-camera"></i> Dokumentasi Foto Pelanggan
+                                </h6>
+                                <div class="row g-3">
+                                    <!-- Foto Rumah -->
+                                    <div class="col-md-6">
+                                        <div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10 h-100">
+                                            <small class="text-muted d-block fw-bold mb-2" style="font-size: 10px;">
+                                                <i class="fas fa-house text-primary me-1"></i> FOTO RUMAH PELANGGAN
+                                            </small>
+                                            ${device.customerFotoRumah ? `
+                                                <div class="position-relative overflow-hidden rounded-3 shadow-sm border border-secondary border-opacity-10 text-center" style="max-height: 200px; background: rgba(0,0,0,0.05); cursor: pointer;" onclick="openImageLightbox('${device.customerFotoRumah}', 'Foto Rumah - ${device.customerName || 'Pelanggan'}')">
+                                                    <img src="${device.customerFotoRumah}" alt="Foto Rumah" class="img-fluid w-100 object-fit-cover rounded-3" style="max-height: 200px; transition: transform 0.3s ease;" onmouseover="this.style.transform='scale(1.03)'" onmouseout="this.style.transform='scale(1.0)'" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\'p-3 text-center text-muted\'><i class=\'fas fa-image-slash fa-2x mb-1 opacity-50\'></i><small class=\'d-block fw-semibold\'>Foto tidak ditemukan</small></div>';">
+                                                    <div class="position-absolute bottom-0 end-0 m-2 px-2 py-1 bg-dark bg-opacity-75 text-white rounded-2 small" style="font-size: 10px; backdrop-filter: blur(4px);">
+                                                        <i class="fas fa-search-plus me-1"></i> Perbesar Foto
+                                                    </div>
+                                                </div>
+                                            ` : `
+                                                <div class="p-4 text-center rounded-3 bg-body-tertiary border border-dashed border-secondary border-opacity-25 text-muted">
+                                                    <i class="fas fa-image-slash fa-2x mb-2 opacity-40 d-block text-secondary"></i>
+                                                    <small class="fw-semibold d-block">Foto rumah belum diunggah</small>
+                                                </div>
+                                            `}
+                                        </div>
+                                    </div>
+                                    <!-- Foto Modem -->
+                                    <div class="col-md-6">
+                                        <div class="p-2 rounded-3 bg-body border border-secondary border-opacity-10 h-100">
+                                            <small class="text-muted d-block fw-bold mb-2" style="font-size: 10px;">
+                                                <i class="fas fa-router text-info me-1"></i> FOTO MODEM / ONU
+                                            </small>
+                                            ${device.customerFotoModem ? `
+                                                <div class="position-relative overflow-hidden rounded-3 shadow-sm border border-secondary border-opacity-10 text-center" style="max-height: 200px; background: rgba(0,0,0,0.05); cursor: pointer;" onclick="openImageLightbox('${device.customerFotoModem}', 'Foto Modem - ${device.customerName || 'Pelanggan'}')">
+                                                    <img src="${device.customerFotoModem}" alt="Foto Modem" class="img-fluid w-100 object-fit-cover rounded-3" style="max-height: 200px; transition: transform 0.3s ease;" onmouseover="this.style.transform='scale(1.03)'" onmouseout="this.style.transform='scale(1.0)'" onerror="this.onerror=null; this.parentElement.innerHTML='<div class=\'p-3 text-center text-muted\'><i class=\'fas fa-image-slash fa-2x mb-1 opacity-50\'></i><small class=\'d-block fw-semibold\'>Foto tidak ditemukan</small></div>';">
+                                                    <div class="position-absolute bottom-0 end-0 m-2 px-2 py-1 bg-dark bg-opacity-75 text-white rounded-2 small" style="font-size: 10px; backdrop-filter: blur(4px);">
+                                                        <i class="fas fa-search-plus me-1"></i> Perbesar Foto
+                                                    </div>
+                                                </div>
+                                            ` : `
+                                                <div class="p-4 text-center rounded-3 bg-body-tertiary border border-dashed border-secondary border-opacity-25 text-muted">
+                                                    <i class="fas fa-image-slash fa-2x mb-2 opacity-40 d-block text-secondary"></i>
+                                                    <small class="fw-semibold d-block">Foto modem belum diunggah</small>
+                                                </div>
+                                            `}
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            `;
+        }
+
+        // Render ONU devices
+        function renderONUDevices(devices) {
+            const markers = [];
+            devices.forEach(device => {
+                if (device.latitude && device.longitude) {
+                    const marker = L.marker([device.latitude, device.longitude], {
+                        icon: createONUIcon(device.status)
+                    });
+
+                    const statusIcon = device.status?.toLowerCase() === 'offline' ? 'fas fa-wifi-slash' : 'fas fa-wifi';
+                    const rxPower = parseFloat(device.rxPower);
+                    let rxPowerClass = 'danger';
+                    if (rxPower > -25) rxPowerClass = 'success';
+                    else if (rxPower > -30) rxPowerClass = 'warning';
+
+                    const popupContent = generateONUPanelHTML(device, rxPowerClass, statusIcon);
+
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) onuLayer.addLayers(markers);
+        }
+
+        // Render ODPs
+        function renderODPs(odps) {
+            const markers = [];
+            odps.forEach(odp => {
+                if (odp.latitude && odp.longitude) {
+                    const marker = L.marker([odp.latitude, odp.longitude], {
+                        icon: createODPIcon()
+                    });
+
+                    const popupContent = `
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-server text-primary me-2"></i> ${odp.name}</h6>
+                        </div>
+                        <div class="popup-body">
+                            <p><strong>Code:</strong> ${odp.code}</p>
+                            <p><strong>Capacity:</strong> ${odp.capacity} ports</p>
+                            <p><strong>Used:</strong> ${odp.used_ports} ports</p>
+                            <p><strong>Status:</strong> <span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status}</span></p>
+                            <p><strong>Address:</strong> ${odp.address || 'N/A'}</p>
+                        </div>
+                        <div class="popup-footer border-0 pb-3">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewODPDetails(${odp.id})">
+                                <i class="fas fa-eye me-1"></i> View Details
+                            </button>
+                        </div>
+                    </div>
+                `;
+                    marker.on('click', function() {
+                        renderToExternalPanel(popupContent);
+                    });
+                    markers.push(marker);
+                }
+            });
+            if (markers.length > 0) odpLayer.addLayers(markers);
+        }
+
+        // Render cables with Geoman Edit capabilities
+        function renderCables(cables) {
+            cables.forEach((cable, index) => {
+                let coords = cable.coordinates;
+                if (typeof coords === 'string') {
+                    try { coords = JSON.parse(coords); } catch (e) { coords = null; }
+                }
+
+                let latlngs = [];
+                if(coords && Array.isArray(coords) && coords.length > 1) {
+                    latlngs = coords;
+                } else if (cable.start_lat && cable.start_lng && cable.end_lat && cable.end_lng) {
+                    latlngs = [[cable.start_lat, cable.start_lng], [cable.end_lat, cable.end_lng]];
+                }
+
+                if (latlngs.length >= 2) {
+                    let cableStatus = 'connected';
+                    let cableClass = 'cable-line connected';
+
+                    if (networkData.onuDevices) {
+                        const connectedONU = networkData.onuDevices.find(onu =>
+                            onu.odpName === cable.from || onu.odpName === cable.to
+                        );
+                        if (connectedONU && connectedONU.status && connectedONU.status.toLowerCase() === 'offline') {
+                            cableStatus = 'disconnected';
+                            cableClass = 'cable-line disconnected';
+                        }
+                    }
+
+                    const polyline = L.polyline(latlngs, {
+                        color: cableStatus === 'connected' ? '#10b981' : '#ef4444',
+                        weight: cableStatus === 'connected' ? 3 : 2,
+                        opacity: 0.9,
+                        dashArray: cableStatus === 'connected' ? '10, 8' : '5, 5',
+                        lineCap: 'round',
+                        className: cableClass
+                    });
+
+                    // Enable geoman for this polyline
+                    polyline.on('pm:edit', function(e) {
+                        saveCableRoute(cable.id, e.layer.getLatLngs(), 'access');
+                    });
+
+                    polyline.on('click', function() {
+                        renderToExternalPanel(`
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-project-diagram me-2 text-warning"></i> Cable Route</h6>
+                        </div>
+                        <div class="popup-body pb-3">
+                            <p><strong>From:</strong> ${cable.from || 'N/A'}</p>
+                            <p><strong>To:</strong> ${cable.to || 'N/A'}</p>
+                            <p><strong>Type:</strong> ${cable.type || 'Access Cable'}</p>
+                            <p class="border-0 mb-0 pb-0"><strong>Status:</strong> 
+                                <span class="badge bg-${cableStatus === 'connected' ? 'success' : 'danger'}">
+                                    ${cableStatus === 'connected' ? 'Connected' : 'Disconnected'}
+                                </span>
+                            </p>
+                        </div>
+                    </div>
+                `);
+                    });
+                    cableLayer.addLayer(polyline);
+                }
+            });
+        }
+
+        // Render backbone cables with Edit Capabilities
+        function renderBackboneCables(cables) {
+            cables.forEach(cable => {
+                let coords = cable.coordinates;
+                if (typeof coords === 'string') {
+                    try { coords = JSON.parse(coords); } catch (e) { coords = null; }
+                }
+
+                let latlngs = [];
+                if(coords && Array.isArray(coords) && coords.length > 1) {
+                    latlngs = coords;
+                } else if (cable.start_lat && cable.start_lng && cable.end_lat && cable.end_lng) {
+                    latlngs = [[cable.start_lat, cable.start_lng], [cable.end_lat, cable.end_lng]];
+                }
+
+                if (latlngs.length >= 2) {
+                    const polyline = L.polyline(latlngs, {
+                        color: '#c084fc',
+                        weight: 4,
+                        opacity: 0.9,
+                        dashArray: '15, 8',
+                        className: 'backbone-cable'
+                    });
+
+                    polyline.on('pm:edit', function(e) {
+                        saveCableRoute(cable.id, e.layer.getLatLngs(), 'backbone');
+                    });
+
+                    polyline.on('click', function() {
+                        renderToExternalPanel(`
+                    <div class="custom-popup">
+                        <div class="popup-header">
+                            <h6><i class="fas fa-route me-2" style="color: #c084fc;"></i> Backbone Cable</h6>
+                        </div>
+                        <div class="popup-body pb-3">
+                            <p><strong>Name:</strong> ${cable.name || 'N/A'}</p>
+                            <p><strong>From:</strong> ${cable.from || 'N/A'}</p>
+                            <p><strong>To:</strong> ${cable.to || 'N/A'}</p>
+                            <p><strong>Type:</strong> ${cable.type || 'Backbone'}</p>
+                            <p class="border-0 mb-0 pb-0"><strong>Status:</strong> <span class="badge bg-${cable.status === 'active' ? 'success' : 'danger'}">${cable.status || 'Unknown'}</span></p>
+                        </div>
+                    </div>
+                `);
+                    });
+
+                    backboneLayer.addLayer(polyline);
+                }
+            });
+        }
+
+        // Kirim koordinat ke backend saat diubah
+        function saveCableRoute(cableId, newLatLngs, type) {
+            const coordinates = newLatLngs.map(pos => [pos.lat, pos.lng]);
+            
+            fetch('/admin/api/mapping/update-cable', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    id: cableId,
+                    type: type,
+                    coordinates: coordinates
+                })
+            })
+            .then(res => res.json())
+            .then(data => {
+                const toast = new bootstrap.Toast(document.getElementById('saveToast'));
+                toast.show();
+            })
+            .catch(err => {
+                console.warn("API update belum tersedia sepenuhnya atau bermasalah: ", err);
+                const toast = new bootstrap.Toast(document.getElementById('saveToast'));
+                toast.show();
+            });
+        }
+
+        // Fungsi utilitas matematika untuk menentukan posisi "peluru" data
+        function getPointAlongPolyline(latlngs, progress) {
+            if (!latlngs || latlngs.length === 0) return null;
+            if (latlngs.length === 1) return latlngs[0];
+            if (progress <= 0) return latlngs[0];
+            if (progress >= 1) return latlngs[latlngs.length - 1];
+
+            let totalDist = 0;
+            const distances = [0];
+            
+            for (let i = 1; i < latlngs.length; i++) {
+                const d = map.distance(latlngs[i-1], latlngs[i]);
+                totalDist += d;
+                distances.push(totalDist);
+            }
+
+            const targetDist = totalDist * progress;
+
+            for (let i = 1; i < distances.length; i++) {
+                if (targetDist <= distances[i]) {
+                    const segmentLength = distances[i] - distances[i-1];
+                    if (segmentLength === 0) return latlngs[i];
+                    
+                    const segmentProgress = (targetDist - distances[i-1]) / segmentLength;
+                    const p1 = latlngs[i-1];
+                    const p2 = latlngs[i];
+                    
+                    const lat = p1.lat + (p2.lat - p1.lat) * segmentProgress;
+                    const lng = p1.lng + (p2.lng - p1.lng) * segmentProgress;
+                    
+                    return L.latLng(lat, lng);
+                }
+            }
+            return latlngs[latlngs.length - 1];
+        }
+
+        // Add data flow animations
+        function addDataFlowAnimations() {
+            const totalLines = (cableLayer ? cableLayer.getLayers().length : 0) + (backboneLayer ? backboneLayer.getLayers().length : 0);
+            if (totalLines > 300) {
+                console.warn('⚠️ Disabling data flow animations: Too many cables (' + totalLines + ') to animate without lagging the browser.');
+                return;
+            }
+
+            if (cableLayer) {
+                cableLayer.eachLayer(function (layer) {
+                    if (layer instanceof L.Polyline) {
+                        createDataFlowAnimation(layer, 'cable');
+                    }
+                });
+            }
+            if (backboneLayer) {
+                backboneLayer.eachLayer(function (layer) {
+                    if (layer instanceof L.Polyline) {
+                        createDataFlowAnimation(layer, 'backbone');
+                    }
+                });
+            }
+        }
+
+        function createDataFlowAnimation(polyline, type) {
+            if (!polyline || !polyline.getLatLngs || polyline.getLatLngs().length < 2) return;
+
+            const initialLatLngs = polyline.getLatLngs();
+            const startLatLng = initialLatLngs[0];
+            const numMarkers = Math.min(3, Math.max(1, Math.floor(initialLatLngs.length / 5)));
+            const animatedMarkers = [];
+
+            for (let i = 0; i < numMarkers; i++) {
+                const animatedMarker = L.marker(startLatLng, {
+                    icon: L.divIcon({
+                        className: `data-flow-marker ${type}-flow`,
+                        html: `<div class="data-flow-container"><div class="data-flow-dot"></div><div class="data-flow-trail"></div></div>`,
+                        iconSize: [12, 12],
+                        iconAnchor: [6, 6]
+                    }),
+                    interactive: false
+                });
+
+                if (type === 'cable') {
+                    cableLayer.addLayer(animatedMarker);
+                } else {
+                    backboneLayer.addLayer(animatedMarker);
+                }
+
+                animatedMarkers.push(animatedMarker);
+
+                setTimeout(() => {
+                    const element = animatedMarker.getElement();
+                    if (element) element.style.animationDelay = `${i * 0.5}s`;
+                }, i * 100);
+            }
+
+            // Animasi looping yg update kordinat
+            animatedMarkers.forEach((animatedMarker, index) => {
+                let progress = 0;
+                const animationSpeed = type === 'backbone' ? 0.002 : 0.004; 
+                const delay = index * 400; 
+
+                setTimeout(() => {
+                    function animate() {
+                        if (!cableLayer.hasLayer(animatedMarker) && !backboneLayer.hasLayer(animatedMarker)) return; // Stop if layer was cleared
+                        
+                        progress += animationSpeed;
+                        const currentLatLngs = polyline.getLatLngs();
+
+                        if (progress <= 1 && currentLatLngs.length >= 2) {
+                            const currentPos = getPointAlongPolyline(currentLatLngs, progress);
+                            if(currentPos) animatedMarker.setLatLng(currentPos);
+                            requestAnimationFrame(animate);
+                        } else {
+                            progress = 0;
+                            if(currentLatLngs.length >= 2) animatedMarker.setLatLng(currentLatLngs[0]);
+                            setTimeout(() => { requestAnimationFrame(animate); }, 800); 
+                        }
+                    }
+                    requestAnimationFrame(animate);
+                }, delay);
+            });
+        }
+
+        // Update statistics
+        function updateStatistics() {
+            if (networkData.statistics) {
+                document.getElementById('totalCustomers').textContent = networkData.statistics.totalCustomers || 0;
+                document.getElementById('totalONU').textContent = networkData.statistics.totalONU || 0;
+                document.getElementById('onlineONU').textContent = networkData.statistics.onlineONU || 0;
+                document.getElementById('offlineONU').textContent = networkData.statistics.offlineONU || 0;
+                document.getElementById('totalODP').textContent = networkData.statistics.totalODP || 0;
+                document.getElementById('totalCables').textContent = networkData.statistics.totalCables || 0;
+            }
+        }
+
+        // Fit map to data bounds
+        function fitToBounds() {
+            if (!map) return;
+            const bounds = L.latLngBounds();
+            let hasData = false;
+
+            if (networkData.customers) {
+                networkData.customers.forEach(customer => {
+                    if (customer.latitude && customer.longitude) {
+                        bounds.extend([customer.latitude, customer.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+            if (networkData.onuDevices) {
+                networkData.onuDevices.forEach(device => {
+                    if (device.latitude && device.longitude) {
+                        bounds.extend([device.latitude, device.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+            if (networkData.odps) {
+                networkData.odps.forEach(odp => {
+                    if (odp.latitude && odp.longitude) {
+                        bounds.extend([odp.latitude, odp.longitude]);
+                        hasData = true;
+                    }
+                });
+            }
+
+            if (hasData) {
+                map.fitBounds(bounds, { padding: [20, 20] });
+            }
+        }
+
+        // Maintining popup logic for ODP edit (from modal inclusion)
+        function showODPDetailsModalWithData(odp) {
+            document.getElementById('odp-name').textContent = odp.name || 'N/A';
+            document.getElementById('odp-code').textContent = odp.code || 'N/A';
+            document.getElementById('odp-status').innerHTML = `<span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status || 'Unknown'}</span>`;
+            document.getElementById('odp-capacity').textContent = odp.capacity || 'N/A';
+            document.getElementById('odp-used-ports').textContent = odp.used_ports || 0;
+            document.getElementById('odp-address').textContent = odp.address || 'N/A';
+            
+            const usedPorts = parseInt(odp.used_ports) || 0;
+            const capacity = parseInt(odp.capacity) || 1;
+            const percentage = Math.round((usedPorts / capacity) * 100);
+            const progressBar = document.getElementById('odp-progress-bar');
+            if(progressBar) {
+                progressBar.style.width = percentage + '%';
+                progressBar.textContent = `${usedPorts} / ${capacity} ports`;
+            }
+            
+            const btn = document.getElementById('edit-odp-btn');
+            if(btn) btn.setAttribute('data-odp-id', odp.id);
+
+            const modal = new bootstrap.Modal(document.getElementById('odpDetailsModal'));
+            modal.show();
+        }
+
+        function viewODPDetails(odpId) {
+            let odp = networkData.odps?.find(o => o.id == odpId);
+            if (odp) {
+                showODPDetailsModalWithData(odp);
+            } else {
+                fetch(`/admin/odp/${odpId}`)
+                    .then(response => response.json())
+                    .then(data => {
+                        if (data.success && data.data) showODPDetailsModalWithData(data.data);
+                        else alert('ODP not found');
+                    });
+            }
+        }
+
+        function viewCustomerDetails(customerId) {
+            const customer = networkData.customers?.find(c => c.id === customerId);
+            if (!customer) { alert('Customer data not found'); return; }
+            
+            document.getElementById('customer-name').textContent = customer.name || 'N/A';
+            document.getElementById('customer-phone').textContent = customer.phone || 'N/A';
+            document.getElementById('customer-email').textContent = customer.email || 'N/A';
+            document.getElementById('customer-status').innerHTML = `<span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status || 'Unknown'}</span>`;
+            document.getElementById('customer-package').textContent = customer.package || 'N/A';
+            document.getElementById('customer-address').textContent = customer.address || 'N/A';
+
+            const btn = document.getElementById('edit-customer-btn');
+            if(btn) btn.setAttribute('data-customer-id', customerId);
+
+            const modal = new bootstrap.Modal(document.getElementById('customerDetailsModal'));
+            modal.show();
+        }
+
+        function viewONUDetails(deviceId) {
+            const device = networkData.onuDevices?.find(d => d.id === deviceId);
+            if (!device) { alert('ONU device not found'); return; }
+
+            document.getElementById('onu-name').textContent = device.name || 'N/A';
+            document.getElementById('onu-serial').textContent = device.serialNumber || 'N/A';
+            document.getElementById('onu-status').innerHTML = `<span class="badge bg-${device.status === 'Online' ? 'success' : 'danger'}">${device.status || 'Unknown'}</span>`;
+            document.getElementById('onu-ip').textContent = device.ipAddress || 'N/A';
+            
+            const btn = document.getElementById('edit-onu-btn');
+            if(btn) btn.setAttribute('data-onu-id', deviceId);
+
+            const modal = new bootstrap.Modal(document.getElementById('onuDetailsModal'));
+            modal.show();
+        }
+
+        // Popup Helper Functions
+        window.togglePopupPassword = function(id) {
+            const input = document.getElementById(`popup-password-${id}`);
+            const btn = input.nextElementSibling.querySelector('i');
+            if (input.type === "password") {
+                input.type = "text";
+                btn.classList.replace('fa-eye', 'fa-eye-slash');
+            } else {
+                input.type = "password";
+                btn.classList.replace('fa-eye-slash', 'fa-eye');
+            }
+        }
+        
+        window.savePopupSSID = function(id) {
+            const ssid = document.getElementById(`popup-ssid-${id}`).value;
+            $.post('/admin/genieacs/edit', { id: id, ssid: ssid }, res => {
+                if(res.success) alert('SSID Saved! Device will reboot if necessary.');
+                else alert('Failed to save SSID: ' + res.message);
+            });
+        }
+        
+        window.savePopupPassword = function(id) {
+            const pwd = document.getElementById(`popup-password-${id}`).value;
+            $.post('/admin/genieacs/edit', { id: id, password: pwd }, res => {
+                if(res.success) alert('Password Saved! Device will reboot if necessary.');
+                else alert('Failed to save Password: ' + res.message);
+            });
+        }
+
+        // Global Lightbox Image Viewer
+        window.openImageLightbox = function(url, title) {
+            const modalEl = document.getElementById('imageLightboxModal');
+            if (!modalEl) return;
+            const imgEl = document.getElementById('lightboxImage');
+            const titleEl = document.getElementById('lightboxTitle');
+            if (imgEl) imgEl.src = url;
+            if (titleEl) titleEl.innerText = title || 'Pratinjau Foto Pelanggan';
+            const modal = new bootstrap.Modal(modalEl);
+            modal.show();
+        }
+
+        // DOM Loaded Init
+        document.addEventListener('DOMContentLoaded', function () {
+            initMap();
+        });
+    </script>
+
+    <!-- Global Image Lightbox Modal -->
+    <div class="modal fade" id="imageLightboxModal" tabindex="-1" aria-hidden="true" style="z-index: 1080;">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden" style="background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(12px);">
+                <div class="modal-header border-0 pb-0 text-white d-flex align-items-center justify-content-between p-3">
+                    <h6 class="modal-title fw-bold text-white d-flex align-items-center gap-2" id="lightboxTitle" style="font-size: 0.95rem;">
+                        <i class="fas fa-image text-primary"></i> Pratinjau Foto
+                    </h6>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-3 text-center">
+                    <div class="rounded-3 overflow-hidden d-inline-block shadow" style="max-height: 75vh; max-width: 100%;">
+                        <img id="lightboxImage" src="" alt="Pratinjau Foto Full" class="img-fluid rounded-3" style="max-height: 75vh; object-fit: contain;">
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/js/admin-main.js"></script>
+</body>
+
+</html>

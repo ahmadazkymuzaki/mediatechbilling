@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manajemen Instalasi - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .icon-square {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.4rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* DataTables Custom Padding */
+        .dataTables_wrapper .dataTables_length, 
+        .dataTables_wrapper .dataTables_filter {
+            margin-bottom: 1.5rem;
+        }
+        .dataTables_wrapper .pagination {
+            margin-top: 1.5rem;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile */
+        @media (max-width: 767.98px) {
+            .table-custom {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            .table-custom thead {
+                display: table-header-group !important;
+            }
+            .table-custom tbody {
+                display: table-row-group !important;
+            }
+            .table-custom tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            .table-custom th,
+            .table-custom td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            .table-custom td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Modal Inputs */
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+        .form-control[readonly] {
+            background-color: var(--hover-bg);
+            opacity: 1;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Jadwal Instalasi</h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Manajemen tugas pemasangan jaringan pelanggan baru</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 40px; height: 40px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn btn-outline-secondary border-2 btn-sm fw-bold px-3 shadow-sm rounded-pill dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-download me-2 fs-5 align-middle"></i> Export Data
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2" style="z-index: 10000; background: var(--card-bg);">
+                            <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportExcel()"><i class="bi bi-file-earmark-excel me-2"></i>Export Excel</a></li>
+                            <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPDF()"><i class="bi bi-file-earmark-pdf me-2"></i>Export PDF</a></li>
+                        </ul>
+                    </div>
+                    <a href="/admin/installations/create" class="btn btn-primary btn-sm rounded-pill px-4 shadow-sm fw-bold d-flex align-items-center h-100">
+                        <i class="bi bi-plus-lg me-1 fs-5"></i> Buat Job Baru
+                    </a>
+                </div>
+            </div>
+
+            <!-- Statistics Cards -->
+            <% 
+                const total = typeof stats !== 'undefined' ? stats.total : 0;
+                const scheduled = typeof stats !== 'undefined' ? stats.scheduled : 0;
+                const inProgress = typeof stats !== 'undefined' ? stats.in_progress : 0;
+                const completed = typeof stats !== 'undefined' ? stats.completed : 0;
+            %>
+            <div class="row g-3 g-md-4 mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="col-6 col-lg-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-clipboard-list"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total Job</div>
+                            <div class="stat-value"><%= total %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-amber-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"><i class="bi bi-calendar-event"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Terjadwal</div>
+                            <div class="stat-value text-warning"><%= scheduled %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-info-subtle text-info" style="text-shadow: 0 0 10px rgba(14,165,233,0.5);"><i class="bi bi-gear-wide-connected"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Dalam Proses</div>
+                            <div class="stat-value text-info"><%= inProgress %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-lg-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"><i class="bi bi-check-circle"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Selesai</div>
+                            <div class="stat-value text-success"><%= completed %></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s; background: var(--card-bg);">
+                <div class="card-header bg-transparent py-4 px-4 border-0 d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold text-main fs-5"><i class="bi bi-table text-primary me-2" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Data Pekerjaan Instalasi</h6>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive px-4 pt-0 custom-scrollbar">
+                        <table class="table table-custom align-middle w-100 mb-0" id="installationTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">No. Job</th>
+                                    <th>Jadwal</th>
+                                    <th>Pelanggan</th>
+                                    <th>Alamat</th>
+                                    <th>Teknisi</th>
+                                    <th>Status</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (typeof installationJobs !== 'undefined' && installationJobs && installationJobs.length > 0) { %>
+                                    <% installationJobs.forEach(job => { %>
+                                        <tr data-status="<%= job.status %>" data-job-id="<%= job.id %>">
+                                            <td class="ps-4 fw-bold font-monospace text-primary col-id"><%= job.job_number || 'N/A' %></td>
+                                            <td>
+                                                <div class="fw-bold text-main"><i class="bi bi-calendar-event me-1 text-primary"></i> <%= job.installation_date ? new Date(job.installation_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric'}) : 'TBD' %></div>
+                                                <div class="small text-muted fw-medium"><i class="bi bi-clock me-1 text-info"></i> <%= job.installation_time || '-' %></div>
+                                            </td>
+                                            <td class="fw-bold text-main col-customer"><%= job.customer_name || 'N/A' %></td>
+                                            <td>
+                                                <div class="text-truncate text-muted small fw-medium" style="max-width: 200px;" title="<%= job.customer_address || '-' %>">
+                                                    <i class="bi bi-geo-alt me-1"></i><%= job.customer_address || '-' %>
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <div class="text-main fw-bold"><i class="bi bi-person-badge-fill me-1 text-primary"></i><%= job.technician_name || 'Belum Ditugaskan' %></div>
+                                            </td>
+                                            <td>
+                                                <% 
+                                                    let bClass = 'bg-secondary-subtle text-secondary border-secondary';
+                                                    let bText = 'Terjadwal';
+                                                    let bIcon = 'bi-calendar-event';
+                                                    if(job.status === 'assigned') { bClass = 'bg-info-subtle text-info border-info'; bText = 'Ditugaskan'; bIcon = 'bi-person-check'; }
+                                                    else if(job.status === 'in_progress') { bClass = 'bg-primary-subtle text-primary border-primary'; bText = 'Proses'; bIcon = 'bi-gear-wide-connected bi-spin'; }
+                                                    else if(job.status === 'completed') { bClass = 'bg-success-subtle text-success border-success'; bText = 'Selesai'; bIcon = 'bi-check-circle-fill'; }
+                                                    else if(job.status === 'cancelled') { bClass = 'bg-danger-subtle text-danger border-danger'; bText = 'Batal'; bIcon = 'bi-x-circle-fill'; }
+                                                %>
+                                                <span class="badge <%= bClass %> border border-opacity-25 px-3 py-1 rounded-pill shadow-sm"><i class="bi <%= bIcon %> me-1"></i><%= bText %></span>
+                                            </td>
+                                            <td class="text-end pe-4">
+                                                <div class="dropdown">
+                                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-secondary" type="button" data-bs-toggle="dropdown" style="width: 32px; height: 32px; padding: 0;">
+                                                        <i class="bi bi-three-dots-vertical"></i>
+                                                    </button>
+                                                    <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-1" style="background: var(--card-bg);">
+                                                        <li><a class="dropdown-item py-2 fw-medium text-main" href="/admin/installations/view/<%= job.id %>"><i class="bi bi-eye me-2 text-info"></i>Detail Tugas</a></li>
+                                                        <li><a class="dropdown-item py-2 fw-medium text-main" href="/admin/installations/edit/<%= job.id %>"><i class="bi bi-pencil-square me-2 text-warning"></i>Edit Data</a></li>
+                                                        <li><hr class="dropdown-divider border-secondary border-opacity-25"></li>
+                                                        <% if (job.status === 'scheduled') { %>
+                                                            <li><a class="dropdown-item py-2 fw-bold text-primary" href="#" onclick="assignTechnician('<%= job.id %>')"><i class="bi bi-person-plus me-2"></i>Tugaskan Teknisi</a></li>
+                                                        <% } %>
+                                                        <% if (job.status === 'assigned') { %>
+                                                            <li><a class="dropdown-item py-2 fw-bold text-primary" href="#" onclick="startInstallation('<%= job.id %>')"><i class="bi bi-play-fill me-2"></i>Mulai Proses</a></li>
+                                                        <% } %>
+                                                        <% if (job.status === 'in_progress') { %>
+                                                            <li><a class="dropdown-item py-2 fw-bold text-success" href="#" onclick="completeInstallation('<%= job.id %>')"><i class="bi bi-check-circle-fill me-2"></i>Selesaikan Tugas</a></li>
+                                                        <% } %>
+                                                        <% if (job.status !== 'completed' && job.status !== 'cancelled') { %>
+                                                            <li><a class="dropdown-item py-2 fw-bold text-danger" href="#" onclick="cancelInstallation('<%= job.id %>')"><i class="bi bi-x-circle me-2"></i>Batalkan Job</a></li>
+                                                        <% } %>
+                                                        <li><a class="dropdown-item py-2 fw-bold text-danger" href="#" onclick="deleteInstallation('<%= job.id %>')"><i class="bi bi-trash3 me-2"></i>Hapus Data</a></li>
+                                                    </ul>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr>
+                                        <td colspan="7" class="text-center py-5">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px; background: var(--hover-bg); border: 1px solid var(--card-border);">
+                                                <i class="bi bi-inbox fs-1 text-muted opacity-50"></i>
+                                            </div>
+                                            <h5 class="fw-bold text-main" style="text-shadow: var(--text-shadow);">Belum ada jadwal instalasi</h5>
+                                            <p class="text-secondary small mb-4">Mulai kelola pengerjaan dengan menambahkan job instalasi baru.</p>
+                                            <a href="/admin/installations/create" class="btn btn-primary px-4 rounded-pill shadow-sm fw-bold"><i class="bi bi-plus-lg me-1"></i> Tambah Pekerjaan Baru</a>
+                                        </td>
+                                    </tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Assign Technician -->
+    <div class="modal fade" id="assignModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);">Tugaskan Teknisi</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body px-4">
+                    <div class="p-3 rounded-4 mb-4 border border-primary border-opacity-25 shadow-sm" style="background: rgba(99,102,241,0.05);">
+                        <div class="d-flex justify-content-between mb-2">
+                            <span class="text-secondary small fw-bold">NOMOR JOB</span>
+                            <span class="fw-bold text-main font-monospace" id="modalJobNumber">#INC-20240101</span>
+                        </div>
+                        <div class="d-flex justify-content-between">
+                            <span class="text-secondary small fw-bold">PELANGGAN</span>
+                            <span class="fw-bold text-primary" id="modalCustomerName" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">Suryadi</span>
+                        </div>
+                    </div>
+                    
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">PILIH TEKNISI PELAKSANA *</label>
+                        <select class="form-select fw-bold border-primary border-opacity-25 shadow-sm" id="technicianSelect">
+                            <option value="">-- Pilih Teknisi --</option>
+                            <% if (typeof technicians !== 'undefined') { %>
+                                <% technicians.forEach(tech => { %>
+                                    <option value="<%= tech.id %>" data-phone="<%= tech.phone %>" data-name="<%= tech.name %>"><%= tech.name %> (<%= tech.phone %>)</option>
+                                <% }); %>
+                            <% } %>
+                        </select>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">PRIORITAS TUGAS</label>
+                        <select class="form-select shadow-sm fw-medium" id="priorityLevel">
+                            <option value="normal">Normal</option>
+                            <option value="high" class="text-warning fw-bold">Tinggi</option>
+                            <option value="urgent" class="text-danger fw-bold">Urgent (Segera)</option>
+                        </select>
+                    </div>
+
+                    <div class="mb-2">
+                        <label class="form-label text-secondary small fw-bold">INSTRUKSI KHUSUS (OPSIONAL)</label>
+                        <textarea class="form-control shadow-sm" id="assignmentNotes" rows="3" placeholder="Masukkan catatan tambahan untuk teknisi..."></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-2 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 shadow-sm fw-bold" onclick="processAssignment()">
+                        <i class="bi bi-whatsapp me-2"></i> Tugaskan & Kirim WA
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if(typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
+            });
+        })();
+
+        // --- MODERN TOAST HELPER (Themed) ---
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') {
+                bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)';
+            } else if (type === 'danger' || type === 'error') {
+                bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)';
+            } else {
+                bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)';
+            }
+
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        $(document).ready(function () {
+            // DataTables Modern Config
+            const installationTable = $('#installationTable').DataTable({
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari pekerjaan..."
+                },
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                ordering: true,
+                dom: "<'row mb-3 px-4 pt-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3 px-4'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-light-subtle bg-white');
+                    $('.dataTables_length select').css('width', 'auto').addClass('form-select shadow-sm border-light-subtle');
+                    
+                    // Handle assignment redirect from detail page
+                    const urlParams = new URLSearchParams(window.location.search);
+                    const assignId = urlParams.get('assign');
+                    if(assignId) {
+                        assignTechnician(assignId);
+                    }
+                }
+            });
+        });
+
+        // --- EXPORT LOGIC ---
+        function getTableDataForExport() {
+            const table = $('#installationTable').DataTable();
+            let data = [];
+            const headers = ['No. Job', 'Tgl Instalasi', 'Jam', 'Pelanggan', 'Alamat', 'Teknisi', 'Status'];
+            data.push(headers);
+            
+            table.rows({ search: 'applied' }).every(function() {
+                const row = this.nodes().to$(); 
+                const jobNum = row.find('td:nth-child(1)').text().trim();
+                const tgl = row.find('td:nth-child(2) .fw-bold').text().trim();
+                const jam = row.find('td:nth-child(2) .small').text().trim();
+                const pelanggan = row.find('td:nth-child(3)').text().trim();
+                const alamat = row.find('td:nth-child(4)').text().trim();
+                const teknisi = row.find('td:nth-child(5)').text().trim();
+                const status = row.find('td:nth-child(6)').text().trim();
+                data.push([jobNum, tgl, jam, pelanggan, alamat, teknisi, status]);
+            });
+            return data;
+        }
+
+        window.exportExcel = function() {
+            const data = getTableDataForExport();
+            if(data.length <= 1) return showToast('warning', 'Data Kosong', 'Tidak ada data pengerjaan untuk di-export.');
+
+            const ws = XLSX.utils.aoa_to_sheet(data);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "Jadwal Instalasi");
+            ws['!cols'] = [{wch:15}, {wch:15}, {wch:10}, {wch:25}, {wch:40}, {wch:20}, {wch:20}, {wch:15}];
+            XLSX.writeFile(wb, "Laporan_Jadwal_Instalasi.xlsx");
+            showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+        };
+
+        window.exportPDF = function() {
+            const data = getTableDataForExport();
+            if(data.length <= 1) return showToast('warning', 'Data Kosong', 'Tidak ada data pengerjaan untuk di-print.');
+
+            const doc = new jspdf.jsPDF({ orientation: 'landscape' });
+            doc.text("Laporan Jadwal Instalasi Jaringan", 14, 15);
+            doc.setFontSize(10);
+            doc.text("Dicetak pada: " + new Date().toLocaleString('id-ID'), 14, 22);
+
+            doc.autoTable({
+                head: [data[0]],
+                body: data.slice(1),
+                startY: 28,
+                theme: 'grid',
+                headStyles: { fillColor: [99, 102, 241] }, 
+                styles: { fontSize: 8 }
+            });
+            doc.save('Laporan_Jadwal_Instalasi.pdf');
+            showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+        };
+
+        // --- JOB ACTIONS ---
+        let currentJobId = null;
+
+        window.assignTechnician = function(id) {
+            currentJobId = id;
+            const item = $(`[data-job-id="${id}"]`);
+            $('#modalJobNumber').text(item.find('.col-id').text());
+            $('#modalCustomerName').text(item.find('.col-customer').text());
+            $('#assignModal').modal('show');
+        }
+
+        window.processAssignment = async function() {
+            const techId = $('#technicianSelect').val();
+            if(!techId) return showToast('warning', 'Validasi', 'Silakan pilih teknisi terlebih dahulu.');
+            
+            const btn = event.currentTarget;
+            const original = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+
+            const data = {
+                jobId: currentJobId,
+                technicianId: techId,
+                priority: $('#priorityLevel').val(),
+                notes: $('#assignmentNotes').val()
+            };
+
+            try {
+                const res = await fetch('/admin/installations/assign-technician', {
+                    method: 'POST',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify(data)
+                });
+                const result = await res.json();
+                
+                if(result.success) {
+                    showToast('success', 'Berhasil', 'Tugas berhasil dikirim ke teknisi.');
+                    // WhatsApp Logic
+                    const techOpt = $('#technicianSelect option:selected');
+                    const msg = `*INSTALASI BARU*\nNo: ${$('#modalJobNumber').text()}\nCust: ${$('#modalCustomerName').text()}\nPrioritas: ${data.priority.toUpperCase()}\nCatatan: ${data.notes}\n\nMohon segera dikerjakan. Terima kasih.`;
+                    window.open(`https://wa.me/62${techOpt.data('phone')}?text=${encodeURIComponent(msg)}`, '_blank');
+                    
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    showToast('danger', 'Gagal', result.message);
+                }
+            } catch(e) { showToast('danger', 'Error', 'Gagal menghubungi server.'); }
+            finally { btn.disabled = false; btn.innerHTML = original; }
+        }
+
+        window.startInstallation = async (id) => {
+            if(!confirm('Mulai pengerjaan tugas instalasi ini sekarang?')) return;
+            try {
+                const res = await fetch(`/admin/installations/start/${id}`, { method: 'PUT' });
+                const data = await res.json();
+                if(data.success) { showToast('success', 'Berhasil', 'Status diperbarui ke Sedang Proses'); setTimeout(()=>location.reload(), 800); }
+            } catch(e) { showToast('danger', 'Error', 'Gagal update status'); }
+        }
+
+        window.completeInstallation = async (id) => {
+            if(!confirm('Konfirmasi bahwa instalasi ini telah selesai 100%?')) return;
+            try {
+                const res = await fetch(`/admin/installations/complete/${id}`, { method: 'PUT' });
+                const data = await res.json();
+                if(data.success) { showToast('success', 'Selesai', 'Pekerjaan berhasil diselesaikan.'); setTimeout(()=>location.reload(), 800); }
+            } catch(e) { showToast('danger', 'Error', 'Gagal update status'); }
+        }
+
+        window.cancelInstallation = async (id) => {
+            const reason = prompt('Masukkan alasan pembatalan:');
+            if(reason === null) return;
+            try {
+                const res = await fetch(`/admin/installations/cancel/${id}`, { 
+                    method: 'PUT',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({ reason })
+                });
+                const data = await res.json();
+                if(data.success) { showToast('success', 'Dibatalkan', 'Tugas instalasi telah dibatalkan.'); setTimeout(()=>location.reload(), 800); }
+            } catch(e) { showToast('danger', 'Error', 'Gagal update status'); }
+        }
+
+        window.deleteInstallation = async (id) => {
+            if(!confirm('Hapus data pekerjaan ini secara permanen?')) return;
+            try {
+                const res = await fetch(`/admin/installations/delete/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if(data.success) { showToast('success', 'Dihapus', 'Data berhasil dihapus dari database.'); setTimeout(()=>location.reload(), 800); }
+            } catch(e) { showToast('danger', 'Error', 'Gagal menghapus data'); }
+        }
+
+        function refreshPage() { location.reload(); }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

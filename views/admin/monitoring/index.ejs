@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .monitor-card {
+            background-color: var(--card-bg);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 20px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            box-shadow: 0 4px 6px rgba(0,0,0,0.02);
+            overflow: hidden;
+        }
+        .monitor-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 35px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+            background-color: var(--hover-bg);
+        }
+
+        .target-box {
+            background: var(--input-bg);
+            border: 1px dashed var(--card-border);
+            border-radius: 12px;
+            padding: 12px;
+        }
+
+        /* Modal Inputs */
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+        
+        .form-check-input {
+            background-color: var(--input-bg);
+            border-color: var(--card-border);
+            width: 2.5em; 
+            height: 1.25em; 
+            cursor: pointer;
+        }
+        .form-check-input:checked {
+            background-color: var(--primary);
+            border-color: var(--primary);
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: 'monitoring' }) %>
+    
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= title %></h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Kelola pemantauan server dan infrastruktur jaringan</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                     <button type="button" class="theme-toggle-btn d-none d-md-flex shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button class="btn btn-primary btn-sm px-4 shadow-sm fw-bold rounded-pill d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#addMonitorModal">
+                        <i class="bi bi-plus-lg me-2 fs-6"></i> Tambah Monitor
+                    </button>
+                </div>
+            </div>
+
+            <!-- PPPoE Monitor Control Panel -->
+            <div class="card border-0 shadow-sm animate-fade mb-4" id="pppoe-panel" style="animation-delay: 0.15s; background: var(--card-bg); border-radius: 20px; border: 1px solid var(--card-border) !important;">
+                <div class="card-body p-4">
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3">
+                        <!-- Info section -->
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="rounded-circle d-flex align-items-center justify-content-center flex-shrink-0" style="width: 52px; height: 52px; background: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%); box-shadow: 0 4px 12px rgba(99,102,241,0.4);">
+                                <i class="bi bi-router-fill text-white fs-4"></i>
+                            </div>
+                            <div>
+                                <h6 class="fw-bold text-main mb-0" style="text-shadow: var(--text-shadow);">PPPoE Monitor</h6>
+                                <p class="text-secondary small mb-0 fw-medium">Pantau perubahan koneksi PPPoE dari MikroTik secara otomatis</p>
+                                <div class="mt-1 d-flex align-items-center gap-2">
+                                    <span id="pppoe-auto-badge" class="badge rounded-pill px-3 py-1 border border-opacity-25" style="font-size: 0.7rem;">
+                                        <i class="bi bi-circle-fill me-1" style="font-size: 0.5rem;"></i>
+                                        <span id="pppoe-auto-text">Memuat...</span>
+                                    </span>
+                                    <span class="text-muted small" id="pppoe-last-check-text">—</span>
+                                </div>
+                            </div>
+                        </div>
+                        <!-- Action buttons -->
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <button id="btn-check-now" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-bold shadow-sm" onclick="runPPPoECheckNow()" title="Jalankan pengecekan PPPoE sekarang tanpa menunggu interval">
+                                <i class="bi bi-play-circle-fill me-1"></i> Cek Sekarang
+                            </button>
+                            <div class="d-flex align-items-center gap-2 p-2 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                <span class="text-secondary small fw-bold me-1">Auto Polling</span>
+                                <div class="form-check form-switch m-0 p-0">
+                                    <input class="form-check-input m-0" type="checkbox" role="switch" id="pppoe-toggle-switch" 
+                                           onchange="togglePPPoEMonitor(this.checked)" style="width: 3em; height: 1.5em; cursor: pointer;">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <!-- Progress bar for check animation -->
+                    <div id="pppoe-check-progress" class="mt-3" style="display: none;">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <small class="text-primary fw-bold"><i class="bi bi-arrow-repeat me-1 spin-icon"></i> Sedang mengecheck koneksi PPPoE...</small>
+                        </div>
+                        <div class="progress" style="height: 4px; border-radius: 4px; background: var(--input-bg);">
+                            <div class="progress-bar progress-bar-striped progress-bar-animated bg-primary" style="width: 100%"></div>
+                        </div>
+                    </div>
+                    <div id="pppoe-check-result" class="mt-2" style="display: none;"></div>
+                </div>
+            </div>
+
+            <!-- Monitoring Grid -->
+
+            <% if (monitors.length === 0) { %>
+                <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.2s; background: var(--card-bg); border-radius: 20px;">
+                    <div class="card-body text-center py-5">
+                        <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 80px; height: 80px; background: var(--hover-bg); border: 1px solid var(--card-border);">
+                            <i class="bi bi-activity fs-1 text-muted opacity-50"></i>
+                        </div>
+                        <h5 class="fw-bold text-main" style="text-shadow: var(--text-shadow);">Belum ada monitor</h5>
+                        <p class="text-secondary fw-medium mb-4">Tambahkan server atau IP perangkat jaringan untuk mulai memantau.</p>
+                        <button class="btn btn-primary px-4 rounded-pill shadow-sm fw-bold" data-bs-toggle="modal" data-bs-target="#addMonitorModal">
+                            <i class="bi bi-plus-lg me-2"></i> Buat Monitor Pertama
+                        </button>
+                    </div>
+                </div>
+            <% } else { %>
+                <div class="row g-4 animate-fade" style="animation-delay: 0.2s;">
+                    <% monitors.forEach((m, index) => { %>
+                        <div class="col-md-6 col-lg-4 col-xl-3 animate-fade" style="animation-delay: <%= 0.2 + (index * 0.1) %>s;">
+                            <div class="card monitor-card h-100">
+                                <div class="card-body p-4 d-flex flex-column">
+                                    
+                                    <!-- Title & Status Badge -->
+                                    <div class="d-flex justify-content-between align-items-start mb-3 border-bottom pb-3" style="border-color: var(--card-border) !important;">
+                                        <h6 class="card-title m-0 fw-bold text-main fs-5 text-truncate pe-2" style="text-shadow: var(--text-shadow);"><%= m.name %></h6>
+                                        
+                                        <% 
+                                            let sClass = 'bg-secondary-subtle text-secondary border-secondary';
+                                            let sIcon = 'bi-pause-circle-fill';
+                                            if (m.current_status === 'UP') {
+                                                sClass = 'bg-success-subtle text-success border-success';
+                                                sIcon = 'bi-check-circle-fill';
+                                            } else if (m.current_status === 'DOWN') {
+                                                sClass = 'bg-danger-subtle text-danger border-danger';
+                                                sIcon = 'bi-x-circle-fill';
+                                            }
+                                        %>
+                                        <span id="status-<%= m.id %>" class="badge rounded-pill px-3 py-1 shadow-sm border border-opacity-25 <%= sClass %>">
+                                            <i class="bi <%= sIcon %> me-1"></i> <%= m.current_status %>
+                                        </span>
+                                    </div>
+                                    
+                                    <!-- Target -->
+                                    <div class="mb-4">
+                                        <div class="text-muted fw-bold mb-2" style="font-size: 0.75rem; letter-spacing: 0.5px;">
+                                            <i class="bi bi-hdd-network-fill me-1 text-primary"></i> TARGET
+                                        </div>
+                                        <div class="target-box text-truncate">
+                                            <code class="text-main fw-bold fs-6"><%= m.target %></code>
+                                        </div>
+                                    </div>
+                                    
+                                    <!-- Properties -->
+                                    <div class="row g-3 mb-4 flex-grow-1">
+                                        <div class="col-6">
+                                            <div class="text-muted fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.5px;">TIPE CEK</div>
+                                            <div class="fw-bold text-main">
+                                                <span class="badge bg-light text-secondary border px-2 py-1" style="border-color: var(--card-border) !important;"><%= m.type %></span>
+                                            </div>
+                                        </div>
+                                        <div class="col-6">
+                                            <div class="text-muted fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.5px;">INTERVAL</div>
+                                            <div class="fw-bold text-info"><i class="bi bi-stopwatch me-1"></i> <%= m.interval_minutes %> Mnt</div>
+                                        </div>
+                                        <div class="col-12 mt-3 pt-3 border-top" style="border-color: var(--card-border) !important;">
+                                            <div class="d-flex align-items-center">
+                                                <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
+                                                    <input class="form-check-input m-0" type="checkbox" disabled <%= m.is_public ? 'checked' : '' %>>
+                                                    <label class="form-check-label text-secondary fw-medium small ms-2">Publik Status</label>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Actions -->
+                                    <div class="d-flex justify-content-end gap-2 mt-auto border-top pt-3" style="border-color: var(--card-border) !important;">
+                                        <button class="btn btn-sm btn-light border text-primary fw-bold px-3 rounded-pill shadow-sm" 
+                                                data-monitor='<%- JSON.stringify(m).replace(/'/g, "&apos;") %>'
+                                                onclick='editMonitor(JSON.parse(this.getAttribute("data-monitor")))' title="Edit Monitor">
+                                            <i class="bi bi-pencil-square"></i> Edit
+                                        </button>
+                                        <form action="/admin/monitoring/delete/<%= m.id %>" method="POST" class="m-0" onsubmit="return confirm('Yakin ingin menghapus monitor ini?')">
+                                            <button class="btn btn-sm btn-outline-danger fw-bold px-3 rounded-pill shadow-sm" title="Hapus Monitor">
+                                                <i class="bi bi-trash"></i> Hapus
+                                            </button>
+                                        </form>
+                                    </div>
+                                    
+                                </div>
+                                <div class="card-footer bg-transparent border-top-0 pt-0 pb-3 px-4 text-center">
+                                    <small class="text-muted fw-medium" style="font-size: 0.75rem;">
+                                        <i class="bi bi-arrow-repeat me-1"></i> Update terakhir: <span id="last-check-<%= m.id %>"><%= m.last_checked ? new Date(m.last_checked).toLocaleString('id-ID') : 'Belum dicek' %></span>
+                                    </small>
+                                </div>
+                            </div>
+                        </div>
+                    <% }) %>
+                </div>
+            <% } %>
+        </div>
+    </main>
+
+    <!-- Modal Add Monitor -->
+    <div class="modal fade" id="addMonitorModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form action="/admin/monitoring/add" method="POST" class="modal-content border-0 shadow-lg" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-plus-circle-fill text-primary me-2"></i>Tambah Monitor Baru</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">NAMA DEVICE *</label>
+                        <input type="text" name="name" class="form-control fw-bold shadow-sm" placeholder="Contoh: OLT Pusat" required>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">TARGET (IP ATAU HTTP URL) *</label>
+                        <input type="text" name="target" class="form-control fw-bold font-monospace text-primary shadow-sm" placeholder="192.168.1.1 atau https://google.com" required>
+                    </div>
+                    <div class="row g-4 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">TIPE CEK</label>
+                            <select name="type" class="form-select shadow-sm fw-medium">
+                                <option value="PING">PING (ICMP)</option>
+                                <option value="HTTP">HTTP/HTTPS</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">INTERVAL (MENIT)</label>
+                            <input type="number" name="interval_minutes" class="form-control shadow-sm fw-bold" value="5" min="1">
+                        </div>
+                    </div>
+                    <div class="form-check form-switch p-3 rounded-4 border d-flex align-items-center shadow-sm" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                        <input class="form-check-input ms-0 me-3 mt-0" type="checkbox" name="is_public" id="is_public">
+                        <div>
+                            <label class="form-check-label fw-bold text-main mb-0" for="is_public">Tampilkan di Status Publik</label>
+                            <small class="form-text mt-1 d-block text-secondary">Akan terlihat di halaman status pelanggan.</small>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Simpan Monitor</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Edit Monitor -->
+    <div class="modal fade" id="editMonitorModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="editForm" method="POST" class="modal-content border-0 shadow-lg" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-pencil-square text-warning me-2"></i>Edit Monitor</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <input type="hidden" name="id" id="edit_id">
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">NAMA DEVICE *</label>
+                        <input type="text" name="name" id="edit_name" class="form-control fw-bold shadow-sm" required>
+                    </div>
+                    <div class="mb-4">
+                        <label class="form-label text-secondary small fw-bold">TARGET *</label>
+                        <input type="text" name="target" id="edit_target" class="form-control fw-bold font-monospace text-primary shadow-sm" required>
+                    </div>
+                    <div class="row g-4 mb-4">
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">TIPE CEK</label>
+                            <select name="type" id="edit_type" class="form-select shadow-sm fw-medium">
+                                <option value="PING">PING (ICMP)</option>
+                                <option value="HTTP">HTTP/HTTPS</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">INTERVAL (MENIT)</label>
+                            <input type="number" name="interval_minutes" id="edit_interval" class="form-control shadow-sm fw-bold" min="1">
+                        </div>
+                    </div>
+                    <div class="mb-4 pt-3 border-top" style="border-color: var(--card-border) !important;">
+                        <label class="form-label text-secondary small fw-bold">STATUS SAAT INI</label>
+                        <select name="current_status" id="edit_status" class="form-select shadow-sm fw-bold">
+                            <option value="UP" class="text-success">UP (Online)</option>
+                            <option value="DOWN" class="text-danger">DOWN (Offline)</option>
+                            <option value="PAUSED" class="text-secondary">PAUSED (Matikan Cek)</option>
+                        </select>
+                    </div>
+                    <div class="form-check form-switch p-3 rounded-4 border d-flex align-items-center shadow-sm" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                        <input class="form-check-input ms-0 me-3 mt-0" type="checkbox" name="is_public" id="edit_is_public">
+                        <div>
+                            <label class="form-check-label fw-bold text-main mb-0" for="edit_is_public">Tampilkan di Status Publik</label>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Update Data</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+
+        // --- EDIT MODAL LOGIC ---
+        function editMonitor(m) {
+            document.getElementById('editForm').action = '/admin/monitoring/edit/' + m.id;
+            document.getElementById('edit_id').value = m.id;
+            document.getElementById('edit_name').value = m.name;
+            document.getElementById('edit_target').value = m.target;
+            document.getElementById('edit_type').value = m.type;
+            document.getElementById('edit_interval').value = m.interval_minutes;
+            document.getElementById('edit_status').value = m.current_status;
+            document.getElementById('edit_is_public').checked = m.is_public == 1;
+            
+            new bootstrap.Modal(document.getElementById('editMonitorModal')).show();
+        }
+
+        // --- AUTO REFRESH STATUS (AJAX) ---
+        setInterval(() => {
+            fetch('/admin/monitoring/api/status')
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        data.monitors.forEach(m => {
+                            const badge = document.getElementById('status-' + m.id);
+                            const lastCheck = document.getElementById('last-check-' + m.id);
+                            
+                            if (badge) {
+                                let bClass = 'badge rounded-pill px-3 py-1 shadow-sm border border-opacity-25 ';
+                                let bIcon = '';
+                                
+                                if(m.current_status === 'UP') {
+                                    bClass += 'bg-success-subtle text-success border-success';
+                                    bIcon = '<i class="bi bi-check-circle-fill me-1"></i>';
+                                } else if(m.current_status === 'DOWN') {
+                                    bClass += 'bg-danger-subtle text-danger border-danger';
+                                    bIcon = '<i class="bi bi-x-circle-fill me-1"></i>';
+                                } else {
+                                    bClass += 'bg-secondary-subtle text-secondary border-secondary';
+                                    bIcon = '<i class="bi bi-pause-circle-fill me-1"></i>';
+                                }
+                                
+                                badge.className = bClass;
+                                badge.innerHTML = bIcon + ' ' + m.current_status;
+                            }
+                            
+                            if (lastCheck && m.last_checked) {
+                                lastCheck.innerText = new Date(m.last_checked).toLocaleString('id-ID');
+                            }
+                        });
+                    }
+                });
+        }, 30000);
+
+        // ========= PPPoE Monitor Control Panel Logic =========
+
+        function updatePPPoEBadge(isEnabled) {
+            const badge = document.getElementById('pppoe-auto-badge');
+            const text = document.getElementById('pppoe-auto-text');
+            const toggle = document.getElementById('pppoe-toggle-switch');
+
+            if (isEnabled) {
+                badge.className = 'badge rounded-pill px-3 py-1 border border-opacity-25 bg-success-subtle text-success border-success';
+                badge.querySelector('i').style.color = '#22c55e';
+                text.textContent = 'Auto Polling AKTIF';
+            } else {
+                badge.className = 'badge rounded-pill px-3 py-1 border border-opacity-25 bg-secondary-subtle text-secondary border-secondary';
+                badge.querySelector('i').style.color = '';
+                text.textContent = 'Manual Only';
+            }
+            toggle.checked = isEnabled;
+        }
+
+        // Load status saat halaman dibuka
+        fetch('/admin/monitoring/pppoe/status')
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    updatePPPoEBadge(data.isAutoScheduleEnabled);
+                }
+            })
+            .catch(() => {
+                document.getElementById('pppoe-auto-text').textContent = 'Gagal memuat status';
+            });
+
+        // Toggle auto-schedule
+        function togglePPPoEMonitor(enable) {
+            fetch('/admin/monitoring/pppoe/toggle', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enable: enable })
+            })
+            .then(r => r.json())
+            .then(data => {
+                if (data.success) {
+                    updatePPPoEBadge(data.enabled);
+                    const msg = data.enabled
+                        ? '<div class="alert alert-success alert-sm py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-check-circle-fill me-1"></i> Auto polling PPPoE diaktifkan</div>'
+                        : '<div class="alert alert-warning alert-sm py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-bell-slash-fill me-1"></i> Auto polling dinonaktifkan. Gunakan "Cek Sekarang" untuk cek manual.</div>';
+                    showCheckResult(msg, false);
+                } else {
+                    showCheckResult('<div class="alert alert-danger py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-exclamation-circle me-1"></i> Gagal mengubah status: ' + (data.error || 'Error tidak diketahui') + '</div>', false);
+                    // Revert toggle
+                    document.getElementById('pppoe-toggle-switch').checked = !enable;
+                }
+            })
+            .catch(err => {
+                showCheckResult('<div class="alert alert-danger py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-exclamation-circle me-1"></i> Koneksi error</div>', false);
+                document.getElementById('pppoe-toggle-switch').checked = !enable;
+            });
+        }
+
+        // On-demand check
+        function runPPPoECheckNow() {
+            const btn = document.getElementById('btn-check-now');
+            const progress = document.getElementById('pppoe-check-progress');
+            const result = document.getElementById('pppoe-check-result');
+
+            btn.disabled = true;
+            btn.innerHTML = '<i class="bi bi-hourglass-split me-1"></i> Memproses...';
+            progress.style.display = 'block';
+            result.style.display = 'none';
+
+            fetch('/admin/monitoring/pppoe/check-now', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' }
+            })
+            .then(r => r.json())
+            .then(data => {
+                progress.style.display = 'none';
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> Cek Sekarang';
+
+                const now = new Date().toLocaleString('id-ID');
+                document.getElementById('pppoe-last-check-text').textContent = 'Terakhir dicek: ' + now;
+
+                if (data.success) {
+                    showCheckResult('<div class="alert alert-success py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-check-circle-fill me-1"></i> Pengecekan selesai! Notifikasi dikirim jika ada perubahan. <span class="text-muted fw-normal">' + now + '</span></div>', true);
+                } else {
+                    showCheckResult('<div class="alert alert-warning py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-exclamation-circle me-1"></i> ' + (data.message || 'Tidak dapat menyelesaikan pengecekan') + '</div>', true);
+                }
+            })
+            .catch(err => {
+                progress.style.display = 'none';
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-play-circle-fill me-1"></i> Cek Sekarang';
+                showCheckResult('<div class="alert alert-danger py-2 px-3 mb-0 rounded-3 border-0 small fw-bold"><i class="bi bi-exclamation-circle me-1"></i> Koneksi error saat menghubungi server</div>', true);
+            });
+        }
+
+        function showCheckResult(html, autoHide) {
+            const el = document.getElementById('pppoe-check-result');
+            el.innerHTML = html;
+            el.style.display = 'block';
+            if (autoHide) {
+                setTimeout(() => { el.style.display = 'none'; }, 8000);
+            }
+        }
+    </script>
+    <style>
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .spin-icon { display: inline-block; animation: spin 1s linear infinite; }
+    </style>
+</body>
+</html>

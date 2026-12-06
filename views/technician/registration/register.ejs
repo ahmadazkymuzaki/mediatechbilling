@@ -1,0 +1,1187 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Registrasi Pelanggan Baru | MediaTech Technician</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            --primary-color: #4F39F6;
+            --primary-light: rgba(79, 57, 246, 0.1);
+            --secondary-color: #7C3AED;
+            --bg-color: #F8FAFC;
+            --card-bg: #FFFFFF;
+            --text-main: #1E293B;
+            --text-muted: #64748B;
+            --border-color: #E2E8F0;
+            --success-color: #10B981;
+            --danger-color: #EF4444;
+        }
+
+        [data-theme="dark"] {
+            --bg-color: #0F172A;
+            --card-bg: #1E293B;
+            --text-main: #F1F5F9;
+            --text-muted: #94A3B8;
+            --border-color: #334155;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            transition: all 0.3s ease;
+        }
+
+        .main-content { padding: 20px; padding-bottom: 100px; }
+
+        .glass-header {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-color);
+            padding: 16px 20px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        [data-theme="dark"] .glass-header { background: rgba(30, 41, 59, 0.8); }
+
+        .reg-card {
+            background: var(--card-bg);
+            border-radius: 24px;
+            border: 1px solid var(--border-color);
+            padding: 24px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.03);
+            margin-bottom: 24px;
+        }
+
+        .section-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .form-label {
+            font-weight: 600;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            margin-bottom: 8px;
+        }
+
+        .form-control, .form-select {
+            border-radius: 12px;
+            padding: 12px 16px;
+            border: 1px solid var(--border-color);
+            background: var(--bg-color);
+            color: var(--text-main);
+            font-size: 14px;
+        }
+        .form-control:focus, .form-select:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 4px var(--primary-light);
+        }
+
+        #map {
+            height: 200px;
+            border-radius: 16px;
+            margin-bottom: 12px;
+            border: 1px solid var(--border-color);
+        }
+
+        .upload-area {
+            border: 2px dashed var(--border-color);
+            border-radius: 16px;
+            padding: 30px;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+        .upload-area:hover {
+            border-color: var(--primary-color);
+            background: var(--primary-light);
+        }
+        .upload-area i { font-size: 2rem; color: var(--primary-color); }
+
+        .btn-primary {
+            background: linear-gradient(135deg, var(--primary-color) 0%, var(--secondary-color) 100%);
+            border: none;
+            padding: 14px;
+            border-radius: 16px;
+            font-weight: 700;
+            box-shadow: 0 8px 20px rgba(79, 57, 246, 0.2);
+        }
+
+        .gps-btn {
+            background: var(--success-color);
+            color: white;
+            border: none;
+            border-radius: 12px;
+            padding: 8px 16px;
+            font-weight: 700;
+            font-size: 0.8rem;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        #ktp-preview {
+            display: none;
+            width: 100%;
+            height: auto;
+            border-radius: 12px;
+            margin-top: 12px;
+        }
+
+        /* Optimize Camera for Mobile */
+        @media (max-width: 768px) {
+            #cameraModal .modal-dialog {
+                margin: 0.5rem;
+            }
+            #cameraModal .modal-body {
+                min-height: 300px !important;
+                height: 350px !important;
+            }
+            .ktp-frame {
+                width: 90% !important;
+            }
+        }
+
+        /* ODP Port Styles */
+        .port-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 12px;
+            padding: 10px;
+        }
+        .port-item {
+            aspect-ratio: 1;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            border: 2px solid var(--border-color);
+            background: var(--bg-color);
+            position: relative;
+        }
+        .port-item.available {
+            border-color: var(--success-color);
+            color: var(--success-color);
+        }
+        .port-item.available:hover {
+            background: var(--success-color);
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.2);
+        }
+        .port-item.used {
+            background: #FEE2E2;
+            border-color: #FECACA;
+            color: var(--danger-color);
+            cursor: not-allowed;
+            opacity: 0.7;
+        }
+        .port-item.selected {
+            background: var(--primary-color);
+            border-color: var(--primary-color);
+            color: white;
+            transform: scale(1.05);
+            box-shadow: 0 4px 15px rgba(79, 57, 246, 0.3);
+        }
+        .port-item .port-label {
+            font-size: 1.2rem;
+        }
+        .port-item.used::after {
+            content: 'TERISI';
+            position: absolute;
+            bottom: 4px;
+            font-size: 8px;
+            font-weight: 800;
+        }
+    </style>
+    <%- include('../../partials/intl-phone-assets') %>
+</head>
+<body>
+
+    <div class="glass-header d-flex justify-content-between align-items-center">
+        <div class="d-flex align-items-center gap-3">
+            <a href="/technician/dashboard" class="btn btn-outline-secondary btn-sm rounded-circle p-2" style="width: 36px; height: 36px;">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+            <h5 class="mb-0 fw-bold">Registrasi Pelanggan</h5>
+        </div>
+        <button type="button" class="btn btn-light rounded-circle" onclick="toggleTheme()" id="theme-toggle">
+            <i class="bi bi-moon-stars"></i>
+        </button>
+    </div>
+
+    <main class="main-content">
+        <form id="regForm" enctype="multipart/form-data">
+            <!-- Informasi Dasar -->
+            <div class="reg-card animate-fade">
+                <div class="section-title">
+                    <i class="bi bi-person-badge"></i> Data Diri Pelanggan
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Nama Lengkap</label>
+                    <input type="text" name="name" id="name" class="form-control" placeholder="Contoh: Budi Santoso" required>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">NIK (KTP)</label>
+                    <input type="text" name="nik" id="nik" class="form-control" placeholder="16 digit NIK" maxlength="16" pattern="\d{16}" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Nomor WhatsApp (Aktif)</label>
+                    <input type="tel" name="phone" id="phone" class="form-control" placeholder="Contoh: 0812xxxx atau +65xxxx" pattern="\+?[0-9]{8,15}" required>
+                </div>
+                <div class="mb-0">
+                    <label class="form-label">Email (Opsional)</label>
+                    <input type="email" name="email" id="email" class="form-control" placeholder="budi@example.com">
+                </div>
+            </div>
+
+            <!-- Instalasi & Lokasi -->
+            <div class="reg-card animate-fade">
+                <div class="section-title">
+                    <i class="bi bi-geo-alt"></i> Lokasi & Instalasi
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Alamat Lengkap</label>
+                    <textarea name="address" id="address" class="form-control" rows="3" placeholder="Jl. Raya No. 123, Kel. Merdeka, Kec. Maju..." required></textarea>
+                </div>
+                <div class="mb-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label mb-0">Titik Koordinat (GPS)</label>
+                        <button type="button" class="gps-btn shadow-sm" onclick="getCurrentLocation()">
+                            <i class="bi bi-crosshair"></i> Ambil Lokasi
+                        </button>
+                    </div>
+                    <div id="map"></div>
+                    <div class="row g-2">
+                        <div class="col-6">
+                            <label class="small text-muted mb-1">Latitude</label>
+                            <input type="text" name="latitude" id="lat" class="form-control" placeholder="Latitude" required onchange="updateMarkerFromInput()">
+                        </div>
+                        <div class="col-6">
+                            <label class="small text-muted mb-1">Longitude</label>
+                            <input type="text" name="longitude" id="lng" class="form-control" placeholder="Longitude" required onchange="updateMarkerFromInput()">
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Paket & Teknis -->
+            <div class="reg-card animate-fade">
+                <div class="section-title">
+                    <i class="bi bi-box"></i> Paket & Teknis
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Pilih Paket</label>
+                    <select name="package_id" class="form-select" required>
+                        <option value="">-- Pilih Paket --</option>
+                        <% packages.forEach(pkg => { %>
+                            <option value="<%= pkg.id %>"><%= pkg.name %> - Rp <%= pkg.price.toLocaleString('id-ID') %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Area Layanan</label>
+                    <select name="coverage_area_id" class="form-select" required>
+                        <option value="">-- Pilih Area --</option>
+                        <% coverageAreas.forEach(area => { %>
+                            <option value="<%= area.id %>"><%= area.name %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">ODP Terdekat (Opsional)</label>
+                    <div class="input-group">
+                        <select name="odp_id" id="odp_id" class="form-select" onchange="handleOdpSelection()">
+                            <option value="">-- Lokasi ODP --</option>
+                            <% odps.forEach(odp => { %>
+                                <option value="<%= odp.id %>" data-capacity="<%= odp.capacity %>"><%= odp.name %> (<%= odp.code %>)</option>
+                            <% }) %>
+                        </select>
+                        <button type="button" class="btn btn-outline-primary" id="btnSelectPort" onclick="showPortModal()" disabled>
+                            <i class="bi bi-grid-3x3-gap"></i> Pilih Port
+                        </button>
+                    </div>
+                    <input type="hidden" name="port_number" id="port_number">
+                    <div id="selected_port_display" class="mt-2" style="display: none;">
+                        <span class="badge bg-success px-3 py-2 rounded-pill shadow-sm">
+                            <i class="bi bi-check-circle-fill me-1"></i> Terhubung ke Port: <b id="display_port_val">0</b>
+                        </span>
+                    </div>
+                </div>
+                
+                <hr class="my-4 opacity-50">
+                <div class="section-title text-muted mb-3" style="font-size: 0.8rem;">
+                    <i class="bi bi-cpu"></i> Informasi Perangkat (ONT)
+                </div>
+
+                <div class="mb-3">
+                    <label class="form-label">Pilih OLT</label>
+                    <select name="olt_id" id="olt_id" class="form-select" onchange="toggleScanButton()">
+                        <option value="">-- Pilih OLT --</option>
+                        <% olts.forEach(olt => { %>
+                            <option value="<%= olt.id %>" data-brand="<%= olt.brand %>"><%= olt.name %> (<%= olt.brand %>)</option>
+                        <% }) %>
+                    </select>
+                </div>
+
+                <div class="mb-0">
+                    <label class="form-label">Serial Number (SN)</label>
+                    <div class="input-group">
+                        <input type="text" name="onu_sn" id="onu_sn" class="form-control" placeholder="Contoh: ZTEGC1234567" style="text-transform: uppercase;">
+                        <button type="button" id="btnScanOlt" class="btn btn-dark d-flex align-items-center gap-2" onclick="scanUnconfiguredOnus()" disabled>
+                            <i class="bi bi-search"></i> Cari Modem
+                        </button>
+                    </div>
+                    <p class="text-muted small mt-2 mb-0 italic" style="font-size: 11px;">* Tombol <b>Cari Modem</b> aktif jika memilih OLT ZTE.</p>
+                </div>
+
+                <!-- Hidden OLT Fields -->
+                <input type="hidden" name="olt_rack" id="olt_rack" value="1">
+                <input type="hidden" name="olt_shelf" id="olt_shelf">
+                <input type="hidden" name="olt_slot" id="olt_slot">
+                <input type="hidden" name="olt_pon" id="olt_pon">
+                <input type="hidden" name="onu_index" id="onu_index_val">
+                
+                <div id="onu_info_display" style="display: none;"></div>
+            </div>
+
+            <!-- Lampiran Foto -->
+            <div class="reg-card animate-fade">
+                <div class="section-title">
+                    <i class="bi bi-camera"></i> Lampiran Foto & Identitas
+                </div>
+                
+                <!-- KTP -->
+                <div class="mb-4">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <label class="form-label mb-0">Foto KTP Pelanggan</label>
+                        <button type="button" class="btn btn-sm btn-info text-white fw-bold px-3 rounded-pill" id="btnScanKtp" style="display:none;" onclick="startKtpScan()">
+                            <i class="bi bi-scan fs-6"></i> Scan KTP
+                        </button>
+                    </div>
+                    <div class="upload-area" onclick="openCamera('ktp')">
+                        <div id="ktp-instruction">
+                            <i class="bi bi-person-vcard-fill"></i>
+                            <h6 class="mt-2 fw-bold">Ambil Foto KTP</h6>
+                            <p class="text-muted small mb-0">Gunakan kamera untuk memindai KTP</p>
+                        </div>
+                        <img id="ktp-preview" class="img-fluid rounded-3" style="display:none; max-height: 200px;">
+                    </div>
+                    <div class="mt-2 text-center">
+                        <button type="button" class="btn btn-link btn-sm text-decoration-none" onclick="event.stopPropagation(); document.getElementById('ktp-input').click()">Pilih dari Galeri</button>
+                    </div>
+                    <input type="file" id="ktp-input" name="ktp_photo" accept="image/*" class="d-none" onchange="window._isScanning=true; previewImage(this, 'ktp')">
+                    <input type="hidden" name="ktp_temp_filename" id="ktp_temp_filename">
+                    
+                    <div id="ocrStatus" class="mt-2 small text-center fw-bold" style="display:none;"></div>
+                </div>
+
+                <!-- Foto Rumah -->
+                <div class="mb-4">
+                    <label class="form-label">Foto Depan Rumah</label>
+                    <div class="upload-area" onclick="openCamera('rumah')">
+                        <div id="rumah-instruction">
+                            <i class="bi bi-house-door-fill"></i>
+                            <h6 class="mt-2 fw-bold">Ambil Foto Rumah</h6>
+                            <p class="text-muted small mb-0">Foto tampak depan rumah pelanggan</p>
+                        </div>
+                        <img id="rumah-preview" class="img-fluid rounded-3" style="display:none; max-height: 200px;">
+                    </div>
+                    <div class="mt-2 text-center">
+                        <button type="button" class="btn btn-link btn-sm text-decoration-none" onclick="event.stopPropagation(); document.getElementById('rumah-input').click()">Pilih dari Galeri</button>
+                    </div>
+                    <input type="file" id="rumah-input" name="foto_rumah" accept="image/*" class="d-none" onchange="previewImage(this, 'rumah')">
+                </div>
+
+                <!-- Foto Modem -->
+                <div class="mb-0">
+                    <label class="form-label">Foto Modem / ONT</label>
+                    <div class="upload-area" onclick="openCamera('modem')">
+                        <div id="modem-instruction">
+                            <i class="bi bi-router-fill"></i>
+                            <h6 class="mt-2 fw-bold">Ambil Foto Modem</h6>
+                            <p class="text-muted small mb-0">Foto modem setelah terpasang</p>
+                        </div>
+                        <img id="modem-preview" class="img-fluid rounded-3" style="display:none; max-height: 200px;">
+                    </div>
+                    <div class="mt-2 text-center">
+                        <button type="button" class="btn btn-link btn-sm text-decoration-none" onclick="event.stopPropagation(); document.getElementById('modem-input').click()">Pilih dari Galeri</button>
+                    </div>
+                    <input type="file" id="modem-input" name="foto_modem" accept="image/*" class="d-none" onchange="previewImage(this, 'modem')">
+                </div>
+            </div>
+
+            <div class="d-grid mb-4">
+                <button type="submit" class="btn btn-primary d-flex align-items-center justify-content-center gap-2">
+                    <i class="bi bi-send-check-fill"></i> Ajukan Pendaftaran
+                </button>
+                <p class="text-center text-muted small mt-3">
+                    Pendaftaran akan masuk ke antrean persetujuan admin.
+                </p>
+            </div>
+        </form>
+    </main>
+
+    <!-- Live Camera Modal -->
+    <div class="modal fade" id="cameraModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg bg-dark">
+                <div class="modal-header border-0 text-white">
+                    <h5 class="modal-title"><i class="bi bi-camera me-2"></i>Ambil Foto <span id="cameraTargetName">KTP</span></h5>
+                    <button type="button" class="btn-close btn-close-white" onclick="closeCamera()"></button>
+                </div>
+                <div class="modal-body p-0 position-relative" style="min-height: 400px; background: #000;">
+                    <video id="ktpVideo" autoplay playsinline class="w-100 h-100" style="object-fit: cover;"></video>
+                    
+                    <!-- Camera Permission/Error -->
+                    <div id="cameraPermissionArea" class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-dark text-white p-4 text-center d-none">
+                        <i class="bi bi-camera-fill text-primary mb-3" style="font-size: 3rem;"></i>
+                        <h5 class="fw-bold">Akses Kamera Diperlukan</h5>
+                        <p class="text-secondary small mb-4">Mohon izinkan akses kamera di browser Anda.</p>
+                        <button type="button" class="btn btn-primary rounded-pill px-4" onclick="startCamera()">Izinkan Kamera</button>
+                    </div>
+
+                    <!-- Guide Overlay (Only for KTP) -->
+                    <div id="ktpGuideOverlay" class="ktp-guide-overlay position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center d-none" style="pointer-events: none;">
+                        <div class="ktp-frame" style="width: 85%; aspect-ratio: 1.58 / 1; border: 3px solid rgba(255,255,255,0.8); border-radius: 15px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.5);">
+                            <div class="position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center">
+                                <span class="text-white small fw-bold" style="text-shadow: 1px 1px 4px rgba(0,0,0,0.8);">POSISIKAN KTP DI SINI</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div id="cameraStatus" class="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-none">
+                        <span class="badge bg-primary px-3 py-2 rounded-pill shadow">Meminta Izin...</span>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-dark justify-content-between">
+                    <button type="button" class="btn btn-outline-light rounded-pill" onclick="closeCamera()">Batal</button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-info btn-icon rounded-circle" onclick="switchCamera()">
+                            <i class="bi bi-arrow-repeat text-white"></i>
+                        </button>
+                        <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" id="captureBtn" onclick="captureKtpPhoto()">
+                            <i class="bi bi-camera-fill me-2"></i>Ambil Foto
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ODP Port Modal -->
+    <div class="modal fade" id="portModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 24px;">
+                <div class="modal-header border-0 pb-0">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0">Pilih Slot Port</h5>
+                        <p class="text-muted small mb-0" id="portModalOdpName">ODP-EXAMPLE</p>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="d-flex justify-content-center gap-3 mb-4 small">
+                        <div class="d-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-circle bg-success" style="width: 10px; height: 10px;"></span> Tersedia
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <span class="d-inline-block rounded-circle bg-danger" style="width: 10px; height: 10px; opacity: 0.5;"></span> Terisi
+                        </div>
+                    </div>
+                    <div id="portGrid" class="port-grid">
+                        <!-- Ports injected here -->
+                    </div>
+                    <div id="portLoading" class="text-center py-5">
+                        <div class="spinner-border text-primary" role="status"></div>
+                        <p class="text-muted mt-2 small">Mengecek port...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- OLT Scan Modal -->
+    <div class="modal fade" id="scanModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-broadcast me-2 text-primary"></i>Modem Terdeteksi</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="text-muted small mb-3">Daftar modem yang terdeteksi namun belum dikonfigurasi pada OLT ini.</p>
+                    <div id="scanResultList" class="list-group list-group-flush">
+                        <!-- Results will be injected here -->
+                    </div>
+                    <div id="scanLoading" class="text-center py-4 d-none">
+                        <div class="spinner-border text-primary mb-2" role="status"></div>
+                        <p class="text-muted small mb-0">Sedang memindai OLT...</p>
+                    </div>
+                    <div id="scanEmpty" class="text-center py-4 d-none">
+                        <i class="bi bi-search text-muted fs-1 mb-2"></i>
+                        <p class="text-muted mb-0">Tidak ada modem baru ditemukan.</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <canvas id="ktpCanvas" class="d-none"></canvas>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <script>
+        // Theme Management
+        function toggleTheme() {
+            const current = document.documentElement.getAttribute('data-theme');
+            const target = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', target);
+            localStorage.setItem('theme', target);
+            updateThemeIcon(target);
+        }
+
+        function updateThemeIcon(theme) {
+            const icon = document.querySelector('#theme-toggle i');
+            if (theme === 'dark') {
+                icon.className = 'bi bi-sun-fill';
+            } else {
+                icon.className = 'bi bi-moon-stars-fill';
+            }
+        }
+
+        $(document).ready(function() {
+            // Email Auto-fill from Name
+            $('#name').on('input', function() {
+                const nameValue = $(this).val().trim();
+                const emailInput = $('#email');
+                
+                if (nameValue) {
+                    // Ambil kata pertama, hapus spasi & karakter aneh, jadikan kecil
+                    const firstPart = nameValue.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+                    const domain = 'sibango.net';
+                    emailInput.val(`${firstPart}@${domain}`);
+                } else {
+                    emailInput.val('');
+                }
+            });
+
+            // Auto-fill OLT & SN from URL parameters
+            const urlParams = new URLSearchParams(window.location.search);
+            const snParam = urlParams.get('sn');
+            const oltIdParam = urlParams.get('olt_id');
+            const portParam = urlParams.get('port');
+            const onuIndexParam = urlParams.get('onu_index');
+
+            if (snParam) {
+                $('#onu_sn').val(snParam);
+            }
+            if (oltIdParam) {
+                $('#olt_id').val(oltIdParam).trigger('change');
+            }
+            if (onuIndexParam) {
+                $('#onu_index_val').val(onuIndexParam);
+            }
+            if (portParam) {
+                const parts = portParam.split('/');
+                if (parts.length >= 3) {
+                    $('#olt_shelf').val(parts[0]);
+                    $('#olt_slot').val(parts[1]);
+                    $('#olt_pon').val(parts[2]);
+                }
+                if (snParam) {
+                    $('#onu_info_display').html(`
+                        <div class="alert alert-info py-2 px-3 mt-2 mb-0 rounded-4 d-flex align-items-center gap-2" style="font-size: 11px;">
+                            <i class="bi bi-info-circle-fill text-primary"></i>
+                            <span>Modem: <b>${snParam}</b> | Port: <b>${portParam}</b> ${onuIndexParam ? `| ID: <b>${onuIndexParam}</b>` : ''}</span>
+                        </div>
+                    `).show();
+                }
+            }
+        });
+
+        // Initialize Location
+        let map = L.map('map').setView([-6.2088, 106.8456], 13);
+        L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png').addTo(map);
+        let marker;
+
+        function getCurrentLocation() {
+            if (navigator.geolocation) {
+                Swal.fire({
+                    title: 'Mencari Lokasi...',
+                    text: 'Mohon tunggu sebentar',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+
+                navigator.geolocation.getCurrentPosition((pos) => {
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    
+                    $('#lat').val(lat);
+                    $('#lng').val(lng);
+                    
+                    const newPos = [lat, lng];
+                    map.setView(newPos, 17);
+                    
+                    if (marker) map.removeLayer(marker);
+                    marker = L.marker(newPos).addTo(map);
+                    
+                    Swal.close();
+                }, (err) => {
+                    Swal.fire('Gagal', 'Terjadi kesalahan saat mengambil lokasi: ' + err.message, 'error');
+                });
+            } else {
+                Swal.fire('Error', 'Browser tidak mendukung geolokasi', 'error');
+            }
+        }
+
+        // update marker from lat/lng manual inputs
+        function updateMarkerFromInput() {
+            const lat = parseFloat($('#lat').val());
+            const lng = parseFloat($('#lng').val());
+            
+            if (!isNaN(lat) && !isNaN(lng)) {
+                const newPos = [lat, lng];
+                map.setView(newPos, 16);
+                if (marker) map.removeLayer(marker);
+                marker = L.marker(newPos).addTo(map);
+            }
+        }
+
+        // Preview Images
+        function previewImage(input, type) {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    $(`#${type}-preview`).attr('src', e.target.result).show();
+                    $(`#${type}-instruction`).hide();
+                    
+                    // Auto-scan if KTP and not from camera
+                    if (type === 'ktp' && window._isScanning) {
+                        window._isScanning = false;
+                        startKtpScan();
+                    }
+                }
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        // --- CAMERA LOGIC ---
+        let cameraStream = null;
+        let currentFacingMode = 'environment';
+        let currentTarget = 'ktp';
+
+        window.openCamera = function(target = 'ktp') {
+            const isLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+            const isSecure = location.protocol === 'https:';
+            if (!isLocalhost && !isSecure) {
+                Swal.fire('Koneksi Tidak Aman', 'Fitur kamera memerlukan koneksi HTTPS.', 'warning');
+                return;
+            }
+
+            currentTarget = target;
+            const targetLabel = target === 'ktp' ? 'KTP' : (target === 'rumah' ? 'Depan Rumah' : 'Modem / ONT');
+            $('#cameraTargetName').text(targetLabel);
+            
+            if (target === 'ktp') $('#ktpGuideOverlay').removeClass('d-none');
+            else $('#ktpGuideOverlay').addClass('d-none');
+
+            const modal = new bootstrap.Modal(document.getElementById('cameraModal'));
+            modal.show();
+            startCamera();
+        }
+
+        async function startCamera() {
+            const video = document.getElementById('ktpVideo');
+            const status = $('#cameraStatus');
+            const permissionArea = $('#cameraPermissionArea');
+            const captureBtn = document.getElementById('captureBtn');
+
+            if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); }
+            
+            permissionArea.addClass('d-none');
+            status.removeClass('d-none');
+            captureBtn.disabled = true;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                status.addClass('d-none');
+                permissionArea.removeClass('d-none').find('p').text('Browser Anda tidak mendukung kamera pada koneksi ini (Gunakan HTTPS).');
+                return;
+            }
+
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: currentFacingMode, width: { ideal: 1920 }, height: { ideal: 1080 } },
+                    audio: false
+                });
+                video.srcObject = cameraStream;
+                status.addClass('d-none');
+                captureBtn.disabled = false;
+            } catch (err) {
+                console.error(err);
+                status.addClass('d-none');
+                permissionArea.removeClass('d-none');
+            }
+        }
+
+        window.switchCamera = function() {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            startCamera();
+        }
+
+        window.closeCamera = function() {
+            if (cameraStream) { cameraStream.getTracks().forEach(t => t.stop()); cameraStream = null; }
+            $('#cameraModal').modal('hide');
+        }
+
+        window.captureKtpPhoto = function() {
+            const video = document.getElementById('ktpVideo');
+            const canvas = document.getElementById('ktpCanvas');
+            const context = canvas.getContext('2d');
+            
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // --- Add TimeMark Watermark ---
+            const lat = document.getElementById('lat').value;
+            const lng = document.getElementById('lng').value;
+            const now = new Date();
+            const timeStr = now.toLocaleDateString('id-ID') + ' ' + now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+            const locStr = (lat && lng) ? `GPS: ${lat}, ${lng}` : 'GPS: Lokasi tidak terdeteksi';
+            
+            // Bar background (semi-transparent)
+            const barHeight = Math.max(30, canvas.height * 0.05);
+            context.fillStyle = "rgba(0, 0, 0, 0.4)";
+            context.fillRect(0, canvas.height - barHeight, canvas.width, barHeight);
+
+            // Text style
+            const fontSize = Math.max(12, Math.floor(barHeight * 0.4));
+            context.fillStyle = "white";
+            context.font = `${fontSize}px Arial`;
+            context.textBaseline = "middle";
+            
+            // Draw Time (Left)
+            context.textAlign = "left";
+            context.fillText(timeStr, 15, canvas.height - (barHeight / 2));
+            
+            // Draw Location (Right)
+            context.textAlign = "right";
+            context.fillText(locStr, canvas.width - 15, canvas.height - (barHeight / 2));
+            // ------------------------------
+            
+            canvas.toBlob(async (blob) => {
+                const file = new File([blob], `capture_${currentTarget}.jpg`, { type: "image/jpeg" });
+                const inputId = `${currentTarget}-input`;
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(file);
+                document.getElementById(inputId).files = dataTransfer.files;
+                
+                previewImage(document.getElementById(inputId), currentTarget);
+                closeCamera();
+                
+                if (currentTarget === 'ktp') startKtpScan();
+            }, 'image/jpeg', 0.9);
+        }
+
+        // Form Submit
+        $('#regForm').on('submit', function(e) {
+            e.preventDefault();
+            
+            // [F] Validasi client-side sebelum konfirmasi — beri feedback cepat tanpa perlu ke server
+            const nameVal = $('#name').val().trim();
+            let phoneVal = $('#phone').val().trim();
+            if (window.MTBPhone && window.MTBPhone.getInstance('#phone')) {
+                const check = window.MTBPhone.validate('#phone', { showUI: true });
+                if (!check.valid) {
+                    Swal.fire({ icon: 'warning', title: 'Nomor Tidak Valid', text: check.message, confirmButtonColor: '#4F39F6' });
+                    $('#phone').focus();
+                    return;
+                }
+                phoneVal = check.e164;
+            } else {
+                if (!phoneVal) {
+                    Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Nomor WhatsApp pelanggan wajib diisi.', confirmButtonColor: '#4F39F6' });
+                    $('#phone').focus();
+                    return;
+                }
+                const phoneDigits = phoneVal.replace(/\D/g, '');
+                if (phoneDigits.length < 8) {
+                    Swal.fire({ icon: 'warning', title: 'Nomor Tidak Valid', text: 'Nomor WhatsApp tidak valid.', confirmButtonColor: '#4F39F6' });
+                    $('#phone').focus();
+                    return;
+                }
+            }
+            const packageVal = $('select[name="package_id"]').val();
+            const areaVal = $('select[name="coverage_area_id"]').val();
+            const addressVal = $('#address').val().trim();
+
+            if (!nameVal) {
+                Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Nama lengkap pelanggan wajib diisi.', confirmButtonColor: '#4F39F6' });
+                $('#name').focus();
+                return;
+            }
+            if (!packageVal) {
+                Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Pilih paket layanan terlebih dahulu.', confirmButtonColor: '#4F39F6' });
+                return;
+            }
+            if (!areaVal) {
+                Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Pilih area layanan terlebih dahulu.', confirmButtonColor: '#4F39F6' });
+                return;
+            }
+            if (!addressVal) {
+                Swal.fire({ icon: 'warning', title: 'Data Belum Lengkap', text: 'Alamat lengkap pelanggan wajib diisi.', confirmButtonColor: '#4F39F6' });
+                $('#address').focus();
+                return;
+            }
+
+            const formData = new FormData(this);
+            
+            Swal.fire({
+                title: 'Kirim Pendaftaran?',
+                text: 'Data akan diajukan ke admin untuk disetujui.',
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Kirim',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#4F39F6'
+            }).then((result) => {
+                if (result.isConfirmed) {
+                    Swal.fire({
+                        title: 'Memproses...',
+                        allowOutsideClick: false,
+                        didOpen: () => Swal.showLoading()
+                    });
+
+                    $.ajax({
+                        url: '/technician/api/registration',
+                        type: 'POST',
+                        data: formData,
+                        processData: false,
+                        contentType: false,
+                        success: function(res) {
+                            if (res.success) {
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: 'Berhasil!',
+                                    text: 'Pendaftaran telah diajukan. Tunggu persetujuan admin.',
+                                    confirmButtonText: 'Kembali Ke Dashboard'
+                                }).then(() => {
+                                    window.location.href = '/technician/dashboard';
+                                });
+                            } else {
+                                Swal.fire({
+                                    icon: 'error',
+                                    title: 'Pendaftaran Gagal',
+                                    text: res.message || 'Terjadi kesalahan. Silakan coba lagi.',
+                                    confirmButtonColor: '#4F39F6'
+                                });
+                            }
+                        },
+                        // [E] Baca pesan error spesifik dari response server
+                        error: function(xhr) {
+                            let errorMsg = 'Terjadi kesalahan sistem. Silakan coba lagi.';
+                            try {
+                                const response = xhr.responseJSON || JSON.parse(xhr.responseText);
+                                if (response && response.message) {
+                                    errorMsg = response.message;
+                                }
+                            } catch (parseErr) {
+                                // Fallback berdasarkan HTTP status code
+                                if (xhr.status === 0) {
+                                    errorMsg = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda lalu coba lagi.';
+                                } else if (xhr.status === 413) {
+                                    errorMsg = 'Ukuran foto terlalu besar. Kompres foto hingga di bawah 5MB lalu coba lagi.';
+                                } else if (xhr.status === 408 || xhr.status === 504) {
+                                    errorMsg = 'Koneksi timeout. Koneksi internet terlalu lambat, silakan coba lagi.';
+                                } else if (xhr.status === 401) {
+                                    errorMsg = 'Sesi login Anda telah berakhir. Silakan login ulang.';
+                                } else if (xhr.status >= 500) {
+                                    errorMsg = 'Terjadi kesalahan pada server. Hubungi admin jika masalah berlanjut.';
+                                }
+                            }
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Pendaftaran Gagal',
+                                text: errorMsg,
+                                confirmButtonColor: '#4F39F6'
+                            });
+                        }
+                    });
+                }
+            });
+        });
+
+        // OCR Scan Logic
+        window.startKtpScan = function() {
+            const fileInput = $('#ktp-input')[0];
+            if (!fileInput || fileInput.files.length === 0) {
+                alert('Pilih foto KTP terlebih dahulu');
+                return;
+            }
+
+            const btn = $('#btnScanKtp');
+            const status = $('#ocrStatus');
+            const originalHtml = btn.html();
+            
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+            status.text('Sedang memindai KTP...').removeClass('text-success text-danger').addClass('text-info').show();
+
+            const formData = new FormData();
+            formData.append('ktp_photo', fileInput.files[0]);
+
+            console.log('[OCR-TECH] Starting scan request to /api/customers/scan-ktp');
+
+            $.ajax({
+                url: '/api/customers/scan-ktp',
+                type: 'POST',
+                data: formData,
+                processData: false,
+                contentType: false,
+                success: function(res) {
+                    console.log('[OCR-TECH] Response:', res);
+                    if (res.success) {
+                        const data = res.data;
+                        if (data.nama && data.nama !== '-') $('#name').val(data.nama);
+                        if (data.nik && data.nik !== '-') $('#nik').val(data.nik);
+                        if (data.alamat && data.alamat !== '-') $('#address').val(data.alamat);
+                        $('#ktp_temp_filename').val(data.temp_filename);
+                        
+                        status.text(`Scan Berhasil (Engine: ${res.engineUsed || data.engineUsed || 'OCR'})`).removeClass('text-info').addClass('text-success');
+                        
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'KTP Terbaca',
+                            text: `Nama: ${data.nama || '-'}\nNIK: ${data.nik || '-'}`,
+                            timer: 3000,
+                            toast: true,
+                            position: 'bottom-end',
+                            showConfirmButton: false
+                        });
+                    } else {
+                        status.text('Scan Gagal: ' + res.message).removeClass('text-info').addClass('text-danger');
+                        alert('Gagal memproses KTP: ' + res.message);
+                    }
+                },
+                error: function(xhr, statusText, err) {
+                    console.error('[OCR-TECH] AJAX Error:', statusText, err, xhr.responseText);
+                    status.text('Error menghubungi server').removeClass('text-info').addClass('text-danger');
+                    alert('Error menghubungi server: ' + (xhr.responseText || statusText));
+                },
+                complete: function() {
+                    btn.prop('disabled', false).html(originalHtml);
+                }
+            });
+        };
+
+        // --- OLT SCAN LOGIC ---
+        function toggleScanButton() {
+            const selected = $('#olt_id option:selected');
+            const brand = selected.data('brand');
+            const btn = $('#btnScanOlt');
+            
+            if (brand && brand.toUpperCase() === 'ZTE') {
+                btn.prop('disabled', false).removeClass('btn-dark').addClass('btn-primary');
+            } else {
+                btn.prop('disabled', true).removeClass('btn-primary').addClass('btn-dark');
+            }
+        }
+
+        function scanUnconfiguredOnus() {
+            const oltId = $('#olt_id').val();
+            if (!oltId) return;
+
+            const modal = new bootstrap.Modal(document.getElementById('scanModal'));
+            const list = $('#scanResultList');
+            const loading = $('#scanLoading');
+            const empty = $('#scanEmpty');
+
+            list.empty();
+            loading.removeClass('d-none');
+            empty.addClass('d-none');
+            modal.show();
+
+            $.ajax({
+                url: '/technician/api/olt/scan',
+                type: 'POST',
+                data: { oltId: oltId },
+                success: function(res) {
+                    loading.addClass('d-none');
+                    if (res.success && res.onus && res.onus.length > 0) {
+                        res.onus.forEach(onu => {
+                            const item = $(`
+                                <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-3 border-0 rounded-4 mb-2 shadow-sm" style="background: var(--bg-color);">
+                                    <div>
+                                        <div class="fw-bold text-primary">${onu.sn}</div>
+                                        <div class="text-muted small">${onu.interface}</div>
+                                    </div>
+                                    <i class="bi bi-chevron-right text-muted"></i>
+                                </button>
+                            `);
+                            item.on('click', function() {
+                                $('#onu_sn').val(onu.sn);
+                                $('#olt_rack').val(onu.rack);
+                                $('#olt_shelf').val(onu.shelf);
+                                $('#olt_slot').val(onu.slot);
+                                $('#olt_pon').val(onu.port);
+                                $('#onu_index_val').val(onu.index);
+                                
+                                // Show display info
+                                $('#onu_info_display').html(`
+                                    <div class="alert alert-info py-2 px-3 mt-2 mb-0 rounded-4 d-flex align-items-center gap-2" style="font-size: 11px;">
+                                        <i class="bi bi-info-circle-fill text-primary"></i>
+                                        <span>Modem: <b>${onu.sn}</b> | Port: <b>${onu.shelf}/${onu.slot}/${onu.port}</b> | ID: <b>${onu.index}</b></span>
+                                    </div>
+                                `).show();
+                                
+                                modal.hide();
+                                
+                                Swal.fire({
+                                    icon: 'success',
+                                    title: 'Modem Dipilih',
+                                    text: `SN: ${onu.sn} di Port ${onu.rack}/${onu.shelf}/${onu.slot}`,
+                                    timer: 1500,
+                                    showConfirmButton: false,
+                                    toast: true,
+                                    position: 'top-end'
+                                });
+                            });
+                            list.append(item);
+                        });
+                    } else {
+                        empty.removeClass('d-none');
+                        if (!res.success) {
+                            console.error('Scan error:', res.message);
+                        }
+                    }
+                },
+                error: function(xhr) {
+                    loading.addClass('d-none');
+                    empty.removeClass('d-none').find('p').text('Gagal menghubungi OLT Manager.');
+                }
+            });
+        }
+
+        // --- ODP PORT LOGIC ---
+        function handleOdpSelection() {
+            const odpId = $('#odp_id').val();
+            const btn = $('#btnSelectPort');
+            const display = $('#selected_port_display');
+            
+            if (odpId) {
+                btn.prop('disabled', false);
+                // Auto show modal if port not selected yet
+                if (!$('#port_number').val()) {
+                    showPortModal();
+                }
+            } else {
+                btn.prop('disabled', true);
+                display.hide();
+                $('#port_number').val('');
+            }
+        }
+
+        function showPortModal() {
+            const odpId = $('#odp_id').val();
+            if (!odpId) return;
+
+            const selectedOption = $('#odp_id option:selected');
+            $('#portModalOdpName').text(selectedOption.text());
+            
+            const modal = new bootstrap.Modal(document.getElementById('portModal'));
+            const grid = $('#portGrid');
+            const loading = $('#portLoading');
+
+            grid.hide().empty();
+            loading.show();
+            modal.show();
+
+            $.get(`/technician/api/odp/${odpId}/ports`, function(res) {
+                loading.hide();
+                if (res.success) {
+                    const capacity = res.capacity || 8;
+                    const usedPorts = res.used_ports || [];
+                    const currentSelected = $('#port_number').val();
+
+                    for (let i = 1; i <= capacity; i++) {
+                        const isUsed = usedPorts.includes(i);
+                        const isCurrent = currentSelected == i;
+                        
+                        const portEl = $(`
+                            <div class="port-item ${isUsed ? 'used' : 'available'} ${isCurrent ? 'selected' : ''}" data-port="${i}">
+                                <span class="port-label">${i}</span>
+                            </div>
+                        `);
+
+                        if (!isUsed) {
+                            portEl.on('click', function() {
+                                selectPort(i);
+                                modal.hide();
+                            });
+                        }
+
+                        grid.append(portEl);
+                    }
+                    grid.show();
+                } else {
+                    Swal.fire('Error', 'Gagal memuat status port', 'error');
+                }
+            });
+        }
+
+        function selectPort(num) {
+            $('#port_number').val(num);
+            $('#display_port_val').text(num);
+            $('#selected_port_display').show();
+            
+            Swal.fire({
+                icon: 'success',
+                title: 'Port Dipilih',
+                text: `Port ${num} berhasil dipesan`,
+                timer: 1500,
+                showConfirmButton: false,
+                toast: true,
+                position: 'top-end'
+            });
+        }
+
+        // Real-time Phone/WA Sanitization (delegated to MTBPhone when active)
+        $('#phone').on('input', function() {
+            if (window.MTBPhone && window.MTBPhone.getInstance(this)) return;
+            let val = $(this).val();
+            let cleaned = val.replace(/(?!^\+)[^\d]/g, '');
+            if (cleaned !== val) {
+                $(this).val(cleaned);
+            }
+        });
+
+        // Set Saved Theme
+        const savedTheme = localStorage.getItem('theme') || 'light';
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        updateThemeIcon(savedTheme);
+    </script>
+</body>
+</html>

@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <%- include('./_header', { range: data.range }) %>
+
+            <!-- Severity Summary -->
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-3"><div class="mc-kpi-card"><div class="small text-muted fw-bold">INFO</div><div class="fs-3 fw-bold text-info"><%= data.summary.INFO %></div></div></div>
+                <div class="col-6 col-md-3"><div class="mc-kpi-card"><div class="small text-muted fw-bold">WARNING</div><div class="fs-3 fw-bold text-warning"><%= data.summary.WARNING %></div></div></div>
+                <div class="col-6 col-md-3"><div class="mc-kpi-card"><div class="small text-muted fw-bold">ERROR</div><div class="fs-3 fw-bold text-danger"><%= data.summary.ERROR %></div></div></div>
+                <div class="col-6 col-md-3"><div class="mc-kpi-card"><div class="small text-muted fw-bold">CRITICAL</div><div class="fs-3 fw-bold text-danger"><%= data.summary.CRITICAL %></div></div></div>
+            </div>
+
+            <!-- Filter Card -->
+            <div class="mc-card p-3 mb-4">
+                <form method="GET" class="row g-2 align-items-end">
+                    <input type="hidden" name="preset" value="<%= filters.preset || '7d' %>">
+                    <input type="hidden" name="from" value="<%= filters.from || '' %>">
+                    <input type="hidden" name="to" value="<%= filters.to || '' %>">
+
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted fw-bold mb-1">Cari Pesan / Request ID</label>
+                        <input type="text" name="search" class="form-control form-control-sm" placeholder="Error message, event, request ID..." value="<%= filters.search || '' %>">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Service</label>
+                        <select name="service" class="form-select form-select-sm">
+                            <option value="">Semua Service</option>
+                            <% data.facets.services.forEach(sv => { %>
+                                <option value="<%= sv %>" <%= filters.service === sv ? 'selected' : '' %>><%= sv %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Severity</label>
+                        <select name="severity" class="form-select form-select-sm">
+                            <option value="">Semua Level</option>
+                            <% data.facets.severities.forEach(sev => { %>
+                                <option value="<%= sev %>" <%= filters.severity === sev ? 'selected' : '' %>><%= sev %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Error Code</label>
+                        <input type="text" name="errorCode" class="form-control form-control-sm" placeholder="Contoh: SQLITE_BUSY" value="<%= filters.errorCode || '' %>">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Status</label>
+                        <select name="status" class="form-select form-select-sm">
+                            <option value="">Semua Status</option>
+                            <% data.facets.statuses.forEach(st => { %>
+                                <option value="<%= st %>" <%= filters.status === st ? 'selected' : '' %>><%= st %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-1">
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Filter</button>
+                    </div>
+                </form>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top" style="border-color: var(--mc-card-border) !important;">
+                    <div class="small text-muted">
+                        Menampilkan <strong><%= data.rows.length %></strong> dari <strong><%= data.pagination.total.toLocaleString('id-ID') %></strong> entri System Log.
+                    </div>
+                    <div class="d-flex gap-2">
+                        <% const expQs = new URLSearchParams({ preset: filters.preset || '7d', from: filters.from || '', to: filters.to || '', search: filters.search || '', service: filters.service || '', severity: filters.severity || '', errorCode: filters.errorCode || '', status: filters.status || '' }).toString(); %>
+                        <a href="/admin/monitoring-center/api/export/system?<%= expQs %>" class="btn btn-sm btn-outline-success">
+                            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export System Logs CSV
+                        </a>
+                        <a href="/admin/monitoring-center/system-logs" class="btn btn-sm btn-outline-secondary">Reset</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- System Logs Table -->
+            <div class="mc-card p-3">
+                <div class="table-responsive">
+                    <table class="table mc-table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Waktu (WIB)</th>
+                                <th>Service / Kategori</th>
+                                <th>Event</th>
+                                <th>Severity</th>
+                                <th>Error Code</th>
+                                <th>Pesan Sistem</th>
+                                <th>Durasi</th>
+                                <th>Status</th>
+                                <th class="text-end">Detail</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (!data.rows.length) { %>
+                                <tr><td colspan="9" class="text-center text-muted py-4">Tidak ada system log pada filter/periode ini.</td></tr>
+                            <% } else { %>
+                                <% data.rows.forEach(row => { %>
+                                    <% const sevLower = String(row.severity || 'info').toLowerCase(); %>
+                                    <tr>
+                                        <td class="mc-mono"><%= row.timestamp %></td>
+                                        <td>
+                                            <div class="fw-bold"><%= row.service %></div>
+                                            <div class="small text-muted"><%= row.category %></div>
+                                        </td>
+                                        <td class="mc-mono small"><%= row.event %></td>
+                                        <td><span class="mc-badge mc-badge-<%= sevLower %>"><%= row.severity %></span></td>
+                                        <td class="mc-mono small"><%= row.error_code || '-' %></td>
+                                        <td>
+                                            <%= row.message %>
+                                            <% if (row.has_stack) { %><span class="ms-1 badge bg-danger bg-opacity-25 text-danger">Stack Trace</span><% } %>
+                                        </td>
+                                        <td class="mc-mono small"><%= row.duration_ms !== null && row.duration_ms !== undefined ? row.duration_ms + ' ms' : '-' %></td>
+                                        <td><span class="mc-badge mc-badge-<%= row.status === 'OK' ? 'success' : sevLower %>"><%= row.status %></span></td>
+                                        <td class="text-end">
+                                            <button class="btn btn-sm btn-outline-info" onclick="mcShowSystemDetail(<%= row.id %>)">
+                                                <i class="bi bi-eye"></i> Detail
+                                            </button>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+
+                <% if (data.pagination.totalPages > 1) { %>
+                    <nav class="mt-3 d-flex justify-content-between align-items-center">
+                        <span class="small text-muted">Halaman <%= data.pagination.page %> / <%= data.pagination.totalPages %></span>
+                        <ul class="pagination pagination-sm mb-0">
+                            <% for (let p = Math.max(1, data.pagination.page - 3); p <= Math.min(data.pagination.totalPages, data.pagination.page + 3); p++) { %>
+                                <% const pQs = new URLSearchParams({ ...filters, page: String(p) }).toString(); %>
+                                <li class="page-item <%= p === data.pagination.page ? 'active' : '' %>">
+                                    <a class="page-link" href="/admin/monitoring-center/system-logs?<%= pQs %>"><%= p %></a>
+                                </li>
+                            <% } %>
+                        </ul>
+                    </nav>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <!-- System Log Detail Modal -->
+    <div class="modal fade" id="mcSystemDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content" style="background: var(--bg-body); border: 1px solid var(--mc-card-border);">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-cpu text-warning me-2"></i>Detail System Log</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="mcSysMeta" class="row g-2 mb-3 small"></div>
+                    <h6 class="fw-bold small text-muted text-uppercase">Sanitized Stack Trace</h6>
+                    <pre class="mc-pre mc-mono" id="mcSysStack">-</pre>
+                    <h6 class="fw-bold small text-muted text-uppercase mt-3">Metadata</h6>
+                    <pre class="mc-pre mc-mono" id="mcSysMetaJson">-</pre>
+                    <div class="mt-2 small mc-mono text-muted" id="mcSysHash"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        async function mcShowSystemDetail(id) {
+            const res = await fetch('/admin/monitoring-center/api/system-logs/' + encodeURIComponent(id));
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal memuat detail');
+            const d = json.data;
+            document.getElementById('mcSysMeta').innerHTML = `
+                <div class="col-md-4"><strong>Waktu (WIB):</strong> <span class="mc-mono">${mcEscapeHtml(d.timestamp)}</span></div>
+                <div class="col-md-4"><strong>Service:</strong> ${mcEscapeHtml(d.service)} (${mcEscapeHtml(d.category)})</div>
+                <div class="col-md-4"><strong>Severity / Status:</strong> ${mcEscapeHtml(d.severity)} / ${mcEscapeHtml(d.status)}</div>
+                <div class="col-md-4"><strong>Event:</strong> <span class="mc-mono">${mcEscapeHtml(d.event)}</span></div>
+                <div class="col-md-4"><strong>Error Code:</strong> <span class="mc-mono">${mcEscapeHtml(d.error_code || '-')}</span></div>
+                <div class="col-md-4"><strong>Request ID:</strong> <span class="mc-mono">${mcEscapeHtml(d.request_id || '-')}</span></div>
+                <div class="col-12"><strong>Message:</strong> ${mcEscapeHtml(d.message)}</div>
+            `;
+            document.getElementById('mcSysStack').textContent = d.stack_trace || '(Tidak ada stack trace)';
+            document.getElementById('mcSysMetaJson').textContent = d.metadata_parsed ? JSON.stringify(d.metadata_parsed, null, 2) : '{}';
+            document.getElementById('mcSysHash').textContent = `Prev SHA-256: ${d.prev_hash} | Entry SHA-256: ${d.entry_hash}`;
+            new bootstrap.Modal(document.getElementById('mcSystemDetailModal')).show();
+        }
+    </script>
+</body>
+</html>

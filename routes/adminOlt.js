@@ -1,0 +1,732 @@
+const express = require('express');
+const router = express.Router();
+const oltService = require('../services/oltService');
+const zteService = require('../services/zteService');
+const hiosoSnmpService = require('../services/hiosoSnmpService');
+const { createProxyMiddleware } = require('http-proxy-middleware');
+const { adminAuth } = require('./adminAuth');
+const logger = require('../config/logger');
+
+const { getSetting, getBooleanSetting, parseStrictBoolean, setSetting, clearSettingsCache } = require('../config/settingsManager');
+
+// GET all OLTs - Render View
+router.get('/olt', async (req, res) => {
+    try {
+        const olts = await oltService.getAllOlts();
+        const syncEnabled = getBooleanSetting('olt.sync_enabled', true);
+        res.render('admin/network/olt/index', {
+            title: 'Manajemen OLT',
+            olts,
+            syncEnabled,
+            page: 'olt_management'
+        });
+    } catch (error) {
+        logger.error('[OLT] Error fetching OLTs:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// GET OLT Detail (ONU List) - Render View
+router.get('/olt/view/:id', async (req, res) => {
+    try {
+        const oltId = req.params.id;
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).send('OLT not found');
+
+        const tablePorts = await oltService.getUniquePortsByOlt(oltId);
+        const portAliases = await oltService.getPortAliases(oltId);
+        const stats = await oltService.getOltStats(oltId);
+
+        res.render('admin/network/olt/detail', {
+            title: `Detail ONU - ${olt.name}`,
+            olt,
+            cachedOnus: [], // Gunakan array kosong karena data akan di-load via AJAX
+            tablePorts,
+            portAliases,
+            stats,
+            page: 'olt_management'
+        });
+    } catch (error) {
+        logger.error('[OLT] Error fetching OLT detail:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// GET Single OLT ONU List - Server-side AJAX
+router.get('/olt/api/view/:oltId', async (req, res) => {
+    try {
+        const oltId = req.params.oltId;
+        const draw = parseInt(req.query.draw) || 1;
+        const start = parseInt(req.query.start) || 0;
+        const length = parseInt(req.query.length) || 25;
+        
+        let search = '';
+        if (req.query.customSearch) {
+            search = req.query.customSearch;
+        } else if (req.query.search) {
+            if (typeof req.query.search === 'object') {
+                search = req.query.search.value || '';
+            } else if (typeof req.query.search === 'string') {
+                search = req.query.search;
+            }
+        }
+        if (!search && req.query['search[value]']) {
+            search = req.query['search[value]'];
+        }
+        
+        // Custom column-specific filters
+        const ponFilter = req.query.ponFilter || '';
+        const snFilter = req.query.snFilter || '';
+        const nameFilter = req.query.nameFilter || '';
+        const customerFilter = req.query.customerFilter || '';
+        const statusFilter = req.query.statusFilter || '';
+        const rxFilter = req.query.rxFilter || '';
+
+        // Detect sorting column
+        let orderColumn = '';
+        let orderDir = 'ASC';
+        let colIndex = null;
+        let dirVal = 'ASC';
+
+        if (req.query.order) {
+            if (Array.isArray(req.query.order) && req.query.order[0]) {
+                colIndex = parseInt(req.query.order[0].column);
+                dirVal = req.query.order[0].dir;
+            } else if (typeof req.query.order === 'object') {
+                const firstKey = Object.keys(req.query.order)[0];
+                if (firstKey !== undefined && req.query.order[firstKey]) {
+                    colIndex = parseInt(req.query.order[firstKey].column);
+                    dirVal = req.query.order[firstKey].dir;
+                }
+            }
+        }
+        
+        if ((colIndex === null || isNaN(colIndex)) && req.query['order[0][column]'] !== undefined) {
+            colIndex = parseInt(req.query['order[0][column]']);
+            dirVal = req.query['order[0][dir]'];
+        }
+
+        if (colIndex !== null && !isNaN(colIndex)) {
+            const cols = ['onu_index', 'sn', 'name', 'customer', 'status', 'rx_power'];
+            orderColumn = cols[colIndex] || '';
+            orderDir = (dirVal && String(dirVal).toUpperCase() === 'DESC') ? 'DESC' : 'ASC';
+        }
+
+        const dbService = require('../services/dbService');
+        const [recordsTotal, recordsFiltered, onus, onlineCount] = await Promise.all([
+            oltService.countAllOnusByOlt(oltId),
+            oltService.countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }),
+            oltService.getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, orderColumn, orderDir }),
+            dbService.dbGet("SELECT COUNT(*) as count FROM olt_onus WHERE olt_id = ? AND LOWER(status) IN ('up', 'online')", [oltId]).then(r => r.count || 0)
+        ]);
+
+        res.json({
+            draw,
+            recordsTotal,
+            recordsFiltered,
+            data: onus,
+            onlineCount
+        });
+    } catch (error) {
+        logger.error(`[OLT] API Error fetching OLT ${req.params.oltId} ONU list:`, error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET OLT Embedded (Iframe View) - Render View
+router.get('/olt/embedded/:id', async (req, res) => {
+    try {
+        const olt = await oltService.getOltById(req.params.id);
+        if (!olt) return res.status(404).send('OLT not found');
+
+        res.render('admin/network/olt/embedded', {
+            title: `Web Management - ${olt.name}`,
+            olt,
+            page: 'olt_management'
+        });
+    } catch (error) {
+        logger.error('[OLT] Error loading embedded OLT view:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// GET Global ONU List - Searchable (Render View)
+router.get('/olt/all-onus', async (req, res) => {
+    try {
+        const dbService = require('../services/dbService');
+        const totalOnus = await oltService.countAllOnusGlobal();
+        const onlineCount = await dbService.dbGet("SELECT COUNT(*) as count FROM olt_onus WHERE LOWER(status) IN ('up', 'online')").then(r => r.count || 0);
+        const badSignalCount = await dbService.dbGet("SELECT COUNT(*) as count FROM olt_onus WHERE CAST(rx_power AS REAL) < -27 AND rx_power != 'N/A'").then(r => r.count || 0);
+        const offlineCount = totalOnus - onlineCount;
+
+        res.render('admin/network/olt/all-onus', {
+            title: 'Daftar Semua ONU',
+            allOnus: [], // Fallback array kosong, data akan di-load via AJAX
+            stats: {
+                total: totalOnus,
+                online: onlineCount,
+                offline: offlineCount,
+                badSignal: badSignalCount
+            },
+            page: 'olt_all_onus'
+        });
+    } catch (error) {
+        logger.error('[OLT] Error fetching global ONU list:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// GET Global ONU List - Server-side AJAX
+router.get('/olt/api/all-onus', async (req, res) => {
+    try {
+        const draw = parseInt(req.query.draw) || 1;
+        const start = parseInt(req.query.start) || 0;
+        const length = parseInt(req.query.length) || 25;
+        const search = req.query.search ? (req.query.search.value || '') : '';
+        
+        // Filter tambahan custom
+        const statusFilter = req.query.statusFilter || '';
+        const signalFilter = req.query.signalFilter || '';
+
+        // Deteksi kolom sorting
+        let orderColumn = '';
+        let orderDir = 'ASC';
+        if (req.query.order && req.query.order[0]) {
+            const colIndex = parseInt(req.query.order[0].column);
+            const cols = ['customer_name', 'sn', 'status', 'rx_power', 'onu_index'];
+            orderColumn = cols[colIndex] || '';
+            orderDir = req.query.order[0].dir || 'ASC';
+        }
+
+        const [recordsTotal, recordsFiltered, onus] = await Promise.all([
+            oltService.countAllOnusGlobal(),
+            oltService.countFilteredOnusGlobal({ search, statusFilter, signalFilter }),
+            oltService.getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, orderColumn, orderDir })
+        ]);
+
+        res.json({
+            draw,
+            recordsTotal,
+            recordsFiltered,
+            data: onus
+        });
+    } catch (error) {
+        logger.error('[OLT] API Error fetching global ONU list:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API Routes
+router.get('/olt/api', async (req, res) => {
+    try {
+        const olts = await oltService.getAllOlts();
+        const sanitized = (olts || []).map(o => {
+            const copy = { ...o };
+            if (copy.password) copy.password = '********';
+            if (copy.snmp_community) copy.snmp_community = '********';
+            return copy;
+        });
+        res.json({ success: true, data: sanitized });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'Gagal memuat daftar OLT' });
+    }
+});
+
+router.post('/olt/api', async (req, res) => {
+    try {
+        const olt = await oltService.createOlt(req.body);
+        res.json({ success: true, data: olt });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.put('/olt/api/:id', async (req, res) => {
+    try {
+        const olt = await oltService.updateOlt(req.params.id, req.body);
+        res.json({ success: true, data: olt });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.delete('/olt/api/:id', async (req, res) => {
+    try {
+        await oltService.deleteOlt(req.params.id);
+        res.json({ success: true, message: 'OLT deleted successfully' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// POST Toggle OLT Auto-Sync setting
+router.post('/olt/api/settings/sync-toggle', async (req, res) => {
+    try {
+        const { enabled } = req.body;
+        const nextEnabled = parseStrictBoolean(enabled, undefined);
+        if (typeof nextEnabled !== 'boolean') {
+            return res.status(400).json({ success: false, message: 'Status enabled harus berupa boolean valid' });
+        }
+        
+        const isSuccess = setSetting('olt.sync_enabled', nextEnabled);
+        clearSettingsCache();
+        if (isSuccess) {
+            res.json({ success: true, enabled: nextEnabled, message: `Sinkronisasi otomatis berhasil ${nextEnabled ? 'diaktifkan' : 'dinonaktifkan'}` });
+        } else {
+            res.status(500).json({ success: false, message: 'Gagal memperbarui pengaturan' });
+        }
+    } catch (error) {
+        logger.error('[OLT-SETTING] Error toggling OLT sync:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// --- HIOSO SPECIFIC API ---
+
+// Sync All Hioso OLTs
+router.post('/olt/api/sync-all', async (req, res) => {
+    try {
+        const olts = await oltService.getAllOlts();
+        const hiosoOlts = olts.filter(o => o.brand && o.brand.toLowerCase() === 'hioso');
+        
+        if (hiosoOlts.length === 0) {
+            return res.json({ success: true, message: 'Tidak ada OLT Hioso yang terdaftar' });
+        }
+
+        let totalSynced = 0;
+        let errors = [];
+
+        for (const olt of hiosoOlts) {
+            try {
+                logger.info(`[HIOSO] Bulk Sync: Starting for ${olt.name}`);
+                const onus = await hiosoSnmpService.fetchAllOnus(olt);
+                await oltService.saveOnuCache(olt.id, onus);
+                totalSynced += onus.length;
+            } catch (err) {
+                logger.error(`[HIOSO] Bulk Sync failed for ${olt.name}: ${err.message}`);
+                errors.push(`${olt.name}: ${err.message}`);
+            }
+        }
+
+        res.json({ 
+            success: true, 
+            message: `Selesai sinkronisasi ${hiosoOlts.length} OLT. Total ${totalSynced} ONU diperbarui.`,
+            errors: errors.length > 0 ? errors : null
+        });
+    } catch (error) {
+        logger.error(`[HIOSO] Global sync failed:`, error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Sync OLT Data (SNMP for Hioso/HSGQ, Telnet for ZTE)
+router.post('/olt/api/sync/:id', async (req, res) => {
+    try {
+        const olt = await oltService.getOltById(req.params.id);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
+
+        const brand = olt.brand ? olt.brand.toLowerCase() : '';
+        let onus = [];
+
+        if (brand === 'hioso' || brand === 'hsgq' || brand === 'huawei' || brand === 'zte') {
+            logger.info(`[SNMP-SYNC] Starting SNMP/Auto sync for OLT ${olt.name} (${olt.ip_address})`);
+            onus = await hiosoSnmpService.fetchAllOnus(olt);
+        } else {
+            return res.status(400).json({ success: false, message: 'Sync only supported for Hioso/HSGQ/Huawei/ZTE OLT' });
+        }
+        
+        await oltService.saveOnuCache(olt.id, onus);
+        
+        res.json({ 
+            success: true, 
+            message: `Berhasil sinkronisasi ${onus.length} ONU`,
+            count: onus.length
+        });
+    } catch (error) {
+        logger.error(`[OLT-SYNC] Sync failed for OLT ${req.params.id}:`, error);
+        res.status(500).json({ success: false, message: `Gagal Sync: ${error.message}` });
+    }
+});
+
+// Reboot ONU via Web API
+router.post('/olt/api/reboot-onu', async (req, res) => {
+    try {
+        const { oltId, onuId, onuIndex } = req.body;
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
+
+        let result = { success: false, message: 'Failed to reboot' };
+        if (olt.brand && olt.brand.toLowerCase() === 'zte') {
+            const zteService = require('../services/zteService');
+            result = await zteService.rebootOnu(olt, onuIndex);
+        } else {
+            const success = await hiosoSnmpService.rebootOnu(olt, onuId, onuIndex);
+            result = { success, message: success ? 'Perintah reboot berhasil dikirim' : 'Gagal mengirim perintah reboot' };
+        }
+
+        res.json(result);
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Delete ONU via Web API (Deregister from ZTE OLT and remove from cache)
+router.post('/olt/api/delete-onu', async (req, res) => {
+    try {
+        const { oltId, onuIndex } = req.body;
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
+
+        let result = { success: false, message: 'Delete only supported for ZTE OLT' };
+        if (olt.brand && olt.brand.toLowerCase() === 'zte') {
+            const zteService = require('../services/zteService');
+            result = await zteService.deleteOnu(olt, onuIndex);
+            
+            // If successfully deleted from physical OLT, delete it from local SQLite database cache
+            if (result.success) {
+                const dbService = require('../services/dbService');
+                await dbService.dbRun('DELETE FROM olt_onus WHERE olt_id = ? AND onu_index = ?', [oltId, onuIndex]);
+            }
+        }
+
+        res.json(result);
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Update Manual ONU Data (Custom Name / Customer Mapping / Hardware Sync)
+router.post('/olt/api/onu/update-manual', async (req, res) => {
+    try {
+        const { oltId, onuIndex, custom_name, customer_id, pushToOlt, vlan, pppoe_user, pppoe_pass } = req.body;
+        
+        // 1. Update SQLite database (cache & customer mapping)
+        await oltService.updateOnuManualData(oltId, onuIndex, { 
+            custom_name, 
+            customer_id, 
+            pppoe_user, 
+            pppoe_pass 
+        });
+        
+        // 2. If pushToOlt is true, push changes directly to OLT via Telnet CLI
+        if (pushToOlt) {
+            const olt = await oltService.getOltById(oltId);
+            if (olt && olt.brand && olt.brand.toLowerCase() === 'zte') {
+                const hwResult = await zteService.updateOnuHardware(olt, {
+                    onu_index: onuIndex,
+                    name: custom_name,
+                    pppoe_user,
+                    pppoe_pass,
+                    vlan
+                });
+                
+                if (!hwResult.success) {
+                    return res.json({ 
+                        success: true, 
+                        message: 'Data database berhasil disimpan, namun gagal sinkronisasi ke OLT: ' + hwResult.raw 
+                    });
+                }
+            } else if (pushToOlt) {
+                return res.json({ 
+                    success: true, 
+                    message: 'Data database berhasil disimpan. Sinkronisasi hardware hanya didukung untuk OLT ZTE saat ini.' 
+                });
+            }
+        }
+        
+        res.json({ success: true, message: 'Data ONU berhasil diperbarui' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Search customers for mapping dropdown
+router.get('/olt/api/customers/search', async (req, res) => {
+    try {
+        const query = req.query.q || '';
+        const sql = `
+            SELECT id, name, username, pppoe_username 
+            FROM customers 
+            WHERE name LIKE ? OR username LIKE ? OR pppoe_username LIKE ? OR onu_sn LIKE ?
+            LIMIT 10
+        `;
+        const searchTerm = `%${query}%`;
+        const customers = await require('../services/dbService').dbAll(sql, [searchTerm, searchTerm, searchTerm, searchTerm]);
+        res.json({ success: true, data: customers });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET single customer details for ONU editing modal
+router.get('/olt/api/customers/:id', async (req, res) => {
+    try {
+        const sql = 'SELECT id, name, username, pppoe_username, pppoe_password FROM customers WHERE id = ?';
+        const customer = await require('../services/dbService').dbGet(sql, [req.params.id]);
+        res.json({ success: true, data: customer });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Auto-map Customers for an OLT
+router.post('/olt/api/olt/:id/sync-customers', async (req, res) => {
+    try {
+        const count = await oltService.autoMapCustomers(req.params.id);
+        res.json({ success: true, message: `Berhasil mencocokkan ${count} ONU dengan data pelanggan` });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET Unconfigured ONUs Discovery Page
+router.get('/unconfigured', async (req, res) => {
+    try {
+        const olts = await oltService.getAllOlts();
+        const zteOlts = olts.filter(o => o.brand && o.brand.toLowerCase() === 'zte');
+        const allOnus = await Promise.all(zteOlts.map(olt => zteService.findUnconfiguredOnus(olt)));
+        const flattenedOnus = allOnus.flat();
+
+        // Calculate next free ONU ID for each unconfigured ONU
+        const dbService = require('../services/dbService');
+        for (const onu of flattenedOnus) {
+            const portPath = `${onu.shelf}/${onu.slot}/${onu.port}`; // e.g. 1/2/11
+            
+            const registeredOnus = await dbService.dbAll(
+                `SELECT onu_index FROM olt_onus WHERE olt_id = ? AND onu_index LIKE ?`,
+                [onu.olt_id, `%${portPath}%`]
+            );
+            
+            const usedIds = [];
+            const escapedPortPath = portPath.replace(/\//g, '\\/');
+            const regex = new RegExp(`^(?:gpon-onu_)?${escapedPortPath}:(\\d+)$`);
+            
+            for (const o of registeredOnus) {
+                const match = o.onu_index.match(regex);
+                if (match) {
+                    usedIds.push(parseInt(match[1]));
+                }
+            }
+            
+            let freeOnuId = 1;
+            if (usedIds.length > 0) {
+                freeOnuId = Math.max(...usedIds) + 1;
+            }
+            
+            onu.free_onu_id = freeOnuId;
+            onu.port_path = portPath;
+        }
+
+        res.render('admin/network/unconfigured', {
+            title: 'Penemuan Modem',
+            onus: flattenedOnus,
+            page: 'modem_discovery',
+            isTechnician: req.technician ? true : false
+        });
+    } catch (error) {
+        logger.error('[OLT] Error discovery unconfigured ONUs:', error);
+        res.render('admin/network/unconfigured', {
+            title: 'Penemuan Modem',
+            onus: [],
+            page: 'modem_discovery',
+            error: 'Gagal melakukan scan OLT',
+            isTechnician: req.technician ? true : false
+        });
+    }
+});
+
+// --- SIMPLE REVERTED PROXY (Manual Login) ---
+
+router.use('/olt/remote/:id', async (req, res, next) => {
+    try {
+        const olt = await oltService.getOltById(req.params.id);
+        if (!olt) return res.status(404).send('OLT not found');
+
+        const host = String(olt.ip_address || '').trim().toLowerCase();
+        const port = parseInt(olt.web_port, 10) || 80;
+        if (
+            !host ||
+            /[\r\n\s@\/?#]/.test(host) ||
+            host === 'localhost' ||
+            host === '::1' ||
+            host === '0.0.0.0' ||
+            host.startsWith('127.') ||
+            host.startsWith('169.254.') ||
+            port < 1 || port > 65535
+        ) {
+            return res.status(403).send('Invalid or forbidden OLT host');
+        }
+
+        const target = `http://${host}:${port}`;
+        
+        const proxy = createProxyMiddleware({
+            target: target,
+            changeOrigin: true,
+            pathRewrite: (path) => {
+                // Merubah path dari /admin/network/olt/remote/4 menjadi /
+                return path.replace(/^\/admin\/network\/olt\/remote\/[^\/]+/, '') || '/';
+            },
+            onError: (err, req, res) => {
+                logger.error('[OLT PROXY] Proxy Error:', err);
+                res.status(502).send('Error connecting to OLT via proxy');
+            }
+        });
+
+        return proxy(req, res, next);
+    } catch (error) {
+        logger.error('[OLT PROXY] Router Error:', error);
+        res.status(500).send('Internal Server Error in OLT Proxy');
+    }
+});
+
+// Register/Update ONU from external system (e.g. ZTE Manager)
+router.post('/olt/api/external/register-onu', async (req, res) => {
+    try {
+        const { oltId, sn, onu_index, name, status, customer_id, tx_power, rx_power } = req.body;
+        
+        if (!oltId || !sn) {
+            return res.status(400).json({ success: false, message: 'oltId and sn are required' });
+        }
+
+        const result = await oltService.registerExternalOnu(oltId, {
+            sn, onu_index, name, status, customer_id, tx_power, rx_power
+        });
+
+        res.json(result);
+    } catch (error) {
+        logger.error('[OLT API] Error in external register-onu:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Get ZTE ONU Details
+router.post('/olt/api/onu/details', async (req, res) => {
+    try {
+        const { oltId, onuIndex } = req.body;
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
+
+        if (olt.brand && olt.brand.toLowerCase() === 'zte') {
+            const result = await zteService.fetchOnuDetails(olt, onuIndex);
+            res.json(result);
+        } else {
+            res.status(400).json({ success: false, message: 'Detail only supported for ZTE OLT' });
+        }
+    } catch (error) {
+        logger.error(`[ZTE-DETAILS] Failed to fetch details for OLT ${req.body.oltId}:`, error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Provision/Register GPON ONU on ZTE OLT (No Customer linkage)
+router.post('/olt/api/provision-onu', async (req, res) => {
+    try {
+        const { 
+            oltId, 
+            portPath, 
+            onuId, 
+            sn, 
+            name, 
+            vlan, 
+            onuType = 'XPON', 
+            tcontProfile = '1G', 
+            trafficLimit = 'default', 
+            pppoeUser, 
+            pppoePass 
+        } = req.body;
+        
+        if (!oltId || !portPath || !onuId || !sn || !name) {
+            return res.status(400).json({ success: false, message: 'Missing required parameters' });
+        }
+
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
+
+        if (!olt.brand || olt.brand.toLowerCase() !== 'zte') {
+            return res.status(400).json({ success: false, message: 'Provisioning only supported for ZTE OLT' });
+        }
+
+        logger.info(`[PROVISION] Starting OLT ZTE Provisioning for ONU SN: ${sn} at portPath ${portPath} with ONU ID ${onuId}`);
+        const result = await zteService.registerOnuHardware(olt, {
+            portPath, 
+            onuId, 
+            sn, 
+            name, 
+            vlan: parseInt(vlan) || 200, 
+            onuType, 
+            tcontProfile, 
+            trafficLimit, 
+            pppoeUser, 
+            pppoePass
+        });
+
+        if (result.success) {
+            // Save newly registered ONU to local SQLite cache so it appears in the network detail ONU list instantly!
+            const dbService = require('../services/dbService');
+            const finalOnuIndex = `gpon-onu_${portPath}:${onuId}`;
+
+            // Check if already cached in DB
+            const existing = await dbService.dbGet(
+                'SELECT id FROM olt_onus WHERE olt_id = ? AND sn = ?',
+                [oltId, sn]
+            );
+
+            if (existing) {
+                await dbService.dbRun(
+                    'UPDATE olt_onus SET onu_index = ?, name = ?, status = ?, customer_id = NULL WHERE id = ?',
+                    [finalOnuIndex, name, 'online', existing.id]
+                );
+            } else {
+                await dbService.dbRun(
+                    'INSERT INTO olt_onus (olt_id, onu_index, onu_id, name, sn, status, customer_id, tx_power, rx_power) VALUES (?, ?, ?, ?, ?, ?, NULL, ?, ?)',
+                    [oltId, finalOnuIndex, onuId, name, sn, 'online', 'N/A', 'N/A']
+                );
+            }
+        }
+
+        res.json(result);
+    } catch (error) {
+        logger.error('[OLT API] Error provisioning ONU:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Save Port Alias
+router.post('/olt/api/ports/alias', async (req, res) => {
+    try {
+        const { oltId, portIndex, alias } = req.body;
+        if (!oltId || !portIndex) {
+            return res.status(400).json({ success: false, message: 'OLT ID dan Port Index diperlukan' });
+        }
+        await oltService.savePortAlias(oltId, portIndex, alias);
+        res.json({ success: true, message: 'Alias port berhasil disimpan' });
+    } catch (error) {
+        logger.error('[OLT] Error saving port alias:', error);
+        res.status(500).json({ success: false, message: 'Gagal menyimpan alias port' });
+    }
+});
+
+// POST Generate Token for Technician Modem Registration (Admin only)
+router.post('/olt/api/generate-token', async (req, res) => {
+    try {
+        if (req.technician) {
+            return res.status(403).json({ success: false, message: 'Hanya admin yang dapat generate token' });
+        }
+
+        const crypto = require('crypto');
+        const token = crypto.randomBytes(3).toString('hex').toUpperCase();
+        
+        const dbService = require('../services/dbService');
+        await dbService.dbRun(
+            `INSERT INTO provisioning_tokens (token, expires_at) VALUES (?, datetime('now', '+8 hours'))`,
+            [token]
+        );
+
+        res.json({ success: true, token });
+    } catch (error) {
+        logger.error('[TOKEN] Error generating provisioning token:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+module.exports = router;

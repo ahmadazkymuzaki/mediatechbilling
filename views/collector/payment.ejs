@@ -1,0 +1,1014 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bayar Tagihan - <%= appSettings.companyHeader %></title>
+
+    <meta name="description" content="Input pembayaran tagihan pelanggan MediaTech Digital">
+    <meta name="theme-color" content="#ffffff">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+    <meta name="csrf-token" content="<%= typeof csrfToken !== 'undefined' ? csrfToken : '' %>">
+
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/collector-portal.css">
+
+    <style>
+        .pay-grid {
+            display: grid;
+            grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+            gap: 20px;
+            align-items: start;
+        }
+
+        /* Autocomplete Suggestions Dropdown */
+        .pay-search-wrap {
+            position: relative;
+        }
+        .pay-suggestions {
+            position: absolute;
+            top: calc(100% + 4px);
+            left: 0;
+            right: 0;
+            z-index: 60;
+            background: var(--col-surface);
+            border: 1px solid var(--col-border-strong);
+            border-radius: var(--radius-md);
+            box-shadow: var(--shadow-md);
+            max-height: 290px;
+            overflow-y: auto;
+            display: none;
+        }
+        .pay-suggest-item {
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            cursor: pointer;
+            transition: background-color 0.12s;
+        }
+        .pay-suggest-item:last-child { border-bottom: none; }
+        .pay-suggest-item:hover { background: var(--col-surface-subtle); }
+        .pay-suggest-name {
+            font-size: 13.5px;
+            font-weight: 600;
+            color: var(--col-ink);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .pay-suggest-meta {
+            font-size: 12px;
+            color: var(--col-muted);
+            margin-top: 2px;
+        }
+
+        /* Selected Customer Summary Box */
+        .pay-cust-box {
+            border: 1px solid var(--col-primary-border);
+            background: var(--col-primary-soft);
+            border-radius: var(--radius-md);
+            padding: 14px 16px;
+            margin-bottom: 18px;
+            display: none;
+        }
+        .pay-cust-head {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            margin-bottom: 10px;
+        }
+        .pay-cust-kicker {
+            font-size: 11px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--col-primary);
+            margin-bottom: 2px;
+        }
+        .pay-cust-name {
+            font-size: 15.5px;
+            font-weight: 700;
+            color: var(--col-ink);
+        }
+        .pay-cust-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 8px 14px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(11, 94, 215, 0.14);
+            font-size: 12.5px;
+        }
+        .pay-cust-key {
+            color: var(--col-muted);
+            font-size: 11.5px;
+        }
+        .pay-cust-val {
+            color: var(--col-ink);
+            font-weight: 600;
+            margin-top: 1px;
+        }
+
+        /* Invoice Selection Items */
+        .invoice-item {
+            position: relative;
+            background: var(--col-surface);
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            margin-bottom: 10px;
+            display: flex;
+            align-items: flex-start;
+            gap: 12px;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .invoice-item:hover {
+            border-color: var(--col-border-strong);
+        }
+        .invoice-item.checked {
+            border-color: var(--col-primary);
+            background: #f8fbff;
+            box-shadow: inset 0 0 0 1px var(--col-primary);
+        }
+        .invoice-checkbox {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            opacity: 0;
+            cursor: pointer;
+            z-index: 5;
+            margin: 0;
+        }
+        .check-indicator {
+            width: 20px;
+            height: 20px;
+            border-radius: 5px;
+            border: 1.5px solid var(--col-border-strong);
+            background: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            color: transparent;
+            flex-shrink: 0;
+            margin-top: 2px;
+            font-size: 12px;
+            transition: all 0.14s;
+        }
+        .invoice-item.checked .check-indicator {
+            background: var(--col-primary);
+            border-color: var(--col-primary);
+            color: #ffffff;
+        }
+
+        .inv-body {
+            flex: 1;
+            min-width: 0;
+        }
+        .inv-row-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            margin-bottom: 4px;
+        }
+        .inv-number {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: var(--col-ink);
+        }
+        .inv-row-mid {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 12.5px;
+            color: var(--col-muted);
+            margin-bottom: 8px;
+        }
+        .inv-row-bot {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 8px;
+            padding-top: 8px;
+            border-top: 1px solid var(--col-border-subtle);
+        }
+        .inv-amount {
+            font-size: 14.5px;
+            font-weight: 700;
+            color: var(--col-ink);
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Proof Upload Box */
+        .pay-upload-trigger {
+            width: 100%;
+            min-height: 44px;
+            padding: 10px 12px;
+            border: 1px dashed var(--col-border-strong);
+            border-radius: var(--radius-md);
+            background: var(--col-surface-subtle);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            cursor: pointer;
+            transition: border-color 0.15s, background-color 0.15s;
+        }
+        .pay-upload-trigger:hover {
+            border-color: var(--col-primary);
+            background: var(--col-primary-soft);
+        }
+
+        /* Commission Summary Strip */
+        .pay-comm-box {
+            border: 1px solid var(--col-border);
+            background: var(--col-surface-subtle);
+            border-radius: var(--radius-md);
+            padding: 12px 14px;
+            margin-top: 14px;
+            display: none;
+        }
+        .pay-comm-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 13px;
+        }
+
+        /* Sticky Right Summary on Desktop */
+        .pay-sticky-col {
+            position: sticky;
+            top: 84px;
+        }
+
+        /* Confirmation Summary Table inside Modal */
+        .pay-confirm-list {
+            border: 1px solid var(--col-border);
+            border-radius: var(--radius-md);
+            overflow: hidden;
+        }
+        .pay-confirm-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 12px;
+            padding: 10px 14px;
+            border-bottom: 1px solid var(--col-border-subtle);
+            font-size: 13px;
+        }
+        .pay-confirm-row:last-child { border-bottom: none; }
+        .pay-confirm-row.highlight {
+            background: var(--col-surface-subtle);
+            font-weight: 700;
+        }
+
+        @media (max-width: 960px) {
+            .pay-grid {
+                grid-template-columns: 1fr;
+            }
+            .pay-sticky-col {
+                position: static;
+            }
+        }
+
+        @media (max-width: 560px) {
+            .pay-cust-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body class="has-bottom-nav">
+
+    <div class="col-page-shell">
+
+        <!-- TOP HEADER -->
+        <header class="col-topbar">
+            <div class="col-topbar-left">
+                <button type="button" class="col-sidebar-toggle" onclick="toggleSidebar()" title="Sembunyikan / Tampilkan Menu">
+                    <i class="ph ph-list"></i>
+                </button>
+                <div>
+                    <h1 class="col-page-title">Bayar Tagihan</h1>
+                </div>
+            </div>
+
+            <div class="col-topbar-right">
+                <a href="/collector/customers" class="col-btn col-btn-sm col-btn-icon-mob" title="Daftar Customer">
+                    <i class="ph ph-users"></i>
+                    <span class="col-hide-mobile">Daftar Customer</span>
+                </a>
+                <a href="/collector/payments" class="col-btn col-btn-sm col-hide-mobile">
+                    <i class="ph ph-clock-counter-clockwise"></i>
+                    <span>Riwayat</span>
+                </a>
+            </div>
+        </header>
+
+        <!-- MAIN WORKSPACE -->
+        <main class="col-main">
+
+            <div id="alertContainer"></div>
+
+            <form id="paymentForm" novalidate>
+                <div class="pay-grid">
+
+                    <!-- LEFT PANEL: CUSTOMER SELECTION & UNPAID INVOICES -->
+                    <section class="col-card">
+                        <div class="col-card-header">
+                            <div>
+                                <h2 class="col-card-title">1. Data Pelanggan &amp; Tagihan</h2>
+                                <div class="col-card-subtitle">Cari pelanggan sesuai wilayah tugas Anda</div>
+                            </div>
+                        </div>
+
+                        <div class="col-card-body">
+                            <!-- Search Customer -->
+                            <div class="col-field input-wrapper-search pay-search-wrap">
+                                <label class="col-label" for="customerSearch">Cari Pelanggan</label>
+                                <div class="col-input-wrap">
+                                    <span class="col-input-prefix"><i class="ph ph-magnifying-glass"></i></span>
+                                    <input
+                                        type="search"
+                                        class="col-input has-prefix"
+                                        id="customerSearch"
+                                        placeholder="Ketik nama, ID pelanggan, nomor telepon, atau alamat..."
+                                        autocomplete="off"
+                                    >
+                                </div>
+                                <div class="col-help">Menampilkan pelanggan aktif dan terisolir pada wilayah penugasan Anda.</div>
+
+                                <!-- Autocomplete Dropdown -->
+                                <div id="customerSuggestions" class="pay-suggestions"></div>
+                            </div>
+
+                            <!-- Hidden Select for Form Submission -->
+                            <select id="customerId" name="customer_id" style="display:none;" required></select>
+
+                            <!-- Selected Customer Information Card -->
+                            <div id="customerInfo" class="pay-cust-box">
+                                <div class="pay-cust-head">
+                                    <div>
+                                        <div class="pay-cust-kicker">Pelanggan Terpilih</div>
+                                        <div id="customerName" class="pay-cust-name">-</div>
+                                    </div>
+                                    <button type="button" class="col-btn col-btn-sm" onclick="resetCustomer()">
+                                        <i class="ph ph-arrows-left-right"></i>
+                                        <span>Ganti</span>
+                                    </button>
+                                </div>
+                                <div class="pay-cust-grid">
+                                    <div>
+                                        <div class="pay-cust-key">ID &amp; Nomor Pelanggan</div>
+                                        <div class="pay-cust-val" id="customerPhone">-</div>
+                                    </div>
+                                    <div>
+                                        <div class="pay-cust-key">Paket Internet</div>
+                                        <div class="pay-cust-val" id="customerPackage">-</div>
+                                    </div>
+                                    <div style="grid-column: 1 / -1;">
+                                        <div class="pay-cust-key">Alamat Layanan</div>
+                                        <div class="pay-cust-val" id="customerAddress">-</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Unpaid Invoices List -->
+                            <div id="invoicesList" style="display:none;">
+                                <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+                                    <label class="col-label" style="margin-bottom:0;">Daftar Tagihan Belum Lunas</label>
+                                    <span style="font-size:12px;color:var(--col-muted);">Dapat memilih &gt;1 periode</span>
+                                </div>
+                                <div id="invoicesContainer"></div>
+                            </div>
+
+                            <!-- Placeholder before selecting customer -->
+                            <div id="emptyCustomerPrompt" class="col-empty" style="padding:32px 16px;">
+                                <div class="col-empty-icon"><i class="ph ph-user-focus"></i></div>
+                                <div class="col-empty-title">Belum Ada Pelanggan Dipilih</div>
+                                <p class="col-empty-desc" style="margin-bottom:0;">Gunakan kolom pencarian di atas untuk menampilkan rincian paket dan tagihan pelanggan.</p>
+                            </div>
+                        </div>
+                    </section>
+
+                    <!-- RIGHT PANEL: PAYMENT NOMINAL, METHOD, PROOF & SUBMIT -->
+                    <section class="col-card pay-sticky-col">
+                        <div class="col-card-header">
+                            <div>
+                                <h2 class="col-card-title">2. Rincian Penerimaan Pembayaran</h2>
+                                <div class="col-card-subtitle">Pastikan nominal dan metode sesuai uang diterima</div>
+                            </div>
+                        </div>
+
+                        <div class="col-card-body" id="paymentDetails">
+                            <div class="col-field">
+                                <label class="col-label" for="paymentAmount">Nominal Pembayaran Diterima</label>
+                                <div class="col-input-wrap">
+                                    <span class="col-input-prefix" style="font-size:13.5px;font-weight:700;color:var(--col-ink-secondary);">Rp</span>
+                                    <input
+                                        type="number"
+                                        class="col-input has-rp"
+                                        id="paymentAmount"
+                                        name="payment_amount"
+                                        placeholder="0"
+                                        min="1"
+                                        required
+                                    >
+                                </div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label" for="compensationAmount">Potongan / Kompensasi (Opsional)</label>
+                                <div class="col-input-wrap">
+                                    <span class="col-input-prefix" style="font-size:13.5px;font-weight:700;">Rp</span>
+                                    <input
+                                        type="number"
+                                        class="col-input has-rp"
+                                        id="compensationAmount"
+                                        name="compensation"
+                                        placeholder="0"
+                                        min="0"
+                                    >
+                                </div>
+                                <div class="col-help">Isi hanya bila terdapat penyesuaian restitusi gangguan yang disetujui.</div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label" for="paymentMethod">Metode Pembayaran</label>
+                                <div class="col-input-wrap">
+                                    <span class="col-input-prefix"><i class="ph ph-wallet"></i></span>
+                                    <select class="col-select has-prefix" id="paymentMethod" name="payment_method" required>
+                                        <option value="cash">Tunai (Cash)</option>
+                                        <option value="transfer">Transfer Bank</option>
+                                        <option value="qris">QRIS</option>
+                                        <option value="other">Lainnya</option>
+                                    </select>
+                                </div>
+                            </div>
+
+                            <div class="col-field">
+                                <label class="col-label">Bukti Nota / Foto Pembayaran (Opsional)</label>
+                                <div class="pay-upload-trigger" onclick="openCamera('proofImage', 'imagePreview')">
+                                    <div style="display:flex;align-items:center;gap:9px;min-width:0;">
+                                        <i class="ph ph-camera" style="font-size:18px;color:var(--col-primary);flex-shrink:0;"></i>
+                                        <span id="fileNameDisplay" style="font-size:13px;color:var(--col-ink-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                            Ambil Foto Kamera Bukti
+                                        </span>
+                                    </div>
+                                    <span class="col-badge col-badge-primary">Kamera</span>
+                                </div>
+                                <input type="file" id="proofImage" name="proof_image" accept="image/*" style="display:none;" onchange="handleFileSelect(this)">
+                                <div style="margin-top:6px;display:flex;justify-content:flex-end;">
+                                    <button type="button" onclick="document.getElementById('proofImage').click()" style="background:none;border:none;padding:0;color:var(--col-primary);font-size:12px;font-weight:600;cursor:pointer;">
+                                        Pilih gambar dari galeri perangkat
+                                    </button>
+                                </div>
+
+                                <div id="imagePreviewContainer" style="display:none;margin-top:10px;">
+                                    <div style="position:relative;display:inline-block;border:1px solid var(--col-border);border-radius:8px;padding:4px;background:var(--col-surface);">
+                                        <img id="imagePreview" src="#" alt="Pratinjau Bukti" style="width:96px;height:96px;object-fit:cover;border-radius:6px;display:block;">
+                                        <button type="button" onclick="clearFile()" style="position:absolute;top:-8px;right:-8px;width:22px;height:22px;border-radius:50%;border:none;background:var(--col-danger);color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;font-size:12px;">
+                                            <i class="ph ph-x"></i>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="col-field" style="margin-bottom:0;">
+                                <label class="col-label" for="notes">Catatan Transaksi (Opsional)</label>
+                                <textarea class="col-textarea" id="notes" name="notes" rows="2" placeholder="Keterangan tambahan pembayaran..."></textarea>
+                            </div>
+
+                            <!-- Commission Summary -->
+                            <div id="commissionInfo" class="pay-comm-box">
+                                <div class="pay-comm-row">
+                                    <span style="color:var(--col-muted);font-weight:500;">Estimasi Komisi Kolektor</span>
+                                    <span id="commissionAmount" style="font-weight:700;color:var(--col-success);font-variant-numeric:tabular-nums;">Rp 0</span>
+                                </div>
+                            </div>
+
+                            <button type="submit" class="col-btn col-btn-primary col-btn-lg col-btn-block" id="submitBtn" style="margin-top:18px;">
+                                <i class="ph ph-check-circle"></i>
+                                <span class="btn-text">Tinjau &amp; Simpan Pembayaran</span>
+                                <span class="loading" style="display:none;align-items:center;gap:8px;">
+                                    <span class="col-spinner-sm"></span>
+                                    <span>Memproses...</span>
+                                </span>
+                            </button>
+                        </div>
+                    </section>
+
+                </div>
+            </form>
+
+        </main>
+
+        <!-- CAMERA MODAL -->
+        <%- include('../partials/camera-modal') %>
+
+        <!-- PRE-SUBMIT TRANSACTION CONFIRMATION MODAL -->
+        <div id="confirmPaymentModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirmModalTitle" onclick="if(event.target===this)closeConfirmModal()">
+            <div class="col-modal">
+                <div class="col-modal-header">
+                    <h3 class="col-modal-title" id="confirmModalTitle">Konfirmasi Ringkasan Transaksi</h3>
+                    <button type="button" class="col-icon-btn" style="width:30px;height:30px;" onclick="closeConfirmModal()" aria-label="Tutup">
+                        <i class="ph ph-x"></i>
+                    </button>
+                </div>
+                <div class="col-modal-body">
+                    <p style="margin:0 0 12px;font-size:13px;color:var(--col-muted);">
+                        Periksa kembali rincian pembayaran berikut sebelum dikirim ke sistem verifikasi:
+                    </p>
+                    <div class="pay-confirm-list" id="confirmSummaryBody"></div>
+                </div>
+                <div class="col-modal-footer">
+                    <button type="button" class="col-btn" onclick="closeConfirmModal()">Periksa Kembali</button>
+                    <button type="button" class="col-btn col-btn-primary" id="confirmSubmitBtn" onclick="executeConfirmedPayment()">
+                        <i class="ph ph-paper-plane-tilt"></i>
+                        <span>Konfirmasi &amp; Kirim</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- PAYMENT RESULT / SUCCESS MODAL -->
+        <div id="successModal" class="col-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+            <div class="col-modal" style="max-width:410px;">
+                <div class="col-modal-body" style="text-align:center;padding:28px 22px 22px;">
+                    <div id="resultIconWrap" style="width:54px;height:54px;border-radius:50%;background:var(--col-success-bg);border:1px solid var(--col-success-border);color:var(--col-success);display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 14px;">
+                        <i class="ph ph-check-circle"></i>
+                    </div>
+                    <h3 id="modal-title" style="font-size:18px;font-weight:800;color:var(--col-ink);margin-bottom:6px;">Pembayaran Tercatat</h3>
+                    <p id="modal-desc" style="font-size:13px;color:var(--col-muted);margin:0 0 18px;line-height:1.55;">
+                        Data pembayaran telah dikirim ke sistem billing.
+                    </p>
+
+                    <div id="thermalButtonsContainer" style="display:flex;flex-direction:column;gap:8px;margin-bottom:16px;"></div>
+
+                    <div style="display:flex;gap:8px;">
+                        <button type="button" class="col-btn" style="flex:1;" onclick="window.location.href='/collector/payments'">
+                            Lihat Riwayat
+                        </button>
+                        <button type="button" class="col-btn col-btn-primary" style="flex:1;" onclick="window.location.href='/collector/dashboard'">
+                            Ke Beranda
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- NAVIGATION -->
+        <%- include('../partials/collector-bottom-nav', { currentPage: 'payment' }) %>
+
+    </div>
+
+    <script src="/js/collector-pwa.js"></script>
+    <script>
+        const customers = <%- JSON.stringify(customers || []).replace(/</g, '\\u003c') %>;
+        const collector = <%- JSON.stringify(collector || {}).replace(/</g, '\\u003c') %>;
+        let selectedCustomerObj = null;
+
+        function toggleSidebar() {
+            document.body.classList.toggle('sidebar-hidden');
+        }
+
+        function escapeHtml(val) {
+            if (val === null || val === undefined) return '';
+            return String(val)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;');
+        }
+
+        document.addEventListener('DOMContentLoaded', function () {
+            setupFormHandlers();
+
+            const params = new URLSearchParams(window.location.search);
+            const preId = params.get('customer_id');
+            if (preId) {
+                const customer = customers.find(c => String(c.id) === String(preId));
+                if (customer) {
+                    selectCustomer(customer);
+                }
+            }
+        });
+
+        function setupFormHandlers() {
+            const searchInput = document.getElementById('customerSearch');
+            const suggestionBox = document.getElementById('customerSuggestions');
+
+            searchInput.addEventListener('input', function () {
+                const query = this.value.trim().toLowerCase();
+                suggestionBox.innerHTML = '';
+
+                if (query.length < 1) {
+                    suggestionBox.style.display = 'none';
+                    return;
+                }
+
+                const cleanId = query.replace(/^#/, '');
+                const queryDigits = query.replace(/\D/g, '');
+
+                const filtered = customers.filter(c => {
+                    const phoneDigits = String(c.phone || '').replace(/\D/g, '');
+                    return (
+                        (c.name && c.name.toLowerCase().includes(query)) ||
+                        (c.phone && c.phone.toLowerCase().includes(query)) ||
+                        (queryDigits.length >= 3 && phoneDigits.includes(queryDigits)) ||
+                        (c.pppoe_username && c.pppoe_username.toLowerCase().includes(query)) ||
+                        (c.address && c.address.toLowerCase().includes(query)) ||
+                        String(c.id) === cleanId
+                    );
+                });
+
+                if (filtered.length > 0) {
+                    filtered.slice(0, 8).forEach(c => {
+                        const item = document.createElement('div');
+                        item.className = 'pay-suggest-item';
+                        const pkg = c.package_name ? ` · ${escapeHtml(c.package_name)}` : '';
+                        item.innerHTML = `
+                            <div class="pay-suggest-name">
+                                <span>${escapeHtml(c.name)}</span>
+                                <span style="font-size:11.5px;color:var(--col-muted);font-family:monospace;">#${escapeHtml(c.id)}</span>
+                            </div>
+                            <div class="pay-suggest-meta">
+                                ${escapeHtml(c.phone || '-')}${pkg}${c.address ? ' · ' + escapeHtml(c.address) : ''}
+                            </div>
+                        `;
+                        item.onclick = () => selectCustomer(c);
+                        suggestionBox.appendChild(item);
+                    });
+                } else {
+                    suggestionBox.innerHTML = '<div style="padding:14px;text-align:center;font-size:13px;color:var(--col-muted);">Pelanggan tidak ditemukan pada wilayah tugas Anda.</div>';
+                }
+                suggestionBox.style.display = 'block';
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!searchInput.contains(e.target) && !suggestionBox.contains(e.target)) {
+                    suggestionBox.style.display = 'none';
+                }
+            });
+
+            document.getElementById('paymentAmount').addEventListener('input', calculateCommission);
+            document.getElementById('compensationAmount').addEventListener('input', updateTotalAmount);
+            document.getElementById('paymentForm').addEventListener('submit', openConfirmationStep);
+        }
+
+        function selectCustomer(c) {
+            selectedCustomerObj = c;
+            const select = document.getElementById('customerId');
+            select.innerHTML = `<option value="${escapeHtml(c.id)}" selected>${escapeHtml(c.name)}</option>`;
+
+            document.getElementById('customerSearch').value = '';
+            document.getElementById('customerSuggestions').style.display = 'none';
+            document.querySelector('.input-wrapper-search').style.display = 'none';
+            document.getElementById('emptyCustomerPrompt').style.display = 'none';
+
+            document.getElementById('customerName').textContent = c.name || '-';
+            document.getElementById('customerPhone').textContent = `#${c.id} · ${c.phone || '-'}`;
+            const pkgLabel = c.package_name
+                ? `${c.package_name}${c.package_price ? ' (Rp ' + Math.round(Number(c.package_price)).toLocaleString('id-ID') + ')' : ''}`
+                : 'Sesuai tagihan';
+            document.getElementById('customerPackage').textContent = pkgLabel;
+            document.getElementById('customerAddress').textContent = c.address || c.coverage_area_name || 'Alamat belum diisi';
+            document.getElementById('customerInfo').style.display = 'block';
+
+            loadCustomerInvoices(c.id);
+        }
+
+        function resetCustomer() {
+            selectedCustomerObj = null;
+            document.getElementById('customerId').innerHTML = '';
+            document.getElementById('customerInfo').style.display = 'none';
+            document.getElementById('invoicesList').style.display = 'none';
+            document.getElementById('invoicesContainer').innerHTML = '';
+            document.getElementById('emptyCustomerPrompt').style.display = 'block';
+
+            document.getElementById('paymentAmount').value = '';
+            calculateCommission();
+
+            document.querySelector('.input-wrapper-search').style.display = 'block';
+            document.getElementById('customerSearch').focus();
+        }
+
+        async function loadCustomerInvoices(customerId) {
+            const container = document.getElementById('invoicesContainer');
+            container.innerHTML = '<div style="padding:20px;text-align:center;color:var(--col-muted);font-size:13px;">Memuat daftar tagihan pelanggan...</div>';
+            document.getElementById('invoicesList').style.display = 'block';
+
+            try {
+                const response = await fetch(`/collector/api/customer-invoices/${encodeURIComponent(customerId)}`);
+                const result = await response.json();
+
+                container.innerHTML = '';
+
+                if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+                    const monthNames = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+
+                    result.data.forEach(inv => {
+                        const isPaid = inv.status === 'paid';
+                        const totalAmount = Number(inv.amount) || 0;
+                        const amountPaid = Number(inv.amount_paid) || 0;
+                        const remainingAmount = inv.remaining_amount !== undefined ? Number(inv.remaining_amount) : Math.max(0, totalAmount - amountPaid);
+                        const isPartial = inv.status === 'partial' || (amountPaid > 0 && remainingAmount > 0);
+
+                        let periode = '-';
+                        if (inv.due_date) {
+                            const d = new Date(inv.due_date);
+                            if (!isNaN(d.getTime())) {
+                                periode = `${monthNames[d.getMonth()]} ${d.getFullYear()}`;
+                            }
+                        }
+
+                        let badgeHtml = '';
+                        if (isPaid) {
+                            badgeHtml = '<span class="col-badge col-badge-success">Lunas</span>';
+                        } else if (isPartial) {
+                            badgeHtml = `<span class="col-badge col-badge-warning">Sisa Rp ${remainingAmount.toLocaleString('id-ID')}</span>`;
+                        } else {
+                            badgeHtml = '<span class="col-badge col-badge-danger">Belum Bayar</span>';
+                        }
+
+                        const el = document.createElement('div');
+                        el.className = `invoice-item ${!isPaid ? 'checked' : ''}`;
+                        el.innerHTML = `
+                            <input type="checkbox" class="invoice-checkbox" value="${escapeHtml(inv.id)}"
+                                   data-inv-no="${escapeHtml(inv.invoice_number || 'INV-' + inv.id)}"
+                                   data-periode="${escapeHtml(periode)}"
+                                   data-amount="${remainingAmount}" ${isPaid ? 'disabled' : 'checked'}
+                                   onchange="toggleInvoice(this)">
+                            <div class="check-indicator"><i class="ph ph-check"></i></div>
+                            <div class="inv-body">
+                                <div class="inv-row-top">
+                                    <span class="inv-number">${escapeHtml(inv.invoice_number || 'Tagihan #' + inv.id)}</span>
+                                    ${badgeHtml}
+                                </div>
+                                <div class="inv-row-mid">
+                                    <span>${escapeHtml(inv.package_name || 'Layanan Internet')}</span>
+                                    <span class="col-badge col-badge-neutral" style="padding:1px 7px;">Periode: ${escapeHtml(periode)}</span>
+                                </div>
+                                <div class="inv-row-bot">
+                                    <span style="font-size:12px;color:var(--col-muted);">
+                                        ${isPartial
+                                            ? `Total Rp ${totalAmount.toLocaleString('id-ID')} · Terbayar Rp ${amountPaid.toLocaleString('id-ID')}`
+                                            : 'Nominal Tagihan'}
+                                    </span>
+                                    <span class="inv-amount">Rp ${remainingAmount.toLocaleString('id-ID')}</span>
+                                </div>
+                            </div>
+                        `;
+                        container.appendChild(el);
+                    });
+                    updateTotalAmount();
+                } else {
+                    container.innerHTML = `
+                        <div class="col-alert col-alert-success" style="margin-bottom:0;">
+                            <i class="ph ph-check-circle" style="font-size:17px;margin-top:1px;"></i>
+                            <div>Tidak ada tagihan belum lunas untuk pelanggan ini (atau seluruh tagihan sedang menunggu verifikasi admin).</div>
+                        </div>
+                    `;
+                    updateTotalAmount();
+                }
+            } catch (_) {
+                container.innerHTML = '<div class="col-alert col-alert-danger" style="margin-bottom:0;">Gagal memuat daftar tagihan pelanggan.</div>';
+            }
+        }
+
+        function toggleInvoice(checkbox) {
+            const item = checkbox.closest('.invoice-item');
+            if (item) item.classList.toggle('checked', checkbox.checked);
+            updateTotalAmount();
+        }
+
+        function updateTotalAmount() {
+            const checkboxes = document.querySelectorAll('.invoice-checkbox:checked');
+            let total = 0;
+            checkboxes.forEach(cb => {
+                total += Number(cb.getAttribute('data-amount')) || 0;
+            });
+            const compensation = Number(document.getElementById('compensationAmount').value) || 0;
+            const netAmount = Math.max(0, total - compensation);
+            document.getElementById('paymentAmount').value = netAmount > 0 ? netAmount : '';
+            calculateCommission();
+        }
+
+        // Preserve exact commission preview calculation
+        function calculateCommission() {
+            const amount = Number(document.getElementById('paymentAmount').value) || 0;
+            const rate = collector.commission_rate || 9.1;
+            const comm = Math.floor(amount * (rate / 100));
+
+            const commDisplay = document.getElementById('commissionAmount');
+            const commCard = document.getElementById('commissionInfo');
+            commDisplay.textContent = 'Rp ' + comm.toLocaleString('id-ID');
+            commCard.style.display = amount > 0 ? 'block' : 'none';
+        }
+
+        function handleFileSelect(input) {
+            const display = document.getElementById('fileNameDisplay');
+            const preview = document.getElementById('imagePreview');
+            const container = document.getElementById('imagePreviewContainer');
+
+            if (input.files && input.files[0]) {
+                const file = input.files[0];
+                display.textContent = file.name;
+                display.style.fontWeight = '600';
+                display.style.color = 'var(--col-primary)';
+
+                const reader = new FileReader();
+                reader.onload = function (e) {
+                    preview.src = e.target.result;
+                    container.style.display = 'block';
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        function clearFile() {
+            const input = document.getElementById('proofImage');
+            const display = document.getElementById('fileNameDisplay');
+            const container = document.getElementById('imagePreviewContainer');
+            input.value = '';
+            display.textContent = 'Ambil Foto Kamera Bukti';
+            display.style.fontWeight = '';
+            display.style.color = '';
+            container.style.display = 'none';
+        }
+
+        // Step 1: Validate & Open Pre-Submit Confirmation Modal
+        function openConfirmationStep(e) {
+            e.preventDefault();
+            const alertBox = document.getElementById('alertContainer');
+            alertBox.innerHTML = '';
+
+            const custId = document.getElementById('customerId').value;
+            const payAmt = Number(document.getElementById('paymentAmount').value) || 0;
+            const compAmt = Number(document.getElementById('compensationAmount').value) || 0;
+            const methodEl = document.getElementById('paymentMethod');
+            const methodLabel = methodEl.options[methodEl.selectedIndex]?.text || methodEl.value;
+            const checkedInvs = Array.from(document.querySelectorAll('.invoice-checkbox:checked'));
+
+            if (!custId) {
+                alertBox.innerHTML = '<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>Pilih pelanggan terlebih dahulu sebelum menyimpan pembayaran.</span></div>';
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+                return;
+            }
+
+            if (payAmt <= 0) {
+                alertBox.innerHTML = '<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>Nominal pembayaran harus lebih dari Rp 0.</span></div>';
+                document.getElementById('paymentAmount').focus();
+                return;
+            }
+
+            const rate = collector.commission_rate || 9.1;
+            const estComm = Math.floor(payAmt * (rate / 100));
+            const invSummary = checkedInvs.length > 0
+                ? checkedInvs.map(cb => `${cb.getAttribute('data-inv-no')} (${cb.getAttribute('data-periode')})`).join(', ')
+                : 'Pembayaran tanpa pilihan invoice spesifik';
+
+            document.getElementById('confirmSummaryBody').innerHTML = `
+                <div class="pay-confirm-row">
+                    <span style="color:var(--col-muted);">Pelanggan</span>
+                    <span style="font-weight:600;text-align:right;">${escapeHtml(selectedCustomerObj ? selectedCustomerObj.name : '-')}</span>
+                </div>
+                <div class="pay-confirm-row">
+                    <span style="color:var(--col-muted);">Tagihan Dipilih (${checkedInvs.length})</span>
+                    <span style="font-weight:500;text-align:right;max-width:230px;">${escapeHtml(invSummary)}</span>
+                </div>
+                <div class="pay-confirm-row">
+                    <span style="color:var(--col-muted);">Metode Pembayaran</span>
+                    <span style="font-weight:600;">${escapeHtml(methodLabel)}</span>
+                </div>
+                ${compAmt > 0 ? `
+                <div class="pay-confirm-row">
+                    <span style="color:var(--col-muted);">Kompensasi / Potongan</span>
+                    <span style="color:var(--col-danger);font-weight:600;">- Rp ${compAmt.toLocaleString('id-ID')}</span>
+                </div>` : ''}
+                <div class="pay-confirm-row highlight">
+                    <span>Total Uang Diterima</span>
+                    <span style="color:var(--col-primary);font-size:15px;">Rp ${payAmt.toLocaleString('id-ID')}</span>
+                </div>
+                <div class="pay-confirm-row">
+                    <span style="color:var(--col-muted);">Estimasi Komisi</span>
+                    <span style="color:var(--col-success);font-weight:600;">Rp ${estComm.toLocaleString('id-ID')}</span>
+                </div>
+            `;
+
+            document.getElementById('confirmPaymentModal').classList.add('open');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirmPaymentModal').classList.remove('open');
+        }
+
+        // Step 2: Execute Actual POST /collector/api/payment (Exact Backend Contract Preserved)
+        async function executeConfirmedPayment() {
+            closeConfirmModal();
+
+            const formEl = document.getElementById('paymentForm');
+            const btn = document.getElementById('submitBtn');
+            const alertBox = document.getElementById('alertContainer');
+
+            btn.disabled = true;
+            btn.querySelector('.btn-text').style.display = 'none';
+            btn.querySelector('.loading').style.display = 'inline-flex';
+            alertBox.innerHTML = '';
+
+            const formData = new FormData(formEl);
+            const selectedInvoices = Array.from(document.querySelectorAll('.invoice-checkbox:checked')).map(cb => cb.value);
+            formData.append('invoice_ids', JSON.stringify(selectedInvoices));
+
+            try {
+                const res = await fetch('/collector/api/payment', {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    },
+                    body: formData
+                });
+
+                const result = await res.json();
+
+                if (result.success) {
+                    showSuccessModal(result.invoice_ids, result.is_pending);
+                } else {
+                    alertBox.innerHTML = `<div class="col-alert col-alert-danger"><i class="ph ph-warning-circle"></i><span>${escapeHtml(result.message || 'Gagal menyimpan pembayaran')}</span></div>`;
+                    resetBtnState();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                }
+            } catch (_) {
+                alertBox.innerHTML = '<div class="col-alert col-alert-danger"><i class="ph ph-wifi-slash"></i><span>Terjadi kesalahan koneksi saat menghubungi server.</span></div>';
+                resetBtnState();
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+        }
+
+        function showSuccessModal(invoiceIds, isPending = false) {
+            const container = document.getElementById('thermalButtonsContainer');
+            const modalTitle = document.getElementById('modal-title');
+            const modalDesc = document.getElementById('modal-desc');
+            const iconWrap = document.getElementById('resultIconWrap');
+
+            container.innerHTML = '';
+
+            if (isPending) {
+                modalTitle.textContent = 'Menunggu Verifikasi Admin';
+                modalDesc.textContent = 'Pembayaran telah tercatat sebagai pengajuan setoran dan sedang menunggu verifikasi admin kas.';
+                iconWrap.style.background = 'var(--col-warning-bg)';
+                iconWrap.style.borderColor = 'var(--col-warning-border)';
+                iconWrap.style.color = 'var(--col-warning)';
+                iconWrap.innerHTML = '<i class="ph ph-clock"></i>';
+                container.innerHTML = `
+                    <div class="col-alert col-alert-warning" style="text-align:left;margin-bottom:4px;">
+                        <i class="ph ph-info" style="flex-shrink:0;margin-top:1px;"></i>
+                        <span>Struk thermal akan tersedia pada menu Riwayat segera setelah pembayaran dikonfirmasi oleh admin.</span>
+                    </div>
+                `;
+            } else {
+                modalTitle.textContent = 'Pembayaran Berhasil';
+                modalDesc.textContent = 'Pembayaran telah berhasil dicatat dan status faktur pelanggan telah diperbarui.';
+                if (invoiceIds && invoiceIds.length > 0) {
+                    invoiceIds.forEach((id, index) => {
+                        const a = document.createElement('a');
+                        a.href = `/collector/invoices/print/thermal/${encodeURIComponent(id)}`;
+                        a.target = '_blank';
+                        a.className = 'col-btn col-btn-primary col-btn-block';
+                        a.innerHTML = `<i class="ph ph-printer"></i><span>Cetak Struk Thermal ${invoiceIds.length > 1 ? '#' + (index + 1) : ''}</span>`;
+                        container.appendChild(a);
+                    });
+                }
+            }
+
+            document.getElementById('successModal').classList.add('open');
+        }
+
+        function resetBtnState() {
+            const btn = document.getElementById('submitBtn');
+            btn.disabled = false;
+            btn.querySelector('.btn-text').style.display = 'inline';
+            btn.querySelector('.loading').style.display = 'none';
+        }
+
+        function logout() {
+            if (confirm('Yakin ingin keluar dari akun kolektor?')) {
+                localStorage.removeItem('collector_token');
+                fetch('/collector/logout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || ''
+                    }
+                })
+                .then(() => { window.location.href = '/collector/login'; })
+                .catch(() => { window.location.href = '/collector/login'; });
+            }
+        }
+    </script>
+</body>
+</html>

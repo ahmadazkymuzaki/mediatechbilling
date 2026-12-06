@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %></title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <style>
+        body { font-family: 'Rajdhani', sans-serif; background-color: #050505; color: #00ffcc; overflow-x: hidden; }
+        h1, h2, h3, .font-gamer { font-family: 'Orbitron', sans-serif; }
+        .neon-box { border: 2px solid #00ffcc; box-shadow: 0 0 15px #00ffcc, inset 0 0 10px #00ffcc; }
+        .neon-text { text-shadow: 0 0 10px #00ffcc, 0 0 20px #00ffcc; }
+        .neon-pink { color: #fe019a; text-shadow: 0 0 10px #fe019a; }
+        .neon-pink-box { border: 2px solid #fe019a; box-shadow: 0 0 15px #fe019a; }
+        .bg-grid { background-image: linear-gradient(rgba(0, 255, 204, 0.1) 1px, transparent 1px), linear-gradient(90deg, rgba(0, 255, 204, 0.1) 1px, transparent 1px); background-size: 50px 50px; }
+        .cyber-button { background: linear-gradient(90deg, #00ffcc 0%, #fe019a 100%); color: #000; clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%); transition: all 0.3s; }
+        .cyber-button:hover { transform: scale(1.05); filter: brightness(1.2); }
+        #checkMap { height: 350px; width: 100%; border: 2px solid #fe019a; }
+        @media (max-height: 700px) { #checkMap { height: 250px; } }
+        .pricing-card { background: rgba(0, 0, 0, 0.8); backdrop-filter: blur(5px); }
+    </style>
+</head>
+<body class="bg-grid">
+    <nav class="p-6 border-b-2 border-[#00ffcc]/30 backdrop-blur-xl sticky top-0 z-50">
+        <div class="container mx-auto flex justify-between items-center">
+            <div class="flex items-center gap-4">
+                <div class="w-12 h-12 bg-[#00ffcc] text-black flex items-center justify-center rounded-sm rotate-45">
+                    <i data-lucide="crosshair" class="-rotate-45"></i>
+                </div>
+                <span class="text-2xl font-black italic tracking-tighter neon-text"><%= webSettings.hero_title.toUpperCase() %></span>
+            </div>
+            <div class="hidden md:flex gap-8 font-bold uppercase tracking-widest text-sm">
+                <a href="#home" class="hover:text-[#fe019a] transition">Base</a>
+                <a href="#packages" class="hover:text-[#fe019a] transition">Gear</a>
+                <a href="#about" class="hover:text-[#fe019a] transition">Intel</a>
+                <a href="/customer/login" class="text-[#fe019a] border border-[#fe019a] px-4 py-1">Portal_Client</a>
+            </div>
+
+            <!-- Mobile Navbar Actions -->
+            <div class="flex md:hidden items-center gap-4">
+                <a href="/customer/login" class="text-[#fe019a] p-1 border border-[#fe019a]">
+                    <i data-lucide="user" class="w-5 h-5"></i>
+                </a>
+                <button onclick="toggleMobileMenu()" class="text-[#00ffcc] p-1 border border-[#00ffcc]/30">
+                    <i data-lucide="menu" id="menuIcon" class="w-6 h-6"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile Menu Overlay -->
+        <div id="mobileMenu" class="hidden md:hidden absolute top-full left-0 w-full bg-[#040404] border-b-2 border-[#00ffcc]/40 shadow-2xl z-[60]">
+            <div class="flex flex-col px-6 py-2 font-bold uppercase tracking-[0.15em] text-sm divide-y divide-[#00ffcc]/10">
+                <a href="#home" onclick="toggleMobileMenu()" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="home" class="w-5 h-5 flex-shrink-0"></i> BASE_STATION
+                </a>
+                <a href="#packages" onclick="toggleMobileMenu()" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="cpu" class="w-5 h-5 flex-shrink-0"></i> GEAR_SHOP
+                </a>
+                <a href="/pay" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="credit-card" class="w-5 h-5 flex-shrink-0"></i> PAY_TERMINAL
+                </a>
+                <a href="/voucher" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="ticket" class="w-5 h-5 flex-shrink-0"></i> VOUCHER_KEY
+                </a>
+                <a href="/status" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="activity" class="w-5 h-5 flex-shrink-0"></i> SYSTEM_STATUS
+                </a>
+                <a href="/tools" class="flex items-center gap-3 py-2.5 text-[#00ffcc] hover:text-[#fe019a] transition">
+                    <i data-lucide="terminal" class="w-5 h-5 flex-shrink-0"></i> NET_TOOLS
+                </a>
+                <div class="py-3">
+                    <a href="/customer/login" class="flex items-center justify-center gap-3 py-3 bg-[#fe019a] text-black font-black italic skew-x-[-12deg]">
+                        PORTAL_ACCESS_GRANTED
+                    </a>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <section id="home" class="min-height-[90vh] flex items-center py-20">
+        <div class="container mx-auto px-6 grid lg:grid-cols-2 gap-20 items-center">
+            <div>
+                <div class="mb-4 text-[#fe019a] font-bold tracking-[0.5em] animate-pulse">SYSTEM_ONLINE_V2.0</div>
+                <h1 class="text-6xl md:text-8xl font-black mb-8 leading-none">
+                    NO <span class="neon-text text-[#00ffcc]">LAG</span><br>
+                    JUST <span class="neon-pink">WIN</span>
+                </h1>
+                <p class="text-xl mb-12 max-w-lg text-[#00ffcc]/80 leading-relaxed border-l-4 border-[#00ffcc] pl-6">
+                    <%= webSettings.hero_subtitle %>
+                </p>
+                <div class="flex flex-wrap gap-6">
+                    <button class="cyber-button px-10 py-5 font-black text-xl italic" onclick="location.href='#packages'">
+                        JOIN_NETWORK
+                    </button>
+                    <button onclick="openMapModal()" class="px-8 py-5 border-2 border-[#fe019a] text-[#fe019a] font-black uppercase tracking-tighter hover:bg-[#fe019a]/10 transition">
+                        LOCATE_SIGNAL
+                    </button>
+                </div>
+            </div>
+            <div class="relative">
+                <div class="absolute inset-0 bg-[#00ffcc]/20 blur-[100px] animate-pulse"></div>
+                <% if (webSettings.hero_banner_url) { %>
+                    <img src="<%= webSettings.hero_banner_url %>" class="relative z-10 neon-box w-full grayscale hover:grayscale-0 transition-all duration-700" alt="Gamer">
+                <% } else { %>
+                    <div class="w-full aspect-square bg-black neon-box relative z-10 flex items-center justify-center">
+                        <i data-lucide="cpu" class="w-40 h-40 text-[#00ffcc] animate-spin-slow"></i>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </section>
+
+    <section id="packages" class="py-32 bg-black/80">
+        <div class="container mx-auto px-6 text-center">
+            <h2 class="text-4xl font-black mb-20 neon-pink uppercase tracking-widest italic">Choose_Your_Gear</h2>
+            
+            <div class="grid lg:grid-cols-3 gap-12">
+                <% packages.forEach((pkg, i) => { %>
+                    <div class="pricing-card p-10 <%= i === 1 ? 'neon-pink-box scale-110' : 'neon-box opacity-80 hover:opacity-100' %> transition-all duration-300 group">
+                        <div class="mb-8 flex justify-between items-start">
+                            <h3 class="text-2xl font-bold uppercase"><%= pkg.name %></h3>
+                            <i data-lucide="radio" class="<%= i === 1 ? 'text-[#fe019a]' : '' %>"></i>
+                        </div>
+                        <div class="text-5xl font-black mb-1 text-white">
+                            <span class="text-xs align-top mt-2 inline-block">IDR</span>
+                            <%= (pkg.price / 1000).toFixed(0) %>k
+                        </div>
+                        <div class="text-xs mb-10 text-slate-500 uppercase">Per_Monthly_Cycle</div>
+                        <ul class="text-left space-y-4 mb-12 font-medium">
+                            <li class="flex items-center gap-3">
+                                <div class="w-2 h-2 bg-[#00ffcc]"></div>
+                                BANDWIDTH: <%= pkg.speed %> MBPS
+                            </li>
+                            <li class="flex items-center gap-3">
+                                <div class="w-2 h-2 bg-[#00ffcc]"></div>
+                                LATENCY: ULTRA_LOW
+                            </li>
+                            <li class="flex items-center gap-3">
+                                <div class="w-2 h-2 bg-[#00ffcc]"></div>
+                                DATA: UNLIMITED_ACCESS
+                            </li>
+                        </ul>
+                        <button onclick="location.href='/register?package_id=<%= pkg.id %>'" class="w-full py-4 border-2 border-white text-white hover:bg-white hover:text-black font-black uppercase transition">
+                            EXECUTE_INITIALIZE
+                        </button>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </section>
+
+    <!-- Products Section -->
+    <% if (typeof products !== 'undefined' && products.length > 0) { %>
+    <section id="products" class="py-32 relative">
+        <div class="container mx-auto px-6">
+            <div class="flex flex-col md:flex-row justify-between items-center mb-24 border-b-2 border-[#00ffcc]/20 pb-10">
+                <div class="text-left">
+                    <h2 class="text-4xl font-black neon-text italic uppercase">Cyber_Market</h2>
+                    <p class="text-[#00ffcc]/60 mt-2 font-medium tracking-widest">ENHANCE_YOUR_STATION_WITH_PREMIUM_HARDWARE</p>
+                </div>
+                <div class="mt-8 md:mt-0 flex gap-4">
+                    <div class="px-6 py-2 bg-[#fe019a]/10 border border-[#fe019a] text-[#fe019a] font-bold skew-x-[-12deg]">ALL_UNITS</div>
+                </div>
+            </div>
+            
+            <div class="grid lg:grid-cols-4 md:grid-cols-2 gap-8">
+                <% products.forEach(product => { %>
+                    <div class="neon-box p-1 bg-black/40 group hover:neon-pink-box transition-all duration-500">
+                        <div class="relative aspect-video overflow-hidden border-b-2 border-[#00ffcc]/30 group-hover:border-[#fe019a]/50">
+                            <% if (product.image_url) { %>
+                                <img src="<%= product.image_url %>" alt="<%= product.name %>" class="w-full h-full object-cover grayscale group-hover:grayscale-0 transition duration-700">
+                            <% } else { %>
+                                <div class="w-full h-full flex items-center justify-center bg-zinc-900">
+                                    <i data-lucide="box" class="w-12 h-12 text-[#00ffcc]/20"></i>
+                                </div>
+                            <% } %>
+                            <div class="absolute bottom-0 right-0 bg-[#00ffcc] text-black px-4 py-1 font-black text-[10px] uppercase">
+                                <%= product.category %>
+                            </div>
+                        </div>
+                        <div class="p-6">
+                            <h3 class="text-lg font-bold uppercase mb-2 group-hover:text-[#fe019a] transition-all"><%= product.name %></h3>
+                            <p class="text-xs text-[#00ffcc]/50 mb-6 font-medium line-clamp-2 leading-relaxed uppercase"><%= product.description %></p>
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="text-xl font-black text-white">Rp <%= product.price.toLocaleString('id-ID') %></span>
+                            </div>
+                            <a href="https://wa.me/<%= webSettings.contact_wa || '628123456789' %>?text=Halo%20MediaTech,%20saya%20tertarik%20membeli%20produk%20<%= encodeURIComponent(product.name) %>" 
+                               target="_blank"
+                               class="cyber-button block w-full py-3 text-center font-black uppercase text-sm mt-4">
+                                BUY_NOW_VIA_WA
+                            </a>
+                        </div>
+                    </div>
+                <% }) %>
+            </div>
+        </div>
+    </section>
+    <% } %>
+
+    <!-- Map Modal -->
+    <div id="mapModal" class="fixed inset-0 z-[100] hidden flex items-center justify-center p-4 bg-black/95">
+        <div class="w-full max-w-2xl max-h-[90vh] bg-black neon-box p-8 relative flex flex-col overflow-hidden">
+            <button onclick="closeMapModal()" class="absolute top-4 right-4 text-[#00ffcc] hover:text-[#fe019a] z-50 p-2">
+                <i data-lucide="terminal"></i> CLOSE_SESSION
+            </button>
+            <div class="overflow-y-auto flex-grow pr-2">
+                <h3 class="text-2xl font-black mb-6 uppercase italic">Scanning_Signal_Coverage...</h3>
+                <div id="checkMap"></div>
+                <div class="mt-8 flex flex-col gap-4">
+                    <button id="btnCheckAction" onclick="performCheck()" class="cyber-button py-5 font-black text-xl italic uppercase">
+                        PING_LOCATION
+                    </button>
+                    <div id="resultBox" class="hidden p-6 border-2 font-black uppercase tracking-widest animate-pulse"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <footer class="py-24 border-t-2 border-[#00ffcc]/30 bg-black">
+        <div class="container mx-auto px-6">
+            <div class="grid lg:grid-cols-4 md:grid-cols-2 gap-16 text-left mb-20">
+                <div>
+                    <div class="flex items-center gap-4 mb-8">
+                        <div class="w-10 h-10 bg-[#00ffcc] text-black flex items-center justify-center rounded-sm rotate-45">
+                            <i data-lucide="crosshair" class="-rotate-45 w-5 h-5"></i>
+                        </div>
+                        <span class="text-2xl font-black italic tracking-tighter neon-text"><%= webSettings.hero_title.toUpperCase() %></span>
+                    </div>
+                    <p class="text-[#00ffcc]/50 text-xs leading-loose uppercase tracking-widest">
+                        <%= webSettings.about_us || 'Penyedia layanan internet gaming tercepat dengan latensi ultra-rendah untuk performa maksimal.' %>
+                    </p>
+                </div>
+
+                <div>
+                    <h4 class="text-[#fe019a] font-black uppercase italic mb-8 tracking-widest">Network_Core</h4>
+                    <ul class="space-y-4 text-xs font-bold uppercase tracking-widest">
+                        <li><a href="/pay" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="credit-card" class="w-4 h-4"></i> PAY_TERMINAL</a></li>
+                        <li><a href="/voucher" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="ticket" class="w-4 h-4"></i> VOUCHER_KEY</a></li>
+                        <li><a href="/register" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="user-plus" class="w-4 h-4"></i> JOIN_UP</a></li>
+                        <li><a href="/status" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="activity" class="w-4 h-4"></i> SYS_STATUS</a></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="text-[#fe019a] font-black uppercase italic mb-8 tracking-widest">Intel_Data</h4>
+                    <ul class="space-y-4 text-xs font-bold uppercase tracking-widest">
+                        <li><a href="/tools" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="terminal" class="w-4 h-4"></i> NET_TOOLS</a></li>
+                        <li><a href="/privacy" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="shield" class="w-4 h-4"></i> SEC_PROTOCOLS</a></li>
+                        <li><a href="/terms" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="file-text" class="w-4 h-4"></i> TERMS_OF_OP</a></li>
+                        <li><a href="https://wa.me/<%= webSettings.contact_wa %>" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="message-circle" class="w-4 h-4"></i> HQ_SUPPORT</a></li>
+                    </ul>
+                </div>
+
+                <div>
+                    <h4 class="text-[#fe019a] font-black uppercase italic mb-8 tracking-widest">Admin_Sector</h4>
+                    <ul class="space-y-4 text-xs font-bold uppercase tracking-widest">
+                        <li><a href="/admin/login" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="lock" class="w-4 h-4"></i> ROOT_ADMIN</a></li>
+                        <li><a href="/agent/login" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="users" class="w-4 h-4"></i> AGENT_HUB</a></li>
+                        <li><a href="/teknisi/login" class="text-[#00ffcc]/70 hover:text-[#fe019a] flex items-center gap-3"><i data-lucide="hard-hat" class="w-4 h-4"></i> TECH_TEAM</a></li>
+                    </ul>
+                </div>
+            </div>
+            
+            <div class="pt-10 border-t border-[#00ffcc]/10 flex flex-col md:flex-row justify-between items-center gap-8">
+                <div class="text-[10px] uppercase tracking-[0.5em] text-[#00ffcc]/30">
+                    &copy; 2026 <%= webSettings.hero_title %> // ALL_RIGHTS_RESERVED
+                </div>
+                <div class="flex gap-10 text-[#00ffcc]/40">
+                    <i data-lucide="twitch" class="w-4 h-4 hover:text-[#fe019a] cursor-pointer transition"></i>
+                    <i data-lucide="discord" class="w-4 h-4 hover:text-[#fe019a] cursor-pointer transition"></i>
+                    <i data-lucide="youtube" class="w-4 h-4 hover:text-[#fe019a] cursor-pointer transition"></i>
+                </div>
+            </div>
+        </div>
+    </footer>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        lucide.createIcons();
+        let map, marker;
+        const defaultPos = [-6.200000, 106.816666];
+
+        function openMapModal() {
+            document.getElementById('mapModal').classList.remove('hidden');
+            if (!map) {
+                map = L.map('checkMap', { zoomControl: false }).setView(defaultPos, 13);
+                L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png').addTo(map);
+                marker = L.marker(defaultPos, { draggable: true }).addTo(map);
+            }
+            setTimeout(() => map.invalidateSize(), 100);
+        }
+
+        function closeMapModal() {
+            document.getElementById('mapModal').classList.add('hidden');
+        }
+
+        async function performCheck() {
+            const pos = marker.getLatLng();
+            const btn = document.getElementById('btnCheckAction');
+            const resBox = document.getElementById('resultBox');
+            
+            btn.disabled = true;
+            btn.innerHTML = 'PINGING...';
+
+            try {
+                const response = await fetch('/api/check-coverage', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ user_lat: pos.lat, user_lng: pos.lng })
+                });
+                const result = await response.json();
+
+                resBox.classList.remove('hidden', 'border-[#00ffcc]', 'text-[#00ffcc]', 'border-[#fe019a]', 'text-[#fe019a]');
+                if (result.status === 'covered') {
+                    resBox.classList.add('border-[#00ffcc]', 'text-[#00ffcc]');
+                    resBox.innerHTML = `COMPLETE: SIGNAL_DETECTED_IN_${result.area_name.toUpperCase()}`;
+                } else {
+                    resBox.classList.add('border-[#fe019a]', 'text-[#fe019a]');
+                    resBox.innerHTML = `FAILED: NO_SIGNAL_FOUND_IN_THIS_SECTOR`;
+                }
+            } catch (e) {
+                Swal.fire('FATAL_ERROR', 'CONNECTION_LOST', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = 'PING_LOCATION';
+            }
+        }
+
+        // Mobile Menu Toggle
+        function toggleMobileMenu() {
+            const menu = document.getElementById('mobileMenu');
+            const icon = document.getElementById('menuIcon');
+            const isHidden = menu.classList.contains('hidden');
+            
+            if (isHidden) {
+                menu.classList.remove('hidden');
+                icon.setAttribute('data-lucide', 'x');
+            } else {
+                menu.classList.add('hidden');
+                icon.setAttribute('data-lucide', 'menu');
+            }
+            lucide.createIcons();
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,705 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profile PPPoE - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .icon-square {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.4rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile */
+        @media (max-width: 767.98px) {
+            .table-custom {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            .table-custom thead {
+                display: table-header-group !important;
+            }
+            .table-custom tbody {
+                display: table-row-group !important;
+            }
+            .table-custom tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            .table-custom th,
+            .table-custom td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            .table-custom td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Modal Inputs */
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+        .input-group-text {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Profile PPPoE</h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Manajemen paket layanan internet (Bandwidth) di router Mikrotik</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-1 shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <!-- PILIH ROUTER -->
+                    <div class="me-2" style="min-width: 200px;">
+                        <select class="form-select border-2 shadow-sm rounded-pill fw-bold" id="routerSelect" onchange="window.location.href='/admin/mikrotik/profiles?router_id=' + this.value">
+                            <% if (routers && routers.length > 0) { %>
+                                <% routers.forEach(router => { %>
+                                    <option value="<%= router.id %>" <%= (selectedRouterId == router.id) ? 'selected' : '' %>>
+                                        <%= router.name %> (<%= router.ip_address %>)
+                                    </option>
+                                <% }); %>
+                            <% } else { %>
+                                <option value="">Tidak ada router</option>
+                            <% } %>
+                        </select>
+                    </div>
+                    <button class="btn btn-outline-secondary border-2 btn-sm fw-bold px-3 shadow-sm rounded-pill d-flex align-items-center h-100" onclick="location.reload()">
+                        <i class="bi bi-arrow-clockwise me-1 fs-5"></i> Refresh
+                    </button>
+                    <button class="btn btn-primary btn-sm px-4 shadow-sm rounded-pill fw-bold d-flex align-items-center h-100" id="btnTambahProfile">
+                        <i class="bi bi-plus-lg me-1 fs-5"></i> Tambah Profile Baru
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats Using Backend Values (EJS) -->
+            <% 
+                const total = profiles ? profiles.length : 0;
+                const defaultProf = profiles ? profiles.filter(p => p.default === 'true').length : 0;
+                const limited = profiles ? profiles.filter(p => p['rate-limit']).length : 0;
+                const commented = profiles ? profiles.filter(p => p.comment).length : 0;
+            %>
+            <div class="row g-3 g-md-4 mb-4 animate-fade" style="animation-delay: 0.2s;">
+                 <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-collection-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total Profile</div>
+                            <div class="stat-value text-main"><%= total %></div>
+                        </div>
+                    </div>
+                 </div>
+                 <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-info-subtle text-info" style="text-shadow: 0 0 10px rgba(14,165,233,0.5);"><i class="bi bi-shield-check"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Sistem Default</div>
+                            <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(14,165,233,0.3);"><%= defaultProf %></div>
+                        </div>
+                    </div>
+                 </div>
+                 <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"><i class="bi bi-speedometer2"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Kena Limit</div>
+                            <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= limited %></div>
+                        </div>
+                    </div>
+                 </div>
+                 <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-amber-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"><i class="bi bi-chat-text-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Dgn Catatan</div>
+                            <div class="stat-value text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);"><%= commented %></div>
+                        </div>
+                    </div>
+                 </div>
+            </div>
+
+            <!-- Data Table Card -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s; background: var(--card-bg);">
+                <div class="card-header bg-transparent py-4 px-4 border-0 d-flex justify-content-between align-items-center">
+                    <h6 class="mb-0 fw-bold fs-5 text-main" style="text-shadow: var(--text-shadow);"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Daftar Profile PPPoE</h6>
+                </div>
+                <div class="card-body p-0 pb-3 pt-0">
+                    <div class="table-responsive px-4 pt-0 custom-scrollbar">
+                        <!-- Menambahkan style opacity 0 untuk optimasi transisi -->
+                        <table id="profileTable" class="table table-custom align-middle w-100 mb-0" style="opacity: 0;">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Nama Profile</th>
+                                    <th>Rate Limit (Rx/Tx)</th>
+                                    <th>Local Address</th>
+                                    <th>Remote Address</th>
+                                    <th>Status Tipe</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (typeof profiles !== 'undefined' && profiles.length > 0) { %>
+                                    <% profiles.forEach(function(profile) { %>
+                                        <tr>
+                                            <td data-label="Nama" class="ps-md-4">
+                                                <div class="fw-bold text-main" style="font-size: 1.05rem; text-shadow: var(--text-shadow);"><%= profile.name %></div>
+                                                <% if(profile.comment) { %><small class="text-muted fw-medium fst-italic"><i class="bi bi-chat-left-text me-1"></i><%= profile.comment %></small><% } %>
+                                            </td>
+                                            <td data-label="Rate Limit">
+                                                <% if(profile['rate-limit']) { %>
+                                                    <span class="badge bg-slate-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-speedometer me-1"></i><%= profile['rate-limit'] %></span>
+                                                <% } else { %>
+                                                    <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill">No Limit</span>
+                                                <% } %>
+                                            </td>
+                                            <td data-label="Local Addr">
+                                                <code class="text-secondary fw-bold px-2 py-1 rounded-3 border" style="background: var(--input-bg); border-color: var(--card-border) !important;"><%= profile['local-address'] || '-' %></code>
+                                            </td>
+                                            <td data-label="Remote Addr">
+                                                <span class="fw-bold text-primary font-monospace"><%= profile['remote-address'] || '-' %></span>
+                                            </td>
+                                            <td data-label="Status Tipe">
+                                                <% if(profile.default === 'true') { %>
+                                                    <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-2 py-1 rounded-pill">Sistem Default</span>
+                                                <% } else { %>
+                                                    <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill">Custom Profile</span>
+                                                <% } %>
+                                            </td>
+                                            <td data-label="Aksi" class="text-end pe-md-4">
+                                                <div class="d-flex gap-1 flex-nowrap justify-content-start justify-content-md-end">
+                                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-info view-profile-btn fw-bold py-1 px-2" data-id="<%= profile['.id'] %>" data-name="<%= profile.name %>" title="Lihat Detail"><i class="bi bi-eye"></i></button>
+                                                    <% if(profile.default !== 'true') { %>
+                                                        <button class="btn btn-sm btn-light border rounded shadow-sm text-primary edit-profile-btn fw-bold py-1 px-2" 
+                                                                data-id="<%= profile['.id'] %>"
+                                                                data-name="<%= profile.name %>"
+                                                                data-rate-limit="<%= profile['rate-limit'] || '' %>"
+                                                                data-local-address="<%= profile['local-address'] || '' %>"
+                                                                data-remote-address="<%= profile['remote-address'] || '' %>"
+                                                                data-dns-server="<%= profile['dns-server'] || '' %>"
+                                                                data-parent-queue="<%= profile['parent-queue'] || '' %>"
+                                                                data-address-list="<%= profile['address-list'] || '' %>"
+                                                                data-comment="<%= profile.comment || '' %>"
+                                                                data-bridge-learning="<%= profile['bridge-learning'] || '' %>"
+                                                                data-use-mpls="<%= profile['use-mpls'] || '' %>"
+                                                                data-use-compression="<%= profile['use-compression'] || '' %>"
+                                                                data-use-encryption="<%= profile['use-encryption'] || '' %>"
+                                                                data-only-one="<%= profile['only-one'] || '' %>"
+                                                                data-change-tcp-mss="<%= profile['change-tcp-mss'] || '' %>" title="Edit Profile"
+                                                        ><i class="bi bi-pencil-square"></i></button>
+                                                        <button class="btn btn-sm btn-light border rounded shadow-sm text-danger delete-profile-btn fw-bold py-1 px-2" data-id="<%= profile['.id'] %>" data-name="<%= profile.name %>" title="Hapus"><i class="bi bi-trash"></i></button>
+                                                    <% } %>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr>
+                                        <td colspan="6" class="text-center py-5 text-muted dataTables_empty">
+                                            <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 70px; height: 70px; background: var(--hover-bg); border: 1px solid var(--card-border);">
+                                                <i class="bi bi-collection-fill fs-2 text-muted opacity-75"></i>
+                                            </div>
+                                            <h6 class="fw-bold text-main">Belum ada data Profile PPPoE</h6>
+                                            <p class="small text-secondary mb-0">Silahkan tambah profile baru untuk Router Mikrotik Anda.</p>
+                                        </td>
+                                    </tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Modal Tambah/Edit -->
+    <div class="modal fade" id="profileModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="profileForm" class="modal-content shadow-lg border-0" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" id="profileModalLabel" style="text-shadow: var(--text-shadow);"><i class="bi bi-journal-plus text-primary me-2"></i>Profile PPPoE</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body px-4 pt-4">
+                    <input type="hidden" id="profileId" name="id">
+                    <input type="hidden" name="router_id" value="<%= selectedRouterId %>">
+                    
+                    <div class="row g-4">
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">NAMA PROFILE *</label>
+                            <input type="text" class="form-control fw-bold border-primary border-opacity-50 shadow-sm" id="profileName" name="name" required placeholder="Contoh: Paket_10Mbps" style="background: var(--input-bg);">
+                            <div class="form-text mt-2 text-muted fw-medium"><i class="bi bi-info-circle me-1"></i>Gunakan nama tanpa spasi agar lebih aman.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">RATE LIMIT (RX/TX)</label>
+                            <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                <span class="input-group-text border-0 bg-transparent"><i class="bi bi-speedometer text-primary"></i></span>
+                                <input type="text" class="form-control border-0 ps-0 fw-bold" id="rateLimit" name="rate-limit" placeholder="5M/5M" style="background: var(--input-bg);">
+                                <button class="btn btn-outline-secondary fw-bold dropdown-toggle border-0 border-start" type="button" data-bs-toggle="dropdown" style="background: var(--hover-bg);">Preset</button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-1" style="background: var(--card-bg);">
+                                    <li><a class="dropdown-item py-2 fw-medium text-main" href="#" onclick="setVal('rateLimit', '2M/2M')">2 Mbps</a></li>
+                                    <li><a class="dropdown-item py-2 fw-medium text-main" href="#" onclick="setVal('rateLimit', '5M/5M')">5 Mbps</a></li>
+                                    <li><a class="dropdown-item py-2 fw-medium text-main" href="#" onclick="setVal('rateLimit', '10M/10M')">10 Mbps</a></li>
+                                    <li><a class="dropdown-item py-2 fw-medium text-main" href="#" onclick="setVal('rateLimit', '20M/20M')">20 Mbps</a></li>
+                                    <li><a class="dropdown-item py-2 fw-medium text-main" href="#" onclick="setVal('rateLimit', '50M/50M')">50 Mbps</a></li>
+                                </ul>
+                            </div>
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">LOCAL ADDRESS</label>
+                            <input type="text" class="form-control shadow-sm fw-medium font-monospace" id="localAddress" name="local-address" placeholder="Gateway IP (cth: 192.168.10.1)">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">REMOTE ADDRESS</label>
+                            <input type="text" class="form-control shadow-sm fw-medium font-monospace" id="remoteAddress" name="remote-address" placeholder="Nama Pool IP">
+                        </div>
+                        
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">DNS SERVER</label>
+                            <input type="text" class="form-control shadow-sm fw-medium font-monospace" id="dnsServer" name="dns-server" placeholder="8.8.8.8, 1.1.1.1">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary small fw-bold">PARENT QUEUE</label>
+                            <input type="text" class="form-control shadow-sm fw-medium" id="parentQueue" name="parent-queue" placeholder="Target Queue Parent">
+                        </div>
+
+                        <!-- Advanced Options Collapse -->
+                        <div class="col-12 mt-4">
+                            <div class="card border-0 shadow-sm rounded-4" style="background: var(--input-bg);">
+                                <a class="card-header bg-transparent border-0 text-decoration-none d-flex justify-content-between align-items-center py-3" data-bs-toggle="collapse" href="#advancedOpts" style="cursor: pointer;">
+                                    <span class="fw-bold text-primary"><i class="bi bi-gear-fill me-2"></i> Opsi Lanjutan (L2TP, Encryption, dll)</span>
+                                    <i class="bi bi-chevron-down text-primary"></i>
+                                </a>
+                                <div class="collapse" id="advancedOpts">
+                                    <div class="card-body pt-0 px-4 pb-4">
+                                        <div class="row g-3">
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary small fw-bold">ONLY ONE</label>
+                                                <select class="form-select shadow-sm fw-medium" id="onlyOne" name="only-one">
+                                                    <option value="default">Default</option>
+                                                    <option value="yes">Yes (1 User = 1 Login)</option>
+                                                    <option value="no">No (Multi Login)</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary small fw-bold">USE ENCRYPTION</label>
+                                                <select class="form-select shadow-sm fw-medium" id="useEncryption" name="use-encryption">
+                                                    <option value="default">Default</option>
+                                                    <option value="yes">Yes</option>
+                                                    <option value="no">No</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <label class="form-label text-secondary small fw-bold">USE COMPRESSION</label>
+                                                <select class="form-select shadow-sm fw-medium" id="useCompression" name="use-compression">
+                                                    <option value="default">Default</option>
+                                                    <option value="yes">Yes</option>
+                                                    <option value="no">No</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label text-secondary small fw-bold">CHANGE TCP MSS</label>
+                                                <select class="form-select shadow-sm fw-medium" id="changeTcpMss" name="change-tcp-mss">
+                                                    <option value="default">Default</option>
+                                                    <option value="yes">Yes</option>
+                                                    <option value="no">No</option>
+                                                </select>
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label text-secondary small fw-bold">ADDRESS LIST</label>
+                                                <input type="text" class="form-control shadow-sm fw-medium" id="addressList" name="address-list" placeholder="List Firewall">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 mt-4 pt-3 border-top" style="border-color: var(--card-border) !important;">
+                            <label class="form-label text-secondary small fw-bold">KOMENTAR / CATATAN TAMBAHAN</label>
+                            <textarea class="form-control shadow-sm fw-medium" id="profileComment" name="comment" rows="2" placeholder="Tulis catatan jika ada..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4 mt-2">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Simpan Profile</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Detail Profile -->
+    <div class="modal fade" id="detailModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content shadow-lg border-0" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" id="detailModalLabel" style="text-shadow: var(--text-shadow);">Detail Profile</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body px-4 pt-4 pb-0" id="profileDetailContent">
+                    <div class="text-center py-5"><div class="spinner-border text-primary"></div><div class="mt-2 text-muted fw-medium">Mengambil data...</div></div>
+                </div>
+                <div class="modal-footer border-0 pt-3 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill w-100 fw-bold py-2 shadow-sm" data-bs-dismiss="modal">Tutup Detail</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
+            });
+        })();
+
+        $(document).ready(function() {
+            // --- OPTIMASI SMOOTH LOAD DATATABLES ---
+            setTimeout(function() {
+                const table = $('#profileTable').DataTable({
+                    language: { 
+                        url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                        search: "", 
+                        searchPlaceholder: "Cari profile..."
+                    },
+                    dom: "<'row mb-3 px-0 pt-0'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                         "<'row'<'col-sm-12'tr>>" +
+                         "<'row mt-3 px-0'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                    pageLength: 25,
+                    lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]],
+                    autoWidth: false,
+                    deferRender: true,
+                    initComplete: function() {
+                        $('.dataTables_filter input').addClass('form-control shadow-sm border-light-subtle bg-white').css('width', '250px');
+                        $('.dataTables_length select').addClass('form-select shadow-sm border-light-subtle').css('width', 'auto');
+                        $('#profileTable').animate({opacity: 1}, 200);
+                    }
+                });
+            }, 100);
+
+            // Modern Toast Helper Function
+            window.showToast = function(type, title, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bgClass;
+                if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill');
+                const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                        <div class="d-flex p-2">
+                            <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                <i class="${iconClass} fs-4"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${title}</strong>
+                                    <span class="small" style="opacity:0.9;">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '2000';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const t = new bootstrap.Toast(el, { delay: 4000 });
+                t.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            };
+
+            // Global SetValue Helper
+            window.setVal = (id, val) => $(`#${id}`).val(val);
+
+            // Button Tambah Click
+            $('#btnTambahProfile').click(() => {
+                $('#profileForm')[0].reset();
+                $('#profileId').val('');
+                $('#profileModalLabel').html('<i class="bi bi-journal-plus text-primary me-2" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Tambah Profile Baru');
+                $('#advancedOpts').collapse('hide');
+                $('#profileModal').modal('show');
+            });
+
+            // Button Edit Click
+            $(document).on('click', '.edit-profile-btn', function() {
+                const d = $(this).data();
+                $('#profileId').val(d.id);
+                $('#profileName').val(d.name);
+                $('#rateLimit').val(d.rateLimit);
+                $('#localAddress').val(d.localAddress);
+                $('#remoteAddress').val(d.remoteAddress);
+                $('#dnsServer').val(d.dnsServer);
+                $('#parentQueue').val(d.parentQueue);
+                $('#addressList').val(d.addressList);
+                $('#profileComment').val(d.comment);
+                
+                // Advanced opts
+                $('#onlyOne').val(d.onlyOne || 'default');
+                $('#useEncryption').val(d.useEncryption || 'default');
+                $('#useCompression').val(d.useCompression || 'default');
+                $('#changeTcpMss').val(d.changeTcpMss || 'default');
+
+                $('#profileModalLabel').html('<i class="bi bi-pencil-square text-warning me-2" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i> Edit Profile: <span class="text-main">' + d.name + '</span>');
+                $('#advancedOpts').collapse('hide');
+                $('#profileModal').modal('show');
+            });
+
+            // Handle Form Submit
+            $('#profileForm').on('submit', function(e) {
+                e.preventDefault();
+                const formData = new FormData(this);
+                const data = Object.fromEntries(formData.entries());
+                const url = data.id ? '/admin/mikrotik/edit-profile' : '/admin/mikrotik/add-profile';
+
+                const btn = $(this).find('button[type="submit"]');
+                const originalHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span> Menyimpan...');
+
+                $.post(url, data, function(res) {
+                    if(res.success) {
+                        showToast('success', 'Berhasil', 'Profile PPPoE berhasil disimpan.');
+                        $('#profileModal').modal('hide');
+                        setTimeout(() => location.reload(), 1000);
+                    } else {
+                        showToast('error', 'Gagal', res.message || 'Terjadi kesalahan sistem.');
+                    }
+                }).fail(() => showToast('error', 'Error', 'Gagal menghubungi server API.'))
+                  .always(() => btn.prop('disabled', false).html(originalHtml));
+            });
+
+            // Delete Action
+            $(document).on('click', '.delete-profile-btn', function() {
+                const profileName = $(this).data('name');
+                const routerId = $('#routerSelect').val();
+                if(confirm(`Yakin ingin menghapus profile "${profileName}" dari Router Mikrotik secara permanen?`)) {
+                    $.post('/admin/mikrotik/delete-profile', { 
+                        id: $(this).data('id'),
+                        router_id: routerId
+                    }, res => {
+                        if(res.success) {
+                            showToast('success', 'Terhapus', 'Profile berhasil dihapus.');
+                            setTimeout(() => location.reload(), 1000);
+                        } else {
+                            showToast('error', 'Gagal', res.message || 'Tidak dapat menghapus profile.');
+                        }
+                    }).fail(() => showToast('error', 'Error', 'Gagal menghubungi server API.'));
+                }
+            });
+
+            // View Profile Details
+            $(document).on('click', '.view-profile-btn', function() {
+                const name = $(this).data('name');
+                const id = $(this).data('id');
+                const routerId = $('#routerSelect').val();
+                
+                $('#detailModalLabel').html('<i class="bi bi-info-circle-fill text-info me-2" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"></i> Detail: <span class="text-main">' + name + '</span>');
+                $('#profileDetailContent').html('<div class="text-center py-5"><div class="spinner-border text-primary" role="status"></div><p class="text-muted mt-3 fw-medium">Mengambil data dari router...</p></div>');
+                $('#detailModal').modal('show');
+
+                $.get(`/admin/mikrotik/profile/${id}?router_id=${routerId}`, function(res) {
+                    if(res.success && res.profile) {
+                        const p = res.profile;
+                        const isDefault = p.default === 'true';
+                        
+                        const html = `
+                            <div class="card border-0 mb-4" style="background: transparent;">
+                                <div class="card-body p-0">
+                                    <div class="d-flex justify-content-between align-items-center mb-4 border-bottom pb-3" style="border-color: var(--card-border) !important;">
+                                        <h5 class="fw-bolder text-main mb-0" style="text-shadow: var(--text-shadow);">${p.name}</h5>
+                                        <span class="badge ${isDefault ? 'bg-info-subtle text-info border border-info border-opacity-25' : 'bg-success-subtle text-success border border-success border-opacity-25'} px-3 py-2 rounded-pill fs-6 fw-bold shadow-sm">
+                                            ${isDefault ? 'Sistem Default' : 'Custom Profile'}
+                                        </span>
+                                    </div>
+                                    
+                                    <div class="row g-4">
+                                        <div class="col-sm-6">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">Rate Limit (Speed)</label>
+                                            <div class="fw-bold text-primary fs-5">${p['rate-limit'] || '<span class="badge bg-danger-subtle text-danger rounded-pill">No Limit</span>'}</div>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">Only One (Multi-Login)</label>
+                                            <div class="fw-bold text-main fs-6">${p['only-one'] || 'default'}</div>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">Local Address (Gateway)</label>
+                                            <div class="fw-bold text-main font-monospace fs-6">${p['local-address'] || '-'}</div>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">Remote Address (IP Pool)</label>
+                                            <div class="fw-bold text-main font-monospace fs-6">${p['remote-address'] || '-'}</div>
+                                        </div>
+                                        <div class="col-12 mt-3 pt-3 border-top" style="border-color: var(--card-border) !important;">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">DNS Server</label>
+                                            <div class="fw-bold text-main font-monospace fs-6">${p['dns-server'] || '-'}</div>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="text-muted small fw-bold text-uppercase d-block mb-1">Parent Queue</label>
+                                            <div class="fw-bold text-main fs-6">${p['parent-queue'] || '-'}</div>
+                                        </div>
+                                        ${p.comment ? `
+                                            <div class="col-12 mt-3 p-3 rounded-4 border shadow-sm" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                                <label class="text-muted small fw-bold text-uppercase d-block mb-1">Catatan</label>
+                                                <div class="text-main fw-medium fst-italic">"${p.comment}"</div>
+                                            </div>
+                                        ` : ''}
+                                    </div>
+                                </div>
+                            </div>
+                        `;
+                        $('#profileDetailContent').html(html);
+                    } else {
+                        $('#profileDetailContent').html('<div class="alert alert-warning border-0 rounded-4 m-3 shadow-sm"><i class="bi bi-exclamation-triangle-fill me-2"></i>Data detail profile tidak ditemukan di Router.</div>');
+                    }
+                }).fail(() => {
+                    $('#profileDetailContent').html('<div class="alert alert-danger border-0 rounded-4 m-3 shadow-sm"><i class="bi bi-wifi-off me-2"></i>Gagal mengambil data dari Router API. Pastikan Mikrotik terhubung.</div>');
+                });
+            });
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

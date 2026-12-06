@@ -1,0 +1,152 @@
+<%
+    const txList = Array.isArray(payments) ? payments : [];
+    const totalPaidSum = txList.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+    const methodCounts = {};
+    txList.forEach(p => {
+        const m = (p.payment_method || 'Lainnya');
+        methodCounts[m] = (methodCounts[m] || 0) + 1;
+    });
+    const topMethod = Object.keys(methodCounts).sort((a, b) => methodCounts[b] - methodCounts[a])[0];
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Riwayat Pembayaran | <%= appSettings.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="apple-touch-icon" href="/img/icons/icon-192.png">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'payments',
+        pageTitle: 'Riwayat Pembayaran',
+        customer: typeof customer !== 'undefined' ? customer : null
+    }) %>
+
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4">
+        <div>
+            <h4 class="fw-800 mb-1" style="font-size:1.25rem;">Arsip Riwayat Pembayaran</h4>
+            <p class="text-muted small mb-0">Catatan resmi seluruh pembayaran tagihan layanan internet Anda yang telah terverifikasi.</p>
+        </div>
+        <a href="/customer/billing/invoices" class="btn btn-sm btn-outline-primary-cp px-3 py-2 align-self-start align-self-sm-center">
+            <i class="bi bi-receipt"></i><span>Daftar Tagihan</span>
+        </a>
+    </div>
+
+    <!-- Summary Row -->
+    <div class="row g-3 mb-4 animate-fade">
+        <div class="col-12 col-sm-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon"><i class="bi bi-check2-all"></i></div>
+                <div>
+                    <div class="cp-kpi-label">Transaksi Berhasil</div>
+                    <div class="cp-kpi-value"><%= txList.length %></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon" style="background:var(--cp-success-bg);color:var(--cp-success);border-color:var(--cp-success-border);"><i class="bi bi-cash-stack"></i></div>
+                <div class="min-w-0">
+                    <div class="cp-kpi-label">Total Terbayar</div>
+                    <div class="cp-kpi-value text-success text-truncate" style="font-size:1.18rem;">Rp <%= Math.round(totalPaidSum).toLocaleString('id-ID') %></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-12 col-sm-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon"><i class="bi bi-credit-card"></i></div>
+                <div class="min-w-0">
+                    <div class="cp-kpi-label">Metode Terbanyak</div>
+                    <div class="cp-kpi-value text-truncate" style="font-size:1.05rem;"><%= topMethod ? topMethod.toUpperCase() : '-' %></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="cp-card p-0 overflow-hidden animate-fade mb-0">
+        <div class="p-3 p-md-4 border-bottom">
+            <h3 class="cp-section-title">Daftar Transaksi</h3>
+        </div>
+
+        <% if (txList.length > 0) { %>
+            <!-- Desktop Table -->
+            <div class="d-none d-md-block">
+                <table class="cp-table">
+                    <thead>
+                        <tr>
+                            <th>Tanggal</th>
+                            <th>Invoice</th>
+                            <th>Nominal</th>
+                            <th>Metode Pembayaran</th>
+                            <th>Referensi</th>
+                            <th>Status</th>
+                            <th class="text-end">Detail</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% txList.forEach(function(p) { %>
+                            <tr>
+                                <td class="small text-muted cp-tabular">
+                                    <%= p.payment_date ? new Date(p.payment_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
+                                </td>
+                                <td class="font-monospace fw-600"><%= p.invoice_number || ('#' + p.invoice_id) %></td>
+                                <td class="fw-700 text-dark cp-tabular">Rp <%= Math.round(Number(p.amount || 0)).toLocaleString('id-ID') %></td>
+                                <td><span class="cp-badge cp-badge-neutral"><%= (p.payment_method || 'Lainnya').toUpperCase() %></span></td>
+                                <td class="small text-muted font-monospace"><%= p.reference_number || '-' %></td>
+                                <td><span class="cp-badge cp-badge-paid">Lunas</span></td>
+                                <td class="text-end">
+                                    <a href="/customer/billing/invoices/<%= p.invoice_id %>" class="btn btn-sm btn-outline-primary-cp py-1 px-3">Invoice</a>
+                                </td>
+                            </tr>
+                        <% }); %>
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- Mobile Layout -->
+            <div class="d-md-none p-3 vstack gap-2">
+                <% txList.forEach(function(p) { %>
+                    <div class="p-3 rounded-2 border" style="background:var(--cp-bg);">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <span class="extra-small text-muted cp-tabular">
+                                <%= p.payment_date ? new Date(p.payment_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
+                            </span>
+                            <span class="cp-badge cp-badge-paid">Lunas</span>
+                        </div>
+                        <div class="fw-800 fs-5 text-dark cp-tabular mb-1">
+                            Rp <%= Math.round(Number(p.amount || 0)).toLocaleString('id-ID') %>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center pt-2 mt-2 border-top">
+                            <div>
+                                <span class="cp-badge cp-badge-neutral me-1"><%= (p.payment_method || 'Lainnya').toUpperCase() %></span>
+                                <span class="extra-small text-muted font-monospace"><%= p.invoice_number || ('#' + p.invoice_id) %></span>
+                            </div>
+                            <a href="/customer/billing/invoices/<%= p.invoice_id %>" class="link-item extra-small">Detail &rarr;</a>
+                        </div>
+                    </div>
+                <% }); %>
+            </div>
+        <% } else { %>
+            <div class="text-center py-5 px-3 text-muted small">
+                <i class="bi bi-clock-history fs-2 opacity-50 d-block mb-2"></i>
+                <h6 class="fw-700 text-dark mb-1">Belum Ada Riwayat Pembayaran</h6>
+                <p class="mb-0">Transaksi pembayaran yang telah diverifikasi akan tercatat di halaman ini.</p>
+            </div>
+        <% } %>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'payments' }) %>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>

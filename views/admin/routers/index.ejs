@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Manajemen Router - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .router-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            margin-bottom: 20px;
+        }
+        .router-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+        }
+        .status-badge {
+            font-size: 0.75rem;
+            padding: 4px 12px;
+            border-radius: 20px;
+        }
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1">Manajemen Router MikroTik</h3>
+                    <p class="text-secondary fw-medium mb-0">Kelola daftar router MikroTik yang terintegrasi dengan sistem</p>
+                </div>
+                <div class="mt-3 mt-md-0">
+                    <button class="btn btn-primary btn-sm px-4 shadow-sm rounded-pill fw-bold" data-bs-toggle="modal" data-bs-target="#routerModal" onclick="prepareAdd()">
+                        <i class="bi bi-plus-lg me-2"></i> Tambah Router
+                    </button>
+                </div>
+            </div>
+
+            <% if (typeof success !== 'undefined' && success && success.length > 0) { %>
+                <div class="alert alert-success alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
+                    <i class="bi bi-check-circle-fill me-2"></i> <%= success %>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <% } %>
+
+            <% if (typeof error !== 'undefined' && error && error.length > 0) { %>
+                <div class="alert alert-danger alert-dismissible fade show rounded-4 border-0 shadow-sm mb-4" role="alert">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <div>
+                            <i class="bi bi-exclamation-triangle-fill me-2"></i> <%= error %>
+                        </div>
+                        <% if (typeof locals.failed_id !== 'undefined' && locals.failed_id && (error.includes('Masih ada') || error.includes('paket layanan'))) { %>
+                            <form action="/admin/routers/delete/<%= locals.failed_id %>?force=true" method="POST" onsubmit="return confirm('Peringatan: Menghapus paksa akan menghapus semua paket layanan yang terhubung ke router ini. Lanjutkan?')">
+                                <button type="submit" class="btn btn-danger btn-sm rounded-pill px-3 fw-bold">
+                                    <i class="bi bi-trash-fill me-1"></i> Hapus Paksa
+                                </button>
+                            </form>
+                        <% } %>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+                </div>
+            <% } %>
+
+            <!-- Settings Card: Mode Autentikasi Pelanggan -->
+            <div class="card shadow-sm border-0 mb-4" style="background: var(--card-bg); border-radius: 16px; border: 1px solid var(--card-border) !important;">
+                <div class="card-body p-4">
+                    <div class="d-flex align-items-center mb-3">
+                        <div class="icon-square bg-indigo-subtle text-primary me-3" style="width: 42px; height: 42px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 1.25rem; background: rgba(99, 102, 241, 0.15);">
+                            <i class="bi bi-shield-lock-fill"></i>
+                        </div>
+                        <div>
+                            <h5 class="mb-0 fw-bold text-main">Mode Autentikasi Default</h5>
+                            <p class="text-secondary small mb-0">Pilih metode autentikasi default untuk pelanggan baru di sistem</p>
+                        </div>
+                    </div>
+                    
+                    <form id="globalAuthForm" class="row align-items-center g-3">
+                        <div class="col-md-8">
+                            <div class="d-flex flex-wrap gap-4">
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="user_auth_mode" id="global_auth_mikrotik" value="mikrotik" <%= typeof user_auth_mode !== 'undefined' && user_auth_mode === 'mikrotik' ? 'checked' : '' %>>
+                                    <label class="form-check-label fw-semibold text-main small" for="global_auth_mikrotik">
+                                        Mikrotik API (Binary)
+                                    </label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="user_auth_mode" id="global_auth_rest" value="mikrotik_rest" <%= typeof user_auth_mode !== 'undefined' && user_auth_mode === 'mikrotik_rest' ? 'checked' : '' %>>
+                                    <label class="form-check-label fw-semibold text-main small" for="global_auth_rest">
+                                        MikroTik REST API (v7+)
+                                    </label>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-4 text-md-end">
+                            <button type="submit" id="btnSaveAuth" class="btn btn-primary btn-sm px-4 rounded-pill fw-bold">
+                                <span class="normal-text"><i class="bi bi-save me-1"></i> Simpan Pilihan</span>
+                                <span class="loading-text d-none"><span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...</span>
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Router List -->
+            <div class="row">
+                <% if (routers && routers.length > 0) { %>
+                    <% routers.forEach(router => { %>
+                        <div class="col-md-6 col-lg-4">
+                            <div class="router-card">
+                                <div class="d-flex justify-content-between align-items-start mb-3">
+                                    <div class="d-flex align-items-center">
+                                        <div class="icon-square bg-primary-subtle text-primary me-3" style="width: 48px; height: 48px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem;">
+                                            <i class="bi bi-router"></i>
+                                        </div>
+                                        <div>
+                                            <h5 class="mb-0 fw-bold text-main"><%= router.name %></h5>
+                                            <code class="text-secondary small"><%= router.ip_address %>:<%= router.api_port %></code>
+                                            <div class="small text-muted mt-1" style="font-size: 0.8rem;">
+                                                <i class="bi bi-shield-lock me-1"></i>
+                                                <% if (router.auth_mode === 'mikrotik_rest') { %>
+                                                    MikroTik REST API (v7+)
+                                                <% } else if (router.auth_mode === 'radius') { %>
+                                                    RADIUS Server
+                                                <% } else { %>
+                                                    MikroTik API (Binary)
+                                                <% } %>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <span class="status-badge <%= router.is_active ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' %>">
+                                        <%= router.is_active ? 'Aktif' : 'Nonaktif' %>
+                                    </span>
+                                </div>
+                                <p class="text-secondary small mb-3"><%= router.description || 'Tidak ada deskripsi' %></p>
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-sm btn-outline-primary rounded-pill flex-grow-1 fw-bold" onclick="testConnection('<%= router.ip_address %>', '<%= router.api_port %>', '<%= router.username %>', '<%= router.password %>', '<%= router.auth_mode || 'mikrotik' %>')">
+                                        <i class="bi bi-plug-fill me-1"></i> Test Koneksi
+                                    </button>
+                                    <button class="btn btn-sm btn-outline-warning rounded-pill flex-grow-1 fw-bold" onclick="restartRouter(<%= router.id %>, '<%= router.name %>')">
+                                        <i class="bi bi-arrow-clockwise me-1"></i> Restart
+                                    </button>
+                                    <button class="btn btn-sm btn-light border rounded-circle" onclick="prepareEdit('<%= JSON.stringify(router) %>')" title="Edit">
+                                        <i class="bi bi-pencil-square text-primary"></i>
+                                    </button>
+                                    <form action="/admin/routers/delete/<%= router.id %>" method="POST" onsubmit="return confirm('Yakin ingin menghapus router ini?')">
+                                        <button type="submit" class="btn btn-sm btn-light border rounded-circle" title="Hapus">
+                                            <i class="bi bi-trash text-danger"></i>
+                                        </button>
+                                    </form>
+                                </div>
+                            </div>
+                        </div>
+                    <% }) %>
+                <% } else { %>
+                    <div class="col-12 text-center py-5">
+                        <div class="text-secondary mb-3">
+                            <i class="bi bi-router" style="font-size: 4rem; opacity: 0.3;"></i>
+                        </div>
+                        <h5 class="text-main">Belum Ada Router</h5>
+                        <p class="text-secondary">Silakan tambahkan router MikroTik pertama Anda untuk memulai.</p>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Form -->
+    <div class="modal fade" id="routerModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="routerForm" method="POST" class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" id="modalTitle">Tambah Router</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body px-4">
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">NAMA ROUTER</label>
+                        <input type="text" class="form-control" name="name" id="routerName" required placeholder="Contoh: Router Pusat">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">MODE AUTENTIKASI / KONEKSI</label>
+                        <select class="form-select" name="auth_mode" id="routerAuthMode" onchange="adjustDefaultPort()">
+                            <option value="mikrotik">Mikrotik API (Binary)</option>
+                            <option value="mikrotik_rest">MikroTik REST API (v7+)</option>
+                        </select>
+                    </div>
+                    <div class="row">
+                        <div class="col-8">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary">IP ADDRESS</label>
+                                <input type="text" class="form-control" name="ip_address" id="routerIp" required placeholder="192.168.1.1">
+                            </div>
+                        </div>
+                        <div class="col-4">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary">API PORT</label>
+                                <input type="number" class="form-control" name="api_port" id="routerPort" value="8728" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="row">
+                        <div class="col-6">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary">USERNAME API</label>
+                                <input type="text" class="form-control" name="username" id="routerUser" required>
+                            </div>
+                        </div>
+                        <div class="col-6">
+                            <div class="mb-3">
+                                <label class="form-label small fw-bold text-secondary">PASSWORD API</label>
+                                <input type="password" class="form-control" name="password" id="routerPass" required>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label small fw-bold text-secondary">DESKRIPSI (OPSIONAL)</label>
+                        <textarea class="form-control" name="description" id="routerDesc" rows="2"></textarea>
+                    </div>
+                    <div class="form-check form-switch mt-3">
+                        <input class="form-check-input" type="checkbox" name="is_active" id="routerActive" checked>
+                        <label class="form-check-label fw-bold small text-secondary" for="routerActive">STATUS AKTIF</label>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4 mt-3">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 fw-bold">Simpan Router</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        function adjustDefaultPort() {
+            const mode = $('#routerAuthMode').val();
+            const currentPort = $('#routerPort').val();
+            if (mode === 'mikrotik_rest') {
+                if (currentPort === '8728' || currentPort === '') {
+                    $('#routerPort').val('80');
+                }
+            } else if (mode === 'mikrotik' || mode === 'radius') {
+                if (currentPort === '80' || currentPort === '443' || currentPort === '') {
+                    $('#routerPort').val('8728');
+                }
+            }
+        }
+
+        function prepareAdd() {
+            $('#modalTitle').text('Tambah Router');
+            $('#routerForm').attr('action', '/admin/routers/add');
+            $('#routerForm')[0].reset();
+            $('#routerPort').val('8728');
+            $('#routerAuthMode').val('mikrotik');
+            $('#routerActive').prop('checked', true);
+        }
+
+        function prepareEdit(routerData) {
+            const router = JSON.parse(routerData);
+            $('#modalTitle').text('Edit Router');
+            $('#routerForm').attr('action', '/admin/routers/edit/' + router.id);
+            
+            $('#routerName').val(router.name);
+            $('#routerIp').val(router.ip_address);
+            $('#routerPort').val(router.api_port);
+            $('#routerUser').val(router.username);
+            $('#routerPass').val(router.password);
+            $('#routerDesc').val(router.description);
+            $('#routerAuthMode').val(router.auth_mode || 'mikrotik');
+            $('#routerActive').prop('checked', router.is_active == 1);
+            
+            $('#routerModal').modal('show');
+        }
+
+        async function testConnection(host, port, user, password, authMode = 'mikrotik') {
+            try {
+                const btn = event.currentTarget;
+                const originalHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Testing...';
+
+                const response = await fetch('/admin/routers/test-connection', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ host, port, user, password, auth_mode: authMode })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('✅ ' + result.message);
+                } else {
+                    alert('❌ ' + result.message);
+                }
+
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+            }
+        }
+
+        async function restartRouter(routerId, routerName) {
+            if (!confirm(`Apakah Anda yakin ingin me-restart router "${routerName}"?`)) return;
+            
+            try {
+                const btn = event.currentTarget;
+                const originalHtml = btn.innerHTML;
+                btn.disabled = true;
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Restarting...';
+
+                const response = await fetch('/admin/mikrotik/restart', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ router_id: routerId })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    alert('✅ ' + (result.message || 'Perintah restart berhasil dikirim!'));
+                } else {
+                    alert('❌ ' + (result.message || 'Gagal mengirim perintah restart.'));
+                }
+
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+            }
+        }
+
+        // Global Auth Form Submit
+        $('#globalAuthForm').on('submit', function(e) {
+            e.preventDefault();
+            const btn = $('#btnSaveAuth');
+            const normal = btn.find('.normal-text');
+            const loading = btn.find('.loading-text');
+
+            btn.prop('disabled', true);
+            normal.addClass('d-none');
+            loading.removeClass('d-none');
+
+            const val = $('input[name="user_auth_mode"]:checked').val();
+
+            $.ajax({
+                url: '/admin/routers/settings',
+                type: 'POST',
+                data: JSON.stringify({ user_auth_mode: val }),
+                contentType: 'application/json',
+                success: function(res) {
+                    if (res.success) {
+                        alert('✅ ' + res.message);
+                    } else {
+                        alert('❌ ' + (res.message || 'Gagal memperbarui mode autentikasi'));
+                    }
+                },
+                error: function(xhr) {
+                    alert('❌ Error: ' + (xhr.responseJSON ? xhr.responseJSON.message : 'Terjadi kesalahan sistem'));
+                },
+                complete: function() {
+                    btn.prop('disabled', false);
+                    normal.removeClass('d-none');
+                    loading.addClass('d-none');
+                }
+            });
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

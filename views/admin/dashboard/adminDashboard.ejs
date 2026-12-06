@@ -1,0 +1,1083 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Executive & NOC Dashboard - MediaTechBilling</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <style>
+            .dash-quick-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+                gap: 0.75rem;
+            }
+            .dash-quick-tile {
+                display: flex;
+                align-items: center;
+                gap: 0.7rem;
+                padding: 0.8rem 0.95rem;
+                background: var(--saas-bg-surface);
+                border: 1px solid var(--saas-border);
+                border-radius: var(--radius-md);
+                color: var(--saas-ink);
+                text-decoration: none;
+                font-size: 0.82rem;
+                font-weight: 600;
+                transition: all 0.15s ease;
+                box-shadow: var(--shadow-xs);
+            }
+            .dash-quick-tile:hover {
+                border-color: var(--saas-primary);
+                background: var(--saas-primary-soft);
+                color: var(--saas-primary);
+                transform: translateY(-1px);
+            }
+            .dash-quick-icon {
+                width: 32px;
+                height: 32px;
+                border-radius: 8px;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                font-size: 0.95rem;
+                flex-shrink: 0;
+            }
+            .diag-search-box {
+                position: relative;
+                min-width: 280px;
+            }
+            #diagSearchResults {
+                background: var(--saas-bg-surface);
+                border: 1px solid var(--saas-border);
+                border-radius: var(--radius-md);
+                box-shadow: var(--shadow-lg);
+            }
+            #diagSearchResults .search-item {
+                cursor: pointer;
+                transition: background 0.12s ease;
+            }
+            #diagSearchResults .search-item:hover {
+                background: var(--saas-bg-hover);
+            }
+            .ai-saas-banner {
+                background: linear-gradient(135deg, var(--saas-primary-soft) 0%, var(--saas-bg-surface) 100%);
+                border: 1px solid var(--saas-primary-border);
+                border-radius: var(--radius-lg);
+                overflow: hidden;
+            }
+            .ai-report-markdown h1,
+            .ai-report-markdown h2,
+            .ai-report-markdown h3 {
+                color: var(--saas-ink);
+                font-size: 1rem;
+                font-weight: 700;
+                margin-top: 1rem;
+                margin-bottom: 0.5rem;
+            }
+            .ai-report-markdown p,
+            .ai-report-markdown li {
+                color: var(--saas-ink-secondary);
+                font-size: 0.875rem;
+                line-height: 1.65;
+            }
+            .diag-gauge {
+                height: 7px;
+                background: var(--saas-bg-subtle);
+                border-radius: 999px;
+                overflow: hidden;
+                margin-top: 4px;
+            }
+            .diag-gauge-fill {
+                height: 100%;
+                background: var(--saas-primary);
+                transition: width 0.4s ease;
+            }
+            .diag-panel {
+                background: var(--saas-bg-muted);
+                border: 1px solid var(--saas-border);
+                border-radius: var(--radius-md);
+                padding: 1rem;
+            }
+        </style>
+
+        <!-- Page Header -->
+        <div class="saas-page-header">
+            <div>
+                <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">ISP Operations Overview</div>
+                <h1 class="saas-page-title"><%= __('dashboard.summary_business') %></h1>
+                <p class="saas-page-subtitle"><%= __('dashboard.performance_analytics') %> — data aktual pelanggan, penagihan, jaringan & tiket operasional.</p>
+            </div>
+
+            <div class="saas-page-actions">
+                <div class="diag-search-box">
+                    <i class="bi bi-search position-absolute top-50 start-0 translate-middle-y ms-3 text-muted" style="font-size: 0.85rem;"></i>
+                    <input type="text" id="diagSearchInput" class="form-control ps-5" placeholder="Diagnosa cepat pelanggan (nama / PPPoE)..." autocomplete="off">
+                    <div id="diagSearchResults" class="position-absolute w-100 mt-1 d-none" style="z-index: 1055; max-height: 300px; overflow-y: auto;"></div>
+                </div>
+                <button type="button" id="exportMonthlyReportBtn" class="btn saas-btn-secondary">
+                    <i class="bi bi-file-earmark-spreadsheet text-success"></i>
+                    <span>Ekspor Excel</span>
+                </button>
+                <button type="button" id="refreshDashboardBtn" class="btn saas-btn-secondary" title="Muat Ulang Data">
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Quick Actions Strip -->
+        <div class="dash-quick-grid mb-4">
+            <a href="/admin/billing/customers/register" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-indigo-subtle"><i class="bi bi-person-plus-fill"></i></span>
+                <span>Registrasi Baru</span>
+            </a>
+            <a href="/admin/billing/invoices" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-emerald-subtle"><i class="bi bi-receipt-cutoff"></i></span>
+                <span>Daftar Tagihan</span>
+            </a>
+            <a href="/admin/billing/confirmations" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-amber-subtle"><i class="bi bi-check2-circle"></i></span>
+                <span>Verifikasi Bayar</span>
+            </a>
+            <a href="/admin/billing/mapping-new" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-cyan-subtle"><i class="bi bi-geo-alt-fill"></i></span>
+                <span>Peta Jaringan GIS</span>
+            </a>
+            <a href="/admin/trouble" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-rose-subtle"><i class="bi bi-exclamation-octagon-fill"></i></span>
+                <span>Trouble Report</span>
+            </a>
+            <a href="/admin/monitoring-center" class="dash-quick-tile">
+                <span class="dash-quick-icon bg-purple-subtle"><i class="bi bi-activity"></i></span>
+                <span>Monitoring Center</span>
+            </a>
+        </div>
+
+        <!-- Primary KPI Grid: Pelanggan, Revenue & Billing -->
+        <div class="row g-3 mb-3">
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Total Pelanggan</span>
+                        <span class="saas-kpi-icon bg-indigo-subtle"><i class="bi bi-people-fill"></i></span>
+                    </div>
+                    <div class="saas-kpi-value" id="totalCustomersCount"><%= totalCustomers.toLocaleString('id-ID') %></div>
+                    <div class="saas-kpi-meta">
+                        <span class="saas-badge saas-badge-success"><span id="activeCustomersCount"><%= activeCustomers.toLocaleString('id-ID') %></span> Aktif</span>
+                        <span class="saas-badge saas-badge-warning"><span id="suspendedCustomersCount"><%= suspendedCustomers.toLocaleString('id-ID') %></span> Isolir</span>
+                        <span class="text-muted small">(<span id="inactiveCustomersCount"><%= inactiveCustomers.toLocaleString('id-ID') %></span> Nonaktif)</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Pendapatan Bulan Ini</span>
+                        <span class="saas-kpi-icon bg-emerald-subtle"><i class="bi bi-wallet2"></i></span>
+                    </div>
+                    <div class="saas-kpi-value text-success" id="revenueMonthCount">Rp <%= revenueMonth.toLocaleString('id-ID') %></div>
+                    <div class="saas-kpi-meta">
+                        <span>Hari ini: <strong style="color: var(--saas-ink);" id="revenueTodayCount">Rp <%= revenueToday.toLocaleString('id-ID') %></strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Total Tunggakan & Koleksi</span>
+                        <span class="saas-kpi-icon bg-rose-subtle"><i class="bi bi-clock-history"></i></span>
+                    </div>
+                    <div class="saas-kpi-value text-danger" id="totalArrearsCount">Rp <%= totalArrears.toLocaleString('id-ID') %></div>
+                    <div class="saas-kpi-meta">
+                        <span>Rasio Penagihan: <strong class="text-primary" id="collectionRateCount"><%= collectionRate %>%</strong></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Laba Bersih Bulan Ini</span>
+                        <span class="saas-kpi-icon bg-purple-subtle"><i class="bi bi-graph-up-arrow"></i></span>
+                    </div>
+                    <div class="saas-kpi-value <%= netIncomeMonth >= 0 ? 'text-success' : 'text-danger' %>" id="netIncomeMonthCount">
+                        Rp <%= netIncomeMonth.toLocaleString('id-ID') %>
+                    </div>
+                    <div class="saas-kpi-meta">
+                        <span>Biaya Ops: <strong class="text-danger" id="expenseMonthCount">Rp <%= expenseMonth.toLocaleString('id-ID') %></strong></span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Secondary Operational Strip: Growth, Tickets & Network Health -->
+        <div class="row g-3 mb-4">
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Pelanggan Baru (Bulan Ini)</span>
+                        <span class="saas-kpi-icon bg-cyan-subtle"><i class="bi bi-person-plus-fill"></i></span>
+                    </div>
+                    <div class="saas-kpi-value" id="newCustomersMonthCount"><%= newCustomersMonth.toLocaleString('id-ID') %></div>
+                    <div class="saas-kpi-meta"><a href="/admin/billing/customers/registration-history" class="text-decoration-none small fw-semibold">Lihat riwayat registrasi →</a></div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Tiket Gangguan Aktif</span>
+                        <span class="saas-kpi-icon bg-amber-subtle"><i class="bi bi-exclamation-triangle-fill"></i></span>
+                    </div>
+                    <div class="saas-kpi-value" id="activeTicketsCount"><%= activeTickets.toLocaleString('id-ID') %></div>
+                    <div class="saas-kpi-meta"><a href="/admin/trouble" class="text-decoration-none small fw-semibold">Kelola tiket gangguan →</a></div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">GenieACS TR-069 ONU</span>
+                        <span class="saas-badge saas-badge-info" id="genieacsTotalBadge">0 Nodes</span>
+                    </div>
+                    <div class="d-flex align-items-baseline gap-4 mt-1">
+                        <div>
+                            <div class="saas-kpi-value text-success" id="genieacsOnlineCount">0</div>
+                            <span class="small text-muted">Online</span>
+                        </div>
+                        <div class="border-start ps-4" style="border-color: var(--saas-border) !important;">
+                            <div class="saas-kpi-value text-danger" id="genieacsOfflineCount">0</div>
+                            <span class="small text-muted">Offline</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">MikroTik PPPoE Sessions</span>
+                        <span class="saas-badge saas-badge-neutral" id="mikrotikTotalBadge">0 Users</span>
+                    </div>
+                    <div class="d-flex align-items-baseline gap-4 mt-1">
+                        <div>
+                            <div class="saas-kpi-value text-primary" id="mikrotikActiveCount">0</div>
+                            <span class="small text-muted">Active</span>
+                        </div>
+                        <div class="border-start ps-4" style="border-color: var(--saas-border) !important;">
+                            <div class="saas-kpi-value text-warning" id="mikrotikInactiveCount">0</div>
+                            <span class="small text-muted">Offline</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Financial & Billing Analytics Row -->
+        <div class="row g-3 mb-4">
+            <div class="col-lg-8">
+                <div class="saas-card h-100 mb-0">
+                    <div class="saas-card-header">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Tren Pendapatan 6 Bulan Terakhir (MRR)</h6>
+                            <small class="text-muted">Realisasi pembayaran tagihan lunas per bulan</small>
+                        </div>
+                        <a href="/admin/finance/" class="btn btn-sm saas-btn-secondary">Financial Center</a>
+                    </div>
+                    <div class="saas-card-body">
+                        <div id="mrrChart" style="min-height: 320px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-4">
+                <div class="saas-card h-100 mb-0">
+                    <div class="saas-card-header">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-pie-chart-fill text-info me-2"></i>Distribusi Status Tagihan</h6>
+                            <small class="text-muted">Rasio Lunas, Belum Bayar & Jatuh Tempo</small>
+                        </div>
+                    </div>
+                    <div class="saas-card-body">
+                        <div id="statusChart" style="min-height: 320px;"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Live MikroTik Interface Traffic & AI Executive Insights -->
+        <div class="row g-3 mb-4">
+            <div class="col-lg-7">
+                <div class="saas-card h-100 mb-0">
+                    <div class="saas-card-header flex-wrap">
+                        <div class="d-flex align-items-center gap-2">
+                            <h6 class="fw-bold mb-0"><i class="bi bi-speedometer2 text-primary me-2"></i>Live Router Bandwidth</h6>
+                            <span class="saas-badge saas-badge-info" id="currentInterface">ether1</span>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <select id="routerSelect" class="form-select form-select-sm" style="max-width: 155px;">
+                                <option value="">Default Router</option>
+                            </select>
+                            <select id="interfaceSelect" class="form-select form-select-sm" style="max-width: 145px;">
+                                <option>Loading...</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="saas-card-body">
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <div class="p-3 rounded-3 border" style="background: var(--saas-primary-soft); border-color: var(--saas-primary-border) !important;">
+                                    <div class="text-uppercase fw-bold" style="font-size: 0.68rem; color: var(--saas-primary);">Downlink (RX)</div>
+                                    <div class="h4 fw-bold mb-0 tabular-nums" style="color: var(--saas-primary);" id="currentRx">0.00 Mbps</div>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="p-3 rounded-3 border" style="background: var(--saas-success-soft); border-color: var(--saas-success-border) !important;">
+                                    <div class="text-uppercase fw-bold" style="font-size: 0.68rem; color: var(--saas-success);">Uplink (TX)</div>
+                                    <div class="h4 fw-bold mb-0 tabular-nums" style="color: var(--saas-success);" id="currentTx">0.00 Mbps</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div style="height: 225px;"><canvas id="combinedChart"></canvas></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="ai-saas-banner h-100 d-flex flex-column">
+                    <div class="saas-card-header">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="saas-badge" style="background: var(--saas-primary); color: #fff !important;"><i class="bi bi-stars"></i> AI Insights</span>
+                            <h6 class="fw-bold mb-0">Izza Business Advisor</h6>
+                        </div>
+                        <button type="button" id="generateInsightsBtn" class="btn btn-primary btn-sm">
+                            <i class="bi bi-magic"></i>
+                            <span>Analisis Sekarang</span>
+                        </button>
+                    </div>
+                    <div id="aiInsightsContainer" class="saas-card-body flex-grow-1 overflow-auto" style="max-height: 325px;">
+                        <div class="text-center py-5 text-muted">
+                            <i class="bi bi-robot fs-2 d-block mb-2 text-primary"></i>
+                            <p class="small mb-0">Klik <strong>Analisis Sekarang</strong> untuk merangkum kesehatan pendapatan, penagihan, dan operasional bulan ini berbasis data aktual.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- SLA Disconnection Table & MikroTik Webhook Quick Tools -->
+        <div class="row g-3">
+            <div class="col-lg-7">
+                <div class="saas-card h-100 mb-0">
+                    <div class="saas-card-header">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-wifi-off text-warning me-2"></i><%= __('dashboard.frequent_disconnections') %></h6>
+                        <a href="/admin/billing/customers" class="btn btn-sm saas-btn-secondary">Semua Pelanggan</a>
+                    </div>
+                    <div class="table-responsive border-0 rounded-0">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead>
+                                <tr>
+                                    <th class="ps-3">Pelanggan</th>
+                                    <th>PPPoE Username</th>
+                                    <th class="text-center">Frekuensi Putus</th>
+                                    <th class="text-end pe-3">Status Saat Ini</th>
+                                </tr>
+                            </thead>
+                            <tbody id="disconnectionsTbody">
+                                <tr>
+                                    <td colspan="4" class="text-center py-4 text-muted small">
+                                        <span class="spinner-border spinner-border-sm me-2"></span>Memuat telemetri koneksi...
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-lg-5">
+                <div class="saas-card h-100 mb-0">
+                    <div class="saas-card-header">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-lightning-charge-fill text-primary me-2"></i>Utilitas Webhook & Diagnostik</h6>
+                    </div>
+                    <div class="saas-card-body">
+                        <div class="alert alert-info d-flex gap-2 align-items-start mb-3" style="background: var(--saas-info-soft); border-color: var(--saas-info-border); color: var(--saas-ink-secondary);">
+                            <i class="bi bi-info-circle-fill text-info mt-1"></i>
+                            <div class="small">Pemantauan putus-nyambung PPPoE menggunakan <strong>Webhook MikroTik</strong> real-time. Pastikan profil PPPoE terpasang script pemantauan yang mutakhir.</div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <a href="/admin/mikrotik/profiles" class="btn saas-btn-secondary w-100 py-3 flex-column">
+                                    <i class="bi bi-sliders fs-5 text-primary"></i>
+                                    <span class="small">Kelola PPPoE Profile</span>
+                                </a>
+                            </div>
+                            <div class="col-6">
+                                <form action="/admin/mikrotik/inject-webhook" method="POST" onsubmit="return confirm('Inject webhook script ke semua profile MikroTik?')">
+                                    <button type="submit" class="btn saas-btn-secondary w-100 py-3 flex-column">
+                                        <i class="bi bi-terminal-plus fs-5 text-success"></i>
+                                        <span class="small">Re-Inject Webhook</span>
+                                    </button>
+                                </form>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Real-Time Customer Troubleshoot Modal -->
+        <div class="modal fade" id="troubleshootModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-centered">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div class="d-flex align-items-center gap-2">
+                            <span class="saas-kpi-icon bg-indigo-subtle"><i class="bi bi-wrench-adjustable"></i></span>
+                            <div>
+                                <h5 class="modal-title mb-0" id="diagCustomerName">Diagnosa Koneksi</h5>
+                                <small class="text-muted saas-mono" id="diagCustomerUser">@username</small>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                    </div>
+                    <div class="modal-body" id="diagModalBody">
+                        <div id="diagLoading" class="text-center py-5">
+                            <div class="spinner-border text-primary mb-3" role="status"></div>
+                            <p class="text-muted small mb-0">Menghubungkan ke MikroTik & GenieACS secara real-time...</p>
+                        </div>
+                        <div id="diagContent" class="d-none">
+                            <div class="diag-panel mb-3 d-flex justify-content-between align-items-center">
+                                <div class="d-flex align-items-center gap-2">
+                                    <span id="diagStatusIndicator" class="rounded-circle d-inline-block" style="width: 10px; height: 10px;"></span>
+                                    <h5 class="mb-0 fw-bold" id="diagStatusLabel">ONLINE</h5>
+                                </div>
+                                <div class="text-end">
+                                    <div class="text-muted text-uppercase fw-bold" style="font-size: 0.68rem;">Uptime Sesi</div>
+                                    <div class="fw-bold saas-mono" id="diagUptime">00:00:00</div>
+                                </div>
+                            </div>
+
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <div class="diag-panel h-100">
+                                        <div class="small fw-bold text-muted mb-2"><i class="bi bi-hdd-network me-1 text-primary"></i>Informasi Sesi</div>
+                                        <div class="d-flex justify-content-between small mb-2">
+                                            <span class="text-muted">IP Address</span>
+                                            <span class="fw-bold saas-mono" id="diagIp">0.0.0.0</span>
+                                        </div>
+                                        <div class="d-flex justify-content-between small mb-1">
+                                            <span class="text-muted">MAC / Caller-ID</span>
+                                            <span class="fw-bold saas-mono" id="diagCallerId">-</span>
+                                        </div>
+                                        <div id="diagLastLogoutWrap" class="d-none mt-2 pt-2 border-top">
+                                            <div class="d-flex justify-content-between small mb-1">
+                                                <span class="text-muted">Logout Terakhir</span>
+                                                <span class="fw-semibold text-warning text-end" id="diagLastLogout">-</span>
+                                            </div>
+                                            <div class="d-flex justify-content-between small">
+                                                <span class="text-muted">Alasan Putus</span>
+                                                <span class="fw-semibold text-danger text-end" id="diagDisconnectReason">-</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-md-6">
+                                    <div class="diag-panel h-100">
+                                        <div class="small fw-bold text-muted mb-2"><i class="bi bi-activity me-1 text-danger"></i>Kualitas Jaringan</div>
+                                        <div class="mb-2">
+                                            <div class="d-flex justify-content-between small">
+                                                <span class="text-muted">Rata-rata Ping</span>
+                                                <span class="fw-bold saas-mono" id="diagPingAvg">0 ms</span>
+                                            </div>
+                                            <div class="diag-gauge"><div class="diag-gauge-fill" id="diagPingFill" style="width: 0%;"></div></div>
+                                        </div>
+                                        <div>
+                                            <div class="d-flex justify-content-between small">
+                                                <span class="text-muted">Packet Loss</span>
+                                                <span class="fw-bold text-danger saas-mono" id="diagPacketLoss">0%</span>
+                                            </div>
+                                            <div class="diag-gauge"><div class="diag-gauge-fill bg-danger" id="diagLossFill" style="width: 0%;"></div></div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12">
+                                    <div class="diag-panel">
+                                        <div class="small fw-bold text-muted mb-2"><i class="bi bi-speedometer2 me-1 text-success"></i>Trafik Pelanggan Real-Time</div>
+                                        <div class="row text-center">
+                                            <div class="col-6 border-end">
+                                                <div class="h4 fw-bold text-primary mb-0 tabular-nums" id="diagRx">0 Mbps</div>
+                                                <small class="text-muted">Download</small>
+                                            </div>
+                                            <div class="col-6">
+                                                <div class="h4 fw-bold text-success mb-0 tabular-nums" id="diagTx">0 Mbps</div>
+                                                <small class="text-muted">Upload</small>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="col-12 d-none" id="diagOnuWrap">
+                                    <div class="diag-panel">
+                                        <div class="small fw-bold text-info mb-2"><i class="bi bi-router me-1"></i>Telemetri ONU (GenieACS)</div>
+                                        <div class="row g-2">
+                                            <div class="col-md-4">
+                                                <small class="text-muted d-block">Redaman (RX Power)</small>
+                                                <span class="fw-bold saas-mono" id="diagOnuRx">-</span>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <small class="text-muted d-block">SSID WiFi</small>
+                                                <span class="fw-bold" id="diagOnuSsid">-</span>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <small class="text-muted d-block">Model ONU</small>
+                                                <span class="fw-bold" id="diagOnuModel">-</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="alert alert-primary mt-3 mb-0 small" id="diagSummary">Analisis: Melakukan diagnosa...</div>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-outline-warning" id="diagKickBtn"><i class="bi bi-lightning-fill"></i> Kick Session PPPoE</button>
+                        <button type="button" class="btn btn-primary" onclick="reRunDiag()"><i class="bi bi-arrow-clockwise"></i> Uji Ulang</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="toast-container" class="toast-container position-fixed top-0 end-0 p-3"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+
+    <script>
+        (function () {
+            let apexCharts = {};
+            const maxPoints = 20;
+            let currentRouterId = localStorage.getItem('selectedRouterId') || '';
+            let currentInterface = localStorage.getItem('selectedInterface') || 'ether1';
+            let combinedChart = null;
+            let currentDiagUsername = '';
+            let lastCustomerId = null;
+
+            if (typeof window.mtbRegisterPageCleanup === 'function') {
+                window.mtbRegisterPageCleanup(function () {
+                    try { if (apexCharts.mrr) apexCharts.mrr.destroy(); } catch (_) {}
+                    try { if (apexCharts.status) apexCharts.status.destroy(); } catch (_) {}
+                    try { if (combinedChart) combinedChart.destroy(); } catch (_) {}
+                });
+            }
+
+            async function initAnalyticsCharts() {
+                try {
+                    const mrrEl = document.querySelector('#mrrChart');
+                    const statusEl = document.querySelector('#statusChart');
+                    if (!mrrEl || !statusEl || typeof ApexCharts === 'undefined') return;
+
+                    const res = await fetch('/admin/api/analytics');
+                    const result = await res.json();
+                    if (!result.success) return;
+
+                    const data = result.data;
+                    const isLight = document.documentElement.getAttribute('data-theme') !== 'dark';
+
+                    apexCharts.mrr = new ApexCharts(mrrEl, {
+                        series: [{ name: 'Pendapatan', data: data.mrr.values }],
+                        chart: { type: 'area', height: 315, toolbar: { show: false }, zoom: { enabled: false }, fontFamily: 'Plus Jakarta Sans', background: 'transparent' },
+                        colors: ['#4f46e5'],
+                        fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: 0.28, opacityTo: 0.02, stops: [0, 100] } },
+                        dataLabels: { enabled: false },
+                        stroke: { curve: 'smooth', width: 2.5 },
+                        xaxis: {
+                            categories: data.mrr.labels,
+                            axisBorder: { show: false },
+                            axisTicks: { show: false },
+                            labels: { style: { colors: isLight ? '#64748b' : '#94a3b8', fontWeight: 600 } }
+                        },
+                        yaxis: {
+                            labels: {
+                                formatter: val => 'Rp ' + Number(val || 0).toLocaleString('id-ID'),
+                                style: { colors: isLight ? '#64748b' : '#94a3b8', fontWeight: 600 }
+                            }
+                        },
+                        grid: { borderColor: isLight ? '#e2e8f0' : 'rgba(148,163,184,0.12)', strokeDashArray: 4 },
+                        theme: { mode: isLight ? 'light' : 'dark' },
+                        tooltip: { theme: isLight ? 'light' : 'dark', y: { formatter: val => 'Rp ' + Number(val || 0).toLocaleString('id-ID') } }
+                    });
+                    apexCharts.mrr.render();
+
+                    apexCharts.status = new ApexCharts(statusEl, {
+                        series: data.statusRatio.values,
+                        chart: { type: 'donut', height: 315, fontFamily: 'Plus Jakarta Sans', background: 'transparent' },
+                        labels: data.statusRatio.labels,
+                        colors: ['#059669', '#d97706', '#64748b', '#e11d48'],
+                        plotOptions: {
+                            pie: {
+                                donut: {
+                                    size: '74%',
+                                    labels: {
+                                        show: true,
+                                        total: {
+                                            show: true,
+                                            label: 'Total Invoice',
+                                            formatter: w => w.globals.seriesTotals.reduce((a, b) => a + b, 0),
+                                            color: isLight ? '#475569' : '#cbd5e1',
+                                            fontSize: '13px',
+                                            fontWeight: 600
+                                        },
+                                        value: {
+                                            color: isLight ? '#0f172a' : '#f8fafc',
+                                            fontSize: '22px',
+                                            fontWeight: 800
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        dataLabels: { enabled: false },
+                        legend: { position: 'bottom', labels: { colors: isLight ? '#334155' : '#cbd5e1' } },
+                        stroke: { show: false },
+                        theme: { mode: isLight ? 'light' : 'dark' }
+                    });
+                    apexCharts.status.render();
+                } catch (e) {
+                    console.error('ApexCharts Init Error:', e);
+                }
+            }
+
+            window.updateChartColorsForTheme = function (theme) {
+                const isLight = theme !== 'dark';
+                const textColor = isLight ? '#64748b' : '#94a3b8';
+                const gridColor = isLight ? '#e2e8f0' : 'rgba(148,163,184,0.12)';
+                const donutTextColor = isLight ? '#0f172a' : '#f8fafc';
+                if (apexCharts.mrr) {
+                    apexCharts.mrr.updateOptions({
+                        theme: { mode: isLight ? 'light' : 'dark' },
+                        xaxis: { labels: { style: { colors: textColor } } },
+                        yaxis: { labels: { style: { colors: textColor } } },
+                        grid: { borderColor: gridColor },
+                        tooltip: { theme: isLight ? 'light' : 'dark' }
+                    });
+                }
+                if (apexCharts.status) {
+                    apexCharts.status.updateOptions({
+                        theme: { mode: isLight ? 'light' : 'dark' },
+                        plotOptions: { pie: { donut: { labels: { total: { color: donutTextColor }, value: { color: donutTextColor } } } } },
+                        legend: { labels: { colors: donutTextColor } }
+                    });
+                }
+                if (combinedChart) {
+                    combinedChart.options.scales.y.grid.color = gridColor;
+                    combinedChart.options.scales.y.ticks.color = textColor;
+                    combinedChart.options.plugins.legend.labels.color = donutTextColor;
+                    combinedChart.update();
+                }
+            };
+
+            function initTrafficChart() {
+                try {
+                    const canvas = document.getElementById('combinedChart');
+                    if (!canvas || typeof Chart === 'undefined') return;
+                    const isLight = document.documentElement.getAttribute('data-theme') !== 'dark';
+                    combinedChart = new Chart(canvas.getContext('2d'), {
+                        type: 'line',
+                        data: {
+                            labels: [],
+                            datasets: [
+                                { label: 'Downlink (RX)', data: [], borderColor: '#4f46e5', backgroundColor: 'transparent', borderWidth: 2.5, tension: 0.35, pointRadius: 0 },
+                                { label: 'Uplink (TX)', data: [], borderColor: '#059669', backgroundColor: 'transparent', borderWidth: 2.5, tension: 0.35, pointRadius: 0 }
+                            ]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            animation: false,
+                            scales: {
+                                x: { display: false },
+                                y: {
+                                    beginAtZero: true,
+                                    grid: { color: isLight ? '#e2e8f0' : 'rgba(148,163,184,0.12)' },
+                                    ticks: {
+                                        color: isLight ? '#64748b' : '#94a3b8',
+                                        font: { weight: 600, size: 10 },
+                                        callback: val => (val / 1000000).toFixed(1) + 'M'
+                                    }
+                                }
+                            },
+                            plugins: {
+                                legend: { position: 'top', labels: { color: isLight ? '#0f172a' : '#f8fafc', usePointStyle: true, font: { weight: 600 } } }
+                            }
+                        }
+                    });
+                } catch (e) {
+                    console.error('Traffic Chart Init Error:', e);
+                }
+            }
+
+            async function fetchTraffic() {
+                try {
+                    if (!combinedChart || !document.getElementById('currentRx')) return;
+                    const res = await fetch(`/api/dashboard/traffic?interface=${encodeURIComponent(currentInterface)}&router_id=${encodeURIComponent(currentRouterId)}`);
+                    const data = await res.json();
+                    if (data.success) {
+                        const rx = parseInt(data.rx) || 0;
+                        const tx = parseInt(data.tx) || 0;
+                        const label = new Date().toLocaleTimeString('id-ID', { hour12: false, second: '2-digit' });
+                        document.getElementById('currentRx').textContent = (rx / 1000000).toFixed(2) + ' Mbps';
+                        document.getElementById('currentTx').textContent = (tx / 1000000).toFixed(2) + ' Mbps';
+                        if (combinedChart.data.labels.length >= maxPoints) {
+                            combinedChart.data.labels.shift();
+                            combinedChart.data.datasets[0].data.shift();
+                            combinedChart.data.datasets[1].data.shift();
+                        }
+                        combinedChart.data.labels.push(label);
+                        combinedChart.data.datasets[0].data.push(rx);
+                        combinedChart.data.datasets[1].data.push(tx);
+                        combinedChart.update('none');
+                    }
+                } catch (_) {}
+            }
+
+            async function loadRouters() {
+                try {
+                    const sel = document.getElementById('routerSelect');
+                    if (!sel) return;
+                    const res = await fetch('/api/dashboard/routers');
+                    const result = await res.json();
+                    if (result.success) {
+                        sel.innerHTML = '<option value="">Default Router</option>';
+                        result.data.forEach(router => {
+                            const opt = document.createElement('option');
+                            opt.value = router.id;
+                            opt.textContent = router.name;
+                            sel.appendChild(opt);
+                        });
+                        sel.value = currentRouterId;
+                    }
+                } catch (_) {}
+            }
+
+            async function loadInterfaces() {
+                try {
+                    const sel = document.getElementById('interfaceSelect');
+                    if (!sel) return;
+                    sel.innerHTML = '<option>Loading...</option>';
+                    const res = await fetch(`/api/dashboard/interfaces?router_id=${encodeURIComponent(currentRouterId)}`);
+                    const data = await res.json();
+                    if (data.success && Array.isArray(data.interfaces)) {
+                        sel.innerHTML = '';
+                        data.interfaces.forEach(iface => {
+                            const opt = document.createElement('option');
+                            opt.value = iface.name;
+                            opt.textContent = iface.name;
+                            sel.appendChild(opt);
+                        });
+                        if (!data.interfaces.some(i => i.name === currentInterface) && data.interfaces.length > 0) {
+                            currentInterface = data.interfaces[0].name;
+                        }
+                        sel.value = currentInterface;
+                        const badge = document.getElementById('currentInterface');
+                        if (badge) badge.textContent = currentInterface;
+                    } else {
+                        sel.innerHTML = '<option value="ether1">ether1 (offline)</option>';
+                    }
+                } catch (_) {}
+            }
+
+            async function loadDashboardSummary() {
+                try {
+                    const res = await fetch('/admin/api/dashboard/summary-stats');
+                    const r = await res.json();
+                    if (!r.success || !document.getElementById('totalCustomersCount')) return;
+                    document.getElementById('totalCustomersCount').textContent = r.totalCustomers.toLocaleString('id-ID');
+                    document.getElementById('activeCustomersCount').textContent = r.activeCustomers.toLocaleString('id-ID');
+                    document.getElementById('suspendedCustomersCount').textContent = r.suspendedCustomers.toLocaleString('id-ID');
+                    document.getElementById('inactiveCustomersCount').textContent = r.inactiveCustomers.toLocaleString('id-ID');
+                    document.getElementById('revenueTodayCount').textContent = 'Rp ' + r.revenueToday.toLocaleString('id-ID');
+                    document.getElementById('revenueMonthCount').textContent = 'Rp ' + r.revenueMonth.toLocaleString('id-ID');
+                    document.getElementById('expenseMonthCount').textContent = 'Rp ' + r.expenseMonth.toLocaleString('id-ID');
+                    document.getElementById('totalArrearsCount').textContent = 'Rp ' + r.totalArrears.toLocaleString('id-ID');
+                    const netEl = document.getElementById('netIncomeMonthCount');
+                    netEl.textContent = 'Rp ' + r.netIncomeMonth.toLocaleString('id-ID');
+                    netEl.className = 'saas-kpi-value ' + (r.netIncomeMonth >= 0 ? 'text-success' : 'text-danger');
+                    document.getElementById('collectionRateCount').textContent = r.collectionRate + '%';
+                    document.getElementById('newCustomersMonthCount').textContent = r.newCustomersMonth.toLocaleString('id-ID');
+                    document.getElementById('activeTicketsCount').textContent = r.activeTickets.toLocaleString('id-ID');
+                } catch (_) {}
+            }
+
+            async function loadHardwareStats() {
+                try {
+                    const res = await fetch('/admin/api/dashboard/hardware-stats');
+                    const r = await res.json();
+                    if (!r.success || !document.getElementById('genieacsTotalBadge')) return;
+                    document.getElementById('genieacsTotalBadge').textContent = r.genieacs.total + ' Nodes';
+                    document.getElementById('genieacsOnlineCount').textContent = r.genieacs.online;
+                    document.getElementById('genieacsOfflineCount').textContent = r.genieacs.offline;
+                    document.getElementById('mikrotikTotalBadge').textContent = r.mikrotik.total + ' Users';
+                    document.getElementById('mikrotikActiveCount').textContent = r.mikrotik.active;
+                    document.getElementById('mikrotikInactiveCount').textContent = r.mikrotik.offline;
+                } catch (_) {}
+            }
+
+            async function loadDisconnections() {
+                try {
+                    const tbody = document.getElementById('disconnectionsTbody');
+                    if (!tbody) return;
+                    const res = await fetch('/admin/api/dashboard/disconnections');
+                    const result = await res.json();
+                    if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+                        tbody.innerHTML = result.data.map(item => `
+                            <tr style="cursor:pointer;" onclick="window.mtbNavigate ? window.mtbNavigate('/admin/billing/customers/${item.phone}') : (window.location='/admin/billing/customers/${item.phone}')">
+                                <td class="ps-3">
+                                    <div class="fw-semibold" style="color: var(--saas-ink);">${item.name || 'Unknown'}</div>
+                                    <div class="small text-muted">${item.phone || '-'}</div>
+                                </td>
+                                <td><code class="saas-mono">@${item.username || '-'}</code></td>
+                                <td class="text-center"><span class="saas-badge saas-badge-danger">${item.disconnect_count}x Putus</span></td>
+                                <td class="text-end pe-3">${item.is_online ? '<span class="saas-badge saas-badge-success">Online</span>' : '<span class="saas-badge saas-badge-neutral">Offline</span>'}</td>
+                            </tr>
+                        `).join('');
+                    } else {
+                        tbody.innerHTML = `<tr><td colspan="4" class="text-center py-4 text-muted small"><i class="bi bi-shield-check fs-4 text-success d-block mb-1"></i>Seluruh sesi PPPoE stabil dalam 30 hari terakhir.</td></tr>`;
+                    }
+                } catch (_) {
+                    const tbody = document.getElementById('disconnectionsTbody');
+                    if (tbody) tbody.innerHTML = '<tr><td colspan="4" class="text-center py-3 text-danger small">Gagal memuat data telemetri.</td></tr>';
+                }
+            }
+
+            function notify(type, title, msg) {
+                if (typeof window.mtbToast === 'function') {
+                    window.mtbToast(`<strong>${title}</strong><div class="small text-muted">${msg}</div>`, type);
+                }
+            }
+
+            document.addEventListener('DOMContentLoaded', async () => {
+                initAnalyticsCharts();
+                initTrafficChart();
+                loadDashboardSummary();
+                loadHardwareStats();
+                loadDisconnections();
+                await loadRouters();
+                await loadInterfaces();
+                setInterval(fetchTraffic, 2000);
+
+                let lastNotifId = localStorage.getItem('last_admin_notif_id') || 0;
+                async function pollNotifications() {
+                    try {
+                        const res = await fetch('/api/dashboard/notifications/unread');
+                        const result = await res.json();
+                        if (result.success && Array.isArray(result.data) && result.data.length > 0) {
+                            const newNotifs = result.data.filter(n => n.id > lastNotifId).sort((a, b) => a.id - b.id);
+                            for (const notif of newNotifs) {
+                                notify(notif.type === 'trouble_report' ? 'danger' : 'success', notif.title, notif.message);
+                                lastNotifId = notif.id;
+                                localStorage.setItem('last_admin_notif_id', lastNotifId);
+                                fetch('/api/dashboard/notifications/mark-read', {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({ id: notif.id })
+                                }).catch(() => {});
+                            }
+                        }
+                    } catch (_) {}
+                }
+                pollNotifications();
+                setInterval(pollNotifications, 30000);
+
+                const rSel = document.getElementById('routerSelect');
+                if (rSel) {
+                    rSel.addEventListener('change', async function () {
+                        currentRouterId = this.value;
+                        localStorage.setItem('selectedRouterId', currentRouterId);
+                        await loadInterfaces();
+                        if (combinedChart) {
+                            combinedChart.data.labels = [];
+                            combinedChart.data.datasets.forEach(d => d.data = []);
+                            combinedChart.update();
+                        }
+                    });
+                }
+
+                const iSel = document.getElementById('interfaceSelect');
+                if (iSel) {
+                    iSel.addEventListener('change', function () {
+                        currentInterface = this.value;
+                        localStorage.setItem('selectedInterface', currentInterface);
+                        const badge = document.getElementById('currentInterface');
+                        if (badge) badge.textContent = currentInterface;
+                        if (combinedChart) {
+                            combinedChart.data.labels = [];
+                            combinedChart.data.datasets.forEach(d => d.data = []);
+                            combinedChart.update();
+                        }
+                    });
+                }
+
+                const refBtn = document.getElementById('refreshDashboardBtn');
+                if (refBtn) {
+                    refBtn.addEventListener('click', () => {
+                        loadDashboardSummary();
+                        loadHardwareStats();
+                        loadDisconnections();
+                        notify('info', 'Dashboard Diperbarui', 'Data metrik terbaru berhasil dimuat.');
+                    });
+                }
+
+                const generateBtn = document.getElementById('generateInsightsBtn');
+                const insightsContainer = document.getElementById('aiInsightsContainer');
+                if (generateBtn && insightsContainer) {
+                    generateBtn.addEventListener('click', async () => {
+                        generateBtn.disabled = true;
+                        const originalHTML = generateBtn.innerHTML;
+                        generateBtn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> <span>Menganalisis...</span>`;
+                        insightsContainer.innerHTML = `<div class="p-3"><div class="saas-skeleton mb-2" style="height:18px;width:75%;"></div><div class="saas-skeleton mb-2" style="height:13px;width:100%;"></div><div class="saas-skeleton mb-2" style="height:13px;width:92%;"></div><div class="saas-skeleton" style="height:13px;width:60%;"></div></div>`;
+                        try {
+                            const response = await fetch('/admin/api/generate-insights');
+                            const result = await response.json();
+                            if (result.success) {
+                                const htmlReport = (typeof marked !== 'undefined') ? marked.parse(result.data.report) : result.data.report;
+                                insightsContainer.innerHTML = `<div class="ai-report-markdown">${htmlReport}</div>`;
+                                const ts = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+                                generateBtn.innerHTML = `<i class="bi bi-check2-all"></i> <span>Perbarui (${ts})</span>`;
+                            } else {
+                                throw new Error(result.message || 'Gagal memuat analisis AI');
+                            }
+                        } catch (err) {
+                            insightsContainer.innerHTML = `<div class="alert alert-danger small mb-0"><i class="bi bi-exclamation-triangle me-2"></i>${err.message}</div>`;
+                            generateBtn.innerHTML = originalHTML;
+                        } finally {
+                            generateBtn.disabled = false;
+                        }
+                    });
+                }
+
+                const exportBtn = document.getElementById('exportMonthlyReportBtn');
+                if (exportBtn) {
+                    exportBtn.addEventListener('click', () => {
+                        window.location.href = '/admin/api/dashboard/export-monthly-report';
+                        notify('success', 'Ekspor Laporan Excel', 'Laporan bulanan multi-sheet sedang diunduh.');
+                    });
+                }
+
+                // Quick Customer Diagnostics Search
+                $('#diagSearchInput').off('input').on('input', function () {
+                    const q = $(this).val();
+                    if (!q || q.length < 2) {
+                        $('#diagSearchResults').addClass('d-none');
+                        return;
+                    }
+                    $.get('/api/diagnostics/search-customers', { q }, function (res) {
+                        if (res.success && Array.isArray(res.data) && res.data.length > 0) {
+                            const html = res.data.map(c => `
+                                <div class="search-item px-3 py-2 border-bottom" onclick="openTroubleshoot(${c.id})">
+                                    <div class="fw-semibold small" style="color: var(--saas-ink);">${c.name}</div>
+                                    <div class="text-muted" style="font-size: 0.75rem;">@${c.pppoe_username || '-'} • ${c.phone || '-'}</div>
+                                </div>
+                            `).join('');
+                            $('#diagSearchResults').html(html).removeClass('d-none');
+                        } else {
+                            $('#diagSearchResults').html('<div class="p-3 text-muted small">Pelanggan tidak ditemukan.</div>').removeClass('d-none');
+                        }
+                    });
+                });
+
+                $('#diagKickBtn').off('click').on('click', function () {
+                    if (!currentDiagUsername) return;
+                    if (!confirm(`Putuskan sesi aktif PPPoE untuk ${currentDiagUsername}?`)) return;
+                    const btn = $(this);
+                    btn.prop('disabled', true);
+                    $.get(`/api/diagnostics/kick-session/${encodeURIComponent(currentDiagUsername)}`, function (res) {
+                        notify(res.success ? 'success' : 'danger', 'Kick Session PPPoE', res.message);
+                        if (res.success) setTimeout(() => window.reRunDiag(), 3000);
+                    }).always(() => btn.prop('disabled', false));
+                });
+            });
+
+            window.openTroubleshoot = function (id) {
+                $('#diagSearchResults').addClass('d-none');
+                $('#troubleshootModal').modal('show');
+                runDiagnostics(id);
+            };
+
+            function runDiagnostics(id) {
+                lastCustomerId = id;
+                $('#diagLoading').removeClass('d-none');
+                $('#diagContent').addClass('d-none');
+                $.get(`/api/diagnostics/troubleshoot/${id}`, function (res) {
+                    if (res.success) {
+                        const d = res.data;
+                        currentDiagUsername = d.customer.username;
+                        $('#diagCustomerName').text(d.customer.name);
+                        $('#diagCustomerUser').text('@' + d.customer.username);
+                        if (d.mikrotik.online) {
+                            $('#diagStatusLabel').text('ONLINE').removeClass('text-danger').addClass('text-success');
+                            $('#diagStatusIndicator').removeClass('bg-danger').addClass('bg-success');
+                            $('#diagLastLogoutWrap').addClass('d-none');
+                        } else {
+                            $('#diagStatusLabel').text('OFFLINE').removeClass('text-success').addClass('text-danger');
+                            $('#diagStatusIndicator').removeClass('bg-success').addClass('bg-danger');
+                            $('#diagLastLogout').text(d.mikrotik.lastLogout);
+                            $('#diagDisconnectReason').text(d.mikrotik.lastDisconnectReason || 'N/A');
+                            $('#diagLastLogoutWrap').removeClass('d-none');
+                        }
+                        $('#diagUptime').text(d.mikrotik.uptime);
+                        $('#diagIp').text(d.mikrotik.address);
+                        $('#diagCallerId').text(d.mikrotik.callerId);
+                        $('#diagRx').text((d.mikrotik.traffic.rx / 1000000).toFixed(2) + ' Mbps');
+                        $('#diagTx').text((d.mikrotik.traffic.tx / 1000000).toFixed(2) + ' Mbps');
+                        $('#diagPingAvg').text(d.mikrotik.ping.avg + ' ms');
+                        $('#diagPingFill').css('width', Math.min(100, (d.mikrotik.ping.avg / 200) * 100) + '%');
+                        $('#diagPacketLoss').text(d.mikrotik.ping.loss + '%');
+                        $('#diagLossFill').css('width', d.mikrotik.ping.loss + '%');
+                        if (d.genieacs) {
+                            $('#diagOnuWrap').removeClass('d-none');
+                            $('#diagOnuRx').text(d.genieacs.rxPower);
+                            $('#diagOnuSsid').text(d.genieacs.ssid);
+                            $('#diagOnuModel').text(d.genieacs.model);
+                        } else {
+                            $('#diagOnuWrap').addClass('d-none');
+                        }
+                        $('#diagSummary').text('Analisis: ' + d.summary);
+                        $('#diagLoading').addClass('d-none');
+                        $('#diagContent').removeClass('d-none');
+                    } else {
+                        notify('danger', 'Gagal Diagnosa', res.message || 'Tidak dapat memuat diagnosa');
+                        $('#troubleshootModal').modal('hide');
+                    }
+                }).fail(() => {
+                    notify('danger', 'Error', 'Gagal menghubungi endpoint diagnosa.');
+                    $('#troubleshootModal').modal('hide');
+                });
+            }
+
+            window.reRunDiag = function () {
+                if (lastCustomerId) runDiagnostics(lastCustomerId);
+            };
+
+            // Multi-device FCM registration is handled globally across all Admin pages by /js/fcm-client-sync.js
+        })();
+    </script>
+</body>
+</html>

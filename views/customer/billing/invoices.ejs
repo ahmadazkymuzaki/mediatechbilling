@@ -1,0 +1,222 @@
+<%
+    const list = Array.isArray(invoices) ? invoices : [];
+    const paidList = list.filter(i => i.status === 'paid');
+    const unpaidList = list.filter(i => i.status === 'unpaid' || i.status === 'partial' || i.status === 'partially_paid');
+    const totalActiveAmount = unpaidList.reduce((sum, inv) => {
+        const b = parseFloat(inv.amount || 0);
+        const a = parseFloat(inv.arrears_amount || 0);
+        const d = parseFloat(inv.discount || 0);
+        const p = parseFloat(inv.amount_paid || 0);
+        return sum + Math.max(0, b + a - d - p);
+    }, 0);
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tagihan Layanan | <%= appSettings.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="apple-touch-icon" href="/img/icons/icon-192.png">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'invoices',
+        pageTitle: 'Tagihan Layanan',
+        customer: typeof customer !== 'undefined' ? customer : null
+    }) %>
+
+    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-2 mb-4">
+        <div>
+            <h4 class="fw-800 mb-1" style="font-size:1.25rem;">Daftar Tagihan Internet</h4>
+            <p class="text-muted small mb-0">Lihat rincian tagihan aktif, unduh/cetak dokumen invoice, atau lakukan pembayaran.</p>
+        </div>
+        <a href="/customer/billing/payments" class="btn btn-sm btn-outline-primary-cp px-3 py-2 align-self-start align-self-sm-center">
+            <i class="bi bi-clock-history"></i><span>Riwayat Pembayaran</span>
+        </a>
+    </div>
+
+    <!-- Active Bill Highlight / Summary Row -->
+    <div class="row g-3 mb-4 animate-fade">
+        <div class="col-12 col-md-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon" style="<%= unpaidList.length > 0 ? 'background:var(--cp-warning-bg);color:var(--cp-warning);border-color:var(--cp-warning-border);' : 'background:var(--cp-success-bg);color:var(--cp-success);border-color:var(--cp-success-border);' %>">
+                    <i class="bi <%= unpaidList.length > 0 ? 'bi-exclamation-circle' : 'bi-check2-circle' %>"></i>
+                </div>
+                <div class="min-w-0">
+                    <div class="cp-kpi-label">Total Tagihan Aktif</div>
+                    <div class="cp-kpi-value text-truncate">Rp <%= Math.round(totalActiveAmount).toLocaleString('id-ID') %></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon"><i class="bi bi-hourglass-split"></i></div>
+                <div>
+                    <div class="cp-kpi-label">Belum Lunas</div>
+                    <div class="cp-kpi-value <%= unpaidList.length > 0 ? 'text-warning' : '' %>"><%= unpaidList.length %></div>
+                </div>
+            </div>
+        </div>
+        <div class="col-6 col-md-4">
+            <div class="cp-kpi-card">
+                <div class="cp-kpi-icon"><i class="bi bi-receipt"></i></div>
+                <div>
+                    <div class="cp-kpi-label">Invoice Lunas</div>
+                    <div class="cp-kpi-value text-success"><%= paidList.length %></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <% if (list.length > 0) { %>
+        <!-- Filter Tabs -->
+        <div class="cp-subnav mb-3" role="tablist">
+            <button type="button" class="cp-subnav-btn active filter-inv-btn" data-filter="all">Semua (<%= list.length %>)</button>
+            <button type="button" class="cp-subnav-btn filter-inv-btn" data-filter="unpaid">Belum Lunas (<%= unpaidList.length %>)</button>
+            <button type="button" class="cp-subnav-btn filter-inv-btn" data-filter="paid">Lunas (<%= paidList.length %>)</button>
+        </div>
+
+        <!-- Desktop Table -->
+        <div class="cp-card p-0 overflow-hidden d-none d-md-block animate-fade mb-0">
+            <table class="cp-table">
+                <thead>
+                    <tr>
+                        <th>Nomor Invoice</th>
+                        <th>Periode / Paket</th>
+                        <th>Jatuh Tempo</th>
+                        <th>Nominal</th>
+                        <th>Status</th>
+                        <th class="text-end">Tindakan</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <% list.forEach(function(invoice) {
+                        const isPaid = invoice.status === 'paid';
+                        const isCarried = invoice.status === 'carried_over';
+                        const isPartial = invoice.status === 'partial' || invoice.status === 'partially_paid';
+                        const isOverdue = !isPaid && !isCarried && new Date(invoice.due_date) < new Date();
+                        const filterGroup = isPaid ? 'paid' : 'unpaid';
+                        const periodText = invoice.notes || (invoice.created_at ? new Date(invoice.created_at).toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }) : '');
+                    %>
+                        <tr class="inv-row-item" data-group="<%= filterGroup %>">
+                            <td>
+                                <span class="fw-700 font-monospace"><%= invoice.invoice_number %></span>
+                                <% if (invoice.arrears_amount && parseFloat(invoice.arrears_amount) > 0) { %>
+                                    <span class="cp-badge cp-badge-warn ms-1">+ Tunggakan</span>
+                                <% } %>
+                            </td>
+                            <td>
+                                <div class="fw-600 text-dark small"><%= invoice.package_name || 'Layanan Internet' %></div>
+                                <% if (periodText) { %>
+                                    <div class="extra-small text-muted"><%= periodText %></div>
+                                <% } %>
+                            </td>
+                            <td class="small cp-tabular"><%= new Date(invoice.due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) %></td>
+                            <td class="fw-800 cp-tabular">Rp <%= Math.round(parseFloat(invoice.amount || 0)).toLocaleString('id-ID') %></td>
+                            <td>
+                                <% if (isPaid) { %>
+                                    <span class="cp-badge cp-badge-paid">Lunas</span>
+                                <% } else if (isCarried) { %>
+                                    <span class="cp-badge cp-badge-neutral">Dipindahkan</span>
+                                <% } else if (isPartial) { %>
+                                    <span class="cp-badge cp-badge-partial">Cicilan</span>
+                                <% } else if (isOverdue) { %>
+                                    <span class="cp-badge cp-badge-overdue">Terlambat</span>
+                                <% } else { %>
+                                    <span class="cp-badge cp-badge-unpaid">Belum Bayar</span>
+                                <% } %>
+                            </td>
+                            <td class="text-end">
+                                <div class="d-inline-flex gap-2">
+                                    <a href="/customer/billing/invoices/<%= invoice.id %>/print" class="btn btn-sm btn-outline-primary-cp py-1 px-2" title="Cetak Invoice">
+                                        <i class="bi bi-printer"></i>
+                                    </a>
+                                    <a href="/customer/billing/invoices/<%= invoice.id %>" class="btn btn-sm <%= (isPaid || isCarried) ? 'btn-outline-primary-cp' : 'btn-primary' %> py-1 px-3">
+                                        <%= (isPaid || isCarried) ? 'Rincian' : 'Bayar' %>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    <% }); %>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Mobile List -->
+        <div class="d-md-none vstack gap-2 animate-fade">
+            <% list.forEach(function(invoice) {
+                const isPaid = invoice.status === 'paid';
+                const isCarried = invoice.status === 'carried_over';
+                const isPartial = invoice.status === 'partial' || invoice.status === 'partially_paid';
+                const isOverdue = !isPaid && !isCarried && new Date(invoice.due_date) < new Date();
+                const filterGroup = isPaid ? 'paid' : 'unpaid';
+            %>
+                <div class="cp-card mb-0 inv-row-item" data-group="<%= filterGroup %>">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <span class="small fw-700 font-monospace text-muted"><%= invoice.invoice_number %></span>
+                        <% if (isPaid) { %>
+                            <span class="cp-badge cp-badge-paid">Lunas</span>
+                        <% } else if (isCarried) { %>
+                            <span class="cp-badge cp-badge-neutral">Dipindahkan</span>
+                        <% } else if (isPartial) { %>
+                            <span class="cp-badge cp-badge-partial">Cicilan</span>
+                        <% } else if (isOverdue) { %>
+                            <span class="cp-badge cp-badge-overdue">Terlambat</span>
+                        <% } else { %>
+                            <span class="cp-badge cp-badge-unpaid">Belum Bayar</span>
+                        <% } %>
+                    </div>
+                    <div class="fw-800 fs-4 text-dark cp-tabular mb-1">
+                        Rp <%= Math.round(parseFloat(invoice.amount || 0)).toLocaleString('id-ID') %>
+                    </div>
+                    <div class="small text-muted mb-3">
+                        <%= invoice.package_name || '-' %> &middot; Jatuh tempo: <strong class="text-dark cp-tabular"><%= new Date(invoice.due_date).toLocaleDateString('id-ID') %></strong>
+                    </div>
+                    <div class="d-flex gap-2">
+                        <a href="/customer/billing/invoices/<%= invoice.id %>/print" class="btn btn-outline-primary-cp px-3" title="Cetak Invoice">
+                            <i class="bi bi-printer"></i>
+                        </a>
+                        <a href="/customer/billing/invoices/<%= invoice.id %>" class="btn <%= (isPaid || isCarried) ? 'btn-outline-primary-cp' : 'btn-primary' %> flex-grow-1">
+                            <%= (isPaid || isCarried) ? 'Lihat Rincian' : 'Bayar Tagihan' %>
+                        </a>
+                    </div>
+                </div>
+            <% }); %>
+        </div>
+    <% } else { %>
+        <div class="cp-card text-center py-5">
+            <i class="bi bi-receipt fs-2 text-muted opacity-50 d-block mb-2"></i>
+            <h6 class="fw-700 mb-1">Belum Ada Tagihan</h6>
+            <p class="text-muted small mb-0">Tagihan berlangganan bulanan Anda akan tampil secara otomatis di halaman ini.</p>
+        </div>
+    <% } %>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'invoices' }) %>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.querySelectorAll('.filter-inv-btn').forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                document.querySelectorAll('.filter-inv-btn').forEach(function(b) {
+                    b.classList.remove('active');
+                });
+                this.classList.add('active');
+
+                const target = this.dataset.filter;
+                document.querySelectorAll('.inv-row-item').forEach(function(row) {
+                    row.style.display = (target === 'all' || row.dataset.group === target) ? '' : 'none';
+                });
+            });
+        });
+    </script>
+</body>
+</html>

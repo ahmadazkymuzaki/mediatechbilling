@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Modem Viewer - MediaTech Billing</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* ─── Full-Bleed Workspace Calibration (Compensates body { zoom: 0.75 }) ─── */
+        main.main-content.mv-workspace-main {
+            padding: 0.65rem 0.9rem 0.65rem !important;
+            height: var(--mv-main-h, calc((100vh / 0.75) - var(--topbar-h, 60px))) !important;
+            min-height: var(--mv-main-h, calc((100vh / 0.75) - var(--topbar-h, 60px))) !important;
+            max-height: var(--mv-main-h, calc((100vh / 0.75) - var(--topbar-h, 60px))) !important;
+            display: flex !important;
+            flex-direction: column !important;
+            overflow: hidden !important;
+        }
+        @media (max-width: 767.98px) {
+            main.main-content.mv-workspace-main {
+                padding: 0.45rem !important;
+                height: var(--mv-main-h, calc(100vh / 0.75)) !important;
+                min-height: var(--mv-main-h, calc(100vh / 0.75)) !important;
+                max-height: var(--mv-main-h, calc(100vh / 0.75)) !important;
+            }
+        }
+
+        /* ─── Shell & Fullscreen Focus Mode ─── */
+        .mv-shell {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            background: var(--card-bg, #ffffff);
+            border: 1px solid var(--card-border, #dbe3ef);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 2px 12px rgba(15, 23, 42, 0.05);
+            transition: border-radius 0.18s ease;
+        }
+        .mv-shell.is-fullscreen {
+            position: fixed !important;
+            inset: 0 !important;
+            width: 100% !important;
+            height: 100% !important;
+            z-index: 2060 !important;
+            border-radius: 0 !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        /* ─── Row 1: Compact Header & Session Controls ─── */
+        .mv-toolbar {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 7px 12px;
+            border-bottom: 1px solid var(--card-border, #e2e8f0);
+            background: var(--surface-muted, #f8fafc);
+            flex-shrink: 0;
+            flex-wrap: wrap;
+        }
+
+        .mv-brand-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            font-weight: 800;
+            font-size: 0.9rem;
+            color: var(--text-main, #0f172a);
+            letter-spacing: -0.015em;
+            padding-right: 6px;
+            border-right: 1px solid var(--card-border, #cbd5e1);
+            margin-right: 2px;
+            white-space: nowrap;
+        }
+        .mv-brand-icon {
+            width: 26px;
+            height: 26px;
+            border-radius: 7px;
+            background: rgba(11, 94, 215, 0.1);
+            color: #0b5ed7;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.85rem;
+        }
+
+        .mv-tool-btn {
+            height: 30px;
+            padding: 0 10px;
+            border-radius: 7px;
+            border: 1px solid var(--card-border, #cbd5e1);
+            background: var(--card-bg, #ffffff);
+            color: var(--text-main, #334155);
+            font-size: 0.76rem;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            cursor: pointer;
+            transition: all 0.15s ease;
+            white-space: nowrap;
+            text-decoration: none;
+        }
+        .mv-tool-btn:hover:not(:disabled) {
+            background: #eff6ff;
+            border-color: #93c5fd;
+            color: #0b5ed7;
+        }
+        .mv-tool-btn.active {
+            background: #eff6ff;
+            border-color: #60a5fa;
+            color: #0b5ed7;
+        }
+        .mv-tool-btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+        .mv-tool-btn.danger-outline {
+            color: #e11d48;
+            border-color: rgba(225, 29, 72, 0.3);
+        }
+        .mv-tool-btn.danger-outline:hover:not(:disabled) {
+            background: #fff1f2;
+            border-color: #fb7185;
+            color: #be123c;
+        }
+
+        .mv-path-pill {
+            display: none;
+            align-items: center;
+            gap: 6px;
+            max-width: 380px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            background: #ffffff;
+            border: 1px solid var(--card-border, #cbd5e1);
+            font-family: 'Consolas', 'Courier New', monospace;
+            font-size: 0.74rem;
+            color: #334155;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .mv-path-pill.visible { display: inline-flex; }
+
+        .mv-scale-group {
+            display: inline-flex;
+            align-items: center;
+            height: 30px;
+            border: 1px solid var(--card-border, #cbd5e1);
+            border-radius: 7px;
+            background: var(--card-bg, #ffffff);
+            padding: 0 6px;
+            gap: 4px;
+            font-size: 0.74rem;
+            color: var(--text-muted, #64748b);
+        }
+        .mv-scale-select {
+            border: none;
+            background: transparent;
+            font-size: 0.74rem;
+            font-weight: 700;
+            color: var(--text-main, #0f172a);
+            outline: none;
+            cursor: pointer;
+            padding-right: 2px;
+        }
+
+        /* ─── Row 2: Unified Connection & Action Bar ─── */
+        .mv-urlbar {
+            display: flex;
+            align-items: center;
+            gap: 7px;
+            padding: 7px 12px;
+            border-bottom: 1px solid var(--card-border, #e2e8f0);
+            background: var(--card-bg, #ffffff);
+            flex-shrink: 0;
+        }
+
+        .mv-nav-btn {
+            width: 32px;
+            height: 32px;
+            border-radius: 7px;
+            border: 1px solid var(--card-border, #cbd5e1);
+            background: var(--input-bg, #f8fafc);
+            color: var(--text-main, #334155);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.15s;
+            flex-shrink: 0;
+            font-size: 0.85rem;
+        }
+        .mv-nav-btn:hover:not(:disabled) { background: #eff6ff; color: #0b5ed7; border-color: #93c5fd; }
+        .mv-nav-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+        .mv-ip-group {
+            display: flex;
+            align-items: center;
+            flex: 1;
+            min-width: 180px;
+            max-width: 420px;
+            height: 34px;
+            background: var(--input-bg, #f8fafc);
+            border: 1.5px solid var(--card-border, #cbd5e1);
+            border-radius: 8px;
+            padding: 0 10px;
+            gap: 6px;
+            transition: border-color 0.15s, box-shadow 0.15s;
+        }
+        .mv-ip-group:focus-within {
+            border-color: #0b5ed7;
+            background: #ffffff;
+            box-shadow: 0 0 0 3px rgba(11, 94, 215, 0.11);
+        }
+        .mv-ip-group.shake { animation: shake 0.4s ease; border-color: #e11d48 !important; }
+        @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+        .mv-ip-input {
+            flex: 1;
+            border: none;
+            background: transparent;
+            color: var(--text-main, #0f172a);
+            font-size: 0.85rem;
+            font-weight: 600;
+            font-family: 'Consolas', 'Courier New', monospace;
+            min-width: 0;
+            outline: none;
+        }
+
+        .mv-port-wrap {
+            display: inline-flex;
+            align-items: center;
+            height: 34px;
+            background: var(--input-bg, #f8fafc);
+            border: 1.5px solid var(--card-border, #cbd5e1);
+            border-radius: 8px;
+            padding: 0 4px 0 8px;
+            gap: 4px;
+        }
+        .mv-port-wrap:focus-within {
+            border-color: #0b5ed7;
+            background: #ffffff;
+        }
+        .mv-port-input {
+            width: 58px;
+            border: none;
+            background: transparent;
+            color: var(--text-main, #0f172a);
+            font-size: 0.84rem;
+            font-weight: 600;
+            font-family: 'Consolas', monospace;
+            text-align: center;
+            outline: none;
+        }
+        .mv-port-quick {
+            display: inline-flex;
+            align-items: center;
+            gap: 2px;
+            border-left: 1px solid var(--card-border, #e2e8f0);
+            padding-left: 4px;
+        }
+        .mv-port-chip {
+            border: none;
+            background: transparent;
+            color: var(--text-muted, #64748b);
+            font-size: 0.68rem;
+            font-weight: 700;
+            font-family: 'Consolas', monospace;
+            padding: 2px 5px;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.12s;
+        }
+        .mv-port-chip:hover {
+            background: rgba(11, 94, 215, 0.1);
+            color: #0b5ed7;
+        }
+
+        .mv-name-input {
+            width: 170px;
+            height: 34px;
+            background: var(--input-bg, #f8fafc);
+            border: 1.5px solid var(--card-border, #cbd5e1);
+            border-radius: 8px;
+            padding: 0 10px;
+            color: var(--text-main, #0f172a);
+            font-size: 0.8rem;
+            outline: none;
+        }
+        .mv-name-input:focus { border-color: #0b5ed7; background: #ffffff; }
+
+        .mv-connect-btn {
+            height: 34px;
+            padding: 0 18px;
+            border-radius: 8px;
+            font-weight: 700;
+            font-size: 0.82rem;
+            border: none;
+            background: #0b5ed7;
+            color: #ffffff;
+            cursor: pointer;
+            transition: background-color 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .mv-connect-btn:hover:not(:disabled) { background: #094bb0; }
+        .mv-connect-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .mv-connect-btn.loading { background: #475569; }
+
+        .mv-bar-divider {
+            width: 1px;
+            height: 22px;
+            background: var(--card-border, #e2e8f0);
+            margin: 0 2px;
+            flex-shrink: 0;
+        }
+
+        /* ─── Status Badge (5 Explicit States) ─── */
+        .mv-status {
+            display: inline-flex; align-items: center; gap: 6px;
+            padding: 3px 10px;
+            border-radius: 999px;
+            font-size: 0.73rem; font-weight: 700;
+            flex-shrink: 0; white-space: nowrap;
+            border: 1px solid transparent;
+        }
+        .mv-status.idle    { background: rgba(100,116,139,0.10); color: #64748b; border-color: rgba(100,116,139,0.2); }
+        .mv-status.loading { background: rgba(245,158,11,0.12);  color: #d97706; border-color: rgba(245,158,11,0.28); }
+        .mv-status.online  { background: rgba(16,185,129,0.12);  color: #059669; border-color: rgba(16,185,129,0.28); }
+        .mv-status.error   { background: rgba(225,29,72,0.10);   color: #e11d48; border-color: rgba(225,29,72,0.25); }
+        .mv-status.expired { background: rgba(234,88,12,0.12);   color: #ea580c; border-color: rgba(234,88,12,0.28); }
+        .mv-status-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+        .mv-status.loading .mv-status-dot { animation: blink 0.9s ease-in-out infinite; }
+        @keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.2} }
+
+        /* ─── Body & Collapsible Side Drawer ─── */
+        .mv-body {
+            display: flex;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .mv-panel {
+            width: 224px;
+            flex-shrink: 0;
+            border-right: 1px solid var(--card-border, #e2e8f0);
+            overflow-y: auto;
+            overflow-x: hidden;
+            padding: 12px 10px;
+            background: var(--surface-muted, #f8fafc);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+            transition: width 0.2s ease, padding 0.2s ease, border-color 0.2s ease;
+        }
+        .mv-panel.collapsed {
+            width: 0 !important;
+            padding-left: 0 !important;
+            padding-right: 0 !important;
+            border-right-color: transparent !important;
+            overflow: hidden !important;
+        }
+        .mv-panel::-webkit-scrollbar { width: 4px; }
+        .mv-panel::-webkit-scrollbar-thumb { background: var(--card-border, #cbd5e1); border-radius: 4px; }
+
+        .mv-section-title {
+            font-size: 0.64rem; font-weight: 800;
+            text-transform: uppercase; letter-spacing: 1.1px;
+            color: var(--text-muted, #64748b);
+            padding-bottom: 5px;
+            border-bottom: 1px solid var(--card-border, #e2e8f0);
+            display: flex; align-items: center; justify-content: space-between;
+            white-space: nowrap;
+        }
+
+        .mv-preset-btn {
+            padding: 3px 9px;
+            border-radius: 6px;
+            font-size: 0.72rem;
+            font-family: monospace;
+            font-weight: 600;
+            border: 1px solid var(--card-border, #cbd5e1);
+            background: var(--card-bg, #ffffff);
+            color: var(--text-muted, #475569);
+            cursor: pointer;
+            transition: all 0.15s;
+        }
+        .mv-preset-btn:hover { background: rgba(37, 99, 235, 0.08); color: #2563eb; border-color: rgba(37, 99, 235, 0.35); }
+
+        .mv-history-item {
+            display: flex; align-items: center; gap: 7px;
+            padding: 7px 9px;
+            border-radius: 8px;
+            cursor: pointer;
+            border: 1px solid transparent;
+            transition: all 0.15s;
+        }
+        .mv-history-item:hover { background: rgba(37,99,235,0.06); border-color: rgba(37,99,235,0.2); }
+        .mv-history-item.active { background: rgba(37,99,235,0.1); border-color: rgba(37,99,235,0.35); }
+        .mv-history-ip { font-family: 'Consolas', monospace; font-size: 0.78rem; font-weight: 700; color: var(--text-main, #0f172a); }
+        .mv-history-label { font-size: 0.68rem; color: var(--text-muted, #64748b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mv-history-del { margin-left: auto; opacity: 0; width: 20px; height: 20px; border-radius: 4px; border: none; background: transparent; color: #e11d48; display: flex; align-items: center; justify-content: center; font-size: 0.7rem; flex-shrink: 0; transition: opacity 0.15s; }
+        .mv-history-item:hover .mv-history-del { opacity: 1; }
+
+        /* ─── Floating Ping Result Banner (Always visible even when drawer is collapsed) ─── */
+        .mv-ping-card {
+            position: absolute;
+            top: 10px;
+            right: 14px;
+            z-index: 15;
+            min-width: 260px;
+            max-width: 420px;
+            border-radius: 10px;
+            padding: 9px 12px;
+            font-size: 0.76rem;
+            border: 1px solid var(--card-border, #cbd5e1);
+            background: rgba(255, 255, 255, 0.97);
+            box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+            display: none;
+        }
+        .mv-ping-card.visible { display: block; }
+
+        /* ─── Full-Size Modem Frame Viewport ─── */
+        .mv-frame-wrap {
+            flex: 1;
+            min-width: 0;
+            min-height: 0;
+            position: relative;
+            overflow: auto;
+            display: flex;
+            flex-direction: column;
+            background: #f8fafc;
+        }
+        #modemFrame {
+            width: 100%;
+            height: 100%;
+            border: none;
+            flex: 1;
+            background: #ffffff;
+            display: block;
+        }
+
+        /* ─── Overlays ─── */
+        .mv-overlay {
+            position: absolute; inset: 0;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            background: var(--card-bg, #ffffff);
+            gap: 14px; z-index: 10;
+            padding: 24px;
+            transition: opacity 0.2s;
+        }
+        .mv-overlay.hidden { display: none !important; opacity: 0; pointer-events: none; }
+
+        .mv-splash-icon { width: 68px; height: 68px; background: rgba(11,94,215,0.08); border-radius: 18px; display: flex; align-items: center; justify-content: center; font-size: 1.9rem; color: #0b5ed7; }
+        .mv-spinner { width: 40px; height: 40px; border: 3px solid rgba(11,94,215,0.15); border-top-color: #0b5ed7; border-radius: 50%; animation: spin 0.75s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .mv-error-icon { width: 64px; height: 64px; background: rgba(225,29,72,0.08); border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; color: #e11d48; }
+        .mv-expired-icon { width: 64px; height: 64px; background: rgba(234,88,12,0.10); border-radius: 16px; display: flex; align-items: center; justify-content: center; font-size: 1.8rem; color: #ea580c; }
+
+        /* ─── Slim Status Bar ─── */
+        .mv-statusbar {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 4px 12px;
+            border-top: 1px solid var(--card-border, #e2e8f0);
+            background: var(--surface-muted, #f8fafc);
+            font-size: 0.71rem;
+            color: var(--text-muted, #64748b);
+            flex-shrink: 0;
+        }
+
+        /* ─── Error Detail ─── */
+        .mv-error-detail {
+            background: rgba(225,29,72,0.05);
+            border: 1px solid rgba(225,29,72,0.2);
+            border-radius: 10px;
+            padding: 12px 16px;
+            font-size: 0.82rem;
+            color: var(--text-main, #334155);
+            max-width: 440px;
+            text-align: left;
+            white-space: pre-line;
+            line-height: 1.6;
+        }
+
+        .spin-icon { display: inline-block; animation: spin 0.8s linear infinite; }
+
+        @media (max-width: 992px) {
+            .mv-port-quick { display: none; }
+            .mv-name-input { display: none !important; }
+        }
+        @media (max-width: 768px) {
+            .mv-panel { position: absolute; left: 0; top: 0; bottom: 0; z-index: 20; box-shadow: 6px 0 20px rgba(15,23,42,0.12); }
+            .mv-path-pill { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content mv-workspace-main" id="mvWorkspaceMain">
+
+        <!-- ===== FULL-BLEED MODEM VIEWER SHELL ===== -->
+        <div class="mv-shell" id="mvShell">
+
+            <!-- ── ROW 1: COMPACT HEADER, SESSION PILL, SCALE & VIEW CONTROLS ── -->
+            <div class="mv-toolbar">
+                <div class="mv-brand-pill">
+                    <span class="mv-brand-icon"><i class="bi bi-router-fill"></i></span>
+                    <span>Modem Viewer</span>
+                </div>
+
+                <button type="button" class="mv-tool-btn active" id="btnTogglePanel" onclick="toggleSidePanel()" title="Tampilkan / sembunyikan panel Riwayat & Port">
+                    <i class="bi bi-layout-sidebar-inset"></i>
+                    <span class="d-none d-sm-inline">Riwayat</span>
+                </button>
+
+                <div class="mv-path-pill" id="proxyPathPill" title="Lokasi halaman aktif di dalam modem">
+                    <i class="bi bi-shield-lock-fill text-success"></i>
+                    <span id="proxyPathText">/</span>
+                </div>
+
+                <span class="badge bg-secondary bg-opacity-10 text-secondary border d-none" id="vendorBadge"></span>
+
+                <div class="ms-auto d-flex align-items-center gap-2">
+                    <div class="mv-scale-group d-none d-md-inline-flex" title="Skala tampilan antarmuka modem">
+                        <i class="bi bi-zoom-in"></i>
+                        <select id="frameScaleSelect" class="mv-scale-select" onchange="applyFrameScale(this.value)">
+                            <option value="1">100%</option>
+                            <option value="1.15">115%</option>
+                            <option value="1.25" selected>125% (Luas)</option>
+                            <option value="1.333">133% (Penuh)</option>
+                        </select>
+                    </div>
+
+                    <button type="button" class="mv-tool-btn" id="btnFullscreen" onclick="toggleFullscreenMode()" title="Perluas tampilan Modem Viewer ke seluruh layar (Esc untuk keluar)">
+                        <i class="bi bi-arrows-fullscreen" id="fullscreenIcon"></i>
+                        <span class="d-none d-lg-inline" id="fullscreenText">Layar Penuh</span>
+                    </button>
+
+                    <a href="/admin/mikrotik" class="mv-tool-btn d-none d-xl-inline-flex" title="Buka daftar PPPoE Users">
+                        <i class="bi bi-people-fill"></i><span>PPPoE</span>
+                    </a>
+                    <a href="/admin/genieacs" class="mv-tool-btn d-none d-xl-inline-flex" title="Buka TR-069 GenieACS">
+                        <i class="bi bi-hdd-network"></i><span>GenieACS</span>
+                    </a>
+
+                    <span class="mv-status idle" id="statusBadge">
+                        <span class="mv-status-dot"></span>
+                        <span id="statusText">Belum Terhubung</span>
+                    </span>
+                </div>
+            </div>
+
+            <!-- ── ROW 2: UNIFIED TARGET CONNECTION & ACTION BAR ── -->
+            <div class="mv-urlbar">
+                <button class="mv-nav-btn" id="btnRefresh" onclick="reloadFrame()" title="Refresh Halaman Modem" disabled>
+                    <i class="bi bi-arrow-clockwise"></i>
+                </button>
+
+                <div class="mv-ip-group" id="ipInputGroup">
+                    <i class="bi bi-hdd-network text-primary" style="font-size:0.82rem;"></i>
+                    <input type="text" id="ipInput" class="mv-ip-input"
+                           placeholder="IP Modem (cth: 192.168.1.1 / 10.20.20.134)"
+                           value="<%= prefillIp %>"
+                           autocomplete="off" spellcheck="false"
+                           onkeydown="if(event.key==='Enter') connectModem()">
+                </div>
+
+                <div class="mv-port-wrap" title="Port Web Modem">
+                    <span class="text-muted" style="font-size:0.74rem;font-weight:600;">Port</span>
+                    <input type="number" id="portInput" class="mv-port-input"
+                           value="<%= prefillPort %>" min="1" max="65535"
+                           onkeydown="if(event.key==='Enter') connectModem()">
+                    <div class="mv-port-quick">
+                        <button type="button" class="mv-port-chip" onclick="setPort(80)">80</button>
+                        <button type="button" class="mv-port-chip" onclick="setPort(8080)">8080</button>
+                        <button type="button" class="mv-port-chip" onclick="setPort(443)">443</button>
+                    </div>
+                </div>
+
+                <input type="text" id="nameInput" class="mv-name-input d-none d-lg-block"
+                       placeholder="Nama pelanggan (opsional)"
+                       value="<%= prefillName %>"
+                       onkeydown="if(event.key==='Enter') connectModem()">
+
+                <button class="mv-connect-btn" id="btnConnect" onclick="connectModem()">
+                    <i class="bi bi-plug-fill" id="connectIcon"></i>
+                    <span id="connectText">Connect</span>
+                </button>
+
+                <div class="mv-bar-divider d-none d-sm-block"></div>
+
+                <button type="button" class="mv-tool-btn" id="btnPing" onclick="pingModem()" title="Cek konektivitas dari Server Billing ke IP Modem">
+                    <i class="bi bi-wifi"></i><span class="d-none d-sm-inline">Ping</span>
+                </button>
+                <button type="button" class="mv-tool-btn" id="btnNewTab" onclick="openNewTab()" disabled title="Buka halaman modem melalui sesi proxy di tab baru">
+                    <i class="bi bi-box-arrow-up-right"></i><span class="d-none d-md-inline">Tab Baru</span>
+                </button>
+                <button type="button" class="mv-tool-btn danger-outline" id="btnClearSession" onclick="logoutModemSession()" disabled title="Hentikan sesi proxy & hapus cookie login modem">
+                    <i class="bi bi-door-open"></i><span class="d-none d-md-inline">Logout Modem</span>
+                </button>
+            </div>
+
+            <!-- ── BODY ── -->
+            <div class="mv-body">
+
+                <!-- COLLAPSIBLE LEFT PANEL (Auto-hides on connect for maximum width, toggleable anytime) -->
+                <aside class="mv-panel" id="mvSidePanel">
+                    <div>
+                        <div class="mv-section-title">
+                            <span>Port Umum</span>
+                            <button type="button" class="mv-history-del" style="opacity:1;color:#64748b;" onclick="toggleSidePanel(false)" title="Tutup panel">
+                                <i class="bi bi-chevron-left"></i>
+                            </button>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1 mt-2">
+                            <button class="mv-preset-btn" onclick="setPort(80)">80</button>
+                            <button class="mv-preset-btn" onclick="setPort(8080)">8080</button>
+                            <button class="mv-preset-btn" onclick="setPort(8888)">8888</button>
+                            <button class="mv-preset-btn" onclick="setPort(443)">443</button>
+                            <button class="mv-preset-btn" onclick="setPort(8443)">8443</button>
+                            <button class="mv-preset-btn" onclick="setPort(8000)">8000</button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <div class="mv-section-title">
+                            <span>Riwayat Akses</span>
+                            <button class="mv-history-del" style="opacity:1;width:auto;height:auto;padding:2px 6px;" onclick="clearHistory()" title="Hapus semua riwayat">
+                                <i class="bi bi-trash3"></i>
+                            </button>
+                        </div>
+                        <div id="historyList" class="d-flex flex-column gap-1 mt-2"></div>
+                    </div>
+
+                    <div class="mt-auto">
+                        <div class="p-2.5 p-2 rounded-3" style="background:rgba(11,94,215,0.05);border:1px solid rgba(11,94,215,0.15);">
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <i class="bi bi-shield-check text-primary" style="font-size:0.8rem;"></i>
+                                <span class="fw-bold text-main" style="font-size:0.72rem;">Server Reverse Proxy</span>
+                            </div>
+                            <div style="font-size:0.68rem;color:var(--text-muted,#64748b);line-height:1.6;">
+                                Akses ke IP privat modem dilakukan oleh <strong>Server Billing</strong>. Klik <strong>Logout Modem</strong> setelah selesai.
+                            </div>
+                        </div>
+                    </div>
+                </aside>
+
+                <!-- EXPANSIVE MODEM IFRAME WORKSPACE -->
+                <div class="mv-frame-wrap" id="mvFrameWrap">
+
+                    <!-- Floating Server Ping Result Card -->
+                    <div class="mv-ping-card" id="pingResultCard">
+                        <div class="fw-bold mb-1 d-flex align-items-center justify-content-between gap-2">
+                            <span id="pingResultTitle">Hasil Ping Server</span>
+                            <button type="button" class="btn-close" style="font-size:0.55rem;" onclick="document.getElementById('pingResultCard').classList.remove('visible')"></button>
+                        </div>
+                        <div id="pingResultBody" class="text-muted"></div>
+                    </div>
+
+                    <!-- 1. Idle Overlay -->
+                    <div class="mv-overlay" id="overlayIdle">
+                        <div class="mv-splash-icon"><i class="bi bi-router-fill"></i></div>
+                        <div class="text-center">
+                            <div class="fw-bold text-main mb-1" style="font-size:1.04rem;">Modem Web Reverse Proxy</div>
+                            <div class="text-muted" style="font-size:0.82rem;max-width:380px;line-height:1.6;">
+                                Masukkan alamat IP lokal modem pelanggan di bar atas lalu klik <strong>Connect</strong>.
+                                Tampilan otomatis diperluas penuh begitu sesi terhubung.
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-center gap-3 mt-1" style="font-size:0.73rem;color:var(--text-muted,#64748b);">
+                            <span><i class="bi bi-hdd-network me-1 text-success"></i>Server-Side Proxy</span>
+                            <span><i class="bi bi-key me-1 text-primary"></i>Isolated Session</span>
+                            <span><i class="bi bi-arrows-fullscreen me-1 text-info"></i>Full-Width View</span>
+                        </div>
+                    </div>
+
+                    <!-- 2. Connecting Overlay -->
+                    <div class="mv-overlay hidden" id="overlayLoading">
+                        <div class="mv-spinner"></div>
+                        <div class="text-center">
+                            <div class="fw-bold text-main mb-1" style="font-size:0.95rem;" id="loadingTitle">Menghubungkan ke perangkat modem...</div>
+                            <div class="text-muted" id="loadingTarget" style="font-size:0.8rem;font-family:monospace;">-</div>
+                        </div>
+                        <div class="text-muted text-center" style="font-size:0.74rem;max-width:320px;">
+                            Server MediaTech Billing sedang membangun sesi reverse proxy ke jaringan modem pelanggan.
+                        </div>
+                        <button class="btn btn-sm btn-outline-secondary rounded-pill px-4" onclick="cancelConnect()">
+                            <i class="bi bi-x-circle me-1"></i>Batal
+                        </button>
+                    </div>
+
+                    <!-- 3. Error Overlay -->
+                    <div class="mv-overlay hidden" id="overlayError">
+                        <div class="mv-error-icon"><i class="bi bi-plug-fill"></i></div>
+                        <div class="text-center">
+                            <div class="fw-bold mb-2" style="font-size:0.98rem;color:#e11d48;">Koneksi Gagal</div>
+                            <div class="mv-error-detail" id="errorMsg">-</div>
+                        </div>
+                        <div class="d-flex flex-wrap justify-content-center gap-2 mt-2">
+                            <button class="btn btn-sm btn-primary rounded-pill px-4" onclick="connectModem()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Coba Lagi
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="pingModem()">
+                                <i class="bi bi-wifi me-1"></i>Tes Ping Server
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="resetToIdle()">
+                                <i class="bi bi-x me-1"></i>Tutup
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 4. Session Expired / Ended Overlay -->
+                    <div class="mv-overlay hidden" id="overlayExpired">
+                        <div class="mv-expired-icon"><i class="bi bi-clock-history"></i></div>
+                        <div class="text-center">
+                            <div class="fw-bold mb-1" style="font-size:0.98rem;color:#ea580c;">Session Berakhir</div>
+                            <div class="text-muted" id="expiredMsg" style="font-size:0.82rem;max-width:360px;line-height:1.6;">
+                                Sesi koneksi proxy ke modem telah dihentikan atau melewati batas waktu aktif (TTL).
+                            </div>
+                        </div>
+                        <div class="d-flex gap-2 mt-2">
+                            <button class="btn btn-sm btn-primary rounded-pill px-4" onclick="connectModem()">
+                                <i class="bi bi-plug-fill me-1"></i>Hubungkan Kembali
+                            </button>
+                            <button class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="resetToIdle()">
+                                <i class="bi bi-arrow-left me-1"></i>Selesai
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Embedded Modem Browser Frame -->
+                    <iframe id="modemFrame" src="about:blank" title="Modem Web Interface"></iframe>
+                </div>
+            </div><!-- /.mv-body -->
+
+            <!-- SLIM STATUS BAR -->
+            <div class="mv-statusbar">
+                <i class="bi bi-hdd-network"></i>
+                <span id="sbTarget">Belum ada sesi aktif</span>
+                <span id="sbSessionInfo" class="text-muted"></span>
+                <span class="ms-auto" id="sbTime"></span>
+            </div>
+
+        </div><!-- /.mv-shell -->
+
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    // ===== STATE =====
+    let activeSessionId   = null;
+    let activeEntryUrl    = '';
+    let currentIp         = '';
+    let currentPort       = 80;
+    let currentScheme     = 'http';
+    let currentModemPath  = '/';
+    let currentName       = '';
+    let connectStart      = 0;
+    let loadTimeout       = null;
+    let sessionWatchTimer = null;
+    let connectAbortCtrl  = null;
+    let userPinnedPanel   = false;
+    let isFullscreen      = false;
+
+    const MAX_HISTORY = 12;
+    const FRAME_LOAD_TIMEOUT_MS = 22000;
+    const STRICT_IPV4_RX = /^(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})$/;
+
+    // ===== PIXEL-ACCURATE FULL VIEWPORT HEIGHT CALIBRATION =====
+    function syncWorkspaceHeight() {
+        const mainEl = document.getElementById('mvWorkspaceMain');
+        if (!mainEl) return;
+        const bodyZoom = parseFloat(window.getComputedStyle(document.body).zoom) || 1;
+        const topbar = document.getElementById('saasTopbar') || document.querySelector('.saas-topbar');
+        const topbarVisible = topbar && window.getComputedStyle(topbar).display !== 'none';
+        const topbarCssH = topbarVisible ? topbar.offsetHeight : 0;
+        const availableCssPx = Math.max(420, Math.floor((window.innerHeight / bodyZoom) - topbarCssH));
+        mainEl.style.setProperty('--mv-main-h', availableCssPx + 'px');
+    }
+
+    // ===== FRAME SCALE / ZOOM COMPENSATION =====
+    function applyFrameScale(scaleVal, persist = true) {
+        const frame = document.getElementById('modemFrame');
+        if (!frame) return;
+        const bodyZoom = parseFloat(window.getComputedStyle(document.body).zoom) || 1;
+        // When body zoom is 1 (e.g. mobile or unzoomed environment), keep 1:1 unless explicitly scaled
+        const num = parseFloat(scaleVal) || 1;
+        const effectiveZoom = bodyZoom < 0.95 ? num : (persist ? num : 1);
+        frame.style.zoom = String(effectiveZoom);
+        if (persist) {
+            try { localStorage.setItem('mv_frame_scale', String(num)); } catch (_) {}
+        }
+    }
+
+    // ===== COLLAPSIBLE SIDE PANEL & FULLSCREEN FOCUS MODE =====
+    function toggleSidePanel(forceOpen, manualClick = true) {
+        const panel = document.getElementById('mvSidePanel');
+        const btn = document.getElementById('btnTogglePanel');
+        if (!panel) return;
+        const willOpen = typeof forceOpen === 'boolean' ? forceOpen : panel.classList.contains('collapsed');
+        panel.classList.toggle('collapsed', !willOpen);
+        if (btn) btn.classList.toggle('active', willOpen);
+        if (manualClick && activeSessionId) {
+            userPinnedPanel = willOpen;
+        }
+    }
+
+    function toggleFullscreenMode(forceState) {
+        const shell = document.getElementById('mvShell');
+        const icon = document.getElementById('fullscreenIcon');
+        const text = document.getElementById('fullscreenText');
+        const btn = document.getElementById('btnFullscreen');
+        if (!shell) return;
+        isFullscreen = typeof forceState === 'boolean' ? forceState : !isFullscreen;
+        shell.classList.toggle('is-fullscreen', isFullscreen);
+        if (btn) btn.classList.toggle('active', isFullscreen);
+        if (icon) icon.className = isFullscreen ? 'bi bi-fullscreen-exit' : 'bi bi-arrows-fullscreen';
+        if (text) text.textContent = isFullscreen ? 'Keluar Penuh' : 'Layar Penuh';
+    }
+
+    // ===== INIT =====
+    document.addEventListener('DOMContentLoaded', () => {
+        syncWorkspaceHeight();
+        window.addEventListener('resize', syncWorkspaceHeight);
+        setTimeout(syncWorkspaceHeight, 120);
+
+        // Restore preferred modem display scale (default 1.25x to counter 0.75 body zoom cleanly)
+        let savedScale = '1.25';
+        try { savedScale = localStorage.getItem('mv_frame_scale') || '1.25'; } catch (_) {}
+        const scaleSel = document.getElementById('frameScaleSelect');
+        if (scaleSel) scaleSel.value = savedScale;
+        applyFrameScale(savedScale, false);
+
+        renderHistory();
+        window.addEventListener('message', onFrameMessage);
+        document.addEventListener('keydown', (ev) => {
+            if (ev.key === 'Escape' && isFullscreen) {
+                toggleFullscreenMode(false);
+            }
+        });
+
+        const prefillIp = '<%= prefillIp %>';
+        if (prefillIp && prefillIp.trim()) {
+            setTimeout(() => connectModem(), 250);
+        }
+    });
+
+    function isValidIpv4Client(ip) {
+        const m = String(ip || '').trim().match(STRICT_IPV4_RX);
+        if (!m) return false;
+        return [m[1], m[2], m[3], m[4]].every(n => Number(n) >= 0 && Number(n) <= 255);
+    }
+
+    // ===== postMessage Handler from Proxied Modem Frame =====
+    function onFrameMessage(e) {
+        if (e.origin !== window.location.origin) return;
+        if (!e.data || typeof e.data !== 'object') return;
+
+        if (e.data.type === 'modem-loaded') {
+            if (activeSessionId && e.data.sessionId && e.data.sessionId !== activeSessionId) return;
+            clearTimeout(loadTimeout);
+            setBtnLoading(false);
+            showOverlay('none');
+
+            currentModemPath = e.data.path || '/';
+            setStatus('online', 'Terhubung');
+            setSessionToolbarState(true);
+
+            // Auto-collapse side panel once connected so modem page gets 100% width
+            if (!userPinnedPanel) {
+                toggleSidePanel(false, false);
+            }
+
+            const pathPill = document.getElementById('proxyPathPill');
+            const pathText = document.getElementById('proxyPathText');
+            pathPill.classList.add('visible');
+            pathText.textContent = `${currentScheme}://${currentIp}:${currentPort}${currentModemPath}`;
+
+            if (connectStart > 0) {
+                const elapsed = Date.now() - connectStart;
+                document.getElementById('sbTime').textContent = `Dimuat dalam ${elapsed}ms`;
+                connectStart = 0;
+            }
+        } else if (e.data.type === 'modem-error') {
+            clearTimeout(loadTimeout);
+            setBtnLoading(false);
+            showOverlay('error');
+            document.getElementById('errorMsg').textContent = e.data.error || 'Tidak dapat memuat halaman modem.';
+            setStatus('error', 'Koneksi Gagal');
+            setSessionToolbarState(Boolean(activeSessionId));
+        } else if (e.data.type === 'modem-session-ended') {
+            handleSessionExpiredUI(e.data.error || 'Sesi koneksi modem telah berakhir.');
+        }
+    }
+
+    // ===== OVERLAY CONTROLLER =====
+    function showOverlay(state) {
+        document.getElementById('overlayIdle').classList.toggle('hidden', state !== 'idle');
+        document.getElementById('overlayLoading').classList.toggle('hidden', state !== 'loading');
+        document.getElementById('overlayError').classList.toggle('hidden', state !== 'error');
+        document.getElementById('overlayExpired').classList.toggle('hidden', state !== 'expired');
+    }
+
+    function resetToIdle() {
+        clearTimeout(loadTimeout);
+        stopSessionWatcher();
+        activeSessionId = null;
+        activeEntryUrl = '';
+        userPinnedPanel = false;
+        document.getElementById('modemFrame').src = 'about:blank';
+        document.getElementById('proxyPathPill').classList.remove('visible');
+        document.getElementById('vendorBadge').classList.add('d-none');
+        toggleSidePanel(true, false);
+        showOverlay('idle');
+        setStatus('idle', 'Belum Terhubung');
+        setSessionToolbarState(false);
+        setBtnLoading(false);
+        document.getElementById('sbTarget').textContent = 'Belum ada sesi aktif';
+        document.getElementById('sbSessionInfo').textContent = '';
+        document.getElementById('sbTime').textContent = '';
+    }
+
+    function handleSessionExpiredUI(reasonText) {
+        clearTimeout(loadTimeout);
+        stopSessionWatcher();
+        activeSessionId = null;
+        activeEntryUrl = '';
+        document.getElementById('modemFrame').src = 'about:blank';
+        document.getElementById('proxyPathPill').classList.remove('visible');
+        document.getElementById('expiredMsg').textContent = reasonText || 'Sesi koneksi proxy ke modem telah berakhir.';
+        showOverlay('expired');
+        setStatus('expired', 'Session Berakhir');
+        setSessionToolbarState(false);
+        setBtnLoading(false);
+        document.getElementById('sbSessionInfo').textContent = '· Sesi berakhir';
+    }
+
+    // ===== CONNECT FLOW (Server-Side Handshake + Isolated Session) =====
+    async function connectModem() {
+        const ip   = document.getElementById('ipInput').value.trim();
+        const port = parseInt(document.getElementById('portInput').value, 10) || 80;
+        const name = document.getElementById('nameInput').value.trim();
+
+        if (!isValidIpv4Client(ip)) {
+            const grp = document.getElementById('ipInputGroup');
+            const el = document.getElementById('ipInput');
+            if (grp) grp.classList.add('shake');
+            el.focus();
+            setTimeout(() => { if (grp) grp.classList.remove('shake'); }, 500);
+            showToast('Masukkan alamat IPv4 yang valid (contoh: 192.168.1.1).', 'danger');
+            return;
+        }
+
+        if (port < 1 || port > 65535) {
+            showToast('Nomor port harus di antara 1 sampai 65535.', 'warning');
+            return;
+        }
+
+        // Close previous active session cleanly in background if switching target
+        if (activeSessionId) {
+            const prevId = activeSessionId;
+            activeSessionId = null;
+            fetch(`/admin/modem-proxy/session/${encodeURIComponent(prevId)}/logout`, { method: 'POST' }).catch(() => {});
+        }
+
+        if (connectAbortCtrl) {
+            try { connectAbortCtrl.abort(); } catch (_) {}
+        }
+        connectAbortCtrl = new AbortController();
+
+        currentIp    = ip;
+        currentPort  = port;
+        currentName  = name;
+        connectStart = Date.now();
+
+        setBtnLoading(true);
+        setStatus('loading', 'Menghubungkan');
+        setSessionToolbarState(false);
+        showOverlay('loading');
+        document.getElementById('loadingTitle').textContent = 'Menghubungkan ke perangkat modem...';
+        document.getElementById('loadingTarget').textContent = `${ip}:${port}`;
+        document.getElementById('sbTarget').textContent = `Menghubungkan ke ${ip}:${port}...`;
+        document.getElementById('sbSessionInfo').textContent = '';
+        document.getElementById('sbTime').textContent = '';
+
+        try {
+            const res = await fetch('/admin/modem-proxy/connect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ ip, port, customerName: name }),
+                signal: connectAbortCtrl.signal
+            });
+
+            const data = await res.json().catch(() => ({
+                success: false,
+                message: 'Respons server tidak valid.'
+            }));
+
+            if (!res.ok || !data.success || !data.session) {
+                setBtnLoading(false);
+                showOverlay('error');
+                setStatus('error', 'Koneksi Gagal');
+                document.getElementById('errorMsg').textContent = data.message || `Gagal membuka koneksi ke ${ip}:${port}.`;
+                document.getElementById('sbTime').textContent = data.code ? `Kode: ${data.code}` : '';
+                return;
+            }
+
+            activeSessionId  = data.session.sessionId;
+            activeEntryUrl   = data.session.entryUrl;
+            currentIp        = data.session.ip;
+            currentPort      = data.session.port;
+            currentScheme    = data.session.scheme || 'http';
+            currentModemPath = '/';
+
+            document.getElementById('portInput').value = currentPort;
+            document.getElementById('loadingTitle').textContent = 'Memuat antarmuka web modem...';
+            document.getElementById('loadingTarget').textContent = `${currentScheme}://${currentIp}:${currentPort}/`;
+            document.getElementById('sbTarget').textContent = `${currentScheme}://${currentIp}:${currentPort}` + (name ? ` · ${name}` : '');
+            document.getElementById('sbSessionInfo').textContent = `· Sesi #${activeSessionId.slice(0, 8)} (TCP ${data.probe?.latencyMs ?? '-'}ms)`;
+
+            if (data.session.vendorHint) {
+                const vb = document.getElementById('vendorBadge');
+                vb.textContent = data.session.vendorHint;
+                vb.classList.remove('d-none');
+            } else {
+                document.getElementById('vendorBadge').classList.add('d-none');
+            }
+
+            saveHistory(currentIp, currentPort, currentName);
+            renderHistory();
+            startSessionWatcher();
+
+            const frame = document.getElementById('modemFrame');
+            frame.onload = function () {
+                if (activeSessionId && !document.getElementById('overlayLoading').classList.contains('hidden')) {
+                    clearTimeout(loadTimeout);
+                    setBtnLoading(false);
+                    showOverlay('none');
+                    setStatus('online', 'Terhubung');
+                    setSessionToolbarState(true);
+                    if (!userPinnedPanel) toggleSidePanel(false, false);
+                }
+            };
+            frame.src = activeEntryUrl;
+
+            clearTimeout(loadTimeout);
+            loadTimeout = setTimeout(() => {
+                if (!document.getElementById('overlayLoading').classList.contains('hidden')) {
+                    setBtnLoading(false);
+                    showOverlay('error');
+                    setStatus('error', 'Koneksi Gagal');
+                    document.getElementById('errorMsg').textContent =
+                        `Halaman web modem di ${currentIp}:${currentPort} membutuhkan waktu terlalu lama untuk dimuat (>22 detik).`;
+                }
+            }, FRAME_LOAD_TIMEOUT_MS);
+
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            setBtnLoading(false);
+            showOverlay('error');
+            setStatus('error', 'Koneksi Gagal');
+            document.getElementById('errorMsg').textContent = 'Gagal menghubungi server billing: ' + (err.message || 'Network error');
+        }
+    }
+
+    function cancelConnect() {
+        if (connectAbortCtrl) {
+            try { connectAbortCtrl.abort(); } catch (_) {}
+        }
+        if (activeSessionId) {
+            const sid = activeSessionId;
+            activeSessionId = null;
+            fetch(`/admin/modem-proxy/session/${encodeURIComponent(sid)}/logout`, { method: 'POST' }).catch(() => {});
+        }
+        resetToIdle();
+    }
+
+    // ===== SESSION HEARTBEAT WATCHER =====
+    function startSessionWatcher() {
+        stopSessionWatcher();
+        sessionWatchTimer = setInterval(async () => {
+            if (!activeSessionId) return;
+            try {
+                const res = await fetch(`/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}/info`, {
+                    headers: { 'Accept': 'application/json' }
+                });
+                if (res.status === 410 || res.status === 404) {
+                    handleSessionExpiredUI('Sesi koneksi modem telah kedaluwarsa karena tidak ada aktivitas.');
+                    return;
+                }
+                const data = await res.json();
+                if (data && data.session) {
+                    const mins = Math.ceil((data.session.ttlRemainingSec || 0) / 60);
+                    document.getElementById('sbSessionInfo').textContent = `· Sesi #${activeSessionId.slice(0, 8)} (Sisa TTL ~${mins} mnt)`;
+                }
+            } catch (_) {}
+        }, 45000);
+    }
+
+    function stopSessionWatcher() {
+        if (sessionWatchTimer) {
+            clearInterval(sessionWatchTimer);
+            sessionWatchTimer = null;
+        }
+    }
+
+    // ===== STATUS & TOOLBAR =====
+    function setStatus(state, text) {
+        const badge = document.getElementById('statusBadge');
+        badge.className = 'mv-status ' + state;
+        document.getElementById('statusText').textContent = text;
+    }
+
+    function setSessionToolbarState(hasActiveSession) {
+        document.getElementById('btnRefresh').disabled      = !hasActiveSession;
+        document.getElementById('btnNewTab').disabled       = !hasActiveSession;
+        document.getElementById('btnClearSession').disabled = !hasActiveSession;
+    }
+
+    function setBtnLoading(loading) {
+        const btn = document.getElementById('btnConnect');
+        const icon = document.getElementById('connectIcon');
+        const text = document.getElementById('connectText');
+        btn.disabled = loading;
+        btn.classList.toggle('loading', loading);
+        icon.className = loading ? 'bi bi-arrow-repeat spin-icon' : 'bi bi-plug-fill';
+        text.textContent = loading ? 'Menghubungkan...' : 'Connect';
+    }
+
+    // ===== LOGOUT MODEM SESSION (Real Server-Side Termination) =====
+    async function logoutModemSession() {
+        if (!activeSessionId) return;
+        const sid = activeSessionId;
+        const btn = document.getElementById('btnClearSession');
+        btn.disabled = true;
+        try {
+            await fetch(`/admin/modem-proxy/session/${encodeURIComponent(sid)}/logout`, {
+                method: 'POST',
+                headers: { 'Accept': 'application/json' }
+            });
+            showToast('Sesi proxy dan cookie autentikasi modem telah dihentikan.', 'success');
+            handleSessionExpiredUI('Sesi koneksi modem telah dihentikan melalui Logout Modem.');
+        } catch (e) {
+            showToast('Gagal menghentikan sesi: ' + e.message, 'danger');
+            btn.disabled = false;
+        }
+    }
+
+    // ===== REFRESH & OPEN NEW TAB (Through Same Proxy Session!) =====
+    function resolveLiveFrameUrl() {
+        if (!activeSessionId) return '';
+        const prefix = `/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}`;
+        try {
+            const frame = document.getElementById('modemFrame');
+            const loc = frame && frame.contentWindow && frame.contentWindow.location;
+            if (loc && loc.pathname && loc.pathname.indexOf(prefix) === 0) {
+                return loc.pathname + (loc.search || '') + (loc.hash || '');
+            }
+        } catch (_) {}
+        return `${prefix}${currentModemPath || '/'}`;
+    }
+
+    function reloadFrame() {
+        if (!activeSessionId) return;
+        const targetUrl = resolveLiveFrameUrl();
+        const frame = document.getElementById('modemFrame');
+        setStatus('loading', 'Menghubungkan');
+        connectStart = Date.now();
+        frame.src = targetUrl;
+    }
+
+    function openNewTab() {
+        if (!activeSessionId) {
+            showToast('Hubungkan ke modem terlebih dahulu sebelum membuka Tab Baru.', 'warning');
+            return;
+        }
+        const proxyTabUrl = resolveLiveFrameUrl();
+        window.open(proxyTabUrl, '_blank');
+    }
+
+    // ===== SERVER-SIDE PING / TCP CHECK =====
+    async function pingModem() {
+        const ip   = (document.getElementById('ipInput').value || currentIp || '').trim();
+        const port = parseInt(document.getElementById('portInput').value, 10) || currentPort || 80;
+
+        if (!isValidIpv4Client(ip)) {
+            showToast('Masukkan alamat IP modem yang valid terlebih dahulu untuk Ping.', 'warning');
+            document.getElementById('ipInput').focus();
+            return;
+        }
+
+        const btn = document.getElementById('btnPing');
+        btn.disabled = true;
+        btn.innerHTML = '<i class="bi bi-arrow-repeat spin-icon"></i><span class="d-none d-sm-inline">Ping...</span>';
+
+        const card = document.getElementById('pingResultCard');
+        const titleEl = document.getElementById('pingResultTitle');
+        const bodyEl = document.getElementById('pingResultBody');
+
+        try {
+            const res = await fetch('/admin/modem-proxy/ping', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                body: JSON.stringify({ ip, port })
+            });
+            const data = await res.json();
+
+            card.classList.add('visible');
+            if (res.ok && data.reachable) {
+                titleEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i>${data.online ? 'Reachable' : 'ICMP Aktif (Port Tertutup)'}</span>`;
+                bodyEl.textContent = data.message;
+                showToast(`✅ ${data.message}`, data.online ? 'success' : 'warning');
+            } else {
+                titleEl.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>Tidak Terjangkau</span>`;
+                bodyEl.textContent = data.message || `Host ${ip}:${port} tidak merespons dari server billing.`;
+                showToast(`❌ ${data.message || 'Modem tidak terjangkau dari server'}`, 'danger');
+            }
+        } catch (err) {
+            showToast('Gagal melakukan ping melalui server: ' + err.message, 'danger');
+        } finally {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-wifi"></i><span class="d-none d-sm-inline">Ping</span>';
+        }
+    }
+
+    function setPort(p) {
+        document.getElementById('portInput').value = p;
+    }
+
+    // ===== ACCESS HISTORY (Browser Local Convenience Only — Zero Credentials Stored) =====
+    function getHistory() {
+        try { return JSON.parse(localStorage.getItem('modem_viewer_history') || '[]'); }
+        catch { return []; }
+    }
+
+    function saveHistory(ip, port, name) {
+        let h = getHistory().filter(x => !(x.ip === ip && Number(x.port) === Number(port)));
+        h.unshift({ ip, port: Number(port), name: name || '', ts: Date.now() });
+        if (h.length > MAX_HISTORY) h = h.slice(0, MAX_HISTORY);
+        localStorage.setItem('modem_viewer_history', JSON.stringify(h));
+    }
+
+    function deleteHistory(ip, port, ev) {
+        ev.stopPropagation();
+        const h = getHistory().filter(x => !(x.ip === ip && Number(x.port) === Number(port)));
+        localStorage.setItem('modem_viewer_history', JSON.stringify(h));
+        renderHistory();
+    }
+
+    function clearHistory() {
+        localStorage.removeItem('modem_viewer_history');
+        renderHistory();
+    }
+
+    function renderHistory() {
+        const list = document.getElementById('historyList');
+        const h = getHistory();
+        if (h.length === 0) {
+            list.innerHTML = '<div class="text-muted text-center py-3" style="font-size:0.74rem;"><i class="bi bi-clock-history d-block mb-1 fs-6"></i>Belum ada riwayat</div>';
+            return;
+        }
+        list.innerHTML = h.map(item => {
+            const isActive = item.ip === currentIp && Number(item.port) === Number(currentPort);
+            const safeIp = escapeHtml(item.ip);
+            const safeName = escapeHtml(item.name || '');
+            const portSuffix = Number(item.port) !== 80 ? ':' + Number(item.port) : ':80';
+            return `
+            <div class="mv-history-item ${isActive ? 'active' : ''}" onclick="quickConnect(${JSON.stringify(item.ip).replace(/"/g, '&quot;')}, ${Number(item.port)}, ${JSON.stringify(item.name || '').replace(/"/g, '&quot;')})">
+                <i class="bi bi-router text-primary flex-shrink-0" style="font-size:0.8rem"></i>
+                <div class="overflow-hidden">
+                    <div class="mv-history-ip">${safeIp}${portSuffix}</div>
+                    ${safeName ? `<div class="mv-history-label">${safeName}</div>` : ''}
+                </div>
+                <button class="mv-history-del" onclick="deleteHistory(${JSON.stringify(item.ip).replace(/"/g, '&quot;')}, ${Number(item.port)}, event)" title="Hapus">
+                    <i class="bi bi-x"></i>
+                </button>
+            </div>`;
+        }).join('');
+    }
+
+    function quickConnect(ip, port, name) {
+        document.getElementById('ipInput').value   = ip;
+        document.getElementById('portInput').value = port;
+        document.getElementById('nameInput').value = name || '';
+        connectModem();
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function showToast(msg, type = 'info') {
+        const colors = { success: '#059669', danger: '#e11d48', warning: '#d97706', info: '#0b5ed7' };
+        const el = document.createElement('div');
+        el.style.cssText = `position:fixed;bottom:20px;right:20px;z-index:9999;background:${colors[type]||colors.info};color:#fff;padding:10px 18px;border-radius:10px;font-size:0.82rem;font-weight:600;box-shadow:0 8px 24px rgba(15,23,42,0.22);max-width:360px;line-height:1.45;`;
+        el.textContent = msg;
+        document.body.appendChild(el);
+        setTimeout(() => { el.style.transition = 'opacity 0.3s'; el.style.opacity = '0'; setTimeout(() => el.remove(), 350); }, 3200);
+    }
+    </script>
+</body>
+</html>

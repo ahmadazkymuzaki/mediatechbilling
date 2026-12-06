@@ -1,0 +1,501 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Buku Kas Utama | MediaTech Digital</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Chart.js & Export Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik (Diselaraskan dengan Other Income) */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float);
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+        
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #cashBookTable {
+                display: table !important;
+                white-space: nowrap; /* Mencegah teks tertekan */
+            }
+            #cashBookTable thead {
+                display: table-header-group !important;
+            }
+            #cashBookTable tbody {
+                display: table-row-group !important;
+            }
+            #cashBookTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #cashBookTable th,
+            #cashBookTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #cashBookTable td::before {
+                display: none !important; /* Sembunyikan label pseudo-element jika ada */
+            }
+            /* Pastikan kontainer bisa di-scroll horizontal */
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Chart Container */
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Buku Kas Utama</h3>
+                    <p class="text-secondary mb-0" style="font-size: 0.95rem;">Riwayat mutasi transaksi bersih</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                    <button class="btn btn-outline-success border-2 fw-bold px-3 shadow-sm d-flex align-items-center" onclick="exportExcel(event)">
+                        <i class="bi bi-file-earmark-excel me-2"></i> Export Excel
+                    </button>
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.15s;">
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-success-subtle text-success mb-3">
+                            <i class="bi bi-arrow-down-left-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Pemasukan</div>
+                            <div class="h3 fw-bold text-success mb-0" id="totIncome" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-danger-subtle text-danger mb-3">
+                            <i class="bi bi-arrow-up-right-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Pengeluaran</div>
+                            <div class="h3 fw-bold text-danger mb-0" id="totExpense" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-primary-subtle text-primary mb-3">
+                            <i class="bi bi-wallet2"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Saldo Bersih</div>
+                            <div class="h3 fw-bold text-main mb-0" id="totBalance" style="letter-spacing: -0.5px;">Rp 0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-bar-chart-fill text-primary me-2"></i>Grafik Kas Masuk & Keluar</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container">
+                        <canvas id="cashflowChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Card -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.25s;">
+                <div class="card-body p-4">
+                    <form id="filterForm" class="row g-3 align-items-end">
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Dari Tanggal</label>
+                            <input type="date" class="form-control" name="start_date" id="filterStart">
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label">Sampai Tanggal</label>
+                            <input type="date" class="form-control" name="end_date" id="filterEnd">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label">Tipe Transaksi</label>
+                            <select class="form-select" name="type" id="filterType">
+                                <option value="">Semua Tipe</option>
+                                <option value="Income">Pemasukan Saja</option>
+                                <option value="Expense">Pengeluaran Saja</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <button type="submit" class="btn btn-outline-dark w-100 fw-bold"><i class="bi bi-filter me-2"></i>Terapkan Filter</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4">
+                        <table class="table table-custom w-100 mb-0" id="cashBookTable">
+                            <thead>
+                                <tr>
+                                    <th class="ps-4">Tanggal</th>
+                                    <th>Tipe</th>
+                                    <th>Kategori</th>
+                                    <th>Metode</th>
+                                    <th>Referensi Tagihan</th>
+                                    <th class="text-end pe-4">Nominal</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- Loaded dynamically via API -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+    
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if (typeof updateThemeIcons === 'function') {
+                    updateThemeIcons(savedTheme);
+                }
+            });
+        })();
+
+        let table;
+        let cashflowChart;
+
+        $(document).ready(function() {
+            initChart();
+
+            // DataTables Modern Config
+            table = $('#cashBookTable').DataTable({
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.7/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari transaksi..."
+                },
+                order: [[0, 'desc']],
+                pageLength: 10,
+                lengthMenu: [10, 25, 50, 100],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').css('width', '250px');
+                },
+                ajax: {
+                    url: '/admin/finance/api/transactions',
+                    data: function(d) {
+                        d.start_date = $('#filterStart').val();
+                        d.end_date = $('#filterEnd').val();
+                        d.type = $('#filterType').val();
+                    },
+                    dataSrc: function(json) {
+                        const data = json.data || [];
+                        // Intercept response untuk memperbarui Grafik dan Kartu Statistik
+                        updateSummaryAndChart(data);
+                        return data;
+                    }
+                },
+                columns: [
+                    { 
+                        data: 'timestamp', 
+                        className: 'ps-4',
+                        render: function(d) { 
+                            return `<span class="fw-medium text-secondary">${new Date(d).toLocaleString('id-ID', { year: 'numeric', month: 'short', day: '2-digit', hour: '2-digit', minute:'2-digit' })}</span>`; 
+                        } 
+                    },
+                    { 
+                        data: 'type', 
+                        render: function(d) {
+                            if (d === 'Income') {
+                                return `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-arrow-down-left-circle-fill me-1"></i>Pemasukan</span>`;
+                            } else {
+                                return `<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-arrow-up-right-circle-fill me-1"></i>Pengeluaran</span>`;
+                            }
+                        }
+                    },
+                    { 
+                        data: 'category',
+                        render: function(d) {
+                            return `<span class="fw-bold text-main" style="text-shadow: var(--text-shadow);">${d}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'payment_method',
+                        render: function(d) {
+                            return `<span class="badge bg-slate-subtle text-secondary border border-light px-2 py-1 rounded-pill"><i class="bi bi-wallet2 me-1"></i>${d}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'invoice_id', 
+                        render: function(d) { 
+                            return d ? `<span class="font-monospace text-primary fw-medium">INV-${d}</span>` : '<span class="text-muted fst-italic">-</span>'; 
+                        } 
+                    },
+                    { 
+                        data: 'amount', 
+                        className: 'text-end pe-4',
+                        render: function(data, type, row) { 
+                            const formattedAmount = parseInt(data).toLocaleString('id-ID');
+                            const textColorClass = row.type === 'Income' ? 'text-success' : 'text-danger';
+                            const prefix = row.type === 'Income' ? '+' : '-';
+                            return `<span class="fw-bold fs-6 ${textColorClass}">${prefix} Rp ${formattedAmount}</span>`; 
+                        } 
+                    }
+                ]
+            });
+
+            // Terapkan Filter
+            $('#filterForm').on('submit', function(e) {
+                e.preventDefault();
+                table.ajax.reload();
+            });
+        });
+
+        // --- CHART & SUMMARY LOGIC ---
+        function initChart() {
+            const ctx = document.getElementById('cashflowChart').getContext('2d');
+            
+            Chart.defaults.color = '#64748b';
+            Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+            
+            cashflowChart = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: [],
+                    datasets: [
+                        {
+                            label: 'Pemasukan',
+                            backgroundColor: '#10b981',
+                            borderRadius: 4,
+                            data: []
+                        },
+                        {
+                            label: 'Pengeluaran',
+                            backgroundColor: '#f43f5e',
+                            borderRadius: 4,
+                            data: []
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: {
+                        intersect: false,
+                        mode: 'index',
+                    },
+                    plugins: {
+                        legend: { position: 'top', align: 'end' },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) label += ': ';
+                                    if (context.parsed.y !== null) {
+                                        label += 'Rp ' + context.parsed.y.toLocaleString('id-ID');
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(100, 116, 139, 0.1)', drawBorder: false },
+                            ticks: {
+                                callback: function(value) { return 'Rp ' + (value/1000) + 'k'; }
+                            }
+                        },
+                        x: {
+                            grid: { display: false, drawBorder: false }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateSummaryAndChart(data) {
+            let totalIncome = 0;
+            let totalExpense = 0;
+            const dailyData = {}; 
+
+            // Kalkulasi Kartu & Kelompokkan Data Grafik Berdasarkan Tanggal
+            data.forEach(item => {
+                const amt = parseFloat(item.amount) || 0;
+                // Ambil tanggal saja (YYYY-MM-DD)
+                const dateObj = new Date(item.timestamp);
+                const dateStr = dateObj.toLocaleDateString('id-ID', {day: 'numeric', month: 'short'});
+
+                if (!dailyData[dateStr]) {
+                    dailyData[dateStr] = { income: 0, expense: 0, sortKey: dateObj.getTime() };
+                }
+
+                if (item.type === 'Income') {
+                    totalIncome += amt;
+                    dailyData[dateStr].income += amt;
+                } else {
+                    totalExpense += amt;
+                    dailyData[dateStr].expense += amt;
+                }
+            });
+
+            // Urutkan grafik dari terlama ke terbaru (kiri ke kanan)
+            const sortedLabels = Object.keys(dailyData).sort((a, b) => dailyData[a].sortKey - dailyData[b].sortKey);
+
+            // Update Stat Cards
+            $('#totIncome').text('Rp ' + totalIncome.toLocaleString('id-ID'));
+            $('#totExpense').text('Rp ' + totalExpense.toLocaleString('id-ID'));
+            $('#totBalance').text('Rp ' + (totalIncome - totalExpense).toLocaleString('id-ID'));
+
+            // Set Warna Saldo (Merah jika minus, Utama jika plus)
+            if((totalIncome - totalExpense) < 0) {
+                $('#totBalance').removeClass('text-main').addClass('text-danger');
+            } else {
+                $('#totBalance').removeClass('text-danger').addClass('text-main');
+            }
+
+            // Update Chart
+            const incData = sortedLabels.map(l => dailyData[l].income);
+            const expData = sortedLabels.map(l => dailyData[l].expense);
+
+            cashflowChart.data.labels = sortedLabels;
+            cashflowChart.data.datasets[0].data = incData;
+            cashflowChart.data.datasets[1].data = expData;
+            cashflowChart.update();
+        }
+
+        // --- EXPORT LOGIC ---
+        function exportExcel(e) {
+            e.preventDefault();
+            
+            // Ambil data yang saat ini ter-filter dan ter-sortir dari DataTables
+            const dataToExport = table.rows({ search: 'applied' }).data().toArray();
+            
+            if(dataToExport.length === 0) {
+                alert("Tidak ada data untuk diekspor.");
+                return;
+            }
+
+            const exportData = dataToExport.map(item => ({
+                'Tanggal & Waktu': new Date(item.timestamp).toLocaleString('id-ID'),
+                'Tipe Transaksi': item.type === 'Income' ? 'Pemasukan' : 'Pengeluaran',
+                'Kategori': item.category,
+                'Metode Pembayaran': item.payment_method,
+                'Referensi Tagihan': item.invoice_id ? 'INV-' + item.invoice_id : '-',
+                'Nominal (Rp)': item.amount
+            }));
+            
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            const wb = XLSX.utils.book_new();
+            
+            XLSX.utils.book_append_sheet(wb, ws, "BukuKas");
+            XLSX.writeFile(wb, "Laporan_Mutasi_Buku_Kas.xlsx");
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

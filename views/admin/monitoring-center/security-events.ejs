@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <%- include('./_header', { range: data.range }) %>
+
+            <!-- Security Priority Summary + Top Attack IPs -->
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-2"><div class="mc-kpi-card h-100"><div class="small text-muted fw-bold">CRITICAL</div><div class="fs-3 fw-bold text-danger"><%= data.summary.CRITICAL %></div></div></div>
+                <div class="col-6 col-md-2"><div class="mc-kpi-card h-100"><div class="small text-muted fw-bold">HIGH</div><div class="fs-3 fw-bold text-danger"><%= data.summary.HIGH %></div></div></div>
+                <div class="col-6 col-md-2"><div class="mc-kpi-card h-100"><div class="small text-muted fw-bold">WARNING</div><div class="fs-3 fw-bold text-warning"><%= data.summary.WARNING %></div></div></div>
+                <div class="col-6 col-md-2"><div class="mc-kpi-card h-100"><div class="small text-muted fw-bold">MAX RISK SCORE</div><div class="fs-3 fw-bold text-info"><%= data.summary.maxRisk %>/100</div></div></div>
+                <div class="col-12 col-md-4">
+                    <div class="mc-kpi-card h-100">
+                        <div class="small text-muted fw-bold mb-1">Top IP Terblokir / Mencurigakan</div>
+                        <% if (!data.topAttackIps.length) { %>
+                            <div class="small text-muted">Belum ada insiden berbasis IP dalam periode ini.</div>
+                        <% } else { %>
+                            <div class="d-flex flex-wrap gap-2">
+                                <% data.topAttackIps.forEach(ipRow => { %>
+                                    <span class="mc-badge mc-badge-error mc-mono"><%= ipRow.ip_address %> (<%= ipRow.attempts %>x)</span>
+                                <% }) %>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Security Events Filter -->
+            <div class="mc-card p-3 mb-4">
+                <form method="GET" class="row g-2 align-items-end">
+                    <input type="hidden" name="preset" value="<%= filters.preset || '7d' %>">
+                    <input type="hidden" name="from" value="<%= filters.from || '' %>">
+                    <input type="hidden" name="to" value="<%= filters.to || '' %>">
+                    <div class="col-md-3">
+                        <label class="form-label small text-muted fw-bold mb-1">Pencarian</label>
+                        <input type="text" name="search" class="form-control form-control-sm" placeholder="Deskripsi, target, user, request ID..." value="<%= filters.search || '' %>">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Tipe Event</label>
+                        <select name="eventType" class="form-select form-select-sm">
+                            <option value="">Semua Tipe</option>
+                            <% data.facets.eventTypes.forEach(t => { %>
+                                <option value="<%= t %>" <%= filters.eventType === t ? 'selected' : '' %>><%= t %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Severity</label>
+                        <select name="severity" class="form-select form-select-sm">
+                            <option value="">Semua Severity</option>
+                            <% data.facets.severities.forEach(sv => { %>
+                                <option value="<%= sv %>" <%= filters.severity === sv ? 'selected' : '' %>><%= sv %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">Role</label>
+                        <select name="role" class="form-select form-select-sm">
+                            <option value="">Semua Role</option>
+                            <% data.facets.roles.forEach(r => { %>
+                                <option value="<%= r %>" <%= filters.role === r ? 'selected' : '' %>><%= r %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small text-muted fw-bold mb-1">IP Address</label>
+                        <input type="text" name="ip" class="form-control form-control-sm" placeholder="Filter IP" value="<%= filters.ip || '' %>">
+                    </div>
+                    <div class="col-md-1">
+                        <button type="submit" class="btn btn-primary btn-sm w-100 fw-semibold">Filter</button>
+                    </div>
+                </form>
+
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top" style="border-color: var(--mc-card-border) !important;">
+                    <div class="small text-muted">Menampilkan <strong><%= data.rows.length %></strong> dari <strong><%= data.pagination.total %></strong> Security Events.</div>
+                    <div class="d-flex gap-2">
+                        <% const expQs = new URLSearchParams({ preset: filters.preset || '7d', from: filters.from || '', to: filters.to || '', search: filters.search || '', eventType: filters.eventType || '', severity: filters.severity || '', role: filters.role || '', ip: filters.ip || '' }).toString(); %>
+                        <a href="/admin/monitoring-center/api/export/security?<%= expQs %>" class="btn btn-sm btn-outline-success">
+                            <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export Security Events CSV
+                        </a>
+                        <a href="/admin/monitoring-center/security-events" class="btn btn-sm btn-outline-secondary">Reset</a>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Security Events Table -->
+            <div class="mc-card p-3 mb-4">
+                <div class="table-responsive">
+                    <table class="table mc-table table-hover mb-0">
+                        <thead>
+                            <tr>
+                                <th>Waktu (WIB)</th>
+                                <th>Event Keamanan</th>
+                                <th>Severity / Risk</th>
+                                <th>Actor & Role</th>
+                                <th>IP Address</th>
+                                <th>Target Resource</th>
+                                <th>Deskripsi</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (!data.rows.length) { %>
+                                <tr><td colspan="8" class="text-center text-muted py-4">Tidak ada insiden keamanan pada periode/filter ini.</td></tr>
+                            <% } else { %>
+                                <% data.rows.forEach(ev => { %>
+                                    <% const sevLower = String(ev.severity || 'warning').toLowerCase(); %>
+                                    <tr>
+                                        <td class="mc-mono"><%= ev.timestamp %></td>
+                                        <td class="fw-bold mc-mono"><%= ev.event_type %></td>
+                                        <td>
+                                            <span class="mc-badge mc-badge-<%= sevLower %>"><%= ev.severity %></span>
+                                            <span class="small text-muted ms-1">(<%= ev.risk_score %>)</span>
+                                        </td>
+                                        <td><strong><%= ev.actor_name || ev.actor_id || '-' %></strong> <div class="small text-muted"><%= ev.actor_role %></div></td>
+                                        <td class="mc-mono small"><%= ev.ip_address || '-' %></td>
+                                        <td class="mc-mono small"><%= ev.target_resource || '-' %></td>
+                                        <td><%= ev.description %></td>
+                                        <td><span class="mc-badge mc-badge-blocked"><%= ev.status %></span></td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+
+                <% if (data.pagination.totalPages > 1) { %>
+                    <nav class="mt-3 d-flex justify-content-between align-items-center">
+                        <span class="small text-muted">Halaman <%= data.pagination.page %> / <%= data.pagination.totalPages %></span>
+                        <ul class="pagination pagination-sm mb-0">
+                            <% for (let p = Math.max(1, data.pagination.page - 3); p <= Math.min(data.pagination.totalPages, data.pagination.page + 3); p++) { %>
+                                <% const pQs = new URLSearchParams({ ...filters, page: String(p) }).toString(); %>
+                                <li class="page-item <%= p === data.pagination.page ? 'active' : '' %>">
+                                    <a class="page-link" href="/admin/monitoring-center/security-events?<%= pQs %>"><%= p %></a>
+                                </li>
+                            <% } %>
+                        </ul>
+                    </nav>
+                <% } %>
+            </div>
+
+            <!-- Hash-Chain Integrity & Retention Management -->
+            <div class="row g-3 mb-4">
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 class="fw-bold mb-0"><i class="bi bi-shield-lock-fill text-success me-2"></i>Integritas Log Append-Only (SHA-256 Chain)</h5>
+                            <button class="btn btn-sm btn-success" id="mcVerifyBtn" onclick="mcVerifyIntegrity()">
+                                <i class="bi bi-check2-all me-1"></i> Verifikasi Sekarang
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table mc-table mb-3" id="mcIntegrityTable">
+                                <thead><tr><th>Tabel</th><th>Status</th><th>Verified Rows</th><th>Tail Hash</th></tr></thead>
+                                <tbody>
+                                    <% Object.entries(integritySnapshot.chains).forEach(([tbl, ch]) => { %>
+                                        <tr>
+                                            <td class="mc-mono fw-bold"><%= tbl %></td>
+                                            <td><span class="mc-badge <%= ch.valid ? 'mc-badge-verified' : 'mc-badge-critical' %>"><%= ch.status %></span></td>
+                                            <td><%= ch.verifiedRows %> / <%= ch.totalRows %></td>
+                                            <td class="mc-mono small"><%= String(ch.tailHash || '').slice(0, 18) %>...</td>
+                                        </tr>
+                                    <% }) %>
+                                </tbody>
+                            </table>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <a href="/admin/monitoring-center/api/audit-backup" class="btn btn-sm btn-outline-info">
+                                <i class="bi bi-download me-1"></i> Download Audit Proof Backup (JSON)
+                            </a>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="col-lg-6">
+                    <div class="mc-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 class="fw-bold mb-0"><i class="bi bi-archive-fill text-info me-2"></i>Kebijakan Retensi & Pengarsipan Log</h5>
+                            <button class="btn btn-sm btn-outline-warning" onclick="mcRunArchiveNow()">
+                                <i class="bi bi-box-arrow-in-down me-1"></i> Arsipkan Log Kadaluarsa
+                            </button>
+                        </div>
+                        <form id="mcRetentionForm" class="row g-2">
+                            <div class="col-6">
+                                <label class="form-label small text-muted fw-bold">Retensi Activity Log (hari)</label>
+                                <input type="number" min="7" max="3650" name="activity_days" class="form-control form-control-sm" value="<%= retentionConfig.activity_days %>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted fw-bold">Retensi System Log (hari)</label>
+                                <input type="number" min="7" max="3650" name="system_days" class="form-control form-control-sm" value="<%= retentionConfig.system_days %>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted fw-bold">Retensi Security Event (hari)</label>
+                                <input type="number" min="30" max="3650" name="security_days" class="form-control form-control-sm" value="<%= retentionConfig.security_days %>">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small text-muted fw-bold">Health History (hari)</label>
+                                <input type="number" min="7" max="365" name="health_history_days" class="form-control form-control-sm" value="<%= retentionConfig.health_history_days %>">
+                            </div>
+                            <div class="col-12 d-flex justify-content-between align-items-center mt-3">
+                                <div class="form-check">
+                                    <input class="form-check-input" type="checkbox" name="auto_archive_enabled" id="autoArchiveCheck" <%= retentionConfig.auto_archive_enabled ? 'checked' : '' %>>
+                                    <label class="form-check-label small" for="autoArchiveCheck">Export arsip JSON + SHA-256 sebelum purge</label>
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-sm px-3">Simpan Retensi</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Configurable Anomaly & Alert Rules -->
+            <div class="mc-card p-3" id="alertRulesSection">
+                <h5 class="fw-bold mb-3"><i class="bi bi-sliders text-warning me-2"></i>Konfigurasi Aturan Deteksi Anomali & Alert Threshold</h5>
+                <div class="table-responsive">
+                    <table class="table mc-table mb-0">
+                        <thead>
+                            <tr>
+                                <th>Aturan Anomali</th>
+                                <th>Kategori</th>
+                                <th>Severity</th>
+                                <th>Ambang Batas</th>
+                                <th>Jendela (Menit)</th>
+                                <th>Cooldown (Menit)</th>
+                                <th>Aktif</th>
+                                <th class="text-end">Simpan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% rules.forEach(rule => { %>
+                                <tr>
+                                    <td>
+                                        <div class="fw-bold"><%= rule.name %></div>
+                                        <div class="small text-muted"><%= rule.description %></div>
+                                    </td>
+                                    <td class="mc-mono small"><%= rule.category %></td>
+                                    <td>
+                                        <select class="form-select form-select-sm" id="rule_sev_<%= rule.rule_key %>">
+                                            <% ['INFO', 'WARNING', 'HIGH', 'CRITICAL'].forEach(sv => { %>
+                                                <option value="<%= sv %>" <%= rule.severity === sv ? 'selected' : '' %>><%= sv %></option>
+                                            <% }) %>
+                                        </select>
+                                    </td>
+                                    <td style="max-width: 90px;"><input type="number" min="1" class="form-control form-control-sm" id="rule_thr_<%= rule.rule_key %>" value="<%= rule.threshold_count %>"></td>
+                                    <td style="max-width: 90px;"><input type="number" min="1" class="form-control form-control-sm" id="rule_win_<%= rule.rule_key %>" value="<%= rule.window_minutes %>"></td>
+                                    <td style="max-width: 90px;"><input type="number" min="1" class="form-control form-control-sm" id="rule_cool_<%= rule.rule_key %>" value="<%= rule.cooldown_minutes %>"></td>
+                                    <td>
+                                        <input type="checkbox" class="form-check-input" id="rule_en_<%= rule.rule_key %>" <%= rule.enabled ? 'checked' : '' %>>
+                                    </td>
+                                    <td class="text-end">
+                                        <button class="btn btn-sm btn-outline-primary" onclick="mcSaveAlertRule('<%= rule.rule_key %>')">Simpan</button>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        async function mcVerifyIntegrity() {
+            const btn = document.getElementById('mcVerifyBtn');
+            btn.disabled = true;
+            try {
+                const res = await fetch('/admin/monitoring-center/api/verify-integrity', { method: 'POST' });
+                const json = await res.json();
+                alert(json.message || 'Verifikasi selesai');
+                if (json.success) location.reload();
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        async function mcRunArchiveNow() {
+            if (!confirm('Arsipkan log yang melebihi masa retensi ke file arsip terverifikasi? Log di dalam masa retensi TIDAK akan dihapus.')) return;
+            const res = await fetch('/admin/monitoring-center/api/archive-run', { method: 'POST' });
+            const json = await res.json();
+            alert(json.message || 'Selesai');
+            if (json.success) location.reload();
+        }
+
+        document.getElementById('mcRetentionForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const fd = new FormData(this);
+            const payload = {
+                activity_days: fd.get('activity_days'),
+                system_days: fd.get('system_days'),
+                security_days: fd.get('security_days'),
+                health_history_days: fd.get('health_history_days'),
+                auto_archive_enabled: document.getElementById('autoArchiveCheck').checked
+            };
+            const res = await fetch('/admin/monitoring-center/api/retention', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            alert(json.message || 'Disimpan');
+        });
+
+        async function mcSaveAlertRule(ruleKey) {
+            const payload = {
+                severity: document.getElementById('rule_sev_' + ruleKey).value,
+                threshold_count: document.getElementById('rule_thr_' + ruleKey).value,
+                window_minutes: document.getElementById('rule_win_' + ruleKey).value,
+                cooldown_minutes: document.getElementById('rule_cool_' + ruleKey).value,
+                enabled: document.getElementById('rule_en_' + ruleKey).checked
+            };
+            const res = await fetch('/admin/monitoring-center/api/alert-rules/' + encodeURIComponent(ruleKey), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            alert(json.message || 'Disimpan');
+        }
+    </script>
+</body>
+</html>

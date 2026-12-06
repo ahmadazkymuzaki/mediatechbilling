@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Input Pembayaran | <%= appSettings.companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <style>
+        :root { --primary: #059669; --primary-light: #D1FAE5; --sidebar-w: 240px; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background: #F0FDF4; color: #1F2937; margin: 0; }
+        .sidebar { position:fixed;top:0;left:0;height:100vh;width:var(--sidebar-w);background:white;border-right:1px solid #E5E7EB;display:flex;flex-direction:column;z-index:200;transition:transform .3s; }
+        .sidebar-brand { padding:20px 18px;border-bottom:1px solid #F3F4F6; }
+        .brand-pill { display:flex;align-items:center;gap:10px; }
+        .brand-icon { width:36px;height:36px;background:linear-gradient(135deg,#059669,#10b981);border-radius:10px;display:flex;align-items:center;justify-content:center;color:white;font-size:17px; }
+        .brand-name { font-size:13px;font-weight:800;color:#1F2937; }
+        .brand-sub { font-size:10px;font-weight:600;color:#6B7280;text-transform:uppercase;letter-spacing:2px; }
+        .sidebar-nav { flex:1;padding:12px 10px;overflow-y:auto; }
+        .nav-item a { display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13.5px;font-weight:600;color:#6B7280;text-decoration:none;transition:all .15s;margin-bottom:2px; }
+        .nav-item a:hover,.nav-item a.active { background:var(--primary-light);color:var(--primary); }
+        .nav-item a i { font-size:16px;width:20px;text-align:center; }
+        .nav-section-label { font-size:10px;font-weight:700;color:#9CA3AF;text-transform:uppercase;letter-spacing:2px;padding:8px 12px 4px; }
+        .sidebar-footer { padding:14px 10px;border-top:1px solid #F3F4F6; }
+        .sidebar-footer a { display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;font-size:13px;font-weight:600;color:#EF4444;text-decoration:none; }
+        .sidebar-footer a:hover { background:#FEE2E2; }
+        .main-content { margin-left:var(--sidebar-w);min-height:100vh; }
+        .topbar { background:white;border-bottom:1px solid #E5E7EB;padding:14px 24px;display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:100; }
+        .topbar-title { font-size:16px;font-weight:700; }
+        .content-area { padding:24px;max-width:900px; }
+        .form-card { background:white;border-radius:16px;border:1px solid #E5E7EB;overflow:visible;position:relative; }
+        .form-card-header { padding:16px 20px;border-bottom:1px solid #F3F4F6;display:flex;align-items:center;gap:10px;border-top-left-radius:15px;border-top-right-radius:15px; }
+        .form-card-title { font-size:14px;font-weight:700; }
+        .form-card-body { padding:20px;position:relative; }
+        .form-label { font-size:12px;font-weight:700;color:#374151;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px; }
+        .form-control,.form-select { border:1.5px solid #E5E7EB;border-radius:12px;padding:11px 14px;font-size:14px;font-weight:600;color:#1F2937;background:#FAFAFA;transition:all .2s; }
+        .form-control:focus,.form-select:focus { border-color:var(--primary);box-shadow:0 0 0 3px rgba(5,150,105,.15);background:white;outline:none; }
+        /* Search results */
+        .search-wrapper { position:relative;z-index:20; }
+        .search-results { position:absolute;top:calc(100% + 4px);left:0;right:0;background:white;border:1.5px solid #E5E7EB;border-radius:12px;z-index:1000;max-height:260px;overflow-y:auto;box-shadow:0 12px 32px rgba(0,0,0,.15);display:none; }
+        .search-result-item { padding:10px 14px;cursor:pointer;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #F3F4F6;transition:background .15s; }
+        .search-result-item:last-child { border-bottom:none; }
+        .search-result-item:hover { background:#F0FDF4; }
+        .result-name { font-size:13.5px;font-weight:700;color:#1F2937; }
+        .result-phone { font-size:12px;color:#6B7280;font-weight:500; }
+        /* Customer info card */
+        .customer-card { background:#F0FDF4;border:1.5px solid #A7F3D0;border-radius:12px;padding:14px 16px;display:none; }
+        .customer-info-row { display:flex;align-items:center;gap:8px;margin-bottom:4px; }
+        .customer-info-row:last-child { margin-bottom:0; }
+        /* Invoice list */
+        .invoice-item { background:#FAFAFA;border:1.5px solid #E5E7EB;border-radius:12px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer;transition:all .15s;margin-bottom:8px; }
+        .invoice-item:hover { border-color:var(--primary);background:#F0FDF4; }
+        .invoice-item.selected { border-color:var(--primary);background:#F0FDF4;box-shadow:0 0 0 3px rgba(5,150,105,.12); }
+        .invoice-item input[type=checkbox] { width:18px;height:18px;accent-color:var(--primary);flex-shrink:0; }
+        .invoice-period { font-size:13px;font-weight:700;color:#1F2937; }
+        .invoice-status { font-size:11px;font-weight:700;padding:2px 8px;border-radius:20px; }
+        .status-unpaid { background:#FEE2E2;color:#991B1B; }
+        .status-partial { background:#FEF3C7;color:#92400E; }
+        .invoice-amount { font-size:13px;font-weight:800;color:#059669;margin-left:auto;white-space:nowrap; }
+        /* Summary */
+        .summary-box { background:#F0FDF4;border:1.5px solid #A7F3D0;border-radius:12px;padding:14px 16px; }
+        .summary-row { display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-size:13px; }
+        .summary-row:last-child { margin-bottom:0;font-size:16px;font-weight:800;color:#059669;border-top:1px dashed #A7F3D0;padding-top:8px;margin-top:4px; }
+        /* Change display */
+        .change-box { background:white;border:2px solid #059669;border-radius:12px;padding:12px 16px;text-align:center;display:none; }
+        .change-amount { font-size:28px;font-weight:800;color:#059669; }
+        /* Btn */
+        .btn-pay { background:linear-gradient(135deg,#059669,#10b981);color:white;border:none;border-radius:12px;padding:14px 24px;font-size:15px;font-weight:700;width:100%;transition:all .2s;display:flex;align-items:center;justify-content:center;gap:8px; }
+        .btn-pay:hover { transform:translateY(-1px);box-shadow:0 8px 20px rgba(5,150,105,.3); }
+        .btn-pay:disabled { background:#CBD5E1;transform:none;box-shadow:none; }
+        .hamburger { display:none;background:none;border:none;font-size:22px;color:#374151;padding:4px; }
+        .sidebar-overlay { display:none;position:fixed;inset:0;background:rgba(0,0,0,.3);z-index:199; }
+        @media(max-width:768px) { .sidebar{transform:translateX(-100%);} .sidebar.open{transform:translateX(0);box-shadow:4px 0 20px rgba(0,0,0,.15);} .main-content{margin-left:0;} .hamburger{display:block;} .sidebar-overlay.active{display:block;} }
+    </style>
+</head>
+<body>
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<nav class="sidebar" id="sidebar">
+    <div class="sidebar-brand"><div class="brand-pill"><div class="brand-icon"><i class="bi bi-cash-coin"></i></div><div><div class="brand-name"><%= appSettings.companyHeader %></div><div class="brand-sub">Portal Kasir</div></div></div></div>
+    <div class="sidebar-nav">
+        <div class="nav-section-label">Menu</div>
+        <div class="nav-item"><a href="/cashier/dashboard"><i class="bi bi-grid-1x2-fill"></i> Dashboard</a></div>
+        <div class="nav-item"><a href="/cashier/payment" class="active"><i class="bi bi-credit-card-2-front-fill"></i> Input Pembayaran</a></div>
+        <div class="nav-item"><a href="/cashier/history"><i class="bi bi-clock-history"></i> Riwayat Transaksi</a></div>
+        <div class="nav-section-label mt-2">Akun</div>
+        <div class="nav-item"><a href="/cashier/profile"><i class="bi bi-person-fill"></i> Profil Saya</a></div>
+    </div>
+    <div class="sidebar-footer"><a href="#" onclick="doLogout()"><i class="bi bi-box-arrow-left"></i> Keluar</a></div>
+</nav>
+
+<div class="main-content">
+    <div class="topbar">
+        <div class="d-flex align-items-center gap-3">
+            <button class="hamburger" onclick="toggleSidebar()"><i class="bi bi-list"></i></button>
+            <span class="topbar-title"><i class="bi bi-credit-card-2-front-fill me-2" style="color:#059669"></i>Input Pembayaran</span>
+        </div>
+        <a href="/cashier/dashboard" class="btn btn-sm" style="background:#F0FDF4;color:#059669;border:none;border-radius:8px;font-weight:700">← Dashboard</a>
+    </div>
+
+    <div class="content-area">
+        <!-- Alert -->
+        <div id="alertContainer"></div>
+
+        <!-- Step 1: Cari Pelanggan -->
+        <div class="form-card mb-3">
+            <div class="form-card-header">
+                <span style="width:28px;height:28px;background:#059669;color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">1</span>
+                <span class="form-card-title">Cari Pelanggan</span>
+            </div>
+            <div class="form-card-body">
+                <div class="search-wrapper">
+                    <label class="form-label">Nama / No. HP / ID Pelanggan</label>
+                    <div class="position-relative">
+                        <input type="text" id="customerSearch" class="form-control" placeholder="Ketik minimal 2 karakter...">
+                        <i class="bi bi-search" style="position:absolute;right:14px;top:50%;transform:translateY(-50%);color:#9CA3AF"></i>
+                    </div>
+                    <div class="search-results" id="searchResults"></div>
+                </div>
+                <div class="customer-card mt-3" id="customerCard">
+                    <div class="customer-info-row">
+                        <i class="bi bi-person-fill text-success"></i>
+                        <strong id="cust_name"></strong>
+                        <span class="ms-auto badge" id="cust_status_badge" style="font-size:11px"></span>
+                    </div>
+                    <div class="customer-info-row">
+                        <i class="bi bi-telephone-fill text-muted" style="font-size:13px"></i>
+                        <span id="cust_phone" style="font-size:13px;color:#6B7280"></span>
+                    </div>
+                    <div class="customer-info-row">
+                        <i class="bi bi-box-seam text-muted" style="font-size:13px"></i>
+                        <span id="cust_package" style="font-size:13px;color:#6B7280"></span>
+                    </div>
+                    <input type="hidden" id="selectedCustomerId">
+                </div>
+            </div>
+        </div>
+
+        <!-- Step 2: Pilih Invoice -->
+        <div class="form-card mb-3" id="invoiceSection" style="display:none">
+            <div class="form-card-header">
+                <span style="width:28px;height:28px;background:#059669;color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">2</span>
+                <span class="form-card-title">Pilih Tagihan</span>
+                <button type="button" class="btn btn-sm ms-auto" style="background:#D1FAE5;color:#059669;border:none;border-radius:8px;font-size:12px;font-weight:700" onclick="selectAllInvoices()">Pilih Semua</button>
+            </div>
+            <div class="form-card-body" id="invoiceList">
+                <div class="text-center text-muted py-3"><i class="bi bi-hourglass-split"></i> Memuat tagihan...</div>
+            </div>
+        </div>
+
+        <!-- Step 3: Detail Pembayaran -->
+        <div class="form-card mb-3" id="paymentSection" style="display:none">
+            <div class="form-card-header">
+                <span style="width:28px;height:28px;background:#059669;color:white;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px">3</span>
+                <span class="form-card-title">Detail Pembayaran</span>
+            </div>
+            <div class="form-card-body">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label">Metode Pembayaran</label>
+                        <select class="form-select" id="paymentMethod">
+                            <option value="cash">💵 Tunai (Cash)</option>
+                            <option value="transfer">🏦 Transfer Bank</option>
+                            <option value="qris">📱 QRIS</option>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label">Jumlah Diterima</label>
+                        <input type="number" id="paymentAmount" class="form-control" placeholder="0" min="0" step="1000">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label">Catatan (Opsional)</label>
+                        <input type="text" id="paymentNotes" class="form-control" placeholder="Catatan transaksi...">
+                    </div>
+                </div>
+
+                <!-- Summary -->
+                <div class="summary-box mt-3">
+                    <div class="summary-row"><span class="text-muted">Total Tagihan Dipilih</span><span id="summaryBilled" class="fw-bold">Rp 0</span></div>
+                    <div class="summary-row"><span class="text-muted">Jumlah Diterima</span><span id="summaryReceived" class="fw-bold">Rp 0</span></div>
+                    <div class="summary-row"><span>Kembalian</span><span id="summaryChange">Rp 0</span></div>
+                </div>
+
+                <!-- Kembalian -->
+                <div class="change-box mt-3" id="changeBox">
+                    <div style="font-size:12px;font-weight:600;color:#6B7280;margin-bottom:4px">KEMBALIAN</div>
+                    <div class="change-amount" id="changeDisplay">Rp 0</div>
+                </div>
+
+                <button class="btn-pay mt-3" id="btnPay" disabled onclick="processPayment()">
+                    <i class="bi bi-check-circle-fill"></i> <span id="btnPayText">Proses Pembayaran</span>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+let selectedCustomer = null;
+let selectedInvoices = [];
+let allInvoices = [];
+
+// Search customer
+let searchTimer;
+$('#customerSearch').on('input', function() {
+    clearTimeout(searchTimer);
+    const q = $(this).val().trim();
+    if (q.length < 2) { $('#searchResults').hide(); return; }
+    searchTimer = setTimeout(() => searchCustomer(q), 300);
+});
+
+async function searchCustomer(q) {
+    try {
+        const res = await fetch(`/cashier/api/customer-search?q=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        const cont = $('#searchResults');
+        if (!data.data || data.data.length === 0) {
+            cont.html('<div class="search-result-item text-muted">Pelanggan tidak ditemukan</div>').show();
+            return;
+        }
+        let html = '';
+        data.data.forEach(c => {
+            html += `<div class="search-result-item" onclick="selectCustomer(${JSON.stringify(c).replace(/"/g,'&quot;')})">
+                <div>
+                    <div class="result-name">${c.name}</div>
+                    <div class="result-phone"><i class="bi bi-telephone me-1"></i>${c.phone || '-'} &bull; ${c.package_name || 'Tanpa Paket'}</div>
+                </div>
+                <span class="badge rounded-pill" style="background:${c.status==='active'?'#D1FAE5':'#FEE2E2'};color:${c.status==='active'?'#065F46':'#991B1B'};font-size:10px">${c.status}</span>
+            </div>`;
+        });
+        cont.html(html).show();
+    } catch(e) { console.error(e); }
+}
+
+function selectCustomer(c) {
+    selectedCustomer = c;
+    $('#searchResults').hide();
+    $('#customerSearch').val(c.name);
+    $('#cust_name').text(c.name);
+    $('#cust_phone').text(c.phone || '-');
+    $('#cust_package').text(c.package_name ? `${c.package_name} — Rp ${Number(c.package_price).toLocaleString('id-ID')}/bln` : 'Tanpa Paket');
+    $('#cust_status_badge').text(c.status).css({'background': c.status==='active'?'#D1FAE5':'#FEE2E2', 'color': c.status==='active'?'#065F46':'#991B1B'});
+    $('#selectedCustomerId').val(c.id);
+    $('#customerCard').show();
+    loadInvoices(c.id);
+}
+
+async function loadInvoices(customerId) {
+    $('#invoiceSection').show();
+    $('#invoiceList').html('<div class="text-center text-muted py-3"><span class="spinner-border spinner-border-sm me-2"></span>Memuat tagihan...</div>');
+    selectedInvoices = [];
+    try {
+        const res = await fetch(`/cashier/api/customer-invoices/${customerId}`);
+        const data = await res.json();
+        if (!data.success) { $('#invoiceList').html(`<div class="alert alert-warning">Gagal memuat tagihan: ${data.message}</div>`); return; }
+        allInvoices = data.invoices;
+        if (allInvoices.length === 0) {
+            $('#invoiceList').html('<div class="text-center text-success py-3"><i class="bi bi-check-circle-fill me-2"></i><strong>Semua tagihan sudah lunas!</strong></div>');
+            $('#paymentSection').hide();
+            return;
+        }
+        renderInvoices();
+        $('#paymentSection').show();
+    } catch(e) { $('#invoiceList').html('<div class="alert alert-danger">Error memuat tagihan</div>'); }
+}
+
+function renderInvoices() {
+    const months = ['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    let html = '';
+    allInvoices.forEach(inv => {
+        const monthName = months[inv.month-1] || inv.month;
+        const remaining = inv.remaining_amount || inv.amount;
+        const isPartial = inv.status === 'partial';
+        html += `<div class="invoice-item" id="inv_${inv.id}" onclick="toggleInvoice(${inv.id})">
+            <input type="checkbox" id="chk_${inv.id}" onchange="toggleInvoice(${inv.id})" onclick="event.stopPropagation()">
+            <div class="flex-grow-1">
+                <div class="invoice-period">${monthName} ${inv.year}</div>
+                ${isPartial ? `<small class="text-muted">Sudah bayar: Rp ${Number(inv.amount_paid).toLocaleString('id-ID')}</small>` : ''}
+            </div>
+            <span class="invoice-status ${isPartial ? 'status-partial' : 'status-unpaid'}">${isPartial ? 'Sebagian' : 'Belum Bayar'}</span>
+            <div class="invoice-amount">Rp ${Number(remaining).toLocaleString('id-ID')}</div>
+        </div>`;
+    });
+    $('#invoiceList').html(html);
+}
+
+function toggleInvoice(id) {
+    const inv = allInvoices.find(i => i.id === id);
+    if (!inv) return;
+    const idx = selectedInvoices.findIndex(i => i.id === id);
+    if (idx >= 0) {
+        selectedInvoices.splice(idx, 1);
+        $(`#inv_${id}`).removeClass('selected');
+        $(`#chk_${id}`).prop('checked', false);
+    } else {
+        selectedInvoices.push(inv);
+        $(`#inv_${id}`).addClass('selected');
+        $(`#chk_${id}`).prop('checked', true);
+    }
+    recalculate();
+}
+
+function selectAllInvoices() {
+    selectedInvoices = [...allInvoices];
+    allInvoices.forEach(inv => { $(`#inv_${inv.id}`).addClass('selected'); $(`#chk_${inv.id}`).prop('checked', true); });
+    recalculate();
+}
+
+function formatRp(n) { return 'Rp ' + Number(n || 0).toLocaleString('id-ID'); }
+
+function recalculate() {
+    const totalBilled = selectedInvoices.reduce((s, i) => s + (i.remaining_amount || i.amount), 0);
+    const received = parseFloat($('#paymentAmount').val()) || 0;
+    const change = Math.max(0, received - totalBilled);
+    $('#summaryBilled').text(formatRp(totalBilled));
+    $('#summaryReceived').text(formatRp(received));
+    $('#summaryChange').text(formatRp(change));
+    if (received > 0 && change > 0) { $('#changeBox').show(); $('#changeDisplay').text(formatRp(change)); }
+    else { $('#changeBox').hide(); }
+    const canPay = selectedInvoices.length > 0 && received >= totalBilled && totalBilled > 0;
+    $('#btnPay').prop('disabled', !canPay);
+}
+
+$('#paymentAmount').on('input', recalculate);
+$('#paymentMethod').on('change', function() {
+    if ($(this).val() !== 'cash') { $('#changeBox').hide(); }
+    else recalculate();
+});
+
+async function processPayment() {
+    if (!selectedCustomer || selectedInvoices.length === 0) return;
+    const btn = $('#btnPay');
+    btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Memproses...');
+
+    try {
+        const res = await fetch('/cashier/api/payment', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                customer_id: selectedCustomer.id,
+                invoice_ids: selectedInvoices.map(i => i.id),
+                payment_amount: parseFloat($('#paymentAmount').val()),
+                payment_method: $('#paymentMethod').val(),
+                notes: $('#paymentNotes').val()
+            })
+        });
+        const data = await res.json();
+        if (data.success) {
+            showAlert('success', 'Pembayaran Berhasil!', `Struk: ${data.receiptNumber}`);
+            setTimeout(() => window.location.href = `/cashier/receipt/${data.paymentId}`, 1200);
+        } else {
+            showAlert('danger', 'Gagal', data.message || 'Terjadi kesalahan');
+            btn.prop('disabled', false).html('<i class="bi bi-check-circle-fill"></i> Proses Pembayaran');
+        }
+    } catch(e) {
+        showAlert('danger', 'Error', 'Tidak dapat terhubung ke server');
+        btn.prop('disabled', false).html('<i class="bi bi-check-circle-fill"></i> Proses Pembayaran');
+    }
+}
+
+function showAlert(type, title, msg) {
+    $('#alertContainer').html(`<div class="alert alert-${type === 'success' ? 'success' : 'danger'} d-flex align-items-center gap-2 rounded-3 mb-3" style="font-size:13px;font-weight:600">
+        <i class="bi ${type==='success'?'bi-check-circle-fill':'bi-exclamation-triangle-fill'}"></i>
+        <div><strong>${title}</strong> ${msg}</div></div>`);
+    $('html, body').animate({ scrollTop: 0 }, 300);
+}
+
+function toggleSidebar() {
+    const s = document.getElementById('sidebar'), o = document.getElementById('sidebarOverlay');
+    s.classList.toggle('open'); o.classList.toggle('active');
+}
+async function doLogout() { await fetch('/cashier/logout', { method: 'POST' }); window.location.href = '/cashier/login'; }
+
+// Close search results on outside click
+$(document).on('click', function(e) {
+    if (!$(e.target).closest('.search-wrapper').length) $('#searchResults').hide();
+});
+</script>
+</body>
+</html>

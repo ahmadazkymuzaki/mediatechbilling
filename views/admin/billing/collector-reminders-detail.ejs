@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= appSettings.companyName %></title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    
+    <style>
+        .premium-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(15px);
+            -webkit-backdrop-filter: blur(15px);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            box-shadow: 0 15px 35px var(--shadow-float);
+            overflow: hidden;
+            border-bottom: 5px solid var(--primary-color);
+        }
+
+        .table-premium {
+            margin-bottom: 0;
+        }
+
+        .table-premium thead th {
+            background: rgba(99, 102, 241, 0.05);
+            color: var(--text-main);
+            font-weight: 700;
+            text-transform: uppercase;
+            font-size: 0.75rem;
+            letter-spacing: 1px;
+            padding: 18px 24px;
+            border-bottom: 1px solid var(--card-border);
+        }
+
+        .table-premium tbody td {
+            padding: 16px 24px;
+            vertical-align: middle;
+            color: var(--text-light);
+            border-bottom: 1px solid var(--card-border);
+            border-top: none;
+        }
+
+        .table-premium tbody tr:hover {
+            background: rgba(255, 255, 255, 0.02);
+        }
+
+        .table-premium tbody tr:last-child td {
+            border-bottom: none;
+        }
+
+        .amount-badge {
+            background: rgba(239, 68, 68, 0.1);
+            color: #ef4444;
+            padding: 8px 16px;
+            border-radius: 12px;
+            font-weight: 800;
+            font-size: 1rem;
+            display: inline-block;
+            box-shadow: 0 4px 10px rgba(239, 68, 68, 0.1);
+        }
+
+        .overdue-badge {
+            font-size: 0.65rem;
+            background: #ef4444;
+            color: white;
+            padding: 2px 8px;
+            border-radius: 6px;
+            font-weight: 800;
+            text-transform: uppercase;
+            box-shadow: 0 4px 10px rgba(239, 68, 68, 0.2);
+        }
+
+        .customer-id-pill {
+            width: 32px;
+            height: 32px;
+            background: var(--primary-gradient);
+            color: white;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: 0.85rem;
+            box-shadow: 0 5px 15px rgba(99, 102, 241, 0.3);
+        }
+
+        .total-summary-row {
+            background: rgba(99, 102, 241, 0.08);
+            border-top: 1px solid var(--primary-color);
+        }
+
+        /* Mobile Adjustments - Reverted to PURE TABLE as requested */
+        @media (max-width: 768px) {
+            .table-premium {
+                min-width: 600px; /* Force minimum width to ensure horizontal scroll works effectively */
+            }
+            .amount-badge { 
+                padding: 6px 12px;
+                font-size: 0.9rem;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar', { page: 'collector-reminders' }) %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <div class="mb-4 animate-fade">
+                <a href="/admin/collectors/reminders" class="text-decoration-none text-secondary d-inline-flex align-items-center mb-2 fw-medium">
+                    <i class="bi bi-arrow-left me-2"></i> Kembali ke Pengingat
+                </a>
+                <h3 class="page-title text-main mb-1">Daftar Tagihan: <%= collector.name %></h3>
+                <p class="text-secondary fw-medium mb-0">Rincian pelanggan yang tagihannya dipegang oleh koneksi kolektor ini dan belum dibayar.</p>
+            </div>
+
+            <div class="row">
+                <div class="col-12 animate-fade" style="animation-delay: 0.1s">
+                    <div class="premium-card">
+                        <div class="table-responsive">
+                            <table class="table table-premium">
+                                <thead>
+                                    <tr>
+                                        <th width="60">#</th>
+                                        <th>Pelanggan</th>
+                                        <th>Alamat & Telepon</th>
+                                        <th class="text-end">Jumlah Tagihan</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% let totalCollectorAmount = 0; %>
+                                    <% customers.forEach((cust, index) => { 
+                                        totalCollectorAmount += parseFloat(cust.invoice_amount);
+                                        const due = new Date(cust.due_date);
+                                        const now = new Date(new Date().setHours(0,0,0,0));
+                                        const isOverdue = due < now;
+                                    %>
+                                        <tr>
+                                            <td data-label="No">
+                                                <div class="d-flex justify-content-center justify-content-md-start">
+                                                    <div class="customer-id-pill"><%= index + 1 %></div>
+                                                </div>
+                                            </td>
+                                            <td data-label="Pelanggan">
+                                                <div class="fw-bold text-main d-flex align-items-center">
+                                                    <%= cust.customer_name %> 
+                                                    <% if (isOverdue) { %><span class="overdue-badge ms-2">Overdue</span><% } %>
+                                                </div>
+                                            </td>
+                                            <td data-label="Alamat/Kontak">
+                                                <div class="small">
+                                                    <i class="bi bi-geo-alt text-primary me-1"></i> <%= cust.customer_address || 'Tidak ada alamat' %>
+                                                    <div class="mt-1 text-muted">
+                                                        <i class="bi bi-phone me-1"></i> <%= cust.customer_phone %>
+                                                    </div>
+                                                </div>
+                                            </td>
+                                            <td data-label="Tagihan" class="text-end">
+                                                <div class="amount-badge">
+                                                    Rp <%= parseFloat(cust.invoice_amount).toLocaleString('id-ID') %>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                    
+                                    <% if (customers.length === 0) { %>
+                                        <tr>
+                                            <td colspan="4" class="p-5 text-center text-secondary">
+                                                <i class="bi bi-inbox fs-1 d-block mb-3"></i>
+                                                Kosong! Tidak ada tagihan jatuh tempo untuk kolektor ini.
+                                            </td>
+                                        </tr>
+                                    <% } %>
+                                </tbody>
+                            </table>
+                        </div>
+                        
+                        <% if (customers.length > 0) { %>
+                            <div class="p-4 total-summary-row d-flex justify-content-between align-items-center">
+                                <div class="fw-bold text-main text-uppercase letter-spacing-1 small">Total Potensi Tagihan</div>
+                                <div class="fw-bold fs-4 text-primary">
+                                    Rp <%= totalCollectorAmount.toLocaleString('id-ID') %>
+                                </div>
+                            </div>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

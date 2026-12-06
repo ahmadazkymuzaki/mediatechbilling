@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penemuan Modem Baru - Portal Teknisi</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4F39F6;
+            --primary-light: rgba(79, 57, 246, 0.1);
+            --bg-color: #F8FAFC;
+            --card-bg: #FFFFFF;
+            --text-main: #1E293B;
+            --text-muted: #64748B;
+            --border-color: #E2E8F0;
+        }
+
+        [data-theme="dark"] {
+            --bg-color: #0F172A;
+            --card-bg: #1E293B;
+            --text-main: #F1F5F9;
+            --text-muted: #94A3B8;
+            --border-color: #334155;
+        }
+
+        body {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-main);
+            transition: all 0.3s ease;
+        }
+
+        .glass-header {
+            background: rgba(255, 255, 255, 0.8);
+            backdrop-filter: blur(12px);
+            border-bottom: 1px solid var(--border-color);
+            padding: 16px 20px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        [data-theme="dark"] .glass-header { background: rgba(30, 41, 59, 0.8); }
+
+        .main-content { padding: 20px; padding-bottom: 100px; }
+
+        .olt-badge {
+            background: rgba(99, 102, 241, 0.1);
+            color: #818cf8;
+            padding: 4px 12px;
+            border-radius: 8px;
+            font-size: 0.8rem;
+            font-weight: 700;
+        }
+        .sn-code {
+            font-family: 'JetBrains Mono', monospace;
+            font-weight: 800;
+            color: var(--primary-color);
+            background: rgba(99, 102, 241, 0.05);
+            padding: 6px 12px;
+            border-radius: 10px;
+            border: 1px solid rgba(99, 102, 241, 0.1);
+        }
+    </style>
+</head>
+<body>
+    <div class="glass-header d-flex justify-content-between align-items-center">
+        <div class="d-flex align-items-center gap-3">
+            <a href="/technician/dashboard" class="btn btn-outline-secondary btn-sm rounded-circle p-2" style="width: 36px; height: 36px; display: flex; align-items: center; justify-content: center;">
+                <i class="bi bi-chevron-left"></i>
+            </a>
+            <h5 class="mb-0 fw-bold text-main">Penemuan Modem</h5>
+        </div>
+        <button type="button" class="btn btn-light rounded-circle" onclick="toggleTheme()" id="theme-toggle">
+            <i class="bi bi-moon-stars"></i>
+        </button>
+    </div>
+
+    <main class="main-content">
+        <div class="container-fluid">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px;">Penemuan Modem Baru</h3>
+                    <p class="text-muted fw-medium mb-0" style="font-size: 0.95rem;">Daftar ONT/Modem yang terdeteksi tetapi belum diregistrasi</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex gap-2">
+                    <button onclick="window.location.reload()" class="btn btn-light border shadow-sm fw-bold rounded-pill d-flex align-items-center gap-2">
+                        <i class="bi bi-arrow-clockwise"></i> Refresh Data
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats -->
+            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div class="col-md-4">
+                    <div class="stat-card shadow-sm border-0" style="background: var(--card-bg); border-radius: 20px; padding: 20px;">
+                        <div class="d-flex align-items-center gap-3">
+                            <div class="icon-square bg-indigo-subtle text-primary" style="width: 50px; height: 50px; border-radius: 12px; display: flex; align-items: center; justify-content: center; font-size: 1.5rem;">
+                                <i class="bi bi-search"></i>
+                            </div>
+                            <div>
+                                <div class="text-muted small">Total Terdeteksi</div>
+                                <div class="fs-3 fw-bold text-main"><%= onus.length %> <small class="fs-6 fw-normal text-muted">Modem</small></div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Table Card -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.2s; border-radius: 20px; overflow: hidden; background: var(--card-bg);">
+                <div class="table-responsive">
+                    <table class="table table-custom mb-0" style="color: var(--text-main);">
+                        <thead>
+                            <tr style="border-bottom: 1px solid var(--border-color);">
+                                <th class="ps-4 py-3 text-muted">OLT Target</th>
+                                <th class="py-3 text-muted">Interface / PON</th>
+                                <th class="py-3 text-muted">Serial Number (SN)</th>
+                                <th class="text-end pe-4 py-3 text-muted">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (onus.length === 0) { %>
+                                <tr>
+                                    <td colspan="4" class="text-center py-5">
+                                        <div class="py-4">
+                                            <i class="bi bi-inbox fs-1 text-muted opacity-25 d-block mb-3"></i>
+                                            <h5 class="fw-bold text-main">Tidak ada modem baru</h5>
+                                            <p class="text-muted small">Pastikan OLT sudah terhubung dan ONT dicolokkan ke port PON.</p>
+                                        </div>
+                                    </td>
+                                </tr>
+                            <% } else { %>
+                                <% onus.forEach(onu => { %>
+                                    <tr style="border-bottom: 1px solid var(--border-color); vertical-align: middle;">
+                                        <td class="ps-4 py-3">
+                                            <div class="d-flex align-items-center gap-3">
+                                                <div class="icon-square bg-indigo-subtle text-primary" style="width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center;">
+                                                    <i class="bi bi-server" style="font-size: 1rem;"></i>
+                                                </div>
+                                                <div>
+                                                    <div class="fw-bold text-main"><%= onu.olt_name %></div>
+                                                    <div class="text-muted smaller font-monospace" style="font-size: 11px;"><%= onu.olt_ip %></div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td class="py-3">
+                                            <span class="olt-badge">
+                                                Port <%= onu.interface %>
+                                            </span>
+                                        </td>
+                                        <td class="py-3">
+                                            <span class="sn-code"><%= onu.sn %></span>
+                                        </td>
+                                        <td class="text-end pe-4 py-3">
+                                            <div class="d-flex justify-content-end gap-2">
+                                                <button onclick="openProvisionModal('<%= onu.sn %>', '<%= onu.port_path %>', <%= onu.free_onu_id %>, '<%= onu.olt_id %>', '<%= onu.olt_name %>')"
+                                                        class="btn btn-warning btn-sm rounded-pill px-3 fw-bold shadow-sm text-white">
+                                                    <i class="bi bi-cpu-fill me-1"></i> Register Hardware
+                                                </button>
+                                                <a href="/technician/registration?sn=<%= onu.sn %>&port=<%= onu.interface %>&olt_id=<%= onu.olt_id %>&onu_index=<%= onu.onu_index %>" 
+                                                   class="btn btn-primary btn-sm rounded-pill px-3 fw-bold shadow-sm">
+                                                    <i class="bi bi-person-plus-fill me-1"></i> Daftar
+                                                </a>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- Tips -->
+            <div class="mt-4 p-3 bg-amber-subtle text-amber border border-warning border-opacity-10 rounded-4 animate-fade" style="animation-delay: 0.3s; background-color: rgba(245, 158, 11, 0.05);">
+                <div class="d-flex align-items-center gap-3">
+                    <i class="bi bi-info-circle-fill fs-5 text-warning"></i>
+                    <p class="mb-0 small fw-medium text-muted"><b>Tips:</b> Klik tombol "Daftar" untuk mengisi form pendaftaran otomatis dengan data OLT dan Serial Number di atas.</p>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Provisioning Modal -->
+    <div class="modal fade" id="provisionModal" tabindex="-1" aria-labelledby="provisionModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 20px; background: #11131c; color: #f8fafc;">
+                <div class="modal-header border-bottom border-secondary border-opacity-10 py-3">
+                    <h5 class="modal-title fw-extrabold text-white d-flex align-items-center gap-2" id="provisionModalLabel">
+                        <i class="bi bi-cpu-fill text-warning"></i> Provisioning ONU Baru
+                    </h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="provision-onu-form" onsubmit="submitProvision(event)">
+                    <div class="modal-body p-4">
+                        <input type="hidden" id="prov-olt-id">
+                        <input type="hidden" id="prov-port-path">
+                        
+                        <div class="row g-3">
+                            <div class="col-12">
+                                <label class="form-label smaller fw-bold text-muted text-uppercase mb-1">Target OLT</label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3 fw-bold" id="prov-olt-name" readonly>
+                            </div>
+                            
+                            <div class="col-6">
+                                <label class="form-label smaller fw-bold text-muted text-uppercase mb-1">PON Port</label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3 fw-bold" id="prov-port" readonly>
+                            </div>
+                            
+                            <div class="col-6">
+                                <label for="prov-onu-id" class="form-label smaller fw-bold text-muted text-uppercase mb-1">ONU ID <span class="text-danger">*</span></label>
+                                <input type="number" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3 fw-bold animate-pulse" id="prov-onu-id" min="1" max="128" required>
+                            </div>
+                            
+                            <div class="col-6">
+                                <label class="form-label smaller fw-bold text-muted text-uppercase mb-1">Serial Number (SN)</label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3 fw-bold" id="prov-sn" readonly>
+                            </div>
+                            
+                            <div class="col-6">
+                                <label for="prov-onu-type" class="form-label smaller fw-bold text-muted text-uppercase mb-1">ONU Type <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-onu-type" value="XPON" required>
+                            </div>
+                            
+                            <div class="col-12">
+                                <label for="prov-name" class="form-label smaller fw-bold text-muted text-uppercase mb-1">Display Name ONU <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-name" placeholder="Contoh: Pelanggan_Coba" required>
+                            </div>
+                            
+                            <div class="col-12">
+                                <label for="prov-vlan" class="form-label smaller fw-bold text-muted text-uppercase mb-1">VLAN ID <span class="text-danger">*</span></label>
+                                <input type="number" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-vlan" value="200" required>
+                            </div>
+
+                            <div class="col-12 animate-pulse">
+                                <label for="prov-token" class="form-label smaller fw-bold text-warning text-uppercase mb-1">Token Registrasi (Minta Admin) <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-secondary bg-opacity-20 border border-warning border-opacity-35 text-white rounded-3 fw-bold" id="prov-token" placeholder="Contoh: A5B2C1" required style="text-transform: uppercase;">
+                            </div>
+                            
+                            <div class="col-12">
+                                <div class="p-3 bg-secondary bg-opacity-5 rounded-4 border border-secondary border-opacity-10">
+                                    <h6 class="fw-bold text-white mb-3 d-flex align-items-center gap-2" style="font-size: 0.9rem;">
+                                        <i class="bi bi-speedometer2 text-warning"></i> Profil TCONT & Limit Traffic
+                                    </h6>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label for="prov-tcont" class="form-label smaller fw-bold text-muted text-uppercase mb-1">TCONT Profile</label>
+                                            <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-tcont" value="1G" required>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prov-traffic" class="form-label smaller fw-bold text-muted text-uppercase mb-1">Traffic Limit</label>
+                                            <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-traffic" value="1G" required>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <div class="col-12">
+                                <div class="p-3 bg-secondary bg-opacity-5 rounded-4 border border-secondary border-opacity-10">
+                                    <h6 class="fw-bold text-white mb-3 d-flex align-items-center gap-2" style="font-size: 0.9rem;">
+                                        <i class="bi bi-router text-indigo"></i> Konfigurasi WAN PPPoE (Opsional)
+                                    </h6>
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label for="prov-pppoe-user" class="form-label smaller fw-bold text-muted text-uppercase mb-1">Username PPPoE</label>
+                                            <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-pppoe-user" placeholder="test">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label for="prov-pppoe-pass" class="form-label smaller fw-bold text-muted text-uppercase mb-1">Password PPPoE</label>
+                                            <input type="text" class="form-control bg-secondary bg-opacity-10 border-0 text-white rounded-3" id="prov-pppoe-pass" placeholder="test">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top border-secondary border-opacity-10 py-3">
+                        <button type="button" class="btn btn-light rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-warning rounded-pill px-4 fw-bold text-white" id="btn-provision-submit">
+                            <span class="spinner-border spinner-border-sm me-2 d-none" id="prov-spinner"></span>
+                            <i class="bi bi-cpu-fill me-1" id="prov-icon"></i> Provisioning
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="position-fixed top-0 end-0 p-3" style="z-index: 9999;">
+        <div id="toast-success" class="toast align-items-center text-white bg-success border-0 rounded-4" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body fw-medium d-flex align-items-center gap-2">
+                    <i class="bi bi-check-circle-fill fs-5"></i>
+                    <div>
+                        <strong class="d-block text-white" id="toast-title-success">Success</strong>
+                        <span id="toast-msg-success">Successfully completed action.</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+        <div id="toast-warning" class="toast align-items-center text-dark bg-warning border-0 rounded-4" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body fw-medium d-flex align-items-center gap-2">
+                    <i class="bi bi-exclamation-circle-fill fs-5 text-dark"></i>
+                    <div>
+                        <strong class="d-block text-dark fw-bold" id="toast-title-warning">Peringatan</strong>
+                        <span id="toast-msg-warning">Konfigurasi WAN tertunda.</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+        <div id="toast-error" class="toast align-items-center text-white bg-danger border-0 rounded-4" role="alert" aria-live="assertive" aria-atomic="true">
+            <div class="d-flex">
+                <div class="toast-body fw-medium d-flex align-items-center gap-2">
+                    <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+                    <div>
+                        <strong class="d-block text-white" id="toast-title-error">Error</strong>
+                        <span id="toast-msg-error">An error occurred.</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Close"></button>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <script>
+        let provModal;
+        $(document).ready(function() {
+            provModal = new bootstrap.Modal(document.getElementById('provisionModal'));
+        });
+
+        // Theme Management
+        function toggleTheme() {
+            const current = document.documentElement.getAttribute('data-theme');
+            const target = current === 'dark' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', target);
+            localStorage.setItem('theme', target);
+            updateThemeIcon(target);
+        }
+
+        function updateThemeIcon(theme) {
+            const icon = document.querySelector('#theme-toggle i');
+            if (icon) {
+                if (theme === 'dark') {
+                    icon.className = 'bi bi-sun-fill';
+                } else {
+                    icon.className = 'bi bi-moon-stars-fill';
+                }
+            }
+        }
+
+        const savedTheme = localStorage.getItem('theme') || 'light';
+        document.documentElement.setAttribute('data-theme', savedTheme);
+        updateThemeIcon(savedTheme);
+
+        function showToast(type, title, message) {
+            const toastEl = document.getElementById(type === 'success' ? 'toast-success' : (type === 'warning' ? 'toast-warning' : 'toast-error'));
+            document.getElementById(type === 'success' ? 'toast-title-success' : (type === 'warning' ? 'toast-title-warning' : 'toast-title-error')).textContent = title;
+            document.getElementById(type === 'success' ? 'toast-msg-success' : (type === 'warning' ? 'toast-msg-warning' : 'toast-msg-error')).textContent = message;
+            const toast = new bootstrap.Toast(toastEl, { delay: type === 'warning' ? 7000 : 4000 });
+            toast.show();
+        }
+
+        function openProvisionModal(sn, portPath, freeOnuId, oltId, oltName) {
+            document.getElementById('prov-olt-id').value = oltId;
+            document.getElementById('prov-port-path').value = portPath;
+            document.getElementById('prov-olt-name').value = oltName;
+            document.getElementById('prov-port').value = portPath;
+            document.getElementById('prov-onu-id').value = freeOnuId;
+            document.getElementById('prov-sn').value = sn;
+            document.getElementById('prov-onu-type').value = 'XPON';
+            document.getElementById('prov-name').value = `ONU_${sn}`;
+            document.getElementById('prov-vlan').value = '200';
+            document.getElementById('prov-tcont').value = '1G';
+            document.getElementById('prov-traffic').value = '1G';
+            document.getElementById('prov-pppoe-user').value = '';
+            document.getElementById('prov-pppoe-pass').value = '';
+            const tokenField = document.getElementById('prov-token');
+            if (tokenField) tokenField.value = '';
+            provModal.show();
+        }
+
+        async function submitProvision(event) {
+            event.preventDefault();
+            
+            const oltId = document.getElementById('prov-olt-id').value;
+            const portPath = document.getElementById('prov-port-path').value;
+            const onuId = document.getElementById('prov-onu-id').value;
+            const sn = document.getElementById('prov-sn').value;
+            const onuType = document.getElementById('prov-onu-type').value;
+            const name = document.getElementById('prov-name').value;
+            const vlan = document.getElementById('prov-vlan').value;
+            const tcontProfile = document.getElementById('prov-tcont').value;
+            const trafficLimit = document.getElementById('prov-traffic').value;
+            const pppoeUser = document.getElementById('prov-pppoe-user').value;
+            const pppoePass = document.getElementById('prov-pppoe-pass').value;
+            const tokenEl = document.getElementById('prov-token');
+            const token = tokenEl ? tokenEl.value.trim().toUpperCase() : '';
+
+            const btn = document.getElementById('btn-provision-submit');
+            const spinner = document.getElementById('prov-spinner');
+            const icon = document.getElementById('prov-icon');
+
+            btn.disabled = true;
+            spinner.classList.remove('d-none');
+            icon.classList.add('d-none');
+
+            try {
+                const response = await fetch('/technician/network/olt/api/provision-onu', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ 
+                        oltId, 
+                        portPath, 
+                        onuId, 
+                        sn, 
+                        onuType, 
+                        name, 
+                        vlan, 
+                        tcontProfile, 
+                        trafficLimit, 
+                        pppoeUser, 
+                        pppoePass,
+                        token
+                    })
+                });
+
+                const result = await response.json();
+                
+                if (result.success) {
+                    if (result.warning) {
+                        showToast('warning', 'Peringatan OLT', result.message);
+                    } else {
+                        showToast('success', 'Provisioning Success', result.message);
+                    }
+                    provModal.hide();
+                    setTimeout(() => {
+                        window.location.reload();
+                    }, result.warning ? 5000 : 2000);
+                } else {
+                    showToast('error', 'Provisioning Failed', result.message);
+                }
+            } catch (error) {
+                showToast('error', 'Error', 'Failed to communicate with OLT server.');
+            } finally {
+                btn.disabled = false;
+                spinner.classList.add('d-none');
+                icon.classList.remove('d-none');
+            }
+        }
+    </script>
+</body>
+</html>

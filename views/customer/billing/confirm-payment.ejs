@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Konfirmasi Pembayaran | <%= appSettings.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'invoices',
+        pageTitle: 'Konfirmasi Pembayaran',
+        customer: typeof customer !== 'undefined' ? customer : null
+    }) %>
+
+    <div class="mb-3">
+        <a href="/customer/billing/invoices/<%= invoice.id %>" class="link-item small">
+            <i class="bi bi-arrow-left me-1"></i>Kembali ke Detail Invoice
+        </a>
+    </div>
+
+    <div class="row g-4 justify-content-center">
+        <div class="col-12 col-lg-8">
+            <div class="cp-status-panel">
+                <div class="cp-status-panel__top">
+                    <div>
+                        <div class="font-monospace small" style="color:#94a3b8;">Invoice #<%= invoice.invoice_number %></div>
+                        <h2 class="cp-tabular mt-1" id="display-amount" style="font-size:1.75rem;font-weight:800;">
+                            Rp <%= (parseFloat(invoice.amount) - (invoice.discount || 0)).toLocaleString('id-ID') %>
+                        </h2>
+                        <div id="partial-notice" class="extra-small mt-1" style="display: none; color:#fcd34d;">
+                            <i class="bi bi-info-circle me-1"></i>Nominal di bawah total tagihan akan dicatat sebagai pembayaran cicilan / parsial.
+                        </div>
+                    </div>
+                    <span class="cp-status-indicator cp-status-indicator--warn" id="payment-status-badge">Konfirmasi Manual</span>
+                </div>
+            </div>
+
+            <div class="cp-card animate-fade mb-0">
+                <form action="/customer/billing/confirm-payment" method="POST" enctype="multipart/form-data" id="confirmForm">
+                    <input type="hidden" name="invoice_id" value="<%= invoice.id %>">
+
+                    <label class="cp-label mb-2">Metode Pembayaran</label>
+                    <div class="method-selector">
+                        <label class="method-option">
+                            <input type="radio" name="payment_method" value="transfer" checked required>
+                            <div class="method-card">
+                                <i class="bi bi-bank"></i>
+                                <span>Transfer Bank</span>
+                            </div>
+                        </label>
+                        <label class="method-option">
+                            <input type="radio" name="payment_method" value="collector">
+                            <div class="method-card">
+                                <i class="bi bi-person-badge"></i>
+                                <span>Petugas Kolektor</span>
+                            </div>
+                        </label>
+                    </div>
+
+                    <div id="panelTransfer" class="mb-3">
+                        <label class="cp-label" for="bank_name">Nama Pengirim &amp; Bank Asal <span class="text-danger">*</span></label>
+                        <div class="cp-input-icon-wrap">
+                            <i class="bi bi-person cp-leading-icon"></i>
+                            <input type="text" id="bank_name" name="bank_name" class="form-control cp-input" placeholder="Contoh: BRI — Nama Pengirim" required>
+                        </div>
+                    </div>
+
+                    <div id="panelCollector" class="mb-3" style="display: none;">
+                        <label class="cp-label" for="collector_id">Nama Petugas Kolektor <span class="text-danger">*</span></label>
+                        <div class="cp-input-icon-wrap">
+                            <i class="bi bi-person-badge cp-leading-icon"></i>
+                            <select id="collector_id" name="collector_id" class="form-select cp-input">
+                                <option value="" selected disabled>Pilih petugas kolektor...</option>
+                                <% (collectors || []).forEach(c => { %>
+                                    <option value="<%= c.id %>"><%= c.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-3">
+                        <div class="col-12 col-sm-6">
+                            <label class="cp-label" for="amount_paid">Nominal Dibayarkan (Rp) <span class="text-danger">*</span></label>
+                            <div class="cp-input-icon-wrap">
+                                <i class="bi bi-cash cp-leading-icon"></i>
+                                <input type="number" id="amount_paid" name="amount_paid" class="form-control cp-input cp-tabular" value="<%= parseFloat(invoice.amount) - (invoice.discount || 0) %>" required>
+                            </div>
+                        </div>
+                        <div class="col-12 col-sm-6">
+                            <label class="cp-label" for="payment_date">Tanggal Pembayaran <span class="text-danger">*</span></label>
+                            <div class="cp-input-icon-wrap">
+                                <i class="bi bi-calendar-event cp-leading-icon"></i>
+                                <input type="date" id="payment_date" name="payment_date" class="form-control cp-input cp-tabular" value="<%= new Date().toISOString().split('T')[0] %>" required>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="cp-label">Unggah Bukti Pembayaran (Foto / Tangkapan Layar) <span class="text-danger">*</span></label>
+                        <div class="proof-upload">
+                            <input type="file" name="proof_image" accept="image/*" id="inputProof" required>
+                            <div id="uploadPlaceholder">
+                                <i class="bi bi-cloud-arrow-up fs-2 text-primary d-block mb-1"></i>
+                                <span class="small fw-700 text-dark d-block">Klik untuk memilih gambar bukti pembayaran</span>
+                                <span class="extra-small text-muted">Format JPG, PNG, atau WEBP (maks. 5 MB)</span>
+                            </div>
+                            <img id="previewImage" class="proof-preview" alt="Pratinjau Bukti Pembayaran">
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <label class="cp-label" for="notes">Catatan Tambahan <span class="text-muted fw-normal">(Opsional)</span></label>
+                        <textarea id="notes" name="notes" class="form-control cp-input" rows="3" placeholder="Tambahkan keterangan bila diperlukan..."></textarea>
+                    </div>
+
+                    <button type="submit" class="btn-submit">
+                        <i class="bi bi-send-check"></i><span>Kirim Konfirmasi Pembayaran</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'invoices' }) %>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const radios = document.querySelectorAll('input[name="payment_method"]');
+        const transferPanel = document.getElementById('panelTransfer');
+        const collectorPanel = document.getElementById('panelCollector');
+        const bankInput = document.getElementById('bank_name');
+        const collectorSelect = document.getElementById('collector_id');
+
+        radios.forEach((radio) => {
+            radio.addEventListener('change', (e) => {
+                if (e.target.value === 'transfer') {
+                    $(transferPanel).fadeIn(140);
+                    collectorPanel.style.display = 'none';
+                    bankInput.required = true;
+                    collectorSelect.required = false;
+                } else {
+                    transferPanel.style.display = 'none';
+                    $(collectorPanel).fadeIn(140);
+                    bankInput.required = false;
+                    collectorSelect.required = true;
+                }
+            });
+        });
+
+        const inputProof = document.getElementById('inputProof');
+        const previewImage = document.getElementById('previewImage');
+        const uploadPlaceholder = document.getElementById('uploadPlaceholder');
+
+        inputProof.addEventListener('change', function() {
+            const file = this.files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    previewImage.src = e.target.result;
+                    previewImage.style.display = 'block';
+                    uploadPlaceholder.style.display = 'none';
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        document.addEventListener('DOMContentLoaded', function() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const prefilledAmount = urlParams.get('amount');
+            const amountInput = document.getElementById('amount_paid');
+            const displayAmount = document.getElementById('display-amount');
+            const partialNotice = document.getElementById('partial-notice');
+            const statusBadge = document.getElementById('payment-status-badge');
+            const totalToPay = <%= parseFloat(invoice.amount) - (invoice.discount || 0) %>;
+
+            if (prefilledAmount) {
+                const amount = parseInt(prefilledAmount, 10);
+                amountInput.value = amount;
+                displayAmount.innerText = 'Rp ' + amount.toLocaleString('id-ID');
+                if (amount < totalToPay) {
+                    partialNotice.style.display = 'block';
+                    statusBadge.innerText = 'Cicilan / Parsial';
+                }
+            }
+
+            amountInput.addEventListener('input', function() {
+                const val = parseInt(this.value, 10) || 0;
+                displayAmount.innerText = 'Rp ' + val.toLocaleString('id-ID');
+                partialNotice.style.display = val < totalToPay ? 'block' : 'none';
+            });
+        });
+
+        document.getElementById('confirmForm').addEventListener('submit', function() {
+            const btn = document.querySelector('.btn-submit');
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Mengirim Konfirmasi...';
+            btn.disabled = true;
+        });
+    </script>
+</body>
+</html>

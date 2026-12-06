@@ -1,0 +1,946 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Summary Bulanan - Admin Billing</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Custom Styles (Anti Gravity Theme) -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .live-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: rgba(16, 185, 129, 0.15);
+            border: 1px solid rgba(16, 185, 129, 0.4);
+            color: #10b981;
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.5px;
+            padding: 3px 10px;
+            border-radius: 20px;
+        }
+        .live-dot {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: #10b981;
+            animation: livepulse 1.4s ease-in-out infinite;
+        }
+        @keyframes livepulse {
+            0%, 100% { opacity: 1; transform: scale(1); }
+            50% { opacity: 0.4; transform: scale(0.7); }
+        }
+        .live-card {
+            background: linear-gradient(135deg, rgba(16,185,129,0.12) 0%, rgba(6,78,59,0.18) 100%);
+            border: 1px solid rgba(16,185,129,0.3) !important;
+        }
+        .live-card .stat-live {
+            background: rgba(16,185,129,0.08);
+            border: 1px solid rgba(16,185,129,0.2);
+            border-radius: 12px;
+            padding: 12px 16px;
+        }
+        .live-card .stat-live h6 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 4px; }
+        .live-card .stat-live h4 { font-size: 1.4rem; font-weight: 800; margin-bottom: 0; }
+        .live-total {
+            background: linear-gradient(135deg, rgba(16,185,129,0.25), rgba(5,150,105,0.3));
+            border: 1px solid rgba(16,185,129,0.4);
+            border-radius: 16px;
+            padding: 18px 24px;
+        }
+
+        /* Style untuk dropdown selector bulan/tahun */
+        .summary-select {
+            background-color: rgba(255, 255, 255, 0.05) !important;
+            border: 1px solid rgba(255, 255, 255, 0.15) !important;
+            color: #ffffff !important;
+            border-radius: 10px;
+            padding: 0.375rem 2.25rem 0.375rem 0.75rem;
+            font-weight: 700;
+            font-size: 0.9rem;
+            cursor: pointer;
+            transition: all 0.2s ease;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23ffffff' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+            background-position: right 0.75rem center !important;
+            background-size: 16px 12px !important;
+            background-repeat: no-repeat !important;
+        }
+        .summary-select:focus {
+            border-color: var(--bs-primary) !important;
+            box-shadow: 0 0 0 0.25rem rgba(13, 110, 253, 0.25);
+        }
+        .summary-select option {
+            background-color: #1e293b !important;
+            color: #ffffff !important;
+        }
+
+        /* Responsive select sizing & alignment */
+        @media (max-width: 576px) {
+            .summary-select {
+                width: 100% !important;
+                max-width: none !important;
+            }
+        }
+
+        /* Saat theme light aktif */
+        html[data-theme="light"] .summary-select {
+            background-color: #ffffff !important;
+            border-color: #cbd5e1 !important;
+            color: #1e293b !important;
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3e%3cpath fill='none' stroke='%23343a40' stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='m2 5 6 6 6-6'/%3e%3c/svg%3e") !important;
+        }
+        html[data-theme="light"] .summary-select option {
+            background-color: #ffffff !important;
+            color: #1e293b !important;
+        }
+
+        /* Style untuk KPI Card & Metric Card */
+        .kpi-card {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.3) 0%, rgba(15, 23, 42, 0.3) 100%);
+            border: 1px solid rgba(255, 255, 255, 0.05) !important;
+            border-radius: 20px;
+            padding: 24px;
+            backdrop-filter: blur(10px);
+            transition: all 0.3s ease;
+        }
+        html[data-theme="light"] .kpi-card {
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.8) 0%, rgba(248, 250, 252, 0.8) 100%) !important;
+            border-color: rgba(0, 0, 0, 0.08) !important;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.03) !important;
+        }
+        .metric-card {
+            background: rgba(255, 255, 255, 0.02);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 14px;
+            padding: 16px;
+            text-align: center;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            height: 100%;
+        }
+        .metric-card:hover {
+            transform: translateY(-4px);
+            background: rgba(255, 255, 255, 0.04);
+            border-color: rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+        }
+        html[data-theme="light"] .metric-card {
+            background: rgba(0, 0, 0, 0.01);
+            border-color: rgba(0, 0, 0, 0.05);
+        }
+        html[data-theme="light"] .metric-card:hover {
+            background: rgba(0, 0, 0, 0.03);
+            border-color: rgba(0, 0, 0, 0.08);
+            box-shadow: 0 8px 20px rgba(0, 0, 0, 0.05);
+        }
+        .metric-card h6 {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            color: var(--text-muted, #94a3b8);
+            margin-bottom: 8px;
+            font-weight: 700;
+        }
+        .metric-card h4 {
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--text-main, #ffffff);
+            margin-bottom: 6px;
+        }
+        html[data-theme="light"] .metric-card h4 {
+            color: #1e293b !important;
+        }
+        .growth-indicator {
+            font-size: 0.72rem;
+            font-weight: 700;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 4px;
+            padding: 3px 8px;
+            border-radius: 20px;
+            margin-top: 4px;
+        }
+        .growth-positive {
+            background: rgba(16, 185, 129, 0.15) !important;
+            color: #10b981 !important;
+        }
+        .growth-negative {
+            background: rgba(244, 63, 94, 0.15) !important;
+            color: #f43f5e !important;
+        }
+        .growth-neutral {
+            background: rgba(100, 116, 139, 0.15) !important;
+            color: #64748b !important;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 pt-3 pt-md-0 animate-fade" style="animation-delay: 0.1s;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">
+                    <i class="bi bi-calendar3 me-2 text-primary"></i>Summary Bulanan
+                </h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Pantau ringkasan finansial & pertumbuhan pelanggan tiap bulan</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
+                <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/billing/export/monthly-summary.xlsx" class="btn btn-warning shadow-sm fw-bold">
+                    <i class="bi bi-file-earmark-excel me-1"></i> Export Excel
+                </a>
+                <div class="d-flex gap-1 align-items-center">
+                    <select id="selectMonth" class="form-select summary-select" style="width: auto; max-width: 140px;">
+                        <% const optMonths = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember']; %>
+                        <% const currDate = new Date(); for (let m=1; m<=12; m++) { %>
+                            <option value="<%= m %>" <%= m === (currDate.getMonth() + 1) ? 'selected' : '' %>><%= optMonths[m-1] %></option>
+                        <% } %>
+                    </select>
+                    <select id="selectYear" class="form-select summary-select" style="width: auto;">
+                        <% const currYear = new Date().getFullYear(); for (let y=currYear-2; y<=currYear+1; y++) { %>
+                            <option value="<%= y %>" <%= y === currYear ? 'selected' : '' %>><%= y %></option>
+                        <% } %>
+                    </select>
+                    <button id="generateSummaryBtn" class="btn btn-success shadow-sm fw-bold" onclick="generateCustomSummary()">
+                        <i class="bi bi-clipboard-plus me-1"></i> Generate
+                    </button>
+                </div>
+                <button id="monthlyResetBtn" class="btn btn-danger shadow-sm fw-bold" onclick="monthlyReset()">
+                    <i class="bi bi-arrow-repeat me-1"></i> Reset Bulanan
+                </button>
+            </div>
+        </div>
+
+        <!-- ========================================= -->
+        <!-- LIVE CURRENT MONTH CARD -->
+        <!-- ========================================= -->
+        <% if (currentMonthLive) { %>
+        <%
+            const monthNamesId = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+            const liveMonthName = monthNamesId[currentMonthLive.month - 1];
+        %>
+        <div class="card live-card shadow-lg border-0 mb-4 animate-fade rounded-4" style="animation-delay: 0.15s;">
+            <div class="card-body p-4">
+                <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
+                    <div class="d-flex align-items-center gap-3">
+                        <div class="rounded-3 d-flex align-items-center justify-content-center" style="width:46px;height:46px;background:rgba(16,185,129,0.15);">
+                            <i class="bi bi-activity text-success fs-4"></i>
+                        </div>
+                        <div>
+                            <h5 class="fw-extrabold text-white mb-0" style="text-shadow:var(--text-shadow);">
+                                <%= liveMonthName %> <%= currentMonthLive.year %>
+                            </h5>
+                            <small class="text-secondary fw-medium">Data realtime dari database</small>
+                        </div>
+                    </div>
+                    <span class="live-badge"><span class="live-dot"></span>LIVE</span>
+                </div>
+
+                <div class="row g-3">
+                    <!-- Customers -->
+                    <div class="col-6 col-md-3">
+                        <div class="stat-live">
+                            <h6 class="text-secondary">Total Pelanggan</h6>
+                            <h4 class="text-white"><%= currentMonthLive.total_customers.toLocaleString('id-ID') %></h4>
+                            <small class="text-success fw-bold"><i class="bi bi-person-check me-1"></i>Aktif: <%= currentMonthLive.active_customers.toLocaleString('id-ID') %></small>
+                        </div>
+                    </div>
+                    <!-- Monthly Invoices -->
+                    <div class="col-6 col-md-3">
+                        <div class="stat-live">
+                            <h6 class="text-info">Tagihan Bulanan</h6>
+                            <h4 class="text-white"><%= currentMonthLive.monthly_invoices %></h4>
+                            <small class="fw-bold">
+                                <span class="text-success">✓ <%= currentMonthLive.paid_monthly_invoices %></span>
+                                <span class="text-danger ms-2">✗ <%= currentMonthLive.unpaid_monthly_invoices %></span>
+                            </small>
+                        </div>
+                    </div>
+                    <!-- Voucher Invoices -->
+                    <div class="col-6 col-md-3">
+                        <div class="stat-live">
+                            <h6 class="text-warning">Tagihan Voucher</h6>
+                            <h4 class="text-white"><%= currentMonthLive.voucher_invoices %></h4>
+                            <small class="fw-bold">
+                                <span class="text-success">✓ <%= currentMonthLive.paid_voucher_invoices %></span>
+                                <span class="text-danger ms-2">✗ <%= currentMonthLive.unpaid_voucher_invoices %></span>
+                            </small>
+                        </div>
+                    </div>
+                    <!-- Total Revenue -->
+                    <div class="col-6 col-md-3">
+                        <div class="stat-live">
+                            <h6 class="text-success">Revenue Terkumpul</h6>
+                            <h4 class="text-success fw-extrabold" style="font-size:1.15rem;">Rp <%= currentMonthLive.total_revenue.toLocaleString('id-ID') %></h4>
+                            <small class="text-secondary fw-bold">
+                                Bln: Rp <%= currentMonthLive.monthly_revenue.toLocaleString('id-ID') %>
+                                <br>Vch: Rp <%= currentMonthLive.voucher_revenue.toLocaleString('id-ID') %>
+                            </small>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Collection rate bar -->
+                <% 
+                    const totalInv = currentMonthLive.monthly_invoices + currentMonthLive.voucher_invoices;
+                    const paidInv = currentMonthLive.paid_monthly_invoices + currentMonthLive.paid_voucher_invoices;
+                    const collRate = totalInv > 0 ? Math.round((paidInv / totalInv) * 100) : 0;
+                %>
+                <div class="mt-3">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <small class="text-secondary fw-bold">Collection Rate</small>
+                        <small class="fw-extrabold" style="color: <%= collRate >= 70 ? '#10b981' : collRate >= 40 ? '#f59e0b' : '#f43f5e' %>"><%= collRate %>%</small>
+                    </div>
+                    <div class="progress" style="height:7px;border-radius:10px;background:rgba(255,255,255,0.08);">
+                        <div class="progress-bar" role="progressbar"
+                            style="width:<%= collRate %>%;border-radius:10px;background:<%= collRate >= 70 ? 'linear-gradient(90deg,#10b981,#34d399)' : collRate >= 40 ? 'linear-gradient(90deg,#f59e0b,#fbbf24)' : 'linear-gradient(90deg,#f43f5e,#fb7185)' %>;"
+                            aria-valuenow="<%= collRate %>" aria-valuemin="0" aria-valuemax="100"></div>
+                    </div>
+                    <div class="d-flex justify-content-between mt-1">
+                        <small class="text-secondary" style="font-size:0.72rem;"><%= paidInv %> dari <%= totalInv %> invoice lunas</small>
+                        <small class="text-muted" style="font-size:0.72rem;">Update otomatis saat halaman dibuka</small>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <% } %>
+
+        <!-- KPI Overview -->
+        <div class="row mb-4 animate-fade" id="kpiOverview" style="animation-delay: 0.2s; display: none;">
+            <div class="col-12">
+                <div class="kpi-card shadow-lg border-0">
+                    <h5 class="fw-bold mb-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-graph-up-arrow me-2 text-warning"></i> Analisis Trend Historis</h5>
+                    <div class="row g-3">
+                        <div class="col-md-3 col-6">
+                            <div class="metric-card d-flex flex-column justify-content-center">
+                                <h6>Revenue Growth</h6>
+                                <h4 class="fw-extrabold" id="revenueGrowth">-</h4>
+                                <small id="revenueGrowthIndicator" class="growth-indicator">-</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <div class="metric-card d-flex flex-column justify-content-center">
+                                <h6>Customer Growth</h6>
+                                <h4 class="fw-extrabold" id="customerGrowth">-</h4>
+                                <small id="customerGrowthIndicator" class="growth-indicator">-</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <div class="metric-card d-flex flex-column justify-content-center">
+                                <h6>Avg Monthly Revenue</h6>
+                                <h4 class="fw-extrabold text-primary" id="avgRevenue">-</h4>
+                                <small class="text-muted fw-bold">Rata-rata historis</small>
+                            </div>
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <div class="metric-card d-flex flex-column justify-content-center">
+                                <h6>Best Month</h6>
+                                <h4 class="fw-extrabold text-success" id="bestMonth">-</h4>
+                                <small class="text-muted fw-bold">Revenue tertinggi</small>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Revenue Analysis Charts -->
+        <div class="row mb-4 animate-fade" id="revenueAnalysis" style="animation-delay: 0.3s; display: none;">
+            <div class="col-xl-8 mb-4 mb-xl-0">
+                <div class="card h-100">
+                    <div class="card-header border-0 pb-0">
+                        <h6 class="fw-bold fs-5 text-white mb-0" style="text-shadow: var(--text-shadow);">
+                            <i class="bi bi-bar-chart-line-fill text-primary me-2"></i> Trend Pendapatan
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container shadow-sm border" style="background: var(--inner-box-bg); border-color: var(--card-border) !important;">
+                            <canvas id="revenueChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-4">
+                <div class="card h-100">
+                    <div class="card-header border-0 pb-0">
+                        <h6 class="fw-bold fs-5 text-white mb-0" style="text-shadow: var(--text-shadow);">
+                            <i class="bi bi-pie-chart-fill text-success me-2"></i> Distribusi Revenue
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container shadow-sm border d-flex align-items-center justify-content-center" style="background: var(--inner-box-bg); border-color: var(--card-border) !important;">
+                            <canvas id="revenueDistributionChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Customer & Invoice Analysis -->
+        <div class="row mb-5 animate-fade" id="customerInvoiceAnalysis" style="animation-delay: 0.4s; display: none;">
+            <div class="col-xl-6 mb-4 mb-xl-0">
+                <div class="card h-100">
+                    <div class="card-header border-0 pb-0">
+                        <h6 class="fw-bold fs-5 text-white mb-0" style="text-shadow: var(--text-shadow);">
+                            <i class="bi bi-people-fill text-info me-2"></i> Trend Pelanggan
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container shadow-sm border" style="background: var(--inner-box-bg); border-color: var(--card-border) !important;">
+                            <canvas id="customerChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-xl-6">
+                <div class="card h-100">
+                    <div class="card-header border-0 pb-0">
+                        <h6 class="fw-bold fs-5 text-white mb-0" style="text-shadow: var(--text-shadow);">
+                            <i class="bi bi-receipt text-warning me-2"></i> Invoice Performance
+                        </h6>
+                    </div>
+                    <div class="card-body">
+                        <div class="chart-container shadow-sm border" style="background: var(--inner-box-bg); border-color: var(--card-border) !important;">
+                            <canvas id="invoiceChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Summary List (Historical Cards) -->
+        <% if (summaries && summaries.length > 0) { %>
+        <div class="mb-3 animate-fade" style="animation-delay:0.45s;">
+            <h5 class="fw-bold text-white mb-0" style="text-shadow:var(--text-shadow);">
+                <i class="bi bi-archive me-2 text-primary"></i>Riwayat Summary Tersimpan
+                <span class="badge bg-primary ms-2 fw-bold" style="font-size:0.8rem;"><%= summaries.length %> bulan</span>
+            </h5>
+            <p class="text-secondary mb-0 small">Snapshot yang telah di-generate dan disimpan permanen</p>
+        </div>
+        <% } %>
+        <div class="row g-4 animate-fade" style="animation-delay: 0.5s;">
+            <% if (summaries && summaries.length > 0) { %>
+                <% summaries.forEach(function(summary) { %>
+                    <div class="col-xl-4 col-lg-6 col-md-12">
+                        <div class="card summary-card shadow-sm">
+                            <div class="card-header border-bottom border-secondary border-opacity-10 d-flex justify-content-between align-items-center bg-transparent">
+                                <div>
+                                    <h6 class="fw-extrabold text-white mb-1 d-flex align-items-center" style="text-shadow: var(--text-shadow); font-size: 1.1rem;">
+                                        <i class="bi bi-calendar-check text-primary me-2"></i>
+                                        <%= new Date(summary.year, summary.month - 1).toLocaleDateString('id-ID', { year: 'numeric', month: 'long' }) %>
+                                        <button class="btn btn-sm btn-outline-primary border-0 rounded-circle p-1 ms-2 btn-regenerate" 
+                                                onclick="generateSummaryForMonth(<%= summary.year %>, <%= summary.month %>, this)"
+                                                title="Regenerasi summary bulan ini"
+                                                style="transform: scale(0.9); line-height: 1; min-height: unset; min-width: unset; width: 24px; height: 24px; display: inline-flex; align-items: center; justify-content: center; background: transparent; transition: all 0.2s ease;">
+                                            <i class="bi bi-arrow-repeat"></i>
+                                        </button>
+                                    </h6>
+                                    <small class="text-secondary fw-medium"><i class="bi bi-clock me-1"></i>Disimpan: <%= new Date(summary.created_at).toLocaleDateString('id-ID') %></small>
+                                </div>
+                                <% 
+                                    const savedTotal = (summary.monthly_invoices || 0) + (summary.voucher_invoices || 0);
+                                    const savedPaid = (summary.paid_monthly_invoices || 0) + (summary.paid_voucher_invoices || 0);
+                                    const savedRate = savedTotal > 0 ? Math.round((savedPaid/savedTotal)*100) : 0;
+                                %>
+                                <span class="badge rounded-pill fw-bold" style="background:<%= savedRate >= 70 ? 'rgba(16,185,129,0.2)' : savedRate >= 40 ? 'rgba(245,158,11,0.2)' : 'rgba(244,63,94,0.2)' %>; color:<%= savedRate >= 70 ? '#10b981' : savedRate >= 40 ? '#f59e0b' : '#f43f5e' %>; border: 1px solid; font-size:0.75rem;">
+                                    <%= savedRate %>% lunas
+                                </span>
+                            </div>
+                            <div class="card-body p-4 d-flex flex-column gap-3">
+                                
+                                <!-- Customer Stats -->
+                                <div class="row g-3">
+                                    <div class="col-6">
+                                        <div class="stat-item border shadow-sm h-100" style="border-color: var(--card-border) !important;">
+                                            <h6>Total Pelanggan</h6>
+                                            <h4><%= summary.total_customers %></h4>
+                                        </div>
+                                    </div>
+                                    <div class="col-6">
+                                        <div class="stat-item border shadow-sm h-100" style="border-color: var(--card-border) !important;">
+                                            <h6 class="text-success">Pelanggan Aktif</h6>
+                                            <h4><%= summary.active_customers %></h4>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Invoice Stats -->
+                                <div class="row g-3">
+                                    <div class="col-6">
+                                        <div class="stat-item border shadow-sm h-100" style="border-color: var(--card-border) !important;">
+                                            <h6 class="text-info">Tagihan Bulanan</h6>
+                                            <h5 class="fw-extrabold mb-1" style="color: var(--text-main);"><%= summary.monthly_invoices %></h5>
+                                            <div class="small fw-bold mt-auto" style="font-size: 0.75rem;">
+                                                <span class="text-success">Lunas: <%= summary.paid_monthly_invoices %></span><br>
+                                                <span class="text-danger">Belum: <%= summary.unpaid_monthly_invoices %></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-6">
+                                        <div class="stat-item border shadow-sm h-100" style="border-color: var(--card-border) !important;">
+                                            <h6 class="text-warning">Tagihan Voucher</h6>
+                                            <h5 class="fw-extrabold mb-1" style="color: var(--text-main);"><%= summary.voucher_invoices %></h5>
+                                            <div class="small fw-bold mt-auto" style="font-size: 0.75rem;">
+                                                <span class="text-success">Lunas: <%= summary.paid_voucher_invoices %></span><br>
+                                                <span class="text-danger">Belum: <%= summary.unpaid_voucher_invoices %></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Revenue Stats -->
+                                <div class="row g-3">
+                                    <div class="col-12">
+                                        <div class="stat-item border shadow-sm d-flex flex-row justify-content-between align-items-center p-3" style="border-color: var(--card-border) !important;">
+                                            <h6 class="mb-0 text-success" style="font-size:0.75rem;">REV. BULANAN</h6>
+                                            <span class="revenue-positive fw-extrabold">Rp <%= (summary.monthly_revenue || 0).toLocaleString('id-ID') %></span>
+                                        </div>
+                                    </div>
+                                    <div class="col-12 mt-2">
+                                        <div class="stat-item border shadow-sm d-flex flex-row justify-content-between align-items-center p-3" style="border-color: var(--card-border) !important;">
+                                            <h6 class="mb-0 text-info" style="font-size:0.75rem;">REV. VOUCHER</h6>
+                                            <span class="revenue-positive fw-extrabold">Rp <%= (summary.voucher_revenue || 0).toLocaleString('id-ID') %></span>
+                                        </div>
+                                    </div>
+                                    <% if (summary.total_unpaid > 0) { %>
+                                    <div class="col-12 mt-2">
+                                        <div class="stat-item border shadow-sm d-flex flex-row justify-content-between align-items-center p-3" style="border-color: rgba(244,63,94,0.3) !important; background: rgba(244,63,94,0.05);">
+                                            <h6 class="mb-0 text-danger" style="font-size:0.75rem;">TUNGGAKAN</h6>
+                                            <span class="fw-extrabold text-danger">Rp <%= (summary.total_unpaid || 0).toLocaleString('id-ID') %></span>
+                                        </div>
+                                    </div>
+                                    <% } %>
+                                </div>
+
+                                <!-- Total Revenue -->
+                                <div class="mt-auto pt-2">
+                                    <div class="stat-item bg-primary shadow-sm p-4 text-center rounded-4 border-0">
+                                        <h6 class="mb-2 opacity-75" style="letter-spacing: 1px;">TOTAL PENDAPATAN KOTOR</h6>
+                                        <h3 class="mb-0 fw-extrabold">Rp <%= (summary.total_revenue || 0).toLocaleString('id-ID') %></h3>
+                                    </div>
+                                    <% if (summary.notes) { %>
+                                        <div class="mt-3 p-3 rounded-3 border border-secondary border-opacity-25" style="background: rgba(255,255,255,0.02);">
+                                            <small class="text-secondary fw-medium lh-sm d-block">
+                                                <i class="bi bi-chat-left-text me-2 text-primary"></i><%= summary.notes %>
+                                            </small>
+                                        </div>
+                                    <% } %>
+                                </div>
+
+                            </div>
+                        </div>
+                    </div>
+                <% }); %>
+            <% } else { %>
+                <div class="col-12">
+                    <div class="card border-0 bg-transparent shadow-none">
+                        <div class="card-body text-center py-5">
+                            <div class="bg-card rounded-circle d-inline-flex align-items-center justify-content-center mb-4 border shadow-sm" style="width: 100px; height: 100px; background: var(--card-bg); border-color: var(--card-border) !important;">
+                                <i class="bi bi-calendar-x" style="font-size: 3rem; color: var(--text-muted);"></i>
+                            </div>
+                            <h4 class="fw-extrabold text-white mb-2" style="text-shadow: var(--text-shadow);">Belum Ada Summary Tersimpan</h4>
+                            <p class="text-secondary fw-medium mb-4">Klik "Generate Bulan Ini" untuk menyimpan snapshot data bulan ini ke riwayat.</p>
+                            <button class="btn btn-success px-4 py-2 fw-bold shadow-sm rounded-pill" onclick="generateSummaryForMonth(new Date().getFullYear(), new Date().getMonth() + 1, this)">
+                                <i class="bi bi-lightning-charge-fill me-1"></i> Generate Summary Sekarang
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            <% } %>
+        </div>
+    </main>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1200;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Data dari server
+        const summariesData = <%- JSON.stringify(summaries || []) %>;
+
+        // --- THEME TOGGLE LOGIC ---
+        function updateChartColorsForTheme() {
+            if (summariesData && summariesData.length > 0) {
+                initializeAnalytics();
+            }
+        }
+
+        function getChartColors() {
+            const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+            return {
+                grid: isLight ? 'rgba(0, 0, 0, 0.05)' : 'rgba(255, 255, 255, 0.1)',
+                text: isLight ? '#64748b' : '#8b92a5'
+            };
+        }
+
+        // Inisialisasi saat halaman dimuat
+        document.addEventListener('DOMContentLoaded', function () {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            updateThemeIcons(savedTheme);
+
+            if (summariesData && summariesData.length > 0) {
+                initializeAnalytics();
+                showAnalyticsSections();
+            }
+        });
+
+        function showAnalyticsSections() {
+            if (summariesData.length >= 1) {
+                ['kpiOverview','revenueAnalysis','customerInvoiceAnalysis'].forEach(id => {
+                    const el = document.getElementById(id);
+                    if (el) el.style.display = 'flex';
+                });
+            }
+        }
+
+        function initializeAnalytics() {
+            if (summariesData.length < 1) return;
+            Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+
+            // Sort by date asc, take last 12
+            const recentData = [...summariesData]
+                .sort((a,b) => a.year !== b.year ? a.year - b.year : a.month - b.month)
+                .slice(-12);
+
+            calculateKPIs(recentData);
+            createRevenueChart(recentData);
+            createRevenueDistributionChart(recentData);
+            createCustomerChart(recentData);
+            createInvoiceChart(recentData);
+        }
+
+        function calculateKPIs(data) {
+            if (data.length < 1) return;
+            const monthNames = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+            if (data.length >= 2) {
+                const latestRevenue = data[data.length - 1].total_revenue;
+                const previousRevenue = data[data.length - 2].total_revenue;
+                let revenueGrowth = 0;
+                if (previousRevenue > 0) revenueGrowth = ((latestRevenue - previousRevenue) / previousRevenue * 100).toFixed(1);
+                else if (latestRevenue > 0) revenueGrowth = 100;
+
+                document.getElementById('revenueGrowth').textContent = revenueGrowth + '%';
+                const ri = document.getElementById('revenueGrowthIndicator');
+                if (revenueGrowth > 0) { ri.innerHTML='<i class="bi bi-arrow-up-right me-1"></i>'+revenueGrowth+'%'; ri.className='growth-indicator growth-positive shadow-sm'; }
+                else if (revenueGrowth < 0) { ri.innerHTML='<i class="bi bi-arrow-down-right me-1"></i>'+Math.abs(revenueGrowth)+'%'; ri.className='growth-indicator growth-negative shadow-sm'; }
+                else { ri.innerHTML='<i class="bi bi-dash me-1"></i>'+revenueGrowth+'%'; ri.className='growth-indicator growth-neutral shadow-sm'; }
+
+                const latestCust = data[data.length - 1].total_customers;
+                const prevCust = data[data.length - 2].total_customers;
+                let custGrowth = 0;
+                if (prevCust > 0) custGrowth = ((latestCust - prevCust) / prevCust * 100).toFixed(1);
+                else if (latestCust > 0) custGrowth = 100;
+
+                document.getElementById('customerGrowth').textContent = custGrowth + '%';
+                const ci = document.getElementById('customerGrowthIndicator');
+                if (custGrowth > 0) { ci.innerHTML='<i class="bi bi-arrow-up-right me-1"></i>'+custGrowth+'%'; ci.className='growth-indicator growth-positive shadow-sm'; }
+                else if (custGrowth < 0) { ci.innerHTML='<i class="bi bi-arrow-down-right me-1"></i>'+Math.abs(custGrowth)+'%'; ci.className='growth-indicator growth-negative shadow-sm'; }
+                else { ci.innerHTML='<i class="bi bi-dash me-1"></i>'+custGrowth+'%'; ci.className='growth-indicator growth-neutral shadow-sm'; }
+            } else {
+                ['revenueGrowth','customerGrowth'].forEach(id => document.getElementById(id).textContent = 'N/A');
+                ['revenueGrowthIndicator','customerGrowthIndicator'].forEach(id => {
+                    document.getElementById(id).textContent='Data tunggal';
+                    document.getElementById(id).className='growth-indicator growth-neutral shadow-sm';
+                });
+            }
+
+            const avgRevenue = data.reduce((sum, item) => sum + (item.total_revenue || 0), 0) / data.length;
+            document.getElementById('avgRevenue').textContent = 'Rp ' + Math.round(avgRevenue).toLocaleString('id-ID');
+
+            const bestMonth = data.reduce((max, item) => (item.total_revenue || 0) > (max.total_revenue || 0) ? item : max);
+            document.getElementById('bestMonth').textContent = monthNames[bestMonth.month - 1] + ' ' + bestMonth.year;
+        }
+
+        function createRevenueChart(data) {
+            const ctx = document.getElementById('revenueChart').getContext('2d');
+            const colors = getChartColors();
+            const labels = data.map(item => {
+                const mn = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+                return mn[item.month - 1] + ' ' + String(item.year).substring(2);
+            });
+
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [{
+                        label: 'Total Revenue',
+                        data: data.map(item => item.total_revenue || 0),
+                        borderColor: '#6366f1',
+                        backgroundColor: 'rgba(99,102,241,0.1)',
+                        tension: 0.4, fill: true, borderWidth: 3,
+                        pointBackgroundColor: '#6366f1', pointBorderColor: '#fff', pointRadius: 4
+                    }, {
+                        label: 'Monthly Revenue',
+                        data: data.map(item => item.monthly_revenue || 0),
+                        borderColor: '#10b981', backgroundColor: 'transparent',
+                        borderDash: [5, 5], tension: 0.4, borderWidth: 2, pointRadius: 0
+                    }, {
+                        label: 'Voucher Revenue',
+                        data: data.map(item => item.voucher_revenue || 0),
+                        borderColor: '#f59e0b', backgroundColor: 'transparent',
+                        borderDash: [2, 2], tension: 0.4, borderWidth: 2, pointRadius: 0
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: colors.grid, drawBorder: false },
+                            ticks: { color: colors.text, callback: v => v>=1000000?'Rp '+(v/1000000).toFixed(1)+'M':v>=1000?'Rp '+(v/1000)+'K':'Rp '+v }
+                        },
+                        x: { grid: { display: false, drawBorder: false }, ticks: { color: colors.text } }
+                    },
+                    plugins: {
+                        legend: { labels: { color: colors.text, font: { weight: 'bold' } } },
+                        tooltip: {
+                            backgroundColor: 'rgba(15,23,42,0.9)', titleFont: { size: 13 }, bodyFont: { size: 13 }, padding: 10, cornerRadius: 8,
+                            callbacks: { label: ctx => ' '+ctx.dataset.label+': Rp '+ctx.parsed.y.toLocaleString('id-ID') }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createRevenueDistributionChart(data) {
+            const ctx = document.getElementById('revenueDistributionChart').getContext('2d');
+            const colors = getChartColors();
+            const latest = data[data.length - 1];
+
+            new Chart(ctx, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Monthly Reguler', 'Voucher / Hotspot'],
+                    datasets: [{ data: [latest.monthly_revenue||0, latest.voucher_revenue||0], backgroundColor: ['#10b981','#f59e0b'], borderWidth: 0, hoverOffset: 4 }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '75%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { color: colors.text, padding: 20, font: { weight: 'bold' } } },
+                        tooltip: {
+                            backgroundColor: 'rgba(15,23,42,0.9)', padding: 12, cornerRadius: 8,
+                            callbacks: { label: ctx => { const t=ctx.dataset.data.reduce((a,b)=>a+b,0); const p=t>0?((ctx.parsed/t)*100).toFixed(1):0; return ' Rp '+ctx.parsed.toLocaleString('id-ID')+' ('+p+'%)'; } }
+                        }
+                    }
+                }
+            });
+        }
+
+        function createCustomerChart(data) {
+            const ctx = document.getElementById('customerChart').getContext('2d');
+            const colors = getChartColors();
+            const mn = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+            const labels = data.map(item => mn[item.month - 1]);
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Total Customers', data: data.map(i=>i.total_customers||0), backgroundColor: 'rgba(99,102,241,0.8)', borderRadius: 6, borderSkipped: false },
+                        { label: 'Active Customers', data: data.map(i=>i.active_customers||0), backgroundColor: 'rgba(16,185,129,0.8)', borderRadius: 6, borderSkipped: false }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        y: { beginAtZero: true, grid: { color: colors.grid, drawBorder: false }, ticks: { color: colors.text, precision: 0 } },
+                        x: { grid: { display: false, drawBorder: false }, ticks: { color: colors.text } }
+                    },
+                    plugins: {
+                        legend: { labels: { color: colors.text, font: { weight: 'bold' } } },
+                        tooltip: { backgroundColor: 'rgba(15,23,42,0.9)', padding: 10, cornerRadius: 8 }
+                    }
+                }
+            });
+        }
+
+        function createInvoiceChart(data) {
+            const ctx = document.getElementById('invoiceChart').getContext('2d');
+            const colors = getChartColors();
+            const mn = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+            const labels = data.map(item => mn[item.month - 1]);
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'Paid', data: data.map(i=>(i.paid_monthly_invoices||0)+(i.paid_voucher_invoices||0)), backgroundColor: 'rgba(16,185,129,0.8)', borderRadius: 4 },
+                        { label: 'Unpaid', data: data.map(i=>(i.unpaid_monthly_invoices||0)+(i.unpaid_voucher_invoices||0)), backgroundColor: 'rgba(244,63,94,0.8)', borderRadius: 4 }
+                    ]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                    scales: {
+                        x: { stacked: true, grid: { display: false, drawBorder: false }, ticks: { color: colors.text } },
+                        y: { stacked: true, beginAtZero: true, grid: { color: colors.grid, drawBorder: false }, ticks: { color: colors.text, precision: 0 } }
+                    },
+                    plugins: {
+                        legend: { labels: { color: colors.text, font: { weight: 'bold' } } },
+                        tooltip: { backgroundColor: 'rgba(15,23,42,0.9)', padding: 10, cornerRadius: 8 }
+                    }
+                }
+            });
+        }
+
+        // Themed Toast Helper
+        function showToast(type, title, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            let bg;
+            if (type === 'success') bg = 'rgba(16,185,129,0.9)';
+            else if (type === 'danger' || type === 'error') bg = 'rgba(244,63,94,0.9)';
+            else bg = 'rgba(245,158,11,0.9)';
+            const iconClass = type === 'success' ? 'bi-check-circle-fill' : type === 'danger' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill';
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px); animation-duration: 0.3s;">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="${iconClass} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${title}</strong>
+                                <span class="small" style="opacity:0.9;">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // Generate Summary for Specific Month/Year
+        async function generateCustomSummary() {
+            const month = document.getElementById('selectMonth').value;
+            const year = document.getElementById('selectYear').value;
+            const btn = document.getElementById('generateSummaryBtn');
+            const originalText = btn.innerHTML;
+            
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>';
+
+            try {
+                const response = await fetch('/admin/billing/api/generate-monthly-summary', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ year, month })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil!', result.message);
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    showToast('danger', 'Error!', result.message);
+                    btn.disabled = false;
+                    btn.innerHTML = originalText;
+                }
+            } catch (error) {
+                showToast('danger', 'Error!', 'Gagal generate summary: ' + error.message);
+                btn.disabled = false;
+                btn.innerHTML = originalText;
+            }
+        }
+
+        // Regenerate Summary directly from card
+        async function generateSummaryForMonth(year, month, btn) {
+            const originalHTML = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+
+            try {
+                const response = await fetch('/admin/billing/api/generate-monthly-summary', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ year, month })
+                });
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Berhasil!', result.message);
+                    setTimeout(() => location.reload(), 2000);
+                } else {
+                    showToast('danger', 'Error!', result.message);
+                    btn.disabled = false;
+                    btn.innerHTML = originalHTML;
+                }
+            } catch (error) {
+                showToast('danger', 'Error!', 'Gagal regenerasi summary: ' + error.message);
+                btn.disabled = false;
+                btn.innerHTML = originalHTML;
+            }
+        }
+
+        // Monthly Reset API
+        async function monthlyReset() {
+            if (!confirm('⚠️ PERINGATAN!\n\nAnda akan melakukan reset bulanan yang akan:\n\n✅ Menyimpan snapshot data bulanan\n🔄 Reset statistik ke nol\n📊 Data historis tetap tersimpan\n\nApakah Anda yakin ingin melanjutkan?')) {
+                return;
+            }
+
+            const resetBtn = document.getElementById('monthlyResetBtn');
+            const originalText = resetBtn.innerHTML;
+            resetBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Processing...';
+            resetBtn.disabled = true;
+
+            try {
+                const response = await fetch('/admin/billing/api/monthly-reset', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                });
+
+                const result = await response.json();
+
+                if (result.success) {
+                    showToast('success', 'Reset Bulanan Berhasil!',
+                        `Summary bulan ${result.previousMonth}/${result.previousYear} telah disimpan.<br>` +
+                        `Counter direset untuk bulan ${result.month}/${result.year}.<br>` +
+                        `Diproses ${result.collectorsProcessed} collector.`);
+                    setTimeout(() => window.location.reload(), 3000);
+                } else {
+                    showToast('danger', 'Reset Gagal!', result.message || 'Terjadi kesalahan saat reset bulanan.');
+                    resetBtn.innerHTML = originalText;
+                    resetBtn.disabled = false;
+                }
+            } catch (error) {
+                showToast('danger', 'Reset Gagal!', 'Terjadi kesalahan jaringan. Silakan coba lagi.');
+                resetBtn.innerHTML = originalText;
+                resetBtn.disabled = false;
+            }
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

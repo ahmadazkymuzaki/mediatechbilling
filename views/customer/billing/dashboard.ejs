@@ -1,0 +1,347 @@
+<%
+    const allInvoices = Array.isArray(invoices) ? invoices : [];
+    const paidCount = (typeof stats !== 'undefined' && stats && stats.paidInvoices !== undefined)
+        ? stats.paidInvoices
+        : allInvoices.filter(inv => inv.status === 'paid').length;
+    const unpaidInvoices = allInvoices.filter(inv => inv.status === 'unpaid' || inv.status === 'partial' || inv.status === 'partially_paid');
+    const overdueCount = (typeof stats !== 'undefined' && stats && stats.overdueInvoices !== undefined)
+        ? stats.overdueInvoices
+        : allInvoices.filter(inv => inv.status === 'unpaid' && new Date(inv.due_date) < new Date()).length;
+    const totalInvoicesCount = (typeof stats !== 'undefined' && stats && stats.totalInvoices !== undefined)
+        ? stats.totalInvoices
+        : allInvoices.length;
+    const totalUnpaidVal = (typeof stats !== 'undefined' && stats && stats.totalUnpaid !== undefined)
+        ? Number(stats.totalUnpaid)
+        : unpaidInvoices.reduce((s, inv) => s + parseFloat(inv.amount || 0), 0);
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ringkasan Billing | MediaTech Digital</title>
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="apple-touch-icon" href="/img/icons/icon-192.png">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'billing',
+        pageTitle: 'Ringkasan Billing',
+        customer: typeof customer !== 'undefined' ? customer : null
+    }) %>
+
+    <% if (typeof error !== 'undefined' && error) { %>
+        <div class="alert alert-danger rounded-2 py-2 px-3 small fw-600 mb-3 d-flex align-items-center gap-2" role="alert">
+            <i class="bi bi-exclamation-triangle-fill"></i>
+            <span><%= error %></span>
+        </div>
+    <% } %>
+
+    <!-- Financial Summary Panel -->
+    <div class="cp-status-panel">
+        <div class="cp-status-panel__top">
+            <div>
+                <div style="font-size:0.72rem;text-transform:uppercase;letter-spacing:0.1em;color:#94a3b8;font-weight:600;margin-bottom:4px;">
+                    Akun Tagihan Pelanggan
+                </div>
+                <h2 style="font-size:1.35rem;font-weight:800;">
+                    <%= customer ? customer.name : 'Pelanggan MediaTech Digital' %>
+                </h2>
+                <div style="font-size:0.82rem;color:#cbd5e1;margin-top:2px;">
+                    ID Akun: <span class="font-monospace text-white"><%= customer ? (customer.username || '-') : (typeof phone !== 'undefined' ? phone : '-') %></span>
+                    <% if (customer && customer.package_name) { %>
+                        &middot; Paket: <span class="text-white fw-600"><%= customer.package_name %></span>
+                    <% } %>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/customer/dashboard" class="btn btn-sm btn-outline-light" style="border-color:rgba(255,255,255,0.28);font-size:0.82rem;">
+                    <i class="bi bi-router me-1"></i>Status Koneksi &amp; Modem
+                </a>
+                <a href="/customer/billing/payments" class="btn btn-sm btn-primary" style="font-size:0.82rem;">
+                    <i class="bi bi-clock-history me-1"></i>Riwayat Pembayaran
+                </a>
+            </div>
+        </div>
+
+        <div class="cp-status-panel__metrics">
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Tagihan Berjalan</div>
+                <div class="cp-metric-cell__value cp-tabular <%= totalUnpaidVal > 0 ? 'text-warning' : 'text-success' %>">
+                    Rp <%= Math.round(totalUnpaidVal).toLocaleString('id-ID') %>
+                </div>
+                <div class="cp-metric-cell__sub"><%= unpaidInvoices.length %> invoice belum lunas</div>
+            </div>
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Total Dokumen Invoice</div>
+                <div class="cp-metric-cell__value cp-tabular"><%= totalInvoicesCount %></div>
+                <div class="cp-metric-cell__sub">Sepanjang berlangganan</div>
+            </div>
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Invoice Lunas</div>
+                <div class="cp-metric-cell__value cp-tabular text-success"><%= paidCount %></div>
+                <div class="cp-metric-cell__sub">Terverifikasi sistem</div>
+            </div>
+            <div class="cp-metric-cell">
+                <div class="cp-metric-cell__label">Lewat Jatuh Tempo</div>
+                <div class="cp-metric-cell__value cp-tabular <%= overdueCount > 0 ? 'text-danger' : '' %>"><%= overdueCount %></div>
+                <div class="cp-metric-cell__sub"><%= overdueCount > 0 ? 'Segera selesaikan pembayaran' : 'Tidak ada keterlambatan' %></div>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../partials/registration-form-card') %>
+
+    <div class="row g-4">
+        <!-- Left Column: Active Unpaid Notice + Recent Invoices -->
+        <div class="col-12 col-lg-8">
+            <% if (unpaidInvoices.length > 0) { %>
+                <div class="cp-card mb-4" style="border-left: 4px solid var(--cp-warning); background: var(--cp-warning-bg);">
+                    <div class="d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                        <div>
+                            <div class="d-flex align-items-center gap-2 mb-1">
+                                <span class="cp-badge cp-badge-unpaid">Tagihan Aktif</span>
+                                <span class="small text-muted font-monospace">#<%= unpaidInvoices[0].invoice_number %></span>
+                            </div>
+                            <div class="fw-800 fs-3 text-dark cp-tabular">
+                                Rp <%= Math.round(parseFloat(unpaidInvoices[0].amount || 0)).toLocaleString('id-ID') %>
+                            </div>
+                            <div class="small text-muted">
+                                Jatuh tempo: <strong class="text-dark"><%= new Date(unpaidInvoices[0].due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) %></strong>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-column gap-2 flex-shrink-0">
+                            <a href="/customer/billing/invoices/<%= unpaidInvoices[0].id %>" class="btn btn-primary px-4">
+                                <i class="bi bi-credit-card"></i><span>Bayar Sekarang</span>
+                            </a>
+                            <% if (unpaidInvoices.length > 1) { %>
+                                <a href="/customer/billing/invoices" class="text-center link-item extra-small">
+                                    Lihat +<%= unpaidInvoices.length - 1 %> tagihan lainnya
+                                </a>
+                            <% } %>
+                        </div>
+                    </div>
+                </div>
+            <% } %>
+
+            <!-- Recent Invoices -->
+            <div class="cp-card p-0 overflow-hidden mb-0">
+                <div class="p-3 p-md-4 border-bottom d-flex justify-content-between align-items-center">
+                    <div>
+                        <h3 class="cp-section-title">Tagihan Terbaru</h3>
+                        <p class="cp-section-subtitle">Daftar 5 tagihan terakhir pada akun Anda</p>
+                    </div>
+                    <a href="/customer/billing/invoices" class="btn btn-sm btn-outline-primary-cp px-3">Lihat Semua</a>
+                </div>
+
+                <% if (allInvoices.length > 0) { %>
+                    <div class="d-none d-md-block">
+                        <table class="cp-table">
+                            <thead>
+                                <tr>
+                                    <th>No. Invoice</th>
+                                    <th>Paket</th>
+                                    <th>Jatuh Tempo</th>
+                                    <th>Nominal</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% allInvoices.slice(0, 5).forEach(function(inv) {
+                                    const isPaid = inv.status === 'paid';
+                                    const isOverdue = !isPaid && new Date(inv.due_date) < new Date();
+                                %>
+                                    <tr>
+                                        <td class="fw-600 font-monospace"><%= inv.invoice_number %></td>
+                                        <td class="text-muted small"><%= inv.package_name || '-' %></td>
+                                        <td class="small cp-tabular"><%= new Date(inv.due_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) %></td>
+                                        <td class="fw-700 cp-tabular">Rp <%= Math.round(parseFloat(inv.amount || 0)).toLocaleString('id-ID') %></td>
+                                        <td>
+                                            <% if (isPaid) { %>
+                                                <span class="cp-badge cp-badge-paid">Lunas</span>
+                                            <% } else if (isOverdue) { %>
+                                                <span class="cp-badge cp-badge-overdue">Terlambat</span>
+                                            <% } else { %>
+                                                <span class="cp-badge cp-badge-unpaid">Belum Bayar</span>
+                                            <% } %>
+                                        </td>
+                                        <td class="text-end">
+                                            <a href="/customer/billing/invoices/<%= inv.id %>" class="btn btn-sm <%= isPaid ? 'btn-outline-primary-cp' : 'btn-primary' %> py-1 px-3">
+                                                <%= isPaid ? 'Detail' : 'Bayar' %>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="d-md-none p-3 vstack gap-2">
+                        <% allInvoices.slice(0, 5).forEach(function(inv) {
+                            const isPaid = inv.status === 'paid';
+                            const isOverdue = !isPaid && new Date(inv.due_date) < new Date();
+                        %>
+                            <div class="p-3 rounded-2 border" style="background:var(--cp-bg);">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small fw-600 font-monospace text-muted"><%= inv.invoice_number %></span>
+                                    <% if (isPaid) { %>
+                                        <span class="cp-badge cp-badge-paid">Lunas</span>
+                                    <% } else if (isOverdue) { %>
+                                        <span class="cp-badge cp-badge-overdue">Terlambat</span>
+                                    <% } else { %>
+                                        <span class="cp-badge cp-badge-unpaid">Belum Bayar</span>
+                                    <% } %>
+                                </div>
+                                <div class="d-flex justify-content-between align-items-end mt-2">
+                                    <div>
+                                        <div class="fw-800 fs-5 text-dark cp-tabular">Rp <%= Math.round(parseFloat(inv.amount || 0)).toLocaleString('id-ID') %></div>
+                                        <div class="extra-small text-muted"><%= inv.package_name || '-' %> &middot; Tempo <%= new Date(inv.due_date).toLocaleDateString('id-ID') %></div>
+                                    </div>
+                                    <a href="/customer/billing/invoices/<%= inv.id %>" class="btn btn-sm <%= isPaid ? 'btn-outline-primary-cp' : 'btn-primary' %> px-3">
+                                        <%= isPaid ? 'Detail' : 'Bayar' %>
+                                    </a>
+                                </div>
+                            </div>
+                        <% }); %>
+                    </div>
+                <% } else { %>
+                    <div class="p-5 text-center text-muted small">
+                        <i class="bi bi-receipt fs-2 opacity-50 d-block mb-2"></i>
+                        Belum ada dokumen tagihan yang tercatat pada akun Anda.
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
+        <!-- Right Column: Subscription + Bank/QRIS Instructions + Trouble Reports -->
+        <div class="col-12 col-lg-4">
+            <% if (customer) { %>
+                <div class="cp-card">
+                    <div class="cp-section-header">
+                        <h3 class="cp-section-title">Rincian Langganan</h3>
+                        <span class="cp-badge cp-badge-online">Aktif</span>
+                    </div>
+                    <div class="cp-spec-list mb-3">
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Paket Internet</span>
+                            <span class="cp-spec-val"><%= customer.package_name || 'Standar' %></span>
+                        </div>
+                        <% if (customer.package_price) { %>
+                            <div class="cp-spec-row">
+                                <span class="cp-spec-label">Tarif Bulanan</span>
+                                <span class="cp-spec-val cp-tabular text-primary">Rp <%= parseFloat(customer.package_price).toLocaleString('id-ID') %></span>
+                            </div>
+                        <% } %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Username</span>
+                            <span class="cp-spec-val font-monospace"><%= customer.username || '-' %></span>
+                        </div>
+                    </div>
+                    <a href="/customer/mutasi" class="btn btn-outline-primary-cp btn-sm w-100">Lihat / Ubah Paket</a>
+                </div>
+            <% } %>
+
+            <!-- Informasi Rekening Resmi & QRIS -->
+            <div class="cp-card">
+                <div class="cp-section-header">
+                    <h3 class="cp-section-title">Informasi Rekening &amp; QRIS</h3>
+                </div>
+                <div class="cp-spec-list mb-3">
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Bank Tujuan</span>
+                        <span class="cp-spec-val"><%= appSettings.payment_bank_name || '-' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Nomor Rekening</span>
+                        <span class="cp-spec-val font-monospace text-primary"><%= appSettings.payment_account_number || '-' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Atas Nama</span>
+                        <span class="cp-spec-val"><%= appSettings.payment_account_holder || '-' %></span>
+                    </div>
+                </div>
+
+                <div class="text-center">
+                    <div id="qr-container" style="display:none;" class="mb-3">
+                        <%
+                            let qrFile = 'ewallet.jpg';
+                            if (customer && customer.package_name) {
+                                const packageName = customer.package_name.toLowerCase();
+                                if (packageName.includes('sosial')) qrFile = 'sosial.jpg';
+                                else if (packageName.includes('bronze')) qrFile = 'bronze.jpg';
+                                else if (packageName.includes('silver')) qrFile = 'silver.jpg';
+                                else if (packageName.includes('gold')) qrFile = 'gold.jpg';
+                                else if (packageName.includes('platinum')) qrFile = 'platinum.jpg';
+                                else if (packageName.includes('diamond')) qrFile = 'diamond.jpg';
+                                else if (packageName.includes('unlimited')) qrFile = 'unlimited.jpg';
+                                else if (packageName.includes('basic')) qrFile = 'basic.jpg';
+                            }
+                            if (customer && customer.package_image) {
+                                qrFile = 'packages/' + customer.package_image;
+                            }
+                        %>
+                        <img id="qr-image" src="/img/<%= qrFile %>" alt="QRIS Pembayaran" class="img-fluid rounded-2 border p-2 bg-white mx-auto" style="max-height: 190px;" onerror="this.closest('#qr-container').innerHTML='<div class=\'small text-muted p-2 border rounded\'>Gunakan pembayaran QRIS otomatis melalui halaman Detail Tagihan.</div>'">
+                    </div>
+                    <button type="button" class="btn btn-outline-primary-cp btn-sm w-100" id="show-qr-btn" onclick="toggleQRCode()">
+                        <i class="bi bi-qr-code"></i><span>Tampilkan QRIS Statis</span>
+                    </button>
+                    <button type="button" class="btn btn-outline-primary-cp btn-sm w-100" id="hide-qr-btn" onclick="toggleQRCode()" style="display:none;">
+                        Sembunyikan QRIS
+                    </button>
+                </div>
+            </div>
+
+            <% if (typeof troubleReports !== 'undefined' && troubleReports && troubleReports.length > 0) { %>
+                <div class="cp-card mb-0">
+                    <div class="cp-section-header">
+                        <h3 class="cp-section-title">Laporan Bantuan Terakhir</h3>
+                        <a href="/customer/trouble/list" class="link-item extra-small">Semua</a>
+                    </div>
+                    <% troubleReports.slice(0, 3).reverse().forEach(function(rep) {
+                        const repStatusLabel = rep.status === 'open' ? 'Baru' : (rep.status === 'in_progress' ? 'Diproses' : (rep.status === 'resolved' ? 'Selesai' : 'Ditutup'));
+                        const repBadge = rep.status === 'resolved' || rep.status === 'closed' ? 'cp-badge-paid' : (rep.status === 'in_progress' ? 'cp-badge-warn' : 'cp-badge-offline');
+                    %>
+                        <a href="/customer/trouble/detail/<%= rep.id %>" class="setting-list-item text-decoration-none">
+                            <div class="setting-content">
+                                <div class="setting-label">Tiket #<%= rep.id %></div>
+                                <div class="setting-value small text-truncate"><%= rep.category %></div>
+                            </div>
+                            <span class="cp-badge <%= repBadge %>"><%= repStatusLabel %></span>
+                        </a>
+                    <% }); %>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'billing' }) %>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function toggleQRCode() {
+            const qrContainer = document.getElementById('qr-container');
+            const showBtn = document.getElementById('show-qr-btn');
+            const hideBtn = document.getElementById('hide-qr-btn');
+            if (qrContainer.style.display === 'none') {
+                $(qrContainer).slideDown(180);
+                showBtn.style.display = 'none';
+                hideBtn.style.display = 'inline-flex';
+            } else {
+                $(qrContainer).slideUp(180);
+                showBtn.style.display = 'inline-flex';
+                hideBtn.style.display = 'none';
+            }
+        }
+    </script>
+</body>
+</html>

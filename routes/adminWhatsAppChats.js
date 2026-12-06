@@ -1,0 +1,159 @@
+const express = require('express');
+const router = express.Router();
+const billingManager = require('../config/billing');
+const logger = require('../config/logger');
+const { adminAuth } = require('./adminAuth');
+
+// Render Admin WhatsApp Inbox Page
+router.get('/network/whatsapp-chats', adminAuth, async (req, res) => {
+    try {
+        res.render('admin/network/whatsapp-chats', {
+            title: 'Smart Inbox & Bot Monitor',
+            page: 'whatsapp_chats'
+        });
+    } catch (error) {
+        logger.error('[WA-CHAT] Error rendering inbox:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// Render Admin WhatsApp Settings Page
+router.get('/network/whatsapp-settings', adminAuth, async (req, res) => {
+    try {
+        const { getMaskedSettingsForFrontend, parseStrictBoolean } = require('../config/settingsManager');
+        const webSettings = await billingManager.getWebSettings();
+        const appSettings = getMaskedSettingsForFrontend();
+        
+        res.render('admin/network/whatsapp-settings', {
+            title: 'Pusat Kendali Bot & SOP AI',
+            page: 'whatsapp_settings',
+            settings: {
+                ...webSettings,
+                is_bot_active: parseStrictBoolean(webSettings.is_bot_active, true),
+                bot_ai: appSettings.bot_ai || {}
+            }
+        });
+    } catch (error) {
+        logger.error('[WA-SETTINGS] Error rendering settings:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// API: Get recent chat sessions
+router.get('/api/whatsapp/sessions', adminAuth, async (req, res) => {
+    try {
+        const sessions = await billingManager.getRecentChatSessions();
+        res.json({ success: true, data: sessions });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: Get chat history for a customer
+router.get('/api/whatsapp/history/:customerId', adminAuth, async (req, res) => {
+    try {
+        const logs = await billingManager.getChatbotLogs(req.params.customerId);
+        res.json({ success: true, data: logs });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: Toggle Bot Status (Takeover)
+router.post('/api/whatsapp/toggle-bot', adminAuth, async (req, res) => {
+    const { customerId, status } = req.body;
+    try {
+        const result = await billingManager.setBotStatus(customerId, status);
+        res.json({ success: true, data: result });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: Send manual message from Admin
+router.post('/api/whatsapp/send-message', adminAuth, async (req, res) => {
+    const { customerId, message } = req.body;
+    try {
+        const customer = await billingManager.getCustomerById(customerId);
+        if (!customer) throw new Error('Customer not found');
+
+        const phone = customer.whatsapp_lid || customer.phone;
+        if (!phone) throw new Error('Customer has no phone or LID');
+
+        // Access global whatsapp socket
+        const sock = typeof global.getWhatsAppSocket === 'function' ? global.getWhatsAppSocket() : global.whatsappSocket;
+        
+        if (!sock) {
+            throw new Error('WhatsApp is not connected');
+        }
+
+        // Send message via Baileys (global socket)
+        const jid = phone.includes('@') ? phone : `${phone}@s.whatsapp.net`;
+        await sock.sendMessage(jid, { text: message });
+
+        // Log to database
+        await billingManager.logChatbotMessage(customerId, phone, 'admin', message);
+
+        res.json({ success: true, message: 'Message sent and logged' });
+    } catch (error) {
+        logger.error('[WA-CHAT] Error sending manual message:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: Update WhatsApp Settings
+router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
+    const { 
+        is_bot_active, 
+        ai_sop_prompt, 
+        bot_ai_name, 
+        bot_ai_provider, 
+        bot_ai_gemini_key, 
+        bot_ai_claude_key, 
+        bot_ai_persona_ceo, 
+        bot_ai_persona_cs 
+    } = req.body;
+    try {
+        const { setSetting, getSettingsWithCache, parseStrictBoolean, clearSettingsCache } = require('../config/settingsManager');
+        
+        // 1. Update legacy web settings in database (for WhatsApp bot)
+        const currentSettings = await billingManager.getWebSettings();
+        const resolvedBotActive = is_bot_active !== undefined
+            ? (parseStrictBoolean(is_bot_active, false) ? 1 : 0)
+            : (parseStrictBoolean(currentSettings.is_bot_active, true) ? 1 : 0);
+        const updatedWebData = { 
+            ...currentSettings, 
+            is_bot_active: resolvedBotActive, 
+            ai_sop_prompt 
+        };
+        await billingManager.updateWebSettings(updatedWebData);
+
+        // 2. Update new bot_ai settings in settingsManager (for Gemini/Claude service)
+        const { isMaskedSecretValue } = require('../config/secretManager');
+        const appSettings = getSettingsWithCache();
+        const prevAi = appSettings.bot_ai || {};
+        const pickKey = (incoming, prev) => {
+            if (incoming === undefined) return prev || '';
+            if (isMaskedSecretValue(String(incoming))) return prev || '';
+            return incoming;
+        };
+        const updatedBotAi = {
+            ...prevAi,
+            name: bot_ai_name,
+            provider: bot_ai_provider || 'gemini',
+            gemini_key: pickKey(bot_ai_gemini_key, prevAi.gemini_key),
+            claude_key: pickKey(bot_ai_claude_key, prevAi.claude_key),
+            persona_ceo: bot_ai_persona_ceo,
+            persona_cs: bot_ai_persona_cs
+        };
+        
+        await setSetting('bot_ai', updatedBotAi);
+        clearSettingsCache();
+
+        res.json({ success: true, is_bot_active: Boolean(resolvedBotActive), message: 'Settings updated successfully' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+module.exports = router;

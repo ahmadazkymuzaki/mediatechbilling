@@ -1,0 +1,190 @@
+<%
+    function mapTicketStatus(status) {
+        const s = String(status || '').toLowerCase();
+        if (s === 'open') return { label: 'Baru', badge: 'cp-badge-offline' };
+        if (s === 'in_progress') return { label: 'Diproses', badge: 'cp-badge-warn' };
+        if (s === 'pending') return { label: 'Menunggu', badge: 'cp-badge-warn' };
+        if (s === 'resolved') return { label: 'Selesai', badge: 'cp-badge-online' };
+        if (s === 'closed') return { label: 'Ditutup', badge: 'cp-badge-neutral' };
+        return { label: status || 'Baru', badge: 'cp-badge-neutral' };
+    }
+    const st = mapTicketStatus(report.status);
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tiket #<%= report.id %> | <%= typeof companyHeader !== 'undefined' ? companyHeader : 'MediaTech Digital' %></title>
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'support',
+        pageTitle: 'Detail Laporan #' + report.id,
+        customerName: report.name || 'Pelanggan'
+    }) %>
+
+    <div class="mb-3">
+        <a href="/customer/trouble/list" class="link-item small">
+            <i class="bi bi-arrow-left me-1"></i>Kembali ke Riwayat Laporan
+        </a>
+    </div>
+
+    <div class="row g-4">
+        <div class="col-12 col-lg-7">
+            <div class="cp-card">
+                <div class="cp-section-header">
+                    <div>
+                        <span class="extra-small text-muted font-monospace d-block">TIKET #<%= report.id %></span>
+                        <h3 class="cp-section-title" style="font-size:1.1rem;"><%= report.category %></h3>
+                    </div>
+                    <span class="cp-badge <%= st.badge %>"><%= st.label %></span>
+                </div>
+
+                <div class="p-3 rounded-2 mb-3" style="background:var(--cp-bg);border:1px solid var(--cp-border);">
+                    <div class="extra-small text-muted fw-600 text-uppercase mb-1">Deskripsi Keluhan Pelanggan</div>
+                    <p class="mb-0 text-dark small"><%= report.description %></p>
+                </div>
+
+                <div class="cp-spec-list">
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Waktu Dilaporkan</span>
+                        <span class="cp-spec-val cp-tabular"><%= new Date(report.createdAt).toLocaleString('id-ID') %></span>
+                    </div>
+                    <% if (report.estimated_time) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Estimasi Tindak Lanjut</span>
+                            <span class="cp-spec-val text-primary"><%= report.estimated_time %></span>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+            <% if (report.status !== 'closed') { %>
+                <div class="cp-card mb-0">
+                    <div class="cp-section-header">
+                        <h3 class="cp-section-title">Tambahkan Keterangan / Pesan</h3>
+                    </div>
+                    <form id="commentForm">
+                        <div class="mb-3">
+                            <label for="comment" class="visually-hidden">Pesan tambahan</label>
+                            <textarea class="form-control cp-input" id="comment" name="comment" rows="3" placeholder="Tulis informasi tambahan untuk tim teknisi..." required></textarea>
+                        </div>
+                        <button type="submit" class="btn btn-primary w-100">
+                            <i class="bi bi-chat-left-text"></i><span>Kirim Tanggapan</span>
+                        </button>
+                    </form>
+                </div>
+            <% } %>
+        </div>
+
+        <div class="col-12 col-lg-5">
+            <div class="cp-card">
+                <div class="cp-section-header">
+                    <h3 class="cp-section-title">Riwayat Tindak Lanjut</h3>
+                </div>
+                <div class="ps-3 border-start" style="border-color:var(--cp-border-strong) !important;">
+                    <% if (report.notes && report.notes.length > 0) { %>
+                        <% report.notes.slice().reverse().forEach(function(note) {
+                            const noteSt = mapTicketStatus(note.status);
+                        %>
+                            <div class="position-relative mb-3 pb-2 border-bottom">
+                                <div class="position-absolute rounded-circle" style="width: 10px; height: 10px; left: -21px; top: 5px; background: var(--cp-primary); border: 2px solid #fff;"></div>
+                                <div class="extra-small text-muted cp-tabular"><%= new Date(note.timestamp).toLocaleString('id-ID') %></div>
+                                <div class="fw-700 text-dark small mb-1">Status: <%= noteSt.label %></div>
+                                <p class="small text-muted mb-0"><%= note.content %></p>
+                            </div>
+                        <% }); %>
+                    <% } %>
+                    <div class="position-relative">
+                        <div class="position-absolute rounded-circle" style="width: 10px; height: 10px; left: -21px; top: 5px; background: #94a3b8; border: 2px solid #fff;"></div>
+                        <div class="extra-small text-muted cp-tabular"><%= new Date(report.createdAt).toLocaleString('id-ID') %></div>
+                        <div class="fw-700 text-dark small">Laporan Diterima</div>
+                        <p class="small text-muted mb-0">Tiket bantuan tercatat pada sistem layanan pelanggan.</p>
+                    </div>
+                </div>
+            </div>
+
+            <% if (report.status === 'resolved') { %>
+                <div class="cp-card mb-0" style="background:var(--cp-success-bg);border-color:var(--cp-success-border);">
+                    <h6 class="fw-800 text-dark mb-1">Kendala Sudah Teratasi?</h6>
+                    <p class="text-muted small mb-3">Konfirmasikan penutupan tiket apabila koneksi internet Anda telah kembali berjalan normal.</p>
+                    <button type="button" id="closeReportBtn" class="btn btn-success w-100 text-white fw-600">
+                        <i class="bi bi-check2-circle me-1"></i>Konfirmasi Selesai &amp; Tutup Tiket
+                    </button>
+                </div>
+            <% } %>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'support' }) %>
+
+    <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        $('#commentForm').on('submit', async function(e) {
+            e.preventDefault();
+            const $btn = $(this).find('button[type="submit"]');
+            const comment = ($('#comment').val() || '').trim();
+            if (!comment) return;
+
+            $btn.prop('disabled', true).text('Mengirim...');
+            try {
+                const res = await fetch('/customer/trouble/comment/<%= report.id %>', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ comment })
+                });
+                const json = await res.json();
+                if (json.success) {
+                    if (window.CPUI) window.CPUI.toast('success', 'Terkirim', 'Pesan berhasil ditambahkan.');
+                    setTimeout(function() { window.location.reload(); }, 600);
+                } else {
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal', json.message || 'Tidak dapat mengirim pesan.');
+                    $btn.prop('disabled', false).html('<i class="bi bi-chat-left-text"></i><span>Kirim Tanggapan</span>');
+                }
+            } catch (_err) {
+                if (window.CPUI) window.CPUI.toast('error', 'Kesalahan Jaringan', 'Gagal mengirim pesan.');
+                $btn.prop('disabled', false).html('<i class="bi bi-chat-left-text"></i><span>Kirim Tanggapan</span>');
+            }
+        });
+
+        $('#closeReportBtn').on('click', async function() {
+            const confirmed = window.CPUI
+                ? await window.CPUI.confirm({
+                    title: 'Tutup Tiket Bantuan?',
+                    message: 'Konfirmasikan bahwa kendala layanan pada tiket ini telah selesai ditangani.',
+                    confirmText: 'Ya, Tutup Tiket',
+                    cancelText: 'Batal'
+                })
+                : confirm('Konfirmasi bahwa laporan ini sudah selesai?');
+            if (!confirmed) return;
+
+            const $btn = $(this);
+            $btn.prop('disabled', true).text('Memproses...');
+            try {
+                const res = await fetch('/customer/trouble/close/<%= report.id %>', { method: 'POST' });
+                const json = await res.json();
+                if (json.success) {
+                    if (window.CPUI) window.CPUI.toast('success', 'Tiket Ditutup', 'Terima kasih atas konfirmasi Anda.');
+                    setTimeout(function() { window.location.reload(); }, 700);
+                } else {
+                    if (window.CPUI) window.CPUI.toast('error', 'Gagal', json.message || 'Gagal menutup tiket.');
+                    $btn.prop('disabled', false).text('Konfirmasi Selesai & Tutup Tiket');
+                }
+            } catch (_err) {
+                if (window.CPUI) window.CPUI.toast('error', 'Kesalahan Jaringan', 'Gagal menutup laporan.');
+                $btn.prop('disabled', false).text('Konfirmasi Selesai & Tutup Tiket');
+            }
+        });
+    </script>
+</body>
+</html>

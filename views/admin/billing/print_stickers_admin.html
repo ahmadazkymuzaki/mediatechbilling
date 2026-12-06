@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cetak Stiker Modem - Sibango Net</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;700;800;900&display=swap" rel="stylesheet">
+    
+    <!-- QR Code Library -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <style>
+        /* RESET & PENGATURAN DASAR */
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+        }
+        body {
+            background-color: #e2e8f0; /* Warna abu-abu saat dilihat di layar */
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: #0f172a;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+        }
+
+        /* --- KONTROL LAYAR (NON-PRINT) --- */
+        .screen-controls {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            background: #ffffff;
+            padding: 15px 30px;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 1000;
+        }
+        .btn {
+            padding: 10px 20px;
+            border: none;
+            border-radius: 8px;
+            font-weight: bold;
+            cursor: pointer;
+            font-family: inherit;
+            font-size: 14px;
+            transition: opacity 0.2s;
+        }
+        .btn:hover { opacity: 0.8; }
+        .btn-print { background: #4f46e5; color: white; }
+        .btn-back { background: #cbd5e1; color: #0f172a; }
+
+        /* --- KERTAS A4 SIMULASI --- */
+        .page-container {
+            margin: 80px auto 40px auto;
+            background: white;
+            width: 210mm; /* Lebar A4 */
+            min-height: 297mm; /* Tinggi A4 */
+            padding: 10mm;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            display: flex;
+            flex-wrap: wrap;
+            align-content: flex-start;
+            gap: 5mm; /* Jarak antar stiker */
+        }
+
+        /* =========================================================
+           STIKER CSS (100mm x 60mm) - SANGAT KAKU / PRESISI
+           ========================================================= */
+        .sticker-card {
+            width: 90mm; /* Disesuaikan sedikit agar muat 2 kolom di A4 (A4=210mm, margin 10mm Kiri-Kanan) */
+            height: 55mm; /* Proporsional */
+            border: 1.5px solid #0f172a;
+            border-radius: 6px;
+            background: #ffffff;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+            page-break-inside: avoid; /* Jangan sampai terpotong beda halaman */
+        }
+
+        .sticker-header {
+            background: #0f172a;
+            color: #ffffff;
+            text-align: center;
+            font-weight: 900;
+            font-size: 10px;
+            padding: 3px 0;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            flex-shrink: 0;
+        }
+
+        .sticker-body {
+            display: flex;
+            flex-direction: row;
+            padding: 2mm;
+            gap: 2mm;
+            flex: 1;
+            align-items: stretch;
+        }
+
+        /* KIRI: QR CODE & ID */
+        .sticker-left {
+            width: 22mm;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            flex-shrink: 0;
+        }
+        .sticker-qr-container {
+            width: 22mm;
+            height: 22mm;
+            padding: 1mm;
+            border: 1px solid #cbd5e1;
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            margin-bottom: 2mm;
+        }
+        .sticker-qr-container img, .sticker-qr-container canvas {
+            width: 100% !important;
+            height: 100% !important;
+            display: block;
+        }
+        .sticker-id {
+            background: #e2e8f0;
+            color: #0f172a;
+            font-size: 8px;
+            font-weight: 900;
+            text-align: center;
+            padding: 2px 0;
+            border-radius: 4px;
+            width: 100%;
+        }
+
+        /* KANAN: DATA & TIPS */
+        .sticker-right {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            min-width: 0; 
+        }
+        .sticker-name {
+            font-size: 12px;
+            font-weight: 900;
+            line-height: 1.1;
+            margin-bottom: 1.5mm;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sticker-info {
+            font-size: 8.5px;
+            line-height: 1.3;
+            color: #334155;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .sticker-info strong { color: #0f172a; }
+
+        /* KOTAK TIPS MERAH */
+        .sticker-tips {
+            margin-top: auto; 
+            background: #fff1f2;
+            border: 1px solid #fecdd3;
+            border-left: 3px solid #e11d48;
+            border-radius: 4px;
+            padding: 2px 3px;
+        }
+        .sticker-tips-title {
+            font-size: 7.5px;
+            font-weight: 900;
+            color: #be123c;
+            margin-bottom: 1px;
+        }
+        .sticker-tips-list {
+            margin: 0;
+            padding-left: 10px;
+            font-size: 6.5px;
+            color: #334155;
+            line-height: 1.2;
+        }
+        .sticker-tips-list li { margin-bottom: 1px; }
+
+        /* FOOTER CS */
+        .sticker-footer {
+            background: #f8fafc;
+            border-top: 1px dashed #94a3b8;
+            height: 7mm;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 8.5px;
+            font-weight: 800;
+            color: #0f172a;
+            flex-shrink: 0;
+            gap: 15px;
+        }
+
+        /* --- PRINT STYLES --- */
+        @media print {
+            @page { 
+                margin: 5mm; /* Margin minim printer */
+                size: A4 portrait;
+            }
+            body { 
+                background: #fff; 
+            }
+            .screen-controls { 
+                display: none !important; /* Sembunyikan tombol saat print */
+            }
+            .page-container {
+                margin: 0;
+                padding: 0;
+                box-shadow: none;
+                width: 100%;
+                gap: 5mm;
+            }
+            .sticker-card {
+                border: 1px solid #000; /* Warna hitam pekat untuk printer */
+            }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Tombol Kontrol (Tidak akan tercetak) -->
+    <div class="screen-controls">
+        <div>
+            <h3 style="font-size: 18px; margin-bottom: 4px;">Halaman Cetak Stiker</h3>
+            <p style="font-size: 12px; color: #64748b;">Setelan Kertas: A4 | Skala: Default (100%) | Hilangkan Header/Footer</p>
+        </div>
+        <div style="display: flex; gap: 10px;">
+            <button class="btn btn-back" onclick="window.close()">Tutup / Kembali</button>
+            <button class="btn btn-print" onclick="window.print()">Cetak Sekarang</button>
+        </div>
+    </div>
+
+    <!-- Area Kertas -->
+    <div class="page-container" id="stickerContainer">
+        <!-- Stiker akan di-generate oleh JavaScript di sini -->
+    </div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            // Ambil data dari localStorage yang dikirim oleh halaman utama
+            const rawData = localStorage.getItem('printStickersData');
+            const container = document.getElementById('stickerContainer');
+            
+            if (!rawData) {
+                container.innerHTML = '<h3 style="width:100%; text-align:center; margin-top:50px; color:#ef4444;">Tidak ada data stiker yang dipilih. Silakan kembali ke tabel dan pilih pelanggan.</h3>';
+                return;
+            }
+
+            try {
+                const customers = JSON.parse(rawData);
+                
+                // Bersihkan data lama
+                localStorage.removeItem('printStickersData');
+
+                // Loop dan buat stiker
+                customers.forEach((cust, index) => {
+                    const id = cust.id;
+                    const name = cust.name;
+                    const pppoe = cust.pppoe || '-';
+                    const billing = cust.billing && cust.billing !== '-' ? `Tgl ${cust.billing}` : '-';
+
+                    const html = `
+                        <div class="sticker-card">
+                            <div class="sticker-header">Sibango Net - Internet</div>
+                            <div class="sticker-body">
+                                <div class="sticker-left">
+                                    <div id="qr-${index}" class="sticker-qr-container"></div>
+                                    <div class="sticker-id">ID: CUST-${id}</div>
+                                </div>
+                                <div class="sticker-right">
+                                    <div class="sticker-name">${name}</div>
+                                    <div class="sticker-info"><strong>PPPoE:</strong> ${pppoe}</div>
+                                    <div class="sticker-info"><strong>Jatuh Tempo:</strong> <span style="color:#dc2626; font-weight:800;">${billing}</span></div>
+                                    
+                                    <div class="sticker-tips">
+                                        <div class="sticker-tips-title">Panduan Singkat:</div>
+                                        <ul class="sticker-tips-list">
+                                            <li>Modem LOS Merah = Kabel Putus, Lapor Admin</li>
+                                            <li>Internet Lemot = Coba cabut colok adaptor listrik</li>
+                                            <li>Bayar = Login web (No.WA) / Hubungi CS</li>
+                                        </ul>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="sticker-footer">
+                                <span>📞 CS: 085161110211</span>
+                                <span>🌐 sibango.net</span>
+                            </div>
+                        </div>
+                    `;
+                    
+                    container.insertAdjacentHTML('beforeend', html);
+
+                    // Buat QR Code
+                    new QRCode(document.getElementById(`qr-${index}`), {
+                        text: `MODEM-LOC:${id}`,
+                        width: 80, // Ukuran pixel untuk render canvas
+                        height: 80,
+                        colorDark : "#000000",
+                        colorLight : "#ffffff",
+                        correctLevel : QRCode.CorrectLevel.M
+                    });
+                });
+
+                // Otomatis buka dialog print setelah QR selesai dirender (jeda sedikit)
+                setTimeout(() => {
+                    window.print();
+                }, 800);
+
+            } catch (err) {
+                console.error("Error parsing sticker data:", err);
+                container.innerHTML = '<p>Error memproses data.</p>';
+            }
+        });
+    </script>
+</body>
+</html>

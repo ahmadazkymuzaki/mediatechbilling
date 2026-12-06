@@ -1,0 +1,593 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Transaksi Kolektor' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+    
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK FIX ERROR EJS -->
+    <% 
+        const safeFilters = typeof filters !== 'undefined' ? filters : { from: '', to: '', collector_id: '', status: '', q: '' };
+        const safePayments = typeof payments !== 'undefined' ? payments : [];
+        const safeCollectors = typeof collectors !== 'undefined' ? collectors : [];
+        const safeSettings = typeof appSettings !== 'undefined' ? appSettings : (typeof settings !== 'undefined' ? settings : {}); 
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header Section -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= typeof title !== 'undefined' ? title : 'Transaksi Kolektor' %></h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Monitor tagihan yang ditarik oleh kolektor lapangan</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <div class="dropdown">
+                    <button class="btn btn-outline-success border-2 btn-sm fw-bold px-3 shadow-sm dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-download me-2 fs-5 align-middle"></i> Export Data
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg mt-2">
+                        <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportExcel()"><i class="bi bi-file-earmark-excel me-2"></i>Export Excel</a></li>
+                        <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPDF()"><i class="bi bi-file-earmark-pdf me-2"></i>Export PDF</a></li>
+                    </ul>
+                </div>
+                <button class="btn btn-primary btn-sm px-3 fw-bold shadow-sm d-flex align-items-center h-100" onclick="location.reload()">
+                    <i class="bi bi-arrow-clockwise me-1 fs-5 align-middle"></i> Refresh
+                </button>
+            </div>
+        </div>
+
+        <!-- Filter Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="card-body p-4">
+                <form method="GET" action="/admin/billing/payments" class="row g-3 align-items-end">
+                    <div class="col-6 col-md-3">
+                        <label class="filter-label"><i class="bi bi-calendar-event me-1 text-primary"></i>Dari Tgl</label>
+                        <input type="date" class="form-control fw-medium" name="from" value="<%= safeFilters.from %>">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="filter-label"><i class="bi bi-calendar-check me-1 text-primary"></i>Sampai Tgl</label>
+                        <input type="date" class="form-control fw-medium" name="to" value="<%= safeFilters.to %>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-person-badge me-1 text-primary"></i>Kolektor</label>
+                        <select class="form-select fw-medium" name="collector_id">
+                            <option value="">Semua Kolektor</option>
+                            <% if(safeCollectors.length > 0) { %>
+                                <% safeCollectors.forEach(function(col){ %>
+                                    <option value="<%= col.id %>" <%= String(safeFilters.collector_id) === String(col.id) ? 'selected' : '' %>>
+                                        <%= col.name %>
+                                    </option>
+                                <% }) %>
+                            <% } %>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-list-check me-1 text-primary"></i>Status Setoran</label>
+                        <select class="form-select fw-medium" name="status">
+                            <option value="">Semua Status</option>
+                            <option value="completed" <%= safeFilters.status === 'completed' ? 'selected' : '' %>>Sudah Disetor (Completed)</option>
+                            <option value="pending" <%= safeFilters.status === 'pending' ? 'selected' : '' %>>Belum Disetor (Pending)</option>
+                        </select>
+                    </div>
+                    <!-- Search & Submit button row -->
+                    <div class="col-12 col-md-9">
+                        <label class="filter-label"><i class="bi bi-search me-1 text-primary"></i>Cari Pelanggan</label>
+                        <input type="text" class="form-control fw-medium" name="q" value="<%= safeFilters.q %>" placeholder="Ketik nama atau nomor HP...">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <button class="btn btn-primary w-100 py-2 shadow-sm" type="submit">
+                            <i class="bi bi-funnel-fill me-1"></i> Terapkan Filter
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Data Table Card -->
+        <div class="card animate-fade" style="animation-delay: 0.3s;">
+            <div class="card-header bg-transparent py-4 border-0 d-flex justify-content-between align-items-center border-bottom" style="border-color: var(--table-border) !important;">
+                <h6 class="mb-0 fw-bold fs-5 text-white" style="text-shadow: var(--text-shadow);"><i class="bi bi-card-list me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Riwayat Transaksi</h6>
+            </div>
+            <div class="card-body p-0 pb-3 pt-3">
+                <div class="table-responsive border-0 rounded-0 mx-3 mt-2">
+                    <table class="table table-custom w-100 mb-0" id="paymentsTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Tgl Transaksi</th>
+                                <th>Kolektor</th>
+                                <th>Pelanggan</th>
+                                <th>Nilai Tagihan</th>
+                                <th>Komisi</th>
+                                <th>Metode</th>
+                                <th>Status Setor</th>
+                                <th>Catatan</th>
+                                <th class="text-center pe-4" style="min-width: 140px;">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (safePayments && safePayments.length > 0) { %>
+                                <% safePayments.forEach(function(p) { %>
+                                    <tr class="payment-row">
+                                        <td data-label="Tgl Transaksi" class="ps-md-4">
+                                            <div class="d-flex justify-content-between align-items-center w-100 d-md-block">
+                                                <span class="fw-bold text-white col-tgl" style="text-shadow: var(--text-shadow);"><%= p.payment_date || p.collected_at %></span>
+                                                <span class="d-md-none badge bg-slate-subtle text-secondary border col-metode-mobile"><%= p.payment_method %></span>
+                                            </div>
+                                        </td>
+                                        <td data-label="Kolektor">
+                                            <span class="fw-bold text-primary col-kolektor" style="text-shadow: 0 0 10px rgba(99,102,241,0.3);"><i class="bi bi-person-fill me-1 opacity-50"></i><%= p.collector_name || 'Admin' %></span>
+                                        </td>
+                                        <td data-label="Pelanggan">
+                                            <div class="d-flex flex-column align-items-end align-items-md-start">
+                                                <span class="fw-bold text-white col-pelanggan" style="text-shadow: var(--text-shadow);"><%= p.customer_name %></span>
+                                                <small class="text-muted col-hp"><%= p.customer_phone %></small>
+                                            </div>
+                                        </td>
+                                        <td data-label="Nilai Tagihan">
+                                            <span class="fw-bold text-success fs-6 col-jumlah" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">Rp <%= Number(p.payment_amount || p.amount || 0).toLocaleString('id-ID') %></span>
+                                        </td>
+                                        <td data-label="Komisi" class="fw-medium text-warning col-komisi" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);">
+                                            Rp <%= Number(p.commission_amount || 0).toLocaleString('id-ID') %>
+                                        </td>
+                                        <td data-label="Metode" class="d-none d-md-table-cell">
+                                            <span class="badge bg-slate-subtle text-secondary border border-secondary border-opacity-25 px-2 col-metode"><%= p.payment_method %></span>
+                                        </td>
+                                        <td data-label="Status Setor">
+                                            <% if (p.status === 'completed') { %>
+                                                <span class="badge bg-success-subtle text-success border border-success border-opacity-25 col-status"><i class="bi bi-check-circle-fill me-1"></i>Selesai</span>
+                                            <% } else { %>
+                                                <span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 col-status"><i class="bi bi-clock-fill me-1"></i>Pending</span>
+                                            <% } %>
+                                            
+                                            <% if (p.remittance_status === 'received') { %>
+                                                <span class="badge bg-primary-soft text-primary border border-primary border-opacity-25 ms-1"><i class="bi bi-bank me-1"></i>Disetor</span>
+                                            <% } else if (p.collector_id) { %>
+                                                <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 ms-1"><i class="bi bi-exclamation-circle me-1"></i>Belum Setor</span>
+                                            <% } %>
+                                        </td>
+                                        <td data-label="Catatan">
+                                            <span class="small text-muted text-wrap col-catatan" style="max-width: 150px; display: inline-block;">
+                                                <%= p.notes || '-' %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Aksi" class="text-center pe-md-4">
+                                            <!-- Container Flex Menjaga Tampilan Fitur Edit & Delete -->
+                                            <div class="d-flex justify-content-center align-items-center gap-1 w-100">
+                                                <!-- TOMBOL AKSI UTAMA (VERIFIKASI/LUNAS) -->
+                                                <% if (p.status !== 'completed' || p.remittance_status !== 'received') { %>
+                                                    <button class="btn btn-sm btn-outline-success px-2 py-1 shadow-sm d-inline-flex align-items-center gap-1 flex-grow-1 justify-content-center" 
+                                                        data-id="<%= p.id %>"
+                                                        data-amount="<%= p.payment_amount || p.amount || 0 %>"
+                                                        data-method="<%= p.payment_method || 'cash' %>"
+                                                        data-date="<%= p.payment_date || p.collected_at %>"
+                                                        data-notes="<%= p.notes || '' %>"
+                                                        onclick="verifyPayment(this)" title="Verifikasi">
+                                                        <i class="bi bi-check2-circle"></i> <span class="d-none d-md-inline">Verifikasi</span>
+                                                    </button>
+                                                <% } else { %>
+                                                    <span class="badge bg-success-subtle text-success border border-success border-opacity-25 py-2 flex-grow-1"><i class="bi bi-check-all me-1"></i>Lunas</span>
+                                                <% } %>
+
+                                                <!-- TOMBOL EDIT -->
+                                                <button class="btn btn-sm btn-outline-info px-2 py-1 shadow-sm flex-shrink-0"
+                                                    data-id="<%= p.id %>"
+                                                    data-amount="<%= p.payment_amount || p.amount || 0 %>"
+                                                    data-method="<%= p.payment_method || 'cash' %>"
+                                                    data-date="<%= p.payment_date || p.collected_at %>"
+                                                    data-notes="<%= p.notes || '' %>"
+                                                    onclick="openEditModal(this)" title="Edit Transaksi">
+                                                    <i class="bi bi-pencil"></i>
+                                                </button>
+                                                
+                                                <!-- TOMBOL DELETE -->
+                                                <button class="btn btn-sm btn-outline-danger px-2 py-1 shadow-sm flex-shrink-0" 
+                                                    onclick="deletePayment('<%= p.id %>')" title="Hapus Transaksi">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } else { %>
+                                <tr>
+                                    <td colspan="9" class="text-center py-5 text-muted">
+                                        <i class="bi bi-inbox display-4 d-block mb-3 opacity-50"></i>
+                                        Belum ada data transaksi kolektor yang sesuai filter.
+                                    </td>
+                                </tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Modal Edit Payment -->
+    <div class="modal fade" id="editPaymentModal" tabindex="-1" aria-labelledby="editPaymentModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="background: var(--card-bg); backdrop-filter: blur(12px); border: 1px solid var(--card-border); border-radius: var(--card-radius);">
+                <div class="modal-header border-bottom" style="border-color: var(--card-border) !important;">
+                    <h5 class="modal-title fw-bold text-dark" id="editPaymentModalLabel"><i class="bi bi-pencil-square me-2 text-primary"></i>Edit Transaksi</h5>
+                    <button type="button" class="btn-close" style="filter: var(--close-filter);" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <form id="editPaymentForm" onsubmit="saveEditedPayment(event)">
+                    <div class="modal-body p-4">
+                        <input type="hidden" id="edit_id" name="id">
+                        
+                        <div class="mb-3">
+                            <label class="filter-label">Jumlah Tagihan (Rp)</label>
+                            <input type="number" class="form-control" id="edit_amount" name="amount" required>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="filter-label">Metode Pembayaran</label>
+                            <select class="form-select" id="edit_method" name="payment_method" required>
+                                <option value="cash">Cash</option>
+                                <option value="transfer">Transfer</option>
+                                <option value="qris">QRIS</option>
+                                <option value="gateway">Payment Gateway</option>
+                            </select>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="filter-label">Tanggal Transaksi</label>
+                            <input type="date" class="form-control" id="edit_date" name="payment_date" required>
+                        </div>
+                        
+                        <div class="mb-3">
+                            <label class="filter-label">Catatan Tambahan</label>
+                            <textarea class="form-control" id="edit_notes" name="notes" rows="3" placeholder="Tambahkan catatan jika perlu..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top" style="border-color: var(--card-border) !important;">
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-sm btn-primary"><i class="bi bi-save me-1"></i>Simpan Perubahan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        
+
+         
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                updateThemeIcons(savedTheme);
+            });
+        })();
+
+        $(document).ready(function() {
+            // DataTables Modern Initialization
+            var table = $('#paymentsTable').DataTable({
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "", 
+                    searchPlaceholder: "Cari data tabel..." 
+                },
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100, 250, 500, -1], [10, 25, 50, 100, 250, 500, "Semua (Tampilkan Semua Data)"]],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-0 bg-white').css('width', '250px'); 
+                    $('.dataTables_length select').css('width', 'auto');
+                }
+            });
+
+            // === FUNGSI VERIFIKASI TRANSAKSI EJS ===
+            window.verifyPayment = async function(btn) {
+                if(!confirm('Anda yakin ingin memverifikasi setoran ini? Tagihan akan ditandai Lunas.')) return;
+                
+                const ds = btn.dataset;
+                const originalHtml = btn.innerHTML;
+                
+                // Animasi Loading
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>...';
+                btn.disabled = true;
+
+                // Payload lengkap agar backend tidak terkena SQLITE_CONSTRAINT error
+                const payload = {
+                    id: ds.id,
+                    amount: ds.amount,
+                    payment_amount: ds.amount,
+                    payment_method: ds.method,
+                    payment_date: ds.date,
+                    notes: ds.notes,
+                    status: 'completed',
+                    remittance_status: 'received'
+                };
+                
+                try {
+                    // Kita memanggil endpoint update backend
+                    const res = await fetch(`/admin/billing/api/payments/${ds.id}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    
+                    if(res.ok) {
+                        showToast('success', 'Berhasil', 'Setoran berhasil diverifikasi.');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        const result = await res.json();
+                        showToast('error', 'Gagal', result.message || 'Gagal memverifikasi setoran.');
+                        btn.innerHTML = originalHtml;
+                        btn.disabled = false;
+                    }
+                } catch(e) {
+                    showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+                    btn.innerHTML = originalHtml;
+                    btn.disabled = false;
+                }
+            };
+
+            // === FUNGSI BUKA MODAL EDIT TRANSAKSI ===
+            window.openEditModal = function(btn) {
+                const ds = btn.dataset;
+                
+                // Isi form dengan data yang diambil dari dataset baris tabel
+                document.getElementById('edit_id').value = ds.id;
+                document.getElementById('edit_amount').value = ds.amount;
+                
+                const methodMap = {
+                    'cash': 'cash', 'transfer': 'transfer', 'qris': 'qris', 'gateway': 'gateway'
+                };
+                document.getElementById('edit_method').value = methodMap[ds.method.toLowerCase()] || 'cash';
+                
+                // Format YYYY-MM-DD untuk input type date
+                if(ds.date) {
+                    const parsedDate = new Date(ds.date);
+                    if(!isNaN(parsedDate)) {
+                        document.getElementById('edit_date').value = parsedDate.toISOString().split('T')[0];
+                    } else {
+                        document.getElementById('edit_date').value = ds.date.split(' ')[0];
+                    }
+                }
+                document.getElementById('edit_notes').value = ds.notes !== '-' ? ds.notes : '';
+
+                // Buka modal bootstrap
+                const modal = new bootstrap.Modal(document.getElementById('editPaymentModal'));
+                modal.show();
+            };
+
+            // === FUNGSI SIMPAN HASIL EDIT TRANSAKSI ===
+            window.saveEditedPayment = async function(event) {
+                event.preventDefault();
+                const form = event.target;
+                const btn = form.querySelector('button[type="submit"]');
+                const originalHtml = btn.innerHTML;
+
+                const id = document.getElementById('edit_id').value;
+                const payload = {
+                    amount: document.getElementById('edit_amount').value,
+                    payment_amount: document.getElementById('edit_amount').value,
+                    payment_method: document.getElementById('edit_method').value,
+                    payment_date: document.getElementById('edit_date').value,
+                    notes: document.getElementById('edit_notes').value
+                };
+
+                // Animasi Loading
+                btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...';
+                btn.disabled = true;
+
+                try {
+                    const res = await fetch(`/admin/billing/api/payments/${id}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if(res.ok) {
+                        showToast('success', 'Berhasil', 'Data transaksi berhasil diperbarui.');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        const result = await res.json();
+                        showToast('error', 'Gagal', result.message || 'Gagal memperbarui transaksi.');
+                        btn.innerHTML = originalHtml;
+                        btn.disabled = false;
+                    }
+                } catch(e) {
+                    showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+                    btn.innerHTML = originalHtml;
+                    btn.disabled = false;
+                }
+            };
+
+            // === FUNGSI HAPUS TRANSAKSI ===
+            window.deletePayment = async function(id) {
+                if(!confirm('PERINGATAN: Anda yakin ingin menghapus permanen riwayat transaksi ini? Tindakan ini tidak dapat dibatalkan.')) return;
+
+                try {
+                    const res = await fetch(`/admin/billing/api/payments/${id}`, {
+                        method: 'DELETE'
+                    });
+
+                    if(res.ok) {
+                        showToast('success', 'Berhasil', 'Transaksi berhasil dihapus.');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        const result = await res.json();
+                        showToast('error', 'Gagal', result.message || 'Gagal menghapus transaksi.');
+                    }
+                } catch(e) {
+                    showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+                }
+            };
+
+            // === FITUR EKSTRAK DATA DARI DATATABLES ===
+            window.getTableDataForExport = function() {
+                let data = [];
+                data.push(['Tanggal Transaksi', 'Nama Kolektor', 'Nama Pelanggan', 'No. HP', 'Jumlah Tagihan', 'Komisi', 'Metode Bayar', 'Status Transaksi', 'Catatan']);
+                
+                let dtTable = $('#paymentsTable').DataTable();
+                let rows = dtTable.rows({ search: 'applied' }).nodes();
+
+                $(rows).each(function(index) {
+                    if($(this).find('.dataTables_empty').length > 0) return;
+                    
+                    let tgl = $(this).find('.col-tgl').text().trim();
+                    let kolektor = $(this).find('.col-kolektor').text().trim();
+                    let pelanggan = $(this).find('.col-pelanggan').text().trim();
+                    let hp = $(this).find('.col-hp').text().trim();
+                    let jumlah = $(this).find('.col-jumlah').text().trim();
+                    let komisi = $(this).find('.col-komisi').text().trim();
+                    
+                    // Ambil metode dari hidden/mobile class jika di desktop, atau ambil text biasa
+                    let metode = $(this).find('.col-metode').text().trim();
+                    if(!metode) metode = $(this).find('.col-metode-mobile').text().trim();
+                    
+                    // Status text cleanup
+                    let rawStatus = $(this).find('.col-status').text().replace(/\s+/g, ' ').trim();
+                    let setoranText = $(this).find('td[data-label="Status Setor"] .ms-1').text().trim() || 'Admin';
+                    let statusCombined = rawStatus + " - " + setoranText;
+                    
+                    let catatan = $(this).find('.col-catatan').text().trim();
+
+                    data.push([tgl, kolektor, pelanggan, hp, jumlah, komisi, metode, statusCombined, catatan]);
+                });
+                
+                return data;
+            };
+
+            // === FITUR EXPORT EXCEL ===
+            window.exportExcel = function() {
+                const data = getTableDataForExport();
+                if(data.length <= 1) {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-export.');
+                    return;
+                }
+
+                const ws = XLSX.utils.aoa_to_sheet(data);
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, ws, "Transaksi Kolektor");
+                
+                ws['!cols'] = [{wch:20}, {wch:20}, {wch:25}, {wch:15}, {wch:18}, {wch:15}, {wch:15}, {wch:25}, {wch:30}];
+                
+                XLSX.writeFile(wb, "Laporan_Transaksi_Kolektor.xlsx");
+                showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+            };
+
+            // === FITUR EXPORT PDF ===
+            window.exportPDF = function() {
+                const data = getTableDataForExport();
+                if(data.length <= 1) {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-print.');
+                    return;
+                }
+
+                window.jsPDF = window.jspdf.jsPDF;
+                const doc = new jsPDF({ orientation: 'landscape' });
+                
+                doc.text("Laporan Transaksi Kolektor", 14, 15);
+                doc.setFontSize(10);
+                doc.text("Dicetak pada: " + new Date().toLocaleString('id-ID'), 14, 22);
+
+                doc.autoTable({
+                    head: [data[0]],
+                    body: data.slice(1),
+                    startY: 28,
+                    theme: 'grid',
+                    headStyles: { fillColor: [79, 70, 229] },
+                    styles: { fontSize: 8, cellPadding: 2 }
+                });
+
+                doc.save('Laporan_Transaksi_Kolektor.pdf');
+                showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+            };
+
+            // Modern Toast Helper Function
+            function showToast(type, title, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bgClass;
+                if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'error' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+                const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; animation-duration: 0.3s; background: ${bgClass}; backdrop-filter: blur(10px);">
+                        <div class="d-flex p-2">
+                            <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                <i class="${iconClass} fs-4"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${title}</strong>
+                                    <span class="small" style="opacity:0.9;">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '1100';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const t = new bootstrap.Toast(el, { delay: 4000 });
+                t.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            }
+        });
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

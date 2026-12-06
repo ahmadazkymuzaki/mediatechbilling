@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .main-content {
+            padding-top: 15px !important;
+            min-height: 100vh;
+            background: var(--body-bg);
+        }
+
+        .embedded-container {
+            height: calc(100vh - 140px);
+            background: #fff;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            position: relative;
+            border: 1px solid var(--card-border);
+            margin-bottom: 10px;
+        }
+        
+        .embedded-iframe {
+            width: 100%;
+            height: 100%;
+            border: none;
+        }
+        
+        .iframe-controls {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            padding: 10px 20px;
+            border-radius: 12px;
+            margin-bottom: 15px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            border: 1px solid var(--card-border);
+        }
+
+        .fullscreen-active .main-content {
+            padding: 0 !important;
+            margin: 0 !important;
+            max-width: 100% !important;
+        }
+        
+        .fullscreen-active .embedded-container {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100vw;
+            height: 100vh;
+            z-index: 9999;
+            border-radius: 0;
+        }
+
+        .fullscreen-active .sidebar, 
+        .fullscreen-active .iframe-controls {
+            display: none !important;
+        }
+        
+        .exit-fullscreen-btn {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 10000;
+            display: none;
+        }
+        
+        .fullscreen-active .exit-fullscreen-btn {
+            display: block;
+        }
+    </style>
+</head>
+
+<body>
+    <script>
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            document.documentElement.setAttribute('data-theme', savedTheme);
+            if (savedTheme === 'light') {
+                document.body.classList.add('light-mode');
+            }
+        })();
+    </script>
+    <%- include('../../partials/sidebar', { page: 'ap_management' }) %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3">
+            <div>
+                <h3 class="fw-extrabold mb-0 text-main" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= title %></h3>
+                <p class="text-secondary small mb-0">Platform: <%= ap.brand %> | IP: <%= ap.ip_address %></p>
+            </div>
+            <div class="mt-2 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <a href="/admin/network/ap" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-arrow-left me-1"></i> Kembali
+                </a>
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="iframe-controls shadow-sm">
+            <div class="d-flex gap-2">
+                <button class="btn btn-light btn-sm border" onclick="refreshIframe()">
+                    <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                </button>
+                <a href="/admin/network/ap/remote/<%= ap.id %>" target="_blank" class="btn btn-light btn-sm border">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> Buka di Tab Baru
+                </a>
+            </div>
+            <div class="d-flex gap-2 align-items-center">
+                <span class="text-secondary small fw-bold">Tips: Gunakan login yang terdaftar di sidebar jika diminta</span>
+                <button class="btn btn-primary btn-sm px-3" onclick="toggleFullScreen()">
+                    <i class="bi bi-arrows-fullscreen me-1"></i> Layar Penuh
+                </button>
+            </div>
+        </div>
+
+        <!-- Iframe Container -->
+        <div class="embedded-container animate-fade">
+            <iframe id="apIframe" src="/admin/network/ap/remote/<%= ap.id %>/" class="embedded-iframe"></iframe>
+        </div>
+
+        <button class="btn btn-danger btn-sm exit-fullscreen-btn shadow" onclick="toggleFullScreen()">
+            <i class="bi bi-fullscreen-exit me-1"></i> Keluar Layar Penuh
+        </button>
+    </main>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js?v=1.1"></script>
+    
+    <script>
+        function refreshIframe() {
+            const iframe = document.getElementById('apIframe');
+            iframe.src = iframe.src;
+        }
+        
+        function toggleFullScreen() {
+            document.body.classList.toggle('fullscreen-active');
+        }
+
+        // Fallback for toggleTheme if admin-main.js failed
+        if (typeof window.toggleTheme !== 'function') {
+            window.toggleTheme = function() {
+                const htmlEl = document.documentElement;
+                const currentTheme = htmlEl.getAttribute('data-theme') || 'dark';
+                const newTheme = currentTheme === 'light' ? 'dark' : 'light';
+                htmlEl.setAttribute('data-theme', newTheme);
+                localStorage.setItem('admin-theme', newTheme);
+                location.reload();
+            }
+        }
+        
+        // Handle Escape key to exit fullscreen
+        document.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && document.body.classList.contains('fullscreen-active')) {
+                toggleFullScreen();
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Manajemen Pengeluaran' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Styles -->
+    
+    <link href="/css/admin-style.css" rel="stylesheet">
+</head>
+
+<body>
+    <!-- SAFETY CHECK BLOCK FIX ERROR EJS -->
+    <% 
+        const safeSettings = typeof appSettings !== 'undefined' ? appSettings : (typeof settings !== 'undefined' ? settings : {}); 
+        const safeFilters = typeof filters !== 'undefined' ? filters : { start_date: '', end_date: '', category: '', q: '' };
+        const safeExpenses = typeof expenses !== 'undefined' ? expenses : [];
+        
+        // Calculate Totals on the fly
+        const totalAmount = safeExpenses.reduce((sum, item) => sum + (parseFloat(item.amount) || 0), 0);
+        const totalCount = safeExpenses.length;
+
+        // Helper for Category Class -> Map to new subtle themes
+        const getCatClass = (cat) => {
+            const map = {
+                'Operasional': 'bg-info-subtle text-info border border-info border-opacity-25',
+                'Gaji': 'bg-rose-subtle text-danger border border-danger border-opacity-25',
+                'Utilitas': 'bg-warning-subtle text-warning border border-warning border-opacity-25',
+                'Maintenance': 'bg-secondary-subtle text-secondary border border-secondary border-opacity-25',
+                'Marketing': 'bg-success-subtle text-success border border-success border-opacity-25',
+                'Lainnya': 'bg-primary-subtle text-primary border border-primary border-opacity-25'
+            };
+            return map[cat] || 'bg-light text-dark border border-light';
+        };
+    %>
+
+    <%- include('../partials/sidebar') %>
+
+    <!-- Content -->
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+            <div>
+                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);"><%= typeof title !== 'undefined' ? title : 'Manajemen Pengeluaran' %></h3>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Catat dan kelola biaya operasional perusahaan</p>
+            </div>
+            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                </button>
+                <div class="dropdown">
+                    <button class="btn btn-outline-success border-2 btn-sm fw-bold px-3 shadow-sm dropdown-toggle d-flex align-items-center h-100" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-download me-2 fs-5 align-middle"></i> Export
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-lg mt-2" style="z-index: 10000;">
+                        <li><a class="dropdown-item py-2 fw-medium text-success" href="#" onclick="exportExcel(event)"><i class="bi bi-file-earmark-excel me-2"></i>Export Excel</a></li>
+                        <li><a class="dropdown-item py-2 fw-medium text-danger" href="#" onclick="exportPDF(event)"><i class="bi bi-file-earmark-pdf me-2"></i>Export PDF</a></li>
+                    </ul>
+                </div>
+                <button class="btn btn-primary btn-sm px-4 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#addExpenseModal">
+                    <i class="bi bi-plus-lg me-1 fs-5"></i> Tambah Baru
+                </button>
+            </div>
+        </div>
+
+        <!-- Summary Cards -->
+        <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.2s;">
+            <div class="col-md-6 col-lg-4">
+                <div class="stat-card">
+                    <div class="stat-icon bg-rose-subtle text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);">
+                        <i class="bi bi-wallet2"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Total Pengeluaran</div>
+                        <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);">Rp <%= Math.round(totalAmount).toLocaleString('id-ID') %></div>
+                        <div class="stat-desc mt-1">Periode ini</div>
+                    </div>
+                </div>
+            </div>
+            <div class="col-md-6 col-lg-4">
+                <div class="stat-card">
+                    <div class="stat-icon bg-amber-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);">
+                        <i class="bi bi-receipt"></i>
+                    </div>
+                    <div class="w-100">
+                        <div class="stat-label">Jumlah Transaksi</div>
+                        <div class="stat-value text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);"><%= totalCount %></div>
+                        <div class="stat-desc mt-1">Item pengeluaran</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Card -->
+        <div class="card mb-4 animate-fade" style="animation-delay: 0.3s;">
+            <div class="card-body p-4">
+                <form method="GET" class="row g-3 align-items-end">
+                    <div class="col-6 col-md-3">
+                        <label class="filter-label"><i class="bi bi-calendar-event text-primary me-1"></i>Dari Tanggal</label>
+                        <input type="date" class="form-control" name="start_date" value="<%= safeFilters.start_date %>">
+                    </div>
+                    <div class="col-6 col-md-3">
+                        <label class="filter-label"><i class="bi bi-calendar-check text-primary me-1"></i>Sampai Tanggal</label>
+                        <input type="date" class="form-control" name="end_date" value="<%= safeFilters.end_date %>">
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-tags text-primary me-1"></i>Kategori</label>
+                        <select class="form-select" name="category">
+                            <option value="">Semua Kategori</option>
+                            <option value="Operasional" <%= safeFilters.category === 'Operasional' ? 'selected' : '' %>>Operasional</option>
+                            <option value="Gaji" <%= safeFilters.category === 'Gaji' ? 'selected' : '' %>>Gaji</option>
+                            <option value="Utilitas" <%= safeFilters.category === 'Utilitas' ? 'selected' : '' %>>Utilitas (Listrik/Air/Net)</option>
+                            <option value="Maintenance" <%= safeFilters.category === 'Maintenance' ? 'selected' : '' %>>Maintenance</option>
+                            <option value="Marketing" <%= safeFilters.category === 'Marketing' ? 'selected' : '' %>>Marketing</option>
+                            <option value="Lainnya" <%= safeFilters.category === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-3">
+                        <label class="filter-label"><i class="bi bi-search text-primary me-1"></i>Cari (Server)</label>
+                        <div class="input-group shadow-sm rounded-3" style="border: 1px solid var(--card-border);">
+                            <input type="text" class="form-control border-end-0 border-0" name="q" value="<%= safeFilters.q %>" placeholder="Deskripsi...">
+                            <button type="submit" class="btn btn-primary px-3" style="border-radius: 0 12px 12px 0;"><i class="bi bi-search"></i></button>
+                        </div>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <!-- Data Table -->
+        <div class="card animate-fade" style="animation-delay: 0.4s;">
+            <div class="card-header bg-transparent py-4 border-0 border-bottom" style="border-color: var(--table-border) !important;">
+                <h6 class="mb-0 fw-bold fs-5 text-white" style="text-shadow: var(--text-shadow);"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Riwayat Pengeluaran</h6>
+            </div>
+            <div class="card-body p-0 pb-3">
+                <div class="table-responsive border-0 rounded-0 mx-3 mt-3">
+                    <table class="table table-custom w-100 mb-0" id="expensesTable">
+                        <thead>
+                            <tr>
+                                <th class="ps-4">Tanggal</th>
+                                <th>Deskripsi</th>
+                                <th>Kategori</th>
+                                <th>Jumlah</th>
+                                <th>Metode</th>
+                                <th>Catatan</th>
+                                <th class="text-end pe-4">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (safeExpenses.length > 0) { %>
+                                <% safeExpenses.forEach(function(expense) { %>
+                                    <tr data-id="<%= expense.id %>">
+                                        <td data-label="Tanggal" class="ps-md-4">
+                                            <div class="fw-bold text-white" style="text-shadow: var(--text-shadow);"><%= new Date(expense.expense_date).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) %></div>
+                                        </td>
+                                        <td data-label="Deskripsi">
+                                            <span class="fw-bold text-white text-truncate d-block" style="max-width: 250px; text-shadow: var(--text-shadow);"><%= expense.description %></span>
+                                        </td>
+                                        <td data-label="Kategori">
+                                            <span class="badge <%= getCatClass(expense.category) %>">
+                                                <%= expense.category %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Jumlah">
+                                            <span class="text-danger fw-bold fs-6" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);">
+                                                Rp <%= Math.round(parseFloat(expense.amount)).toLocaleString('id-ID') %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Metode">
+                                            <span class="badge bg-slate-subtle text-secondary border border-secondary border-opacity-25 px-2">
+                                                <%= expense.payment_method || '-' %>
+                                            </span>
+                                        </td>
+                                        <td data-label="Catatan">
+                                            <small class="text-muted text-truncate d-block fst-italic" style="max-width: 200px;" title="<%= expense.notes %>">
+                                                <%= expense.notes || '-' %>
+                                            </small>
+                                        </td>
+                                        <td class="text-end pe-md-4" data-label="Aksi">
+                                            <div class="btn-group btn-group-sm shadow-sm">
+                                                <button class="btn btn-light border text-warning fw-bold" onclick="editExpense('<%= expense.id %>')" title="Edit">
+                                                    <i class="bi bi-pencil-square"></i>
+                                                </button>
+                                                <button class="btn btn-light border text-danger fw-bold" onclick="deleteExpense('<%= expense.id %>')" title="Hapus">
+                                                    <i class="bi bi-trash"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } else { %>
+                                <tr>
+                                    <td colspan="7" class="text-center py-5 text-muted">
+                                        <i class="bi bi-inbox fs-1 d-block mb-3 opacity-50"></i>
+                                        Tidak ada data pengeluaran ditemukan.
+                                    </td>
+                                </tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- 
+      FIX PENTING:
+      Menggunakan <%- %> (Unescaped) untuk data JSON agar tidak merubah tanda kutip (") menjadi HTML entity (&#34;). 
+      Hal ini yang menyebabkan fitur export PDF dan Excel rusak karena gagal diparsing oleh Javascript.
+    -->
+    <script id="expensesData" type="application/json"><%- JSON.stringify(safeExpenses || []).replace(/</g, '\\u003c') %></script>
+
+    <!-- Modal Add Expense -->
+    <div class="modal fade" id="addExpenseModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-wallet2 text-danger me-2" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"></i>Tambah Pengeluaran</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="addExpenseForm">
+                    <div class="modal-body">
+                        <div class="mb-4">
+                            <label class="form-label">Deskripsi Pengeluaran *</label>
+                            <input type="text" class="form-control fw-bold" name="description" required placeholder="Contoh: Beli Kabel Fiber 1 Roll">
+                        </div>
+                        <div class="row g-3 mb-4">
+                            <div class="col-6">
+                                <label class="form-label text-danger" style="text-shadow: 0 0 5px rgba(244,63,94,0.3);">Jumlah (Rp) *</label>
+                                <input type="number" class="form-control fw-bold text-danger border-danger border-opacity-25" name="amount" required min="0" placeholder="0">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Tanggal Transaksi *</label>
+                                <input type="date" class="form-control" name="expense_date" required>
+                            </div>
+                        </div>
+                        <div class="row g-3 mb-4">
+                            <div class="col-6">
+                                <label class="form-label">Kategori *</label>
+                                <select class="form-select fw-medium" name="category" required>
+                                    <option value="">Pilih Kategori...</option>
+                                    <option value="Operasional">Operasional</option>
+                                    <option value="Gaji">Gaji / Honor</option>
+                                    <option value="Utilitas">Utilitas (Listrik/Air/Net)</option>
+                                    <option value="Maintenance">Maintenance / Perbaikan</option>
+                                    <option value="Marketing">Marketing / Promosi</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Metode Bayar</label>
+                                <select class="form-select fw-medium" name="payment_method">
+                                    <option value="Cash">Tunai (Cash)</option>
+                                    <option value="Transfer Bank">Transfer Bank</option>
+                                    <option value="E-Wallet">E-Wallet (OVO/Dana/dll)</option>
+                                    <option value="Kartu Kredit">Kartu Kredit</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Catatan Tambahan (Opsional)</label>
+                            <textarea class="form-control bg-light" name="notes" rows="2" placeholder="Keterangan pendukung..."></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top-0 pt-0 mt-2">
+                        <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Simpan Pengeluaran</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Edit Expense -->
+    <div class="modal fade" id="editExpenseModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-pencil-square text-warning me-2" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i>Edit Pengeluaran</h5>
+                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="editExpenseForm">
+                    <input type="hidden" id="edit_id" name="id">
+                    <div class="modal-body">
+                        <div class="mb-4">
+                            <label class="form-label">Deskripsi Pengeluaran *</label>
+                            <input type="text" class="form-control fw-bold" id="edit_description" name="description" required>
+                        </div>
+                        <div class="row g-3 mb-4">
+                            <div class="col-6">
+                                <label class="form-label text-danger" style="text-shadow: 0 0 5px rgba(244,63,94,0.3);">Jumlah (Rp) *</label>
+                                <input type="number" class="form-control fw-bold text-danger border-danger border-opacity-25" id="edit_amount" name="amount" required min="0">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Tanggal Transaksi *</label>
+                                <input type="date" class="form-control" id="edit_expense_date" name="expense_date" required>
+                            </div>
+                        </div>
+                        <div class="row g-3 mb-4">
+                            <div class="col-6">
+                                <label class="form-label">Kategori *</label>
+                                <select class="form-select fw-medium" id="edit_category" name="category" required>
+                                    <option value="Operasional">Operasional</option>
+                                    <option value="Gaji">Gaji / Honor</option>
+                                    <option value="Utilitas">Utilitas (Listrik/Air/Net)</option>
+                                    <option value="Maintenance">Maintenance / Perbaikan</option>
+                                    <option value="Marketing">Marketing / Promosi</option>
+                                    <option value="Lainnya">Lainnya</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label">Metode Bayar</label>
+                                <select class="form-select fw-medium" id="edit_payment_method" name="payment_method">
+                                    <option value="Cash">Tunai (Cash)</option>
+                                    <option value="Transfer Bank">Transfer Bank</option>
+                                    <option value="E-Wallet">E-Wallet (OVO/Dana/dll)</option>
+                                    <option value="Kartu Kredit">Kartu Kredit</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label">Catatan Tambahan (Opsional)</label>
+                            <textarea class="form-control bg-light" id="edit_notes" name="notes" rows="2"></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top-0 pt-0 mt-2">
+                        <button type="button" class="btn btn-outline-secondary px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary px-4 shadow-sm fw-bold">Update Data</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Tambahan Script DataTables -->
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+        // --- THEME TOGGLE LOGIC ---
+        
+
+         
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                updateThemeIcons(savedTheme);
+            });
+        })();
+
+        $(document).ready(function () {
+            // Inisialisasi DataTables untuk Fitur Search Client-Side
+            var table = $('#expensesTable').DataTable({
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "", 
+                    searchPlaceholder: "Cari data tabel..." 
+                },
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100, -1], [10, 25, 50, 100, "All"]],
+                order: [[0, 'desc']], // Urutkan berdasarkan tanggal terbaru
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-0 bg-white').css('width', '250px'); 
+                    $('.dataTables_length select').css('width', 'auto');
+                }
+            });
+
+            // Set default date for Add Modal
+            const dateInput = document.querySelector('input[name="expense_date"]');
+            if (dateInput && !dateInput.value) {
+                dateInput.value = new Date().toISOString().split('T')[0];
+            }
+
+            // Modern Toast Helper Function
+            window.showToast = function(type, title, message) {
+                const id = 'toast-' + Date.now();
+                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+                
+                let bgClass;
+                if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+                else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+                else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill');
+                const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+                
+                const html = `
+                    <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                        <div class="d-flex p-2">
+                            <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                <i class="${iconClass} fs-4"></i>
+                                <div>
+                                    <strong class="d-block mb-1">${title}</strong>
+                                    <span class="small" style="opacity:0.9;">${message}</span>
+                                </div>
+                            </div>
+                            <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                        </div>
+                    </div>
+                `;
+                
+                let container = document.getElementById('toastContainer');
+                if(!container) {
+                    container = document.createElement('div');
+                    container.id = 'toastContainer';
+                    container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                    container.style.zIndex = '1100';
+                    document.body.appendChild(container);
+                }
+
+                container.insertAdjacentHTML('beforeend', html);
+                const el = document.getElementById(id);
+                const t = new bootstrap.Toast(el, { delay: 4000 });
+                t.show();
+                el.addEventListener('hidden.bs.toast', () => el.remove());
+            };
+
+            // ADD EXPENSE
+            $('#addExpenseForm').on('submit', async function (e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const originalText = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+
+                const formData = new FormData(this);
+                const data = Object.fromEntries(formData.entries());
+
+                try {
+                    const res = await fetch('/admin/billing/api/expenses', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const result = await res.json();
+                    
+                    if (result.success) {
+                        showToast('success', 'Berhasil', result.message);
+                        $('#addExpenseModal').modal('hide');
+                        setTimeout(() => location.reload(), 1000);
+                    } else {
+                        showToast('danger', 'Gagal', result.message);
+                    }
+                } catch (error) {
+                    showToast('danger', 'Error', 'Terjadi kesalahan koneksi');
+                } finally {
+                    btn.prop('disabled', false).html(originalText);
+                }
+            });
+
+            // UPDATE EXPENSE
+            $('#editExpenseForm').on('submit', async function (e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const originalText = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Memproses...');
+
+                const formData = new FormData(this);
+                const data = Object.fromEntries(formData.entries());
+                const id = data.id;
+
+                try {
+                    const res = await fetch(`/admin/billing/api/expenses/${id}`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(data)
+                    });
+                    const result = await res.json();
+                    
+                    if (result.success) {
+                        showToast('success', 'Berhasil', result.message);
+                        $('#editExpenseModal').modal('hide');
+                        setTimeout(() => location.reload(), 1000);
+                    } else {
+                        showToast('danger', 'Gagal', result.message);
+                    }
+                } catch (error) {
+                    showToast('danger', 'Error', 'Terjadi kesalahan koneksi');
+                } finally {
+                    btn.prop('disabled', false).html(originalText);
+                }
+            });
+
+            // === FITUR EXPORT EXCEL ===
+            window.exportExcel = function(e) {
+                if (e) e.preventDefault();
+                const dataElement = document.getElementById('expensesData');
+                if (!dataElement || !dataElement.textContent || dataElement.textContent.trim() === '') {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-export.');
+                    return;
+                }
+
+                try {
+                    const data = JSON.parse(dataElement.textContent);
+                    if (data.length === 0) {
+                        showToast('warning', 'Data Kosong', 'Tidak ada data pengeluaran.');
+                        return;
+                    }
+
+                    const exportData = data.map(item => ({
+                        'Tanggal': new Date(item.expense_date).toLocaleDateString('id-ID'),
+                        'Deskripsi': item.description || '-',
+                        'Kategori': item.category || '-',
+                        'Jumlah (Rp)': Number(item.amount || 0), 
+                        'Metode': item.payment_method || '-',
+                        'Catatan': item.notes || '-'
+                    }));
+
+                    const ws = XLSX.utils.json_to_sheet(exportData);
+                    const wb = XLSX.utils.book_new();
+                    XLSX.utils.book_append_sheet(wb, ws, "Pengeluaran");
+                    
+                    ws['!cols'] = [{wch:15}, {wch:35}, {wch:15}, {wch:15}, {wch:15}, {wch:25}];
+                    
+                    const startDateInput = document.querySelector('input[name="start_date"]');
+                    const startDate = (startDateInput && startDateInput.value) ? startDateInput.value : 'semua';
+                    
+                    XLSX.writeFile(wb, `Laporan_Pengeluaran_${startDate}.xlsx`);
+                    showToast('success', 'Berhasil', 'Data Excel berhasil diunduh.');
+                } catch (error) {
+                    console.error("Error Export Excel: ", error);
+                    showToast('danger', 'Error', 'Gagal memproses data Excel.');
+                }
+            };
+
+            // === FITUR EXPORT PDF ===
+            window.exportPDF = function(e) {
+                if (e) e.preventDefault();
+                const dataElement = document.getElementById('expensesData');
+                if (!dataElement || !dataElement.textContent || dataElement.textContent.trim() === '') {
+                    showToast('warning', 'Perhatian', 'Tidak ada data untuk di-print.');
+                    return;
+                }
+
+                try {
+                    const data = JSON.parse(dataElement.textContent);
+                    if (data.length === 0) {
+                        showToast('warning', 'Data Kosong', 'Tidak ada data pengeluaran.');
+                        return;
+                    }
+
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF({ orientation: 'portrait' });
+                    
+                    doc.text("Laporan Pengeluaran", 14, 15);
+                    doc.setFontSize(10);
+                    
+                    const startDateInput = document.querySelector('input[name="start_date"]');
+                    const endDateInput = document.querySelector('input[name="end_date"]');
+                    
+                    const startDate = (startDateInput && startDateInput.value) ? startDateInput.value : '-';
+                    const endDate = (endDateInput && endDateInput.value) ? endDateInput.value : '-';
+                    doc.text(`Periode: ${startDate} s/d ${endDate}`, 14, 22);
+
+                    const tableData = data.map(item => [
+                        new Date(item.expense_date).toLocaleDateString('id-ID'),
+                        item.description || '-',
+                        item.category || '-',
+                        'Rp ' + Number(item.amount || 0).toLocaleString('id-ID'),
+                        item.payment_method || '-',
+                        item.notes || '-'
+                    ]);
+
+                    doc.autoTable({
+                        head: [['Tanggal', 'Deskripsi', 'Kategori', 'Jumlah', 'Metode', 'Catatan']],
+                        body: tableData,
+                        startY: 28,
+                        theme: 'grid',
+                        headStyles: { fillColor: [79, 70, 229] },
+                        styles: { fontSize: 9 }
+                    });
+
+                    doc.save(`Laporan_Pengeluaran_${startDate === '-' ? 'all' : startDate}.pdf`);
+                    showToast('success', 'Berhasil', 'Data PDF berhasil diunduh.');
+                } catch (error) {
+                    console.error("Error Export PDF: ", error);
+                    showToast('danger', 'Error', 'Gagal memproses data PDF.');
+                }
+            };
+        });
+
+        // EDIT EXPENSE (Load Data)
+        window.editExpense = function(id) {
+            const row = document.querySelector(`tr[data-id="${id}"]`);
+            if(!row) return;
+            
+            const cells = row.cells;
+            // Parse amount from "Rp 1.500.000" -> 1500000
+            const amountStr = cells[3].innerText.replace(/[^0-9,-]+/g,"");
+            
+            $('#edit_id').val(id);
+            
+            const dateStr = cells[0].innerText.trim();
+            const dateParts = dateStr.split('/');
+            if(dateParts.length === 3) {
+                $('#edit_expense_date').val(`${dateParts[2]}-${dateParts[1]}-${dateParts[0]}`); 
+            } else {
+                $('#edit_expense_date').val(new Date().toISOString().split('T')[0]);
+            }
+
+            $('#edit_description').val(cells[1].innerText.trim());
+            $('#edit_category').val(cells[2].innerText.trim());
+            $('#edit_amount').val(amountStr);
+            $('#edit_payment_method').val(cells[4].innerText.trim() === '-' ? 'Cash' : cells[4].innerText.trim());
+            $('#edit_notes').val(cells[5].innerText.trim() === '-' ? '' : cells[5].innerText.trim());
+
+            const modal = new bootstrap.Modal(document.getElementById('editExpenseModal'));
+            modal.show();
+        }
+
+        // DELETE EXPENSE
+        window.deleteExpense = async function(id) {
+            if(!confirm('Hapus data pengeluaran ini?')) return;
+            
+            try {
+                const res = await fetch(`/admin/billing/api/expenses/${id}`, { method: 'DELETE' });
+                const result = await res.json();
+                
+                if (result.success) {
+                    window.showToast('success', 'Terhapus', result.message);
+                    setTimeout(() => location.reload(), 1000);
+                } else {
+                    window.showToast('danger', 'Gagal', result.message);
+                }
+            } catch (error) {
+                window.showToast('danger', 'Error', 'Terjadi kesalahan server');
+            }
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

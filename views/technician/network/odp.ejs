@@ -1,0 +1,2053 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Manajemen ODP | Portal Teknisi</title>
+    
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#ffffff">
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <!-- Fonts (Plus Jakarta Sans) -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
+    <style>
+        :root {
+            /* Theme Colors Sync with Native Android Style */
+            --primary-color: #4F39F6; 
+            --primary-light: #F0EDFF;
+            --bg-color: #FAFBFC; 
+            --card-bg: #FFFFFF;
+            --text-dark: #1F2937;
+            --text-muted: #6B7280;
+            --border-color: #F3F4F6;
+            
+            --success-color: #10B981;
+            --success-light: #D1FAE5;
+            --warning-color: #F59E0B;
+            --warning-bg: #FEF3C7;
+            --danger-color: #EF4444;
+            --danger-light: #FEE2E2;
+            --info-color: #3B82F6;
+            --info-light: #DBEAFE;
+            
+            --card-radius: 20px;
+            --purple-color: #7C3AED;
+        }
+        
+        .bg-purple { background-color: var(--purple-color) !important; }
+        
+        body {
+            background-color: var(--bg-color);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: var(--text-dark);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding-top: 75px; 
+            padding-bottom: 90px; 
+        }
+
+        /* --- TOP APP BAR --- */
+        .top-bar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 65px;
+            background: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 1030;
+            box-shadow: 0 1px 15px rgba(0,0,0,0.03);
+        }
+
+        .top-bar .title-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .top-bar .brand-title {
+            font-weight: 700;
+            color: #1F2937;
+            font-size: 1.1rem;
+            margin: 0;
+        }
+        
+        .top-bar .brand-title span { color: var(--primary-color); }
+
+        .user-avatar {
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);
+            color: white;
+            display: flex; justify-content: center; align-items: center;
+            font-weight: 700; font-size: 15px;
+            box-shadow: 0 4px 10px rgba(79, 57, 246, 0.3);
+            text-decoration: none;
+        }
+
+        /* --- SIDEBAR (OFFCANVAS) --- */
+        .offcanvas {
+            border-radius: 0 24px 24px 0;
+            border: none;
+            box-shadow: 4px 0 24px rgba(0,0,0,0.05);
+            max-width: 280px;
+        }
+        .offcanvas-header { border-bottom: 1px solid var(--border-color); padding: 24px; }
+        .offcanvas-body .list-group-item {
+            color: var(--text-muted); font-weight: 600; border-radius: 12px !important;
+            margin: 4px 12px; padding: 14px 16px; border: none; transition: all 0.2s;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .offcanvas-body .list-group-item i { font-size: 1.2rem; }
+        .offcanvas-body .list-group-item:hover, .offcanvas-body .list-group-item.active {
+            background-color: var(--primary-light); color: var(--primary-color);
+        }
+
+        /* --- UI COMPONENTS --- */
+        .main-container { padding: 0 16px; max-width: 1200px; margin: 0 auto; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid rgba(0,0,0,0.04);
+            border-radius: var(--card-radius);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.02);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        /* --- MAP CONTAINER --- */
+        .map-wrapper {
+            position: relative;
+            width: 100%;
+            height: 400px;
+            border-radius: 16px;
+            overflow: hidden;
+            box-shadow: 0 4px 24px rgba(0,0,0,0.04);
+            margin-bottom: 20px;
+            border: 1px solid var(--border-color);
+            z-index: 1;
+        }
+        /* FIX HEIGHT PETA MODAL DI SINI */
+        #odpMap, #addOdpMap, #editOdpMap { 
+            width: 100%; 
+            height: 100%; 
+            z-index: 1; 
+            background: #E5E5E5; 
+        }
+        #addOdpMap, #editOdpMap { border-radius: 12px; }
+
+        .loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center;
+            z-index: 9999;
+        }
+
+        /* --- STATS GRID --- */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-bottom: 24px;
+        }
+        @media (min-width: 768px) { .stats-grid { grid-template-columns: repeat(4, 1fr); } }
+
+        .stat-box {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 16px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+        }
+
+        .stat-icon {
+            width: 48px; height: 48px;
+            border-radius: 14px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px; flex-shrink: 0;
+        }
+        .stat-icon.primary { background: var(--primary-light); color: var(--primary-color); }
+        .stat-icon.success { background: var(--success-light); color: var(--success-color); }
+        .stat-icon.danger { background: var(--danger-light); color: var(--danger-color); }
+        .stat-icon.warning { background: var(--warning-bg); color: #B45309; }
+
+        .stat-content .stat-label { font-size: 11px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 4px; }
+        .stat-content .stat-value { font-size: 20px; font-weight: 800; color: var(--text-dark); line-height: 1; }
+
+        /* --- ODP CARDS LIST --- */
+        .odp-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 20px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+            transition: transform 0.2s;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+        }
+        .odp-card:active { transform: scale(0.98); }
+
+        .status-badge {
+            padding: 4px 12px;
+            border-radius: 50px;
+            font-size: 10px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+        .status-active { background-color: var(--success-light); color: var(--success-color); }
+        .status-inactive { background-color: var(--danger-light); color: var(--danger-color); }
+
+        /* --- FORMS & BUTTONS --- */
+        .form-control, .form-select {
+            background-color: #F9FAFB;
+            border: 1px solid var(--border-color);
+            border-radius: 12px;
+            padding: 12px 16px;
+            font-size: 14px;
+            font-weight: 500;
+            transition: all 0.2s;
+        }
+        .form-control:focus, .form-select:focus {
+            background-color: #FFFFFF;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 4px var(--primary-light);
+            outline: none;
+        }
+
+        .btn-primary { background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%); border: none; border-radius: 50px; font-weight: 600; padding: 10px 24px; color: white; box-shadow: 0 4px 15px rgba(79, 57, 246, 0.25); transition: all 0.2s; }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(79, 57, 246, 0.35); }
+        
+        .btn-outline-primary { border: 1px solid var(--border-color); color: var(--text-dark); border-radius: 50px; font-weight: 600; padding: 8px 16px; background: white; }
+        .btn-outline-primary.active, .btn-outline-primary:hover { background: var(--primary-light); color: var(--primary-color); border-color: var(--primary-color); }
+
+        .action-btn { width: 34px; height: 34px; border-radius: 10px; border: none; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; transition: all 0.2s; }
+        .action-btn.view { background: var(--info-light); color: var(--info-color); }
+        .action-btn.edit { background: var(--warning-bg); color: #B45309; }
+        .action-btn.delete { background: var(--danger-light); color: var(--danger-color); }
+        .action-btn:hover { transform: translateY(-2px); filter: brightness(0.95); }
+
+        /* --- MODALS --- */
+        .modal-content { border-radius: 24px; border: none; }
+        .modal-header { border-bottom: 1px solid var(--border-color); padding: 20px 24px; }
+        .modal-body { padding: 24px; }
+        .modal-footer { border-top: 1px solid var(--border-color); padding: 16px 24px; }
+
+        /* --- CABLE ROUTES POPUP (Preserved Logic) --- */
+        .cable-route-item {
+            padding: 10px 14px;
+            background: #F9FAFB;
+            border-radius: 12px;
+            margin-bottom: 8px;
+            border-left: 4px solid var(--primary-color);
+        }
+        .cable-route-item.connected { border-left-color: var(--success-color); }
+        .cable-route-item.disconnected { border-left-color: var(--danger-color); }
+
+        /* --- BOTTOM NAVIGATION --- */
+        .custom-bottom-nav {
+            background-color: #FFFFFF !important;
+            position: fixed !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            height: 65px !important;
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            z-index: 1040 !important;
+            border-top: 1px solid #E5E7EB !important;
+            padding-bottom: env(safe-area-inset-bottom) !important;
+            padding-left: 8px; padding-right: 8px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.05) !important;
+            margin: 0 !important;
+            overflow-x: auto;
+        }
+        .custom-bottom-nav::-webkit-scrollbar { display: none; }
+        .custom-bottom-nav { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .custom-bottom-nav .nav-item {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-decoration: none !important;
+            color: #9CA3AF !important;
+            font-size: 10px !important;
+            font-weight: 600 !important;
+            flex: 1; min-width: 55px; height: 100% !important; transition: all 0.2s ease !important;
+        }
+        .custom-bottom-nav .nav-item i { font-size: 20px !important; margin-bottom: 2px !important; line-height: 1 !important; }
+        .custom-bottom-nav .nav-item.active { color: var(--primary-color) !important; }
+        .custom-bottom-nav .nav-item.active i { transform: scale(1.1) !important; }
+
+        @media (min-width: 992px) {
+            .custom-bottom-nav { display: none !important; }
+            body { padding-bottom: 20px; }
+        }
+
+        /* Custom Leaflet markers */
+        .custom-odp-icon, .selected-marker { background: transparent !important; border: none !important; }
+        @keyframes odpPulse { 0% { transform: scale(1); box-shadow: 0 2px 6px rgba(0,0,0,0.2); } 50% { transform: scale(1.1); box-shadow: 0 4px 10px rgba(245,158,11,0.5); } 100% { transform: scale(1); box-shadow: 0 2px 6px rgba(0,0,0,0.2); } }
+
+        /* --- CUSTOMER SEARCH AUTOCOMPLETE --- */
+        .search-results-wrapper { position: relative; }
+        .search-results-container {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: white;
+            border: 1px solid #E5E7EB;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+            z-index: 1050;
+            max-height: 250px;
+            overflow-y: auto;
+            display: none;
+            margin-top: 5px;
+        }
+        .search-result-item {
+            padding: 12px 16px;
+            cursor: pointer;
+            border-bottom: 1px solid #F3F4F6;
+            transition: background 0.2s;
+        }
+        .search-result-item:last-child { border-bottom: none; }
+        .search-result-item:hover { background-color: #F0EDFF; }
+        .search-result-item .cust-name { font-weight: 700; font-size: 14px; color: #1F2937; display: block; }
+        .search-result-item .cust-info { font-size: 11px; color: #6B7280; }
+    </style>
+</head>
+<body>
+
+    <!-- Top App Bar -->
+    <header class="top-bar">
+        <div class="title-wrapper">
+            <button class="btn btn-link text-dark p-0 border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu">
+                <i class="bi bi-list fs-2"></i>
+            </button>
+            <h1 class="brand-title">Data <span>ODP</span></h1>
+        </div>
+        <a href="/technician/settings" class="user-avatar">
+            <%= typeof technician !== 'undefined' && technician.name ? technician.name.charAt(0).toUpperCase() : 'T' %>
+        </a>
+    </header>
+
+    <!-- Sidebar Offcanvas -->
+    <div class="offcanvas offcanvas-start" tabindex="-1" id="sidebarMenu">
+        <div class="offcanvas-header">
+            <h5 class="offcanvas-title fw-bold text-dark">
+                Menu <span style="color: var(--primary-color);">Teknisi</span>
+            </h5>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body p-0 mt-3 position-relative">
+            <div class="list-group list-group-flush">
+                <a href="/technician/dashboard" class="list-group-item">
+                    <i class="bi bi-grid-fill"></i> Dashboard
+                </a>
+                <a href="/technician/monitoring" class="list-group-item">
+                    <i class="bi bi-display"></i> Monitoring
+                </a>
+                <a href="/technician/mobile/mapping" class="list-group-item">
+                    <i class="bi bi-map"></i> Mapping Jaringan
+                </a>
+                <a href="/technician/odp" class="list-group-item active">
+                    <i class="bi bi-hdd-network"></i> Data ODP
+                </a>
+                <a href="/technician/mobile/customers" class="list-group-item">
+                    <i class="bi bi-people"></i> Manajemen Customer
+                </a>
+                <a href="/technician/troubletickets" class="list-group-item">
+                    <i class="bi bi-exclamation-triangle"></i> Laporan Gangguan
+                </a>
+                <a href="/technician/installations" class="list-group-item">
+                    <i class="bi bi-tools"></i> Tiket Instalasi
+                </a>
+                <a href="/technician/settings" class="list-group-item">
+                    <i class="bi bi-gear"></i> Pengaturan
+                </a>
+            </div>
+            
+            <div class="position-absolute bottom-0 w-100 p-4 border-top bg-white">
+                <a href="/technician/logout" class="btn w-100 rounded-pill fw-bold d-flex align-items-center justify-content-center gap-2" style="background: var(--danger-light); color: var(--danger-color); border: none;" onclick="return confirm('Yakin ingin keluar?')">
+                    <i class="bi bi-box-arrow-right"></i> Logout
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="text-center">
+            <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;"></div>
+            <div class="mt-3 fw-bold text-dark">Memuat Data...</div>
+            <div class="small text-muted">Sinkronisasi titik jaringan ODP</div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div class="main-container mt-3">
+        
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-end mb-4 px-1 gap-3">
+            <div>
+                <h5 class="fw-bold text-dark mb-1">Manajemen ODP</h5>
+                <p class="text-muted small mb-0">Kelola titik distribusi dan kapasitas port pelanggan</p>
+            </div>
+            <div class="d-flex gap-2">
+                <button class="btn btn-warning btn-sm rounded-pill px-4 shadow-sm fw-bold" onclick="openAddCableModal()" style="color: #92400E;">
+                    <i class="bi bi-bezier2 me-1"></i> Tarik Kabel
+                </button>
+                <button class="btn btn-primary btn-sm rounded-pill px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#addOdpModal">
+                    <i class="bi bi-plus-lg me-1"></i> Tambah ODP Baru
+                </button>
+            </div>
+        </div>
+
+        <!-- Statistics Cards -->
+        <div class="stats-grid">
+            <div class="stat-box">
+                <div class="stat-icon primary"><i class="bi bi-hdd-network"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Total ODP</div>
+                    <div class="stat-value" id="totalOdp">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon success"><i class="bi bi-check-circle-fill"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">ODP Aktif</div>
+                    <div class="stat-value text-success" id="activeOdp">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon danger"><i class="bi bi-x-circle-fill"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Non-Aktif</div>
+                    <div class="stat-value text-danger" id="inactiveOdp">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon warning"><i class="bi bi-people-fill"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Pelanggan</div>
+                    <div class="stat-value" id="totalCustomers">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filters & Search -->
+        <div class="card border-0 mb-4 p-3 shadow-sm">
+            <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-6">
+                    <div class="position-relative">
+                        <i class="bi bi-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%);"></i>
+                        <input type="text" class="form-control ps-5" id="searchOdp" placeholder="Cari nama atau kode ODP..." onkeyup="searchOdp()">
+                    </div>
+                </div>
+                <div class="col-12 col-md-6 text-md-end">
+                    <div class="btn-group w-100 w-md-auto d-flex d-md-inline-flex">
+                        <button class="btn btn-outline-primary active flex-fill" onclick="filterOdp('all')">Semua</button>
+                        <button class="btn btn-outline-primary flex-fill" onclick="filterOdp('active')">Aktif</button>
+                        <button class="btn btn-outline-primary flex-fill" onclick="filterOdp('inactive')">Non-Aktif</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Map Container -->
+        <div class="card border-0 shadow-sm mb-4">
+            <div class="card-header pb-0 border-bottom-0">
+                <h6><i class="bi bi-geo-alt-fill text-primary"></i> Peta Lokasi ODP</h6>
+                <div class="small text-muted mt-1"><i class="bi bi-info-circle me-1"></i>Klik marker di peta untuk melihat detail ODP terdekat.</div>
+            </div>
+            <div class="card-body p-3">
+                <div class="map-wrapper mb-0">
+                    <div id="odpMap"></div>
+                </div>
+                <!-- Map Legend -->
+                <div class="d-flex flex-wrap gap-3 mt-2 px-1">
+                    <div class="d-flex align-items-center gap-1 small text-muted">
+                        <span style="display:inline-block;width:24px;height:3px;background:#7C3AED;border-radius:2px;"></span> ODC — ODC
+                    </div>
+                    <div class="d-flex align-items-center gap-1 small text-muted">
+                        <span style="display:inline-block;width:24px;height:3px;background:#3B82F6;border-radius:2px;"></span> ODC — ODP
+                    </div>
+                    <div class="d-flex align-items-center gap-1 small text-muted">
+                        <span style="display:inline-block;width:24px;height:3px;background:#10B981;border-radius:2px;"></span> ODP — ODP
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ODP List Grid -->
+        <h6 class="fw-bold text-dark mb-3 px-1">Daftar ODP</h6>
+        <div class="row g-3 mb-5" id="odpList">
+            <!-- Data loaded via JS -->
+        </div>
+
+    </div>
+
+    <!-- Add ODP Modal -->
+    <div class="modal fade" id="addOdpModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-plus-circle-fill text-primary me-2"></i>Tambah ODP Baru</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light bg-opacity-50">
+                    <form id="addOdpForm">
+                        <div class="alert alert-info border-0 rounded-4 small mb-3">
+                            <i class="bi bi-info-circle-fill me-1"></i>
+                            <strong>Petunjuk:</strong> Klik langsung pada peta di bawah ini untuk mendapatkan titik koordinat Latitude dan Longitude secara otomatis.
+                        </div>
+                        
+                        <div class="map-wrapper" style="height: 250px; min-height: 250px; margin-bottom: 20px;">
+                            <div id="addOdpMap"></div>
+                        </div>
+                        
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Nama ODP <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="name" required placeholder="Contoh: ODP-001">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Kode ODP <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="code" required placeholder="Contoh: ODP-001">
+                            </div>
+                            <div class="col-12 mb-1">
+                                <button type="button" class="btn btn-sm btn-success rounded-pill px-3 shadow-sm" onclick="getCurrentLocation('add')">
+                                    <i class="bi bi-geo-alt-fill me-1"></i> Ambil Lokasi GPS
+                                </button>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Latitude <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-white" name="latitude" id="addLatitude" required placeholder="-6.2088">
+                                <small class="text-muted" style="font-size: 11px;">Klik di peta atau paste manual</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Longitude <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-white" name="longitude" id="addLongitude" required placeholder="106.8456">
+                                <small class="text-muted" style="font-size: 11px;">Klik di peta atau paste manual</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Alamat / Patokan</label>
+                                <input type="text" class="form-control" name="address" placeholder="Dekat masjid/tiang...">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Kapasitas Port</label>
+                                <input type="number" class="form-control" name="capacity" placeholder="16" value="16">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Tipe Unit <span class="text-danger">*</span></label>
+                                <select class="form-select" name="type" required>
+                                    <option value="ODP" selected>ODP (Client Facing)</option>
+                                    <option value="ODC">ODC (Distribution / Backbone)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Status Unit <span class="text-danger">*</span></label>
+                                <select class="form-select" name="status" required>
+                                    <option value="active" selected>Aktif</option>
+                                    <option value="inactive">Non-Aktif</option>
+                                    <option value="maintenance">Maintenance</option>
+                                </select>
+                            </div>
+                            <div class="col-12">
+                                <small class="text-muted" style="font-size: 11px;">ODC tidak bisa ditarik langsung ke pelanggan</small>
+                            </div>
+                            
+                            <!-- FTTH Specific Fields -->
+                            <div class="col-12 mt-4">
+                                <h6 class="fw-bold border-bottom pb-2 mb-3"><i class="bi bi-gear-fill me-2"></i>Parameter Teknis FTTH</h6>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Sumber Uplink</label>
+                                <select class="form-select" name="uplink_source">
+                                    <option value="">-- Pilih Sumber (OLT/ODC) --</option>
+                                    <optgroup label="OLT Devices">
+                                        <% if (typeof olts !== 'undefined') { %>
+                                            <% olts.forEach(olt => { %>
+                                                <option value="OLT:<%= olt.id %>">OLT - <%= olt.name %></option>
+                                            <% }) %>
+                                        <% } %>
+                                    </optgroup>
+                                    <optgroup label="ODC Devices">
+                                        <% if (typeof odcs !== 'undefined') { %>
+                                            <% odcs.forEach(odc => { %>
+                                                <option value="ODC:<%= odc.id %>">ODC - <%= odc.name %> (<%= odc.code %>)</option>
+                                            <% }) %>
+                                        <% } %>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Core In</label>
+                                <input type="number" class="form-control" name="core_in" placeholder="1">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Tube In</label>
+                                <input type="text" class="form-control" name="tube_in" placeholder="Blue">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Tipe Splitter</label>
+                                <select class="form-select" name="splitter_type">
+                                    <option value="PLC">PLC Splitter</option>
+                                    <option value="FBT">FBT Splitter</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Rasio Splitter</label>
+                                <select class="form-select" name="splitter_ratio">
+                                    <option value="1:2">1:2</option>
+                                    <option value="1:4">1:4</option>
+                                    <option value="1:8" selected>1:8</option>
+                                    <option value="1:16">1:16</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Rx dBm (Input)</label>
+                                <input type="text" class="form-control" name="input_attenuation" placeholder="-18.5">
+                            </div>
+
+                            <!-- Splicing Plan Table -->
+                            <div class="col-12 mt-4">
+                                <h6 class="fw-bold border-bottom pb-2 mb-3"><i class="bi bi-diagram-2-fill me-2"></i>Splicing Plan (Backbone Mapping)</h6>
+                                <div class="table-responsive rounded-3 border">
+                                    <table class="table table-sm table-hover mb-0" id="addSplicingTable">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th width="80" class="ps-3">Core</th>
+                                                <th width="120">Warna</th>
+                                                <th>Status / Tujuan</th>
+                                                <th width="150">Catatan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <!-- Generated via JS -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Catatan Teknisi</label>
+                                <textarea class="form-control" name="notes" rows="2" placeholder="Catatan tambahan..."></textarea>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4" onclick="addOdp()">
+                        <i class="bi bi-floppy me-1"></i> Simpan ODP
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Edit ODP Modal -->
+    <div class="modal fade" id="editOdpModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-pencil-square text-warning me-2"></i>Edit Data ODP</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light bg-opacity-50">
+                    <form id="editOdpForm">
+                        <input type="hidden" name="id" id="editOdpId">
+                        
+                        <div class="alert alert-warning border-0 rounded-4 small mb-3 text-dark">
+                            <i class="bi bi-info-circle-fill me-1"></i> Geser atau klik peta untuk memperbarui titik koordinat ODP jika terjadi kesalahan lokasi.
+                        </div>
+                        
+                        <div class="map-wrapper" style="height: 250px; min-height: 250px; margin-bottom: 20px;">
+                            <div id="editOdpMap"></div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <label class="form-label">Nama ODP <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="name" id="editOdpName" required>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Kode ODP <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control" name="code" id="editOdpCode" required>
+                            </div>
+                            <div class="col-12 mb-1">
+                                <button type="button" class="btn btn-sm btn-success rounded-pill px-3 shadow-sm" onclick="getCurrentLocation('edit')">
+                                    <i class="bi bi-geo-alt-fill me-1"></i> Ambil Lokasi GPS
+                                </button>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Latitude <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-white" name="latitude" id="editOdpLatitude" required>
+                                <small class="text-muted" style="font-size: 11px;">Geser peta atau paste manual</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Longitude <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control bg-white" name="longitude" id="editOdpLongitude" required>
+                                <small class="text-muted" style="font-size: 11px;">Geser peta atau paste manual</small>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Alamat / Patokan</label>
+                                <input type="text" class="form-control" name="address" id="editOdpAddress">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Kapasitas Port</label>
+                                <input type="number" class="form-control" name="capacity" id="editOdpCapacity">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Tipe Unit <span class="text-danger">*</span></label>
+                                <select class="form-select" name="type" id="editOdpType" required>
+                                    <option value="ODP">ODP (Client Facing)</option>
+                                    <option value="ODC">ODC (Distribution / Backbone)</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Status Unit <span class="text-danger">*</span></label>
+                                <select class="form-select" name="status" id="editOdpStatus" required>
+                                    <option value="active">Aktif</option>
+                                    <option value="inactive">Non-Aktif</option>
+                                    <option value="maintenance">Maintenance</option>
+                                </select>
+                            </div>
+
+                            <!-- FTTH Specific Fields -->
+                            <div class="col-12 mt-4">
+                                <h6 class="fw-bold border-bottom pb-2 mb-3"><i class="bi bi-gear-fill me-2"></i>Parameter Teknis FTTH</h6>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label">Sumber Uplink</label>
+                                <select class="form-select" name="uplink_source" id="editOdpUplink">
+                                    <option value="">-- Pilih Sumber (OLT/ODC) --</option>
+                                    <optgroup label="OLT Devices">
+                                        <% if (typeof olts !== 'undefined') { %>
+                                            <% olts.forEach(olt => { %>
+                                                <option value="OLT:<%= olt.id %>">OLT - <%= olt.name %></option>
+                                            <% }) %>
+                                        <% } %>
+                                    </optgroup>
+                                    <optgroup label="ODC Devices">
+                                        <% if (typeof odcs !== 'undefined') { %>
+                                            <% odcs.forEach(odc => { %>
+                                                <option value="ODC:<%= odc.id %>">ODC - <%= odc.name %> (<%= odc.code %>)</option>
+                                            <% }) %>
+                                        <% } %>
+                                    </optgroup>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Core In</label>
+                                <input type="number" class="form-control" name="core_in" id="editOdpCoreIn">
+                            </div>
+                            <div class="col-md-3">
+                                <label class="form-label">Tube In</label>
+                                <input type="text" class="form-control" name="tube_in" id="editOdpTubeIn">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Tipe Splitter</label>
+                                <select class="form-select" name="splitter_type" id="editOdpSplitterType">
+                                    <option value="PLC">PLC Splitter</option>
+                                    <option value="FBT">FBT Splitter</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Rasio Splitter</label>
+                                <select class="form-select" name="splitter_ratio" id="editOdpSplitterRatio">
+                                    <option value="1:2">1:2</option>
+                                    <option value="1:4">1:4</option>
+                                    <option value="1:8">1:8</option>
+                                    <option value="1:16">1:16</option>
+                                </select>
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">Rx dBm (Input)</label>
+                                <input type="text" class="form-control" name="input_attenuation" id="editOdpInputAtten">
+                            </div>
+
+                            <!-- Splicing Plan Table -->
+                            <div class="col-12 mt-4">
+                                <h6 class="fw-bold border-bottom pb-2 mb-3"><i class="bi bi-diagram-2-fill me-2"></i>Splicing Plan (Backbone Mapping)</h6>
+                                <div class="table-responsive rounded-3 border">
+                                    <table class="table table-sm table-hover mb-0" id="editSplicingTable">
+                                        <thead class="table-light">
+                                            <tr>
+                                                <th width="80" class="ps-3">Core</th>
+                                                <th width="120">Warna</th>
+                                                <th>Status / Tujuan</th>
+                                                <th width="150">Catatan</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <!-- Generated via JS -->
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+
+                            <div class="col-12">
+                                <label class="form-label">Catatan Teknisi</label>
+                                <textarea class="form-control" name="notes" id="editOdpNotes" rows="2"></textarea>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4" onclick="updateOdp()">
+                        <i class="bi bi-save me-1"></i> Update ODP
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Add Cable Route Modal -->
+    <div class="modal fade" id="addCableModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-bezier2 text-warning me-2"></i>Simpan Rute Kabel</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light bg-opacity-50">
+                    <form id="addCableForm">
+                        <!-- No coordinate drawing needed - form-based only -->
+                        
+                        <div class="row g-3">
+                            <div class="col-12 mb-1">
+                                <label class="form-label d-block text-dark fw-bold small">Jenis Tarikan Kabel <span class="text-danger">*</span></label>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="route_type" id="routeToCust" value="customer" checked onchange="toggleDestType()">
+                                    <label class="form-check-label small text-dark" for="routeToCust">Ke Pelanggan (Drop Core)</label>
+                                </div>
+                                <div class="form-check form-check-inline">
+                                    <input class="form-check-input" type="radio" name="route_type" id="routeToOdp" value="backbone" onchange="toggleDestType()">
+                                    <label class="form-check-label small text-dark" for="routeToOdp">Ke ODP Lain (Backbone)</label>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label text-dark fw-bold small">Dari ODP (Sumber) <span class="text-danger">*</span></label>
+                                <select class="form-select" name="from_odp" id="cableFromOdp" required>
+                                    <option value="">Memuat ODP...</option>
+                                </select>
+                            </div>
+                            <div class="col-12" id="containerToCustomer">
+                                <label class="form-label text-dark fw-bold small">Ke Pelanggan (Tujuan) <span class="text-danger">*</span></label>
+                                <div class="search-results-wrapper">
+                                    <div class="position-relative">
+                                        <i class="bi bi-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%); z-index: 5;"></i>
+                                        <input type="text" class="form-control ps-5" id="customerSearchInput" placeholder="Ketik nama atau username pelanggan..." autocomplete="off">
+                                        <input type="hidden" name="to_customer" id="selectedCustomerName" required>
+                                    </div>
+                                    <div id="customerSearchResults" class="search-results-container"></div>
+                                </div>
+                                <div id="selectedCustomerBadge" class="mt-2 d-none">
+                                    <div class="d-flex align-items-center justify-content-between p-2 bg-primary bg-opacity-10 border border-primary border-opacity-25 rounded-3">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-person-check-fill text-primary"></i>
+                                            <span id="selectedCustomerDisplay" class="small fw-bold text-primary"></span>
+                                        </div>
+                                        <button type="button" class="btn-close small" style="font-size: 0.7rem;" onclick="clearSelectedCustomer()"></button>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12 d-none" id="containerToOdp">
+                                <label class="form-label text-dark fw-bold small">Ke ODP Lain (Tujuan) <span class="text-danger">*</span></label>
+                                <select class="form-select" name="to_odp" id="cableToOdp">
+                                    <option value="">Memuat ODP...</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-dark fw-bold small">Tipe Kabel</label>
+                                <select class="form-select" name="type">
+                                    <option value="Drop Core">Drop Core</option>
+                                    <option value="Precon">Precon</option>
+                                    <option value="Fiber Optic (FO)">Fiber Optic (FO)</option>
+                                    <option value="UTP">UTP</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-dark fw-bold small">Est. Panjang (m)</label>
+                                <input type="number" class="form-control" name="length" placeholder="Misal: 150">
+                            </div>
+
+                            <!-- New FTTH Metrics for Technician -->
+                            <div id="customerFtthMetrics">
+                                <hr class="my-3">
+                                <h6 class="fw-bold small mb-3 text-primary"><i class="bi bi-info-circle me-1"></i> Metrik Teknis Pelanggan</h6>
+                                <div class="row g-2">
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">Nomor Port ODP</label>
+                                        <select class="form-select form-select-sm" name="port_number" id="addCableOdpPort">
+                                            <option value="">Pilih Port...</option>
+                                            <!-- Generated 1-16 -->
+                                        </select>
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">SN ONT/Modem</label>
+                                        <input type="text" class="form-control form-control-sm" name="ont_sn" placeholder="ZTEGC...">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">Redaman ODP (dBm)</label>
+                                        <input type="text" class="form-control form-control-sm" name="odp_attenuation" placeholder="-19.5">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small fw-bold">Redaman Rumah (dBm)</label>
+                                        <input type="text" class="form-control form-control-sm" name="house_attenuation" placeholder="-21.2">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-bold d-block">Tipe Konektor</label>
+                                        <div class="d-flex gap-2">
+                                            <input type="radio" class="btn-check" name="connector_type" id="addConnUPC" value="SC/UPC" checked autocomplete="off">
+                                            <label class="btn btn-sm btn-outline-primary flex-fill rounded-pill" for="addConnUPC">
+                                                <i class="bi bi-circle-fill me-1" style="color: #007bff;"></i> SC/UPC (Biru)
+                                            </label>
+                                            
+                                            <input type="radio" class="btn-check" name="connector_type" id="addConnAPC" value="SC/APC" autocomplete="off">
+                                            <label class="btn btn-sm btn-outline-success flex-fill rounded-pill" for="addConnAPC">
+                                                <i class="bi bi-circle-fill me-1" style="color: #28a745;"></i> SC/APC (Hijau)
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- Fiber Tracking Fields (ODP to ODP only) -->
+                            <div id="fiberTrackingFields" class="d-none">
+                                <hr class="my-3">
+                                <h6 class="fw-bold small mb-2"><i class="bi bi-info-circle me-1"></i> Detail Core & Tube</h6>
+                                <div class="row g-2">
+                                    <div class="col-4">
+                                        <label class="form-label text-dark fw-bold small">Jml Core</label>
+                                        <input type="number" class="form-control form-control-sm" name="core_count" placeholder="6">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label text-dark fw-bold small">Warna Core</label>
+                                        <input type="text" class="form-control form-control-sm" name="core_color" placeholder="Biru">
+                                    </div>
+                                    <div class="col-4">
+                                        <label class="form-label text-dark fw-bold small">Warna Tube</label>
+                                        <input type="text" class="form-control form-control-sm" name="tube_color" placeholder="Orange">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4" onclick="saveCableRoute()">
+                        <i class="bi bi-floppy me-1"></i> Simpan Rute
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- View ODP Details Modal -->
+    <div class="modal fade" id="viewOdpModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-dark"><i class="bi bi-hdd-network text-primary me-2"></i>Rincian ODP</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="odpDetails" class="px-2">
+                        <!-- ODP Basic Info -->
+                        <div id="odpBasicInfo"></div>
+                        
+                        <!-- Port Visualizer Section -->
+                        <div class="mt-4 mb-4">
+                            <h6 class="fw-bold text-dark mb-3 d-flex justify-content-between align-items-center">
+                                <span><i class="bi bi-grid-3x3-gap text-primary me-2"></i>Status Port ODP</span>
+                                <span class="badge bg-light text-muted border fw-normal" style="font-size: 10px;">Click port untuk register</span>
+                            </h6>
+                            <div id="odpPortVisualizer" class="d-flex flex-wrap gap-2 justify-content-center p-3 border rounded-4 bg-light shadow-inner">
+                                <!-- Generated via JS -->
+                            </div>
+                        </div>
+
+                        <!-- Splicing & Routes -->
+                        <div id="odpSplicingInfo"></div>
+                        <div id="odpRoutesInfo"></div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-light w-100 rounded-pill fw-bold" data-bs-dismiss="modal">Tutup Detail</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999;"></div>
+
+    <!-- Bottom Navigation -->
+    <nav class="custom-bottom-nav d-md-none">
+        <a class="nav-item" href="/technician/dashboard">
+            <i class="bi bi-house-door"></i>
+            <span>Beranda</span>
+        </a>
+        <a class="nav-item" href="/technician/mobile/mapping">
+            <i class="bi bi-map"></i>
+            <span>Peta</span>
+        </a>
+        <a class="nav-item active" href="/technician/odp">
+            <i class="bi bi-hdd-network"></i>
+            <span>ODP</span>
+        </a>
+        <a class="nav-item" href="/technician/mobile/customers">
+            <i class="bi bi-people"></i>
+            <span>Klien</span>
+        </a>
+        <a class="nav-item" href="/technician/troubletickets">
+            <i class="bi bi-exclamation-triangle"></i>
+            <span>Lapor</span>
+        </a>
+        <a class="nav-item" href="/technician/installations">
+            <i class="bi bi-tools"></i>
+            <span>Tiket</span>
+        </a>
+    </nav>
+
+    <!-- JS Libs -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <script>
+        let allOdpData = [];
+        let currentFilter = 'all';
+        let mainMap = null, addOdpMap = null, editOdpMap = null;
+        let selectedMarker = null, odpMarkers = [];
+        let drawingGroup = null;
+        let allCustomerData = [];
+        let allNetworkSegments = [];
+
+        const fiberColors = [
+            'Blue', 'Orange', 'Green', 'Brown', 'Slate', 'White',
+            'Red', 'Black', 'Yellow', 'Violet', 'Rose', 'Aqua'
+        ];
+
+        const statusOptions = [
+            { value: 'Active', label: 'Active (To Splitter)', color: 'success' },
+            { value: 'Pass-through', label: 'Pass-through (Branch)', color: 'primary' },
+            { value: 'Spare', label: 'Spare (Idle)', color: 'secondary' }
+        ];
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            loadOdpData();
+            
+            // Set active Bottom Nav
+            const currentPath = window.location.pathname;
+            const navItems = document.querySelectorAll('.custom-bottom-nav .nav-item');
+            navItems.forEach(item => {
+                if(currentPath.includes(item.getAttribute('href'))) {
+                    navItems.forEach(n => n.classList.remove('active'));
+                    item.classList.add('active');
+                }
+            });
+        });
+        
+        async function loadOdpData() {
+            try {
+                showLoading();
+                const response = await fetch('/technician/api/cable-network-data');
+                if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
+                
+                const result = await response.json();
+                
+                if (result.success) {
+                    allOdpData = result.data.odps || [];
+                    allCustomerData = result.data.customers || [];
+                    allNetworkSegments = result.data.networkSegments || [];
+                    updateStatistics();
+                    renderOdpList();
+                    initMainMap();
+                } else {
+                    showError(result.message || 'Gagal memuat data ODP');
+                }
+            } catch (error) {
+                showError('Terjadi kesalahan saat memuat data');
+            } finally {
+                hideLoading();
+            }
+        }
+        
+        function initMainMap() {
+            if (mainMap) mainMap.remove();
+
+            mainMap = L.map('odpMap').setView([-6.2088, 106.8456], 13);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '© Esri'
+            }).addTo(mainMap);
+
+            addOdpMarkers();
+        }
+        
+        function addOdpMarkers() {
+            odpMarkers.forEach(marker => mainMap.removeLayer(marker));
+            odpMarkers = [];
+
+            const odpLayer = L.layerGroup();
+            
+            allOdpData.forEach(odp => {
+                if (odp.latitude && odp.longitude) {
+                    let markerColor = odp.status === 'active' ? '#10B981' : '#EF4444';
+                    if (odp.type === 'ODC') markerColor = '#7C3AED'; // Purple for ODC
+                    
+                    const marker = L.marker([odp.latitude, odp.longitude], {
+                        icon: L.divIcon({
+                            className: 'custom-odp-icon',
+                            html: `
+                                <div style="background: linear-gradient(135deg, ${markerColor} 0%, ${markerColor}dd 100%); 
+                                     color: white; width: 28px; height: 28px; border-radius: 50%; 
+                                     display: flex; align-items: center; justify-content: center; 
+                                     font-weight: bold; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);">
+                                    <i class="bi ${odp.type === 'ODC' ? 'bi-diagram-3-fill' : 'bi-hdd-network-fill'}" style="font-size: 12px;"></i>
+                                </div>`,
+                            iconSize: [28, 28], iconAnchor: [14, 14]
+                        })
+                    });
+
+                    marker.bindPopup(`
+                        <div class="px-1 py-2">
+                            <h6 class="fw-bold mb-1">${odp.name}</h6>
+                            <div class="text-muted small mb-2">${odp.code}</div>
+                            <div class="small mb-1"><i class="bi bi-geo-alt text-muted me-1"></i> ${odp.latitude}, ${odp.longitude}</div>
+                            <div class="small mb-3"><i class="bi bi-plug text-muted me-1"></i> ${odp.connected_customers || 0} Terhubung</div>
+                            <button class="btn btn-sm btn-primary w-100 rounded-pill" onclick="viewOdp(${odp.id})">Lihat Rincian</button>
+                        </div>
+                    `);
+
+                    odpLayer.addLayer(marker);
+                    odpMarkers.push(marker);
+                }
+            });
+
+            // Re-render layer gambar (kabel) agar tetap di atas
+            if(drawingGroup) mainMap.removeLayer(drawingGroup);
+            drawingGroup = L.layerGroup().addTo(mainMap);
+
+            odpLayer.addTo(mainMap);
+
+            if (odpMarkers.length > 0) {
+                const group = new L.featureGroup(odpMarkers);
+                mainMap.fitBounds(group.getBounds().pad(0.1));
+            }
+
+            // Draw backbone / network segment lines
+            drawNetworkSegments();
+        }
+
+        function drawNetworkSegments() {
+            if (!mainMap || !allNetworkSegments || !allOdpData) return;
+
+            // Build id -> ODP map for quick lookup
+            const odpById = {};
+            allOdpData.forEach(o => { odpById[o.id] = o; });
+
+            allNetworkSegments.forEach(seg => {
+                const from = odpById[seg.start_odp_id];
+                const to   = odpById[seg.end_odp_id];
+                if (!from || !to) return;
+                if (!from.latitude || !to.latitude) return;
+
+                // Color: purple for ODC-to-ODC, blue for ODC-to-ODP, green for ODP-to-ODP
+                let lineColor = '#10B981'; // ODP-ODP: green
+                if (from.type === 'ODC' && to.type === 'ODC') lineColor = '#7C3AED'; // purple
+                else if (from.type === 'ODC' || to.type === 'ODC') lineColor = '#3B82F6'; // blue
+
+                const latlngs = [[from.latitude, from.longitude], [to.latitude, to.longitude]];
+                const line = L.polyline(latlngs, {
+                    color: lineColor,
+                    weight: 3,
+                    opacity: 0.85,
+                    dashArray: null
+                }).addTo(mainMap);
+
+                // Tooltip on hover
+                const coreInfo = seg.core_count ? ` | ${seg.core_count} Core` : '';
+                const colorInfo = seg.core_color ? ` [${seg.core_color}/${seg.tube_color || '-'}]` : '';
+                line.bindTooltip(`
+                    <strong>${from.name}</strong> ↔ <strong>${to.name}</strong><br>
+                    <small>${seg.segment_type || 'Backbone'}${coreInfo}${colorInfo}</small>
+                `, { sticky: true });
+            });
+        }
+        
+        function initAddOdpMap() {
+            if (addOdpMap) { addOdpMap.remove(); addOdpMap = null; }
+
+            addOdpMap = L.map('addOdpMap').setView([-6.2088, 106.8456], 13);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '© Esri'
+            }).addTo(addOdpMap);
+
+            addOdpMap.on('click', function(e) {
+                const { lat, lng } = e.latlng;
+                if (selectedMarker) addOdpMap.removeLayer(selectedMarker);
+
+                selectedMarker = L.marker([lat, lng], {
+                    icon: L.divIcon({
+                        className: 'selected-marker',
+                        html: '<div style="background: var(--primary-color); color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                        iconSize: [30, 30], iconAnchor: [15, 15]
+                    })
+                }).addTo(addOdpMap);
+
+                document.getElementById('addLatitude').value = lat.toFixed(6);
+                document.getElementById('addLongitude').value = lng.toFixed(6);
+            });
+
+            // Sinkronisasi manual input ke peta Add ODP
+            function updateAddMarkerFromInput() {
+                const lat = parseFloat(document.getElementById('addLatitude').value);
+                const lng = parseFloat(document.getElementById('addLongitude').value);
+                if (!isNaN(lat) && !isNaN(lng) && addOdpMap) {
+                    if (selectedMarker) addOdpMap.removeLayer(selectedMarker);
+                    selectedMarker = L.marker([lat, lng], {
+                        icon: L.divIcon({
+                            className: 'selected-marker',
+                            html: '<div style="background: var(--primary-color); color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                            iconSize: [30, 30], iconAnchor: [15, 15]
+                        })
+                    }).addTo(addOdpMap);
+                    addOdpMap.setView([lat, lng], 16);
+                }
+            }
+            document.getElementById('addLatitude').addEventListener('input', updateAddMarkerFromInput);
+            document.getElementById('addLongitude').addEventListener('input', updateAddMarkerFromInput);
+        }
+        
+        function initEditOdpMap(latitude, longitude) {
+            if (editOdpMap) { editOdpMap.remove(); editOdpMap = null; }
+
+            const container = document.getElementById('editOdpMap');
+            if (container.getBoundingClientRect().width === 0) {
+                setTimeout(() => initEditOdpMap(latitude, longitude), 100);
+                return;
+            }
+
+            editOdpMap = L.map('editOdpMap').setView([latitude, longitude], 15);
+            L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                attribution: '© Esri'
+            }).addTo(editOdpMap);
+
+            selectedMarker = L.marker([latitude, longitude], {
+                icon: L.divIcon({
+                    className: 'selected-marker',
+                    html: '<div style="background: #F59E0B; color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                    iconSize: [30, 30], iconAnchor: [15, 15]
+                })
+            }).addTo(editOdpMap);
+
+            editOdpMap.on('click', function(e) {
+                const { lat, lng } = e.latlng;
+                if (selectedMarker) editOdpMap.removeLayer(selectedMarker);
+
+                selectedMarker = L.marker([lat, lng], {
+                    icon: L.divIcon({
+                        className: 'selected-marker',
+                        html: '<div style="background: #F59E0B; color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                        iconSize: [30, 30], iconAnchor: [15, 15]
+                    })
+                }).addTo(editOdpMap);
+
+                document.getElementById('editOdpLatitude').value = lat.toFixed(6);
+                document.getElementById('editOdpLongitude').value = lng.toFixed(6);
+            });
+
+            // Sinkronisasi manual input ke peta Edit ODP
+            function updateEditMarkerFromInput() {
+                const lat = parseFloat(document.getElementById('editOdpLatitude').value);
+                const lng = parseFloat(document.getElementById('editOdpLongitude').value);
+                if (!isNaN(lat) && !isNaN(lng) && editOdpMap) {
+                    if (selectedMarker) editOdpMap.removeLayer(selectedMarker);
+                    selectedMarker = L.marker([lat, lng], {
+                        icon: L.divIcon({
+                            className: 'selected-marker',
+                            html: '<div style="background: #F59E0B; color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                            iconSize: [30, 30], iconAnchor: [15, 15]
+                        })
+                    }).addTo(editOdpMap);
+                    editOdpMap.setView([lat, lng], 16);
+                }
+            }
+            document.getElementById('editOdpLatitude').addEventListener('input', updateEditMarkerFromInput);
+            document.getElementById('editOdpLongitude').addEventListener('input', updateEditMarkerFromInput);
+        }
+        
+        document.getElementById('addOdpModal').addEventListener('shown.bs.modal', function() {
+            initAddOdpMap();
+            generateSplicingTable('addSplicingTable');
+            setTimeout(() => {
+                if (addOdpMap) {
+                    addOdpMap.invalidateSize();
+                }
+            }, 100);
+        });
+
+        document.getElementById('editOdpModal').addEventListener('shown.bs.modal', function() {
+            if (window.currentEditOdpLat && window.currentEditOdpLng) {
+                initEditOdpMap(window.currentEditOdpLat, window.currentEditOdpLng);
+                setTimeout(() => {
+                    if (editOdpMap) {
+                        editOdpMap.invalidateSize();
+                        editOdpMap.setView([window.currentEditOdpLat, window.currentEditOdpLng], 15);
+                    }
+                }, 100);
+            }
+        });
+
+        function generateSplicingTable(tableId, data = null) {
+            const tbody = document.querySelector(`#${tableId} tbody`);
+            tbody.innerHTML = '';
+            
+            for (let i = 1; i <= 12; i++) {
+                const existing = data ? data.find(d => d.core_number == i) : null;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td class="ps-3 align-middle fw-bold">#${i}</td>
+                    <td class="align-middle">
+                        <span class="badge w-100 py-1" style="background-color: ${fiberColors[i-1].toLowerCase()}; color: ${['White', 'Yellow', 'Aqua'].includes(fiberColors[i-1]) ? '#000' : '#fff'}; border: 1px solid #ddd;">
+                            ${fiberColors[i-1]}
+                        </span>
+                        <input type="hidden" name="splicing[${i}][core_number]" value="${i}">
+                        <input type="hidden" name="splicing[${i}][color]" value="${fiberColors[i-1]}">
+                    </td>
+                    <td>
+                        <select class="form-select form-select-sm" name="splicing[${i}][status]">
+                            <option value="">-- Pilih Status --</option>
+                            ${statusOptions.map(opt => `<option value="${opt.value}" ${existing && existing.status === opt.value ? 'selected' : (i === 1 && !existing ? 'selected' : '')}>${opt.label}</option>`).join('')}
+                        </select>
+                    </td>
+                    <td>
+                        <input type="text" class="form-control form-control-sm" name="splicing[${i}][notes]" value="${existing ? existing.notes : ''}" placeholder="...">
+                    </td>
+                `;
+                tbody.appendChild(tr);
+            }
+        }
+
+        function renderPortVisualizer(capacity, routes, odpId, odpName) {
+            const visualizer = document.getElementById('odpPortVisualizer');
+            if (!visualizer) return;
+            
+            visualizer.innerHTML = '';
+            
+            // Create a map of port status
+            const portMap = {};
+            routes.forEach(r => {
+                if (r.port_number) {
+                    portMap[r.port_number] = {
+                        customer: r.customer_name,
+                        status: r.status
+                    };
+                }
+            });
+            
+            const totalPorts = capacity || 16;
+            for (let i = 1; i <= totalPorts; i++) {
+                const port = document.createElement('div');
+                const isUsed = portMap[i];
+                
+                port.className = `d-flex align-items-center justify-content-center shadow-sm fw-bold`;
+                port.style.width = '35px';
+                port.style.height = '35px';
+                port.style.borderRadius = '8px';
+                port.style.fontSize = '12px';
+                port.style.cursor = 'pointer';
+                port.style.transition = 'all 0.2s ease';
+                port.textContent = i;
+                
+                if (isUsed) {
+                    port.style.background = '#ff4d4d'; // Red for used
+                    port.style.color = 'white';
+                    port.style.border = '2px solid #cc0000';
+                    port.title = `Port ${i}: ${isUsed.customer}`;
+                    port.onclick = () => showToast('info', 'Port Terpakai', `Digunakan oleh: ${isUsed.customer}`);
+                } else {
+                    port.style.background = '#2ecc71'; // Green for empty
+                    port.style.color = 'white';
+                    port.style.border = '2px solid #27ae60';
+                    port.title = `Port ${i}: Kosong`;
+                    port.onclick = () => {
+                        bootstrap.Modal.getInstance(document.getElementById('viewOdpModal')).hide();
+                        setTimeout(() => {
+                            openAddCableModal();
+                            // Pre-fill ODP and Port
+                            const odpSelect = document.getElementById('cableFromOdp');
+                            if (odpSelect) odpSelect.value = odpName;
+                            
+                            const portSelect = document.getElementById('addCableOdpPort');
+                            if (portSelect) portSelect.value = i;
+                        }, 400);
+                    };
+                }
+                
+                port.onmouseover = () => { port.style.transform = 'scale(1.15)'; port.style.zIndex = '10'; };
+                port.onmouseout = () => { port.style.transform = 'scale(1)'; port.style.zIndex = '1'; };
+                
+                visualizer.appendChild(port);
+            }
+        }
+        
+        function updateStatistics() {
+            document.getElementById('totalOdp').textContent = allOdpData.length;
+            document.getElementById('activeOdp').textContent = allOdpData.filter(o => o.status === 'active').length;
+            document.getElementById('inactiveOdp').textContent = allOdpData.filter(o => o.status === 'inactive').length;
+            document.getElementById('totalCustomers').textContent = allOdpData.reduce((sum, o) => sum + (o.connected_customers || 0), 0);
+        }
+        
+        function renderOdpList() {
+            const container = document.getElementById('odpList');
+            let filteredData = allOdpData;
+            
+            if (currentFilter !== 'all') filteredData = allOdpData.filter(o => o.status === currentFilter);
+            
+            const searchTerm = document.getElementById('searchOdp').value.toLowerCase();
+            if (searchTerm) {
+                filteredData = filteredData.filter(o => o.name.toLowerCase().includes(searchTerm) || o.code.toLowerCase().includes(searchTerm));
+            }
+            
+            if (filteredData.length === 0) {
+                container.innerHTML = `
+                    <div class="col-12 text-center py-5">
+                        <i class="bi bi-inbox text-muted" style="font-size: 4rem; opacity: 0.3;"></i>
+                        <p class="text-muted mt-3 fw-medium">Tidak ada ODP yang sesuai kriteria.</p>
+                    </div>`;
+                return;
+            }
+            
+            container.innerHTML = filteredData.map(odp => `
+                <div class="col-md-6 col-lg-4">
+                    <div class="odp-card">
+                        <div class="d-flex justify-content-between align-items-start mb-3">
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="rounded-circle d-flex align-items-center justify-content-center" style="width: 42px; height: 42px; background: var(--primary-light); color: var(--primary-color);">
+                                    <i class="bi bi-hdd-network fs-5"></i>
+                                </div>
+                                <div>
+                                    <h6 class="fw-bold text-dark mb-0">${odp.name}</h6>
+                                    <small class="text-muted">${odp.code}</small>
+                                </div>
+                            </div>
+                            <div class="d-flex flex-column align-items-end gap-1">
+                                <span class="status-badge ${odp.status === 'active' ? 'status-active' : 'status-inactive'}">
+                                    ${odp.status === 'active' ? 'Aktif' : 'Non-Aktif'}
+                                </span>
+                                <span class="badge ${odp.type === 'ODC' ? 'bg-purple text-white' : 'bg-info text-dark'}" style="font-size: 10px; border-radius: 4px;">
+                                    ${odp.type || 'ODP'}
+                                </span>
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex justify-content-between bg-light rounded-3 p-3 mb-3 border">
+                            <div class="text-center w-50 border-end">
+                                <div class="small text-muted mb-1">Port Klien</div>
+                                <h6 class="fw-bold text-dark mb-0">${odp.connected_customers || 0} / ${odp.capacity || '-'}</h6>
+                            </div>
+                            <div class="text-center w-50">
+                                <div class="small text-muted mb-1">Koneksi Aktif</div>
+                                <h6 class="fw-bold text-success mb-0">${odp.active_connections || 0}</h6>
+                            </div>
+                        </div>
+                        
+                        <div class="d-flex justify-content-end gap-2 mt-auto">
+                            <button class="action-btn view" onclick="viewOdp(${odp.id})" title="Detail"><i class="bi bi-eye-fill"></i></button>
+                            <button class="action-btn edit" onclick="editOdp(${odp.id})" title="Edit"><i class="bi bi-pencil-fill"></i></button>
+                            <button class="action-btn delete" onclick="deleteOdp(${odp.id})" title="Hapus"><i class="bi bi-trash-fill"></i></button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+        
+        function searchOdp() { renderOdpList(); }
+        
+        function filterOdp(filter) {
+            currentFilter = filter;
+            document.querySelectorAll('.btn-group .btn').forEach(btn => btn.classList.remove('active'));
+            event.target.classList.add('active');
+            renderOdpList();
+        }
+        
+        async function addOdp() {
+            const form = document.getElementById('addOdpForm');
+            // Manual extraction to handle nested splicing array
+            const formData = new FormData(form);
+            const data = {};
+            formData.forEach((value, key) => {
+                if (key.includes('[')) {
+                    const parts = key.split(/[\[\]]/).filter(p => p !== '');
+                    if (!data[parts[0]]) data[parts[0]] = [];
+                    const index = parts[1];
+                    const field = parts[2];
+                    if (!data[parts[0]][index]) data[parts[0]][index] = {};
+                    data[parts[0]][index][field] = value;
+                } else {
+                    data[key] = value;
+                }
+            });
+            // Convert indexed array to real array
+            if (data.splicing) data.splicing = Object.values(data.splicing);
+            
+            showLoading();
+            try {
+                const res = await fetch('/technician/api/odp', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                const result = await res.json();
+                
+                if (result.success) {
+                    bootstrap.Modal.getInstance(document.getElementById('addOdpModal')).hide();
+                    form.reset(); showToast('success', 'Berhasil', 'ODP berhasil ditambahkan');
+                    loadOdpData();
+                } else { showToast('error', 'Gagal', result.message || 'Gagal menambah ODP'); }
+            } catch (error) { showToast('error', 'Error Sistem', 'Terjadi kesalahan jaringan'); }
+            finally { hideLoading(); }
+        }
+        
+        async function viewOdp(id) {
+            try {
+                const res = await fetch(`/technician/api/odp/${id}`);
+                const result = await res.json();
+                
+                if (result.success && result.data.odp) {
+                    const odp = result.data.odp;
+                    const routes = result.data.cableRoutes || [];
+                    
+                    // Fetch splicing data
+                    const splicingRes = await fetch(`/technician/api/odp/${id}/splicing`);
+                    const splicingResult = await splicingRes.json();
+                    const splicingPlan = splicingResult.success ? splicingResult.data : [];
+
+                    // 1. Basic Info
+                    document.getElementById('odpBasicInfo').innerHTML = `
+                        <div class="text-center mb-4">
+                            <div class="d-inline-flex align-items-center justify-content-center bg-light rounded-circle mb-3 border shadow-sm" style="width: 70px; height: 70px;">
+                                <i class="bi bi-hdd-network-fill fs-1 text-primary"></i>
+                            </div>
+                            <h5 class="fw-bold mb-1">${odp.name}</h5>
+                            <span class="badge ${odp.status === 'active' ? 'bg-success' : 'bg-danger'} rounded-pill px-3 shadow-sm">${odp.status === 'active' ? 'Status Aktif' : 'Status Non-Aktif'}</span>
+                        </div>
+                        <div class="row g-2 mb-3">
+                            <div class="col-6">
+                                <div class="p-2 border rounded-3 bg-white">
+                                    <small class="text-muted d-block">ID ODP</small>
+                                    <span class="fw-bold small">${odp.code}</span>
+                                </div>
+                            </div>
+                            <div class="col-6">
+                                <div class="p-2 border rounded-3 bg-white">
+                                    <small class="text-muted d-block">Kapasitas</small>
+                                    <span class="fw-bold small">${odp.capacity || 16} Port</span>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <div class="p-2 border rounded-3 bg-white">
+                                    <small class="text-muted d-block">Uplink Source</small>
+                                    <span class="fw-bold small text-primary">${odp.uplink_source || '-'}</span>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+
+                    // 2. Render Port Visualizer
+                    renderPortVisualizer(odp.capacity || 16, routes, odp.id, odp.name);
+
+                    // 3. Splicing Plan
+                    document.getElementById('odpSplicingInfo').innerHTML = `
+                        <div class="mt-4">
+                            <h6 class="fw-bold text-dark mb-3"><i class="bi bi-diagram-2 text-primary me-2"></i>Backbone Splicing Plan</h6>
+                            <div class="row g-2">
+                                ${splicingPlan.length > 0 ? splicingPlan.map(s => `
+                                    <div class="col-6">
+                                        <div class="p-2 border rounded-3 bg-white d-flex align-items-center gap-2 shadow-sm">
+                                            <div style="width: 12px; height: 12px; border-radius: 2px; background: ${s.color.toLowerCase()}; border: 1px solid #ccc;"></div>
+                                            <div class="flex-fill" style="font-size: 10px;">
+                                                <div class="fw-bold text-dark">#${s.core_number} - ${s.status}</div>
+                                                <div class="text-muted truncate-1">${s.notes || '-'}</div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                `).join('') : '<div class="col-12 text-center text-muted small py-3 border rounded-3 bg-white">Splicing plan belum diinput</div>'}
+                            </div>
+                        </div>
+                    `;
+
+                    // 4. Drop Core Routes
+                    document.getElementById('odpRoutesInfo').innerHTML = `
+                        <div class="mt-4 pt-3 border-top">
+                            <h6 class="fw-bold text-dark mb-3"><i class="bi bi-bezier2 text-primary me-2"></i>Koneksi Drop Core (${routes.length})</h6>
+                            <div class="table-responsive">
+                                <table class="table table-sm table-hover small border">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>Port</th>
+                                            <th>Pelanggan</th>
+                                            <th>Rx Rumah</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        ${routes.length > 0 ? routes.map(r => `
+                                            <tr>
+                                                <td class="fw-bold text-center">P${r.port_number || '-'}</td>
+                                                <td>
+                                                    <div class="fw-bold">${r.customer_name}</div>
+                                                    <div class="text-muted" style="font-size: 9px;">SN: ${r.ont_sn || '-'}</div>
+                                                </td>
+                                                <td class="text-danger fw-bold">${r.house_attenuation ? r.house_attenuation + ' dBm' : '-'}</td>
+                                            </tr>
+                                        `).join('') : '<tr><td colspan="3" class="text-center py-3 text-muted">Belum ada pelanggan</td></tr>'}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    `;
+
+                    new bootstrap.Modal(document.getElementById('viewOdpModal')).show();
+                } else { showToast('error', 'Gagal', 'Data ODP tidak ditemukan'); }
+            } catch (error) { showToast('error', 'Error', 'Gagal memuat detail'); }
+        }
+        
+        async function loadCableRoutes(odpId) {
+            const container = document.getElementById('cableRoutesList');
+            try {
+                // --- Customer cable routes ---
+                const res = await fetch(`/technician/api/cable-routes-by-status?status=all`);
+                const result = await res.json();
+                const routes = result.success ? result.data.filter(r => r.odp_id == odpId) : [];
+
+                // --- Network segments (inter-node backbone) ---
+                const segs = allNetworkSegments.filter(
+                    s => s.start_odp_id == odpId || s.end_odp_id == odpId
+                );
+
+                const odpById = {};
+                allOdpData.forEach(o => { odpById[o.id] = o; });
+
+                let html = '';
+
+                // Backbone connections
+                if (segs.length > 0) {
+                    html += `<div class="mb-3">`;
+                    html += `<h6 class="fw-bold small text-muted mb-2"><i class="bi bi-diagram-3 me-1"></i>Jalur Backbone / Antar Node</h6>`;
+                    html += segs.map(seg => {
+                        const isSource = seg.start_odp_id == odpId;
+                        const otherOdp = odpById[isSource ? seg.end_odp_id : seg.start_odp_id];
+                        const otherName = otherOdp ? otherOdp.name : `ID ${isSource ? seg.end_odp_id : seg.start_odp_id}`;
+                        const otherType = otherOdp ? (otherOdp.type || 'ODP') : 'ODP';
+                        const badgeColor = otherType === 'ODC' ? 'bg-purple text-white' : 'bg-info text-dark';
+                        const coreInfo = seg.core_count ? `<small class="text-muted ms-1">${seg.core_count} Core${seg.core_color ? ', ' + seg.core_color : ''}${seg.tube_color ? '/' + seg.tube_color : ''}</small>` : '';
+                        return `
+                            <div class="cable-route-item connected mb-2" style="border-left: 3px solid #7C3AED;">
+                                <div class="d-flex justify-content-between align-items-center">
+                                    <div>
+                                        <div class="fw-bold text-dark" style="font-size: 13px;">
+                                            ${isSource ? '→' : '←'} ${otherName}
+                                        </div>
+                                        ${coreInfo}
+                                    </div>
+                                    <span class="badge ${badgeColor} rounded-pill" style="font-size: 10px;">${otherType}</span>
+                                </div>
+                            </div>`;
+                    }).join('');
+                    html += `</div>`;
+                }
+
+                // Customer cable routes
+                if (routes.length > 0) {
+                    html += `<h6 class="fw-bold small text-muted mb-2"><i class="bi bi-people me-1"></i>Koneksi Pelanggan</h6>`;
+                    html += routes.map(route => `
+                        <div class="cable-route-item ${route.status}">
+                            <div class="d-flex justify-content-between align-items-center">
+                                <div>
+                                    <div class="fw-bold text-dark" style="font-size: 13px;">${route.customer_name}</div>
+                                    <small class="text-muted">${route.customer_phone || ''}</small>
+                                </div>
+                                <span class="badge ${route.status === 'connected' ? 'bg-success' : 'bg-danger'} rounded-pill" style="font-size: 10px;">
+                                    ${route.status === 'connected' ? '<i class="bi bi-check-lg"></i> Terhubung' : '<i class="bi bi-x-lg"></i> Terputus'}
+                                </span>
+                            </div>
+                        </div>`).join('');
+
+                }
+
+                if (segs.length === 0 && routes.length === 0) {
+                    html = '<div class="alert bg-light border text-muted small text-center py-2">Belum ada koneksi dari node ini.</div>';
+                }
+
+                container.innerHTML = html;
+
+            } catch (error) {
+                container.innerHTML = '<div class="alert alert-warning small">Gagal memuat data koneksi.</div>';
+            }
+        }
+        
+        async function editOdp(id) {
+            try {
+                const res = await fetch(`/technician/api/odp/${id}`);
+                const result = await res.json();
+                
+                if (result.success && result.data.odp) {
+                    const odp = result.data.odp;
+                    document.getElementById('editOdpId').value = odp.id;
+                    document.getElementById('editOdpName').value = odp.name;
+                    document.getElementById('editOdpCode').value = odp.code;
+                    document.getElementById('editOdpLatitude').value = odp.latitude;
+                    document.getElementById('editOdpLongitude').value = odp.longitude;
+                    document.getElementById('editOdpAddress').value = odp.address || '';
+                    document.getElementById('editOdpCapacity').value = odp.capacity || '';
+                    document.getElementById('editOdpType').value = odp.type || 'ODP';
+                    document.getElementById('editOdpStatus').value = odp.status || 'active';
+                    document.getElementById('editOdpNotes').value = odp.notes || '';
+                    
+                    // FTTH Fields
+                    document.getElementById('editOdpUplink').value = odp.uplink_source || '';
+                    document.getElementById('editOdpCoreIn').value = odp.core_in || '';
+                    document.getElementById('editOdpTubeIn').value = odp.tube_in || '';
+                    document.getElementById('editOdpSplitterType').value = odp.splitter_type || 'PLC';
+                    document.getElementById('editOdpSplitterRatio').value = odp.splitter_ratio || '1:8';
+                    document.getElementById('editOdpInputAtten').value = odp.input_attenuation || '';
+
+                    // Fetch splicing data for editing
+                    const splicingRes = await fetch(`/technician/api/odp/${id}/splicing`);
+                    const splicingResult = await splicingRes.json();
+                    generateSplicingTable('editSplicingTable', splicingResult.success ? splicingResult.data : []);
+
+                    window.currentEditOdpLat = odp.latitude;
+                    window.currentEditOdpLng = odp.longitude;
+                    
+                    new bootstrap.Modal(document.getElementById('editOdpModal')).show();
+                } else { showToast('error', 'Gagal', 'Gagal memuat data edit'); }
+            } catch (error) { showToast('error', 'Error', 'Terjadi kesalahan sistem'); }
+        }
+        
+        async function updateOdp() {
+            const form = document.getElementById('editOdpForm');
+            // Manual extraction to handle nested splicing array
+            const formData = new FormData(form);
+            const data = {};
+            formData.forEach((value, key) => {
+                if (key.includes('[')) {
+                    const parts = key.split(/[\[\]]/).filter(p => p !== '');
+                    if (!data[parts[0]]) data[parts[0]] = [];
+                    const index = parts[1];
+                    const field = parts[2];
+                    if (!data[parts[0]][index]) data[parts[0]][index] = {};
+                    data[parts[0]][index][field] = value;
+                } else {
+                    data[key] = value;
+                }
+            });
+            const id = data.id; delete data.id;
+            // Convert indexed array to real array
+            if (data.splicing) data.splicing = Object.values(data.splicing);
+            
+            try {
+                const res = await fetch(`/technician/api/odp/${id}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                const result = await res.json();
+                
+                if (result.success) {
+                    bootstrap.Modal.getInstance(document.getElementById('editOdpModal')).hide();
+                    showToast('success', 'Diperbarui', 'Data ODP berhasil diupdate');
+                    loadOdpData();
+                } else { showToast('error', 'Gagal', result.message || 'Gagal update ODP'); }
+            } catch (error) { showToast('error', 'Error', 'Terjadi kesalahan jaringan'); }
+        }
+        
+        async function deleteOdp(id) {
+            if (!confirm('Apakah Anda yakin ingin menghapus infrastruktur ODP ini secara permanen?')) return;
+            try {
+                const res = await fetch(`/technician/api/odp/${id}`, { method: 'DELETE' });
+                const result = await res.json();
+                if (result.success) { showToast('success', 'Dihapus', 'ODP berhasil dihapus'); loadOdpData(); }
+                else { showToast('error', 'Gagal', result.message || 'Gagal menghapus ODP'); }
+            } catch (error) { showToast('error', 'Error', 'Terjadi kesalahan jaringan'); }
+        }
+        
+        function getCurrentLocation(type) {
+            if (!navigator.geolocation) {
+                showToast('error', 'Gagal', 'Browser tidak mendukung Geolocation');
+                return;
+            }
+
+            showLoading();
+            navigator.geolocation.getCurrentPosition(
+                (position) => {
+                    hideLoading();
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    
+                    if (type === 'add') {
+                        document.getElementById('addLatitude').value = lat.toFixed(6);
+                        document.getElementById('addLongitude').value = lng.toFixed(6);
+                        
+                        if (addOdpMap) {
+                            if (selectedMarker) addOdpMap.removeLayer(selectedMarker);
+                            selectedMarker = L.marker([lat, lng], {
+                                icon: L.divIcon({
+                                    className: 'selected-marker',
+                                    html: '<div style="background: var(--primary-color); color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                                    iconSize: [30, 30], iconAnchor: [15, 15]
+                                })
+                            }).addTo(addOdpMap);
+                            addOdpMap.setView([lat, lng], 16);
+                        }
+                    } else if (type === 'edit') {
+                        document.getElementById('editOdpLatitude').value = lat.toFixed(6);
+                        document.getElementById('editOdpLongitude').value = lng.toFixed(6);
+                        
+                        if (editOdpMap) {
+                            if (selectedMarker) editOdpMap.removeLayer(selectedMarker);
+                            selectedMarker = L.marker([lat, lng], {
+                                icon: L.divIcon({
+                                    className: 'selected-marker',
+                                    html: '<div style="background: #F59E0B; color: white; width: 30px; height: 30px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.3);"><i class="bi bi-pin-map-fill"></i></div>',
+                                    iconSize: [30, 30], iconAnchor: [15, 15]
+                                })
+                            }).addTo(editOdpMap);
+                            editOdpMap.setView([lat, lng], 16);
+                        }
+                    }
+                    showToast('success', 'Berhasil', 'Lokasi GPS berhasil diambil');
+                },
+                (error) => {
+                    hideLoading();
+                    let msg = 'Gagal mengambil lokasi';
+                    if (error.code === error.PERMISSION_DENIED) {
+                        msg = 'Izin lokasi ditolak. Silakan izinkan akses lokasi di browser Anda.';
+                    } else if (error.code === error.POSITION_UNAVAILABLE) {
+                        msg = 'Informasi lokasi tidak tersedia.';
+                    } else if (error.code === error.TIMEOUT) {
+                        msg = 'Waktu permintaan lokasi habis.';
+                    }
+                    showToast('error', 'Gagal', msg);
+                },
+                {
+                    enableHighAccuracy: true,
+                    timeout: 10000,
+                    maximumAge: 0
+                }
+            );
+        }
+
+        function showLoading() { document.getElementById('loadingOverlay').style.display = 'flex'; }
+        function hideLoading() { document.getElementById('loadingOverlay').style.display = 'none'; }
+        
+        // ---- LOGIKA TARIK KABEL FLEKSIBEL ----
+
+        function toggleDestType() {
+            const isCustomer = document.getElementById('routeToCust').checked;
+            const containerCust = document.getElementById('containerToCustomer');
+            const containerOdp = document.getElementById('containerToOdp');
+            const inputOdp = document.getElementById('cableToOdp');
+
+            if (isCustomer) {
+                containerCust.classList.remove('d-none');
+                containerOdp.classList.add('d-none');
+                inputOdp.required = false;
+                inputOdp.value = '';
+                document.getElementById('fiberTrackingFields').classList.add('d-none');
+            } else {
+                containerOdp.classList.remove('d-none');
+                inputOdp.required = true;
+                containerCust.classList.add('d-none');
+                clearSelectedCustomer();
+                document.getElementById('fiberTrackingFields').classList.remove('d-none');
+            }
+            populateCableDropdowns();
+        }
+        
+        function populateCableDropdowns() {
+            const odpSelect = document.getElementById('cableFromOdp');
+            const toOdpSelect = document.getElementById('cableToOdp');
+            const isCustomer = document.getElementById('routeToCust').checked;
+            
+            const odpOptions = ['<option value="">Pilih ODP Sumber...</option>'];
+            const toOdpOptions = ['<option value="">Pilih ODP Tujuan...</option>'];
+            
+            if (allOdpData) {
+                allOdpData.forEach(odp => {
+                    const optionHtml = `<option value="${odp.name}">${odp.name} (${odp.code}) [${odp.type || 'ODP'}]</option>`;
+                    
+                    // Governance: ODC cannot be source for customer
+                    if (!isCustomer || odp.type !== 'ODC') {
+                        odpOptions.push(optionHtml);
+                    }
+                    
+                    toOdpOptions.push(optionHtml);
+                });
+            }
+
+            odpSelect.innerHTML = odpOptions.join('');
+            toOdpSelect.innerHTML = toOdpOptions.join('');
+        }
+
+        // --- Autocomplete Pelanggan Logic ---
+        let searchTimeout = null;
+        const searchInput = document.getElementById('customerSearchInput');
+        const searchResults = document.getElementById('customerSearchResults');
+        const selectedIdInput = document.getElementById('selectedCustomerName');
+        const selectedBadge = document.getElementById('selectedCustomerBadge');
+        const selectedDisplay = document.getElementById('selectedCustomerDisplay');
+
+        if (searchInput) {
+            searchInput.addEventListener('input', function() {
+                const query = this.value.trim();
+                clearTimeout(searchTimeout);
+                
+                if (query.length < 2) {
+                    searchResults.style.display = 'none';
+                    return;
+                }
+
+                searchTimeout = setTimeout(async () => {
+                    try {
+                        const response = await fetch(`/technician/api/search-customer?q=${encodeURIComponent(query)}`);
+                        const result = await response.json();
+                        
+                        if (result.success && result.data.length > 0) {
+                            renderSearchResults(result.data);
+                        } else {
+                            searchResults.innerHTML = '<div class="p-3 text-muted small">Tidak ada pelanggan ditemukan</div>';
+                            searchResults.style.display = 'block';
+                        }
+                    } catch (error) {
+                        console.error('Search error:', error);
+                    }
+                }, 300);
+            });
+
+            // Close results when clicking outside
+            document.addEventListener('click', function(e) {
+                if (e.target !== searchInput && !searchResults.contains(e.target)) {
+                    searchResults.style.display = 'none';
+                }
+            });
+        }
+
+        function renderSearchResults(customers) {
+            searchResults.innerHTML = '';
+            customers.forEach(cust => {
+                const div = document.createElement('div');
+                div.className = 'search-result-item';
+                div.innerHTML = `
+                    <span class="cust-name">${cust.name}</span>
+                    <span class="cust-info">${cust.username || cust.pppoe_username || '-'}</span>
+                `;
+                div.onclick = () => selectCustomer(cust);
+                searchResults.appendChild(div);
+            });
+            searchResults.style.display = 'block';
+        }
+
+        function selectCustomer(cust) {
+            selectedIdInput.value = cust.name; // Simpan nama untuk backend (sesuai logika lama)
+            selectedDisplay.textContent = `${cust.name} (${cust.username || cust.pppoe_username || '-'})`;
+            selectedBadge.classList.remove('d-none');
+            searchInput.value = '';
+            searchResults.style.display = 'none';
+            searchInput.parentElement.classList.add('d-none');
+        }
+
+        function clearSelectedCustomer() {
+            selectedIdInput.value = '';
+            selectedBadge.classList.add('d-none');
+            if (searchInput) {
+                searchInput.value = '';
+                searchInput.parentElement.classList.remove('d-none');
+            }
+        }
+
+        function openAddCableModal() {
+            populateCableDropdowns();
+            
+            // Populate Port Dropdown (1-16)
+            const portSelect = document.getElementById('addCableOdpPort');
+            portSelect.innerHTML = '<option value="">Pilih Port...</option>';
+            for (let i = 1; i <= 16; i++) {
+                const opt = document.createElement('option');
+                opt.value = i;
+                opt.textContent = `Port ${i}`;
+                portSelect.appendChild(opt);
+            }
+            
+            new bootstrap.Modal(document.getElementById('addCableModal')).show();
+        }
+
+        async function saveCableRoute() {
+            const form = document.getElementById('addCableForm');
+            if(!form.checkValidity()) { form.reportValidity(); return; }
+            
+            const data = Object.fromEntries(new FormData(form));
+            const isCustomer = document.getElementById('routeToCust').checked;
+
+            data.name = isCustomer ? `Rute: ${data.from_odp} ➔ ${data.to_customer}` : `Backbone: ${data.from_odp} ➔ ${data.to_odp}`;
+            data.is_backbone = !isCustomer;
+            
+            try {
+                const res = await fetch('/technician/api/cable', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+                const result = await res.json();
+                
+                if (result.success) {
+                    bootstrap.Modal.getInstance(document.getElementById('addCableModal')).hide();
+                    form.reset(); 
+                    showToast('success', 'Berhasil', 'Rute kabel tersimpan');
+                    drawingGroup.clearLayers();
+                    setTimeout(() => location.reload(), 1500); 
+                } else { 
+                    showToast('error', 'Gagal', result.message || 'Gagal menyimpan rute'); 
+                }
+            } catch (error) { 
+                showToast('error', 'Error Sistem', 'Terjadi kesalahan jaringan saat menyimpan kabel'); 
+            }
+        }
+        
+        function showToast(type, title, message) {
+            let bgClass = type === 'success' ? 'bg-success' : (type === 'error' ? 'bg-danger' : 'bg-primary');
+            let iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'error' ? 'bi-x-circle-fill' : 'bi-info-circle-fill');
+            
+            const toastHtml = `
+                <div class="toast align-items-center text-white ${bgClass} border-0 shadow-lg mb-2" role="alert" style="border-radius:12px;">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-2">
+                            <i class="${iconClass} fs-5"></i>
+                            <div>
+                                <strong class="d-block" style="font-size:13px;">${title}</strong>
+                                <small style="opacity:0.9;">${message}</small>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', toastHtml);
+            const toastElement = document.getElementById('toastContainer').lastElementChild;
+            new bootstrap.Toast(toastElement).show();
+            toastElement.addEventListener('hidden.bs.toast', () => toastElement.remove());
+        }
+        function showError(msg) { showToast('error', 'Error', msg); }
+    </script>
+</body>
+</html>

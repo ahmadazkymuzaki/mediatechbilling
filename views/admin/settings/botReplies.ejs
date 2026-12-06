@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bot Auto Reply - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <script src="/js/admin-main.js"></script>
+    <style>
+        .settings-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--card-border);
+            border-radius: 24px;
+            padding: 2rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.05);
+            transition: all 0.3s ease;
+        }
+
+        .main-content {
+            padding: 2rem;
+            margin-left: 280px;
+            transition: all 0.3s;
+        }
+
+        @media (max-width: 991.98px) {
+            .main-content { margin-left: 0; margin-top: 60px; }
+        }
+
+        .table-responsive {
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px solid var(--card-border);
+        }
+        
+        .table { margin-bottom: 0; }
+        .table th {
+            background: rgba(255, 255, 255, 0.03);
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            border-bottom: 1px solid var(--card-border);
+            padding: 1rem;
+        }
+        
+        .table td {
+            padding: 1rem;
+            vertical-align: middle;
+            border-bottom: 1px solid var(--card-border);
+            background: transparent;
+            color: var(--text-main);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid">
+            <!-- Header -->
+            <div class="row mb-4 animate-slide-up">
+                <div class="col-12 d-flex justify-content-between align-items-center">
+                    <div>
+                        <h2 class="fw-extrabold mb-1">Bot Auto Reply</h2>
+                        <p class="text-secondary mb-0">Atur balasan otomatis kustom untuk WhatsApp & Telegram.</p>
+                    </div>
+                    <div>
+                        <button class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#replyModal" onclick="prepareAdd()">
+                            <i class="bi bi-plus-lg me-2"></i>Tambah Auto Reply
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row animate-fade">
+                <div class="col-lg-12">
+                    <div class="settings-card">
+                        <div class="d-flex justify-content-between align-items-center mb-4">
+                            <h5 class="fw-bold mb-0">Daftar Auto Reply</h5>
+                        </div>
+                        
+                        <div class="table-responsive">
+                            <table class="table table-hover w-100" id="repliesTable">
+                                <thead>
+                                    <tr>
+                                        <th width="5%">ID</th>
+                                        <th width="20%">Keyword</th>
+                                        <th width="15%">Tipe Match</th>
+                                        <th width="40%">Isi Balasan</th>
+                                        <th width="10%">Status</th>
+                                        <th width="10%">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr><td colspan="6" class="text-center">Memuat data...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Form -->
+    <div class="modal fade glass-modal" id="replyModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered border-0">
+            <div class="modal-content" style="background: var(--card-bg); backdrop-filter: blur(20px); border: 1px solid var(--card-border); border-radius: 20px;">
+                <div class="modal-header border-bottom border-light border-opacity-10 py-3">
+                    <h5 class="modal-title fw-bold" id="modalTitle">Tambah Auto Reply</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <form id="replyForm">
+                    <div class="modal-body p-4">
+                        <input type="hidden" id="replyId">
+                        
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-muted small text-uppercase">Keyword</label>
+                            <input type="text" class="form-control" id="keywordStr" placeholder="misal: promo" required style="background: var(--input-bg); border: 1px solid var(--card-border); color: var(--text-main);">
+                            <div class="form-text mt-1" style="color:var(--text-muted); font-size:0.8rem;">Keyword yang memicu balasan ini (huruf kecil).</div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-muted small text-uppercase">Tipe Pencocokan</label>
+                            <select class="form-select" id="matchType" required style="background: var(--input-bg); border: 1px solid var(--card-border); color: var(--text-main);">
+                                <option value="exact">Exact (Sama Persis)</option>
+                                <option value="starts_with">Starts With (Diawali dengan)</option>
+                                <option value="contains">Contains (Mengandung kata)</option>
+                            </select>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label fw-bold text-muted small text-uppercase">Teks Balasan (Response)</label>
+                            <textarea class="form-control" id="responseText" rows="4" placeholder="Ketik balasan untuk pelanggan..." required style="background: var(--input-bg); border: 1px solid var(--card-border); color: var(--text-main);"></textarea>
+                        </div>
+
+                        <div class="form-check form-switch mt-4">
+                            <input class="form-check-input" type="checkbox" id="isActive" checked>
+                            <label class="form-check-label fw-bold" for="isActive">Aktifkan Respon Ini</label>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top border-light border-opacity-10 py-3">
+                        <button type="button" class="btn btn-dark rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary rounded-pill px-4 fw-bold">Simpan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+
+    <script>
+        let table;
+
+        $(document).ready(function() {
+            table = $('#repliesTable').DataTable({
+                ajax: {
+                    url: '/admin/bot-replies/api',
+                    dataSrc: 'data'
+                },
+                columns: [
+                    { data: 'id' },
+                    { 
+                        data: 'keyword',
+                        render: function(data) {
+                            return `<span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 px-2 py-1">${data}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'match_type',
+                        render: function(data) {
+                            const lbl = data === 'exact' ? 'Sama Persis' : (data === 'starts_with' ? 'Diawali' : 'Mengandung');
+                            return `<span class="badge bg-secondary">${lbl}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'response_text',
+                        render: function(data) {
+                            return data.length > 50 ? data.substring(0, 50) + '...' : data;
+                        }
+                    },
+                    {
+                        data: 'is_active',
+                        render: function(data) {
+                            return data ? `<span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25"><i class="bi bi-check-circle me-1"></i>Aktif</span>` : 
+                                          `<span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25"><i class="bi bi-x-circle me-1"></i>Nonaktif</span>`;
+                        }
+                    },
+                    {
+                        data: 'id',
+                        orderable: false,
+                        render: function(data, type, row) {
+                            return `
+                                <div class="d-flex gap-2">
+                                    <button class="btn btn-sm btn-primary bg-opacity-10 text-primary border-0 rounded-3" onclick='editReply(${JSON.stringify(row).replace(/'/g, "&apos;")})'>
+                                        <i class="bi bi-pencil-square"></i>
+                                    </button>
+                                    <button class="btn btn-sm btn-danger bg-opacity-10 text-danger border-0 rounded-3" onclick="deleteReply(${data})">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            `;
+                        }
+                    }
+                ],
+                order: [[0, 'desc']],
+                language: {
+                    search: "Cari Keyword:",
+                    lengthMenu: "Tampil _MENU_ baris",
+                    info: "Menampilkan _START_ sd _END_ dari _TOTAL_ data"
+                }
+            });
+
+            $('#replyForm').on('submit', async function(e) {
+                e.preventDefault();
+                const id = $('#replyId').val();
+                
+                const payload = {
+                    keyword: $('#keywordStr').val(),
+                    response_text: $('#responseText').val(),
+                    match_type: $('#matchType').val(),
+                    is_active: $('#isActive').is(':checked')
+                };
+
+                const url = id ? `/admin/bot-replies/api/${id}` : '/admin/bot-replies/api';
+                const method = id ? 'PUT' : 'POST';
+
+                try {
+                    const res = await fetch(url, {
+                        method,
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    const data = await res.json();
+                    
+                    if (data.success) {
+                        $('#replyModal').modal('hide');
+                        table.ajax.reload(null, false);
+                        alert(data.message);
+                    } else {
+                        alert('Gagal: ' + data.message);
+                    }
+                } catch (error) {
+                    alert('Terjadi kesalahan koneksi');
+                }
+            });
+        });
+
+        function prepareAdd() {
+            $('#replyId').val('');
+            $('#keywordStr').val('');
+            $('#responseText').val('');
+            $('#matchType').val('exact');
+            $('#isActive').prop('checked', true);
+            $('#modalTitle').text('Tambah Auto Reply');
+        }
+
+        function editReply(row) {
+            $('#replyId').val(row.id);
+            $('#keywordStr').val(row.keyword);
+            $('#responseText').val(row.response_text);
+            $('#matchType').val(row.match_type);
+            $('#isActive').prop('checked', row.is_active == 1);
+            $('#modalTitle').text('Edit Auto Reply');
+            $('#replyModal').modal('show');
+        }
+
+        async function deleteReply(id) {
+            if (!confirm('Hapus auto reply ini?')) return;
+            try {
+                const res = await fetch(`/admin/bot-replies/api/${id}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (data.success) {
+                    table.ajax.reload(null, false);
+                } else {
+                    alert('Gagal menghapus: ' + data.message);
+                }
+            } catch (err) {
+                alert('Terjadi kesalahan koneksi');
+            }
+        }
+    </script>
+</body>
+</html>

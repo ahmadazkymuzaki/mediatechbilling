@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detail Kolektor - Admin Portal</title>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap"
+        rel="stylesheet">
+
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- DataTables -->
+    <link href="https://cdn.datatables.net/1.13.7/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Libraries for Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Profil & Avatar */
+        .avatar-circle {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #4f46e5, #06b6d4);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: 800;
+            font-size: 2.2rem;
+            box-shadow: 0 8px 20px rgba(79, 102, 241, 0.3);
+        }
+
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 20px;
+            padding: 20px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+
+        .icon-square {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.05);
+        }
+
+        .stat-content {
+            flex-grow: 1;
+        }
+
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 2px;
+        }
+
+        .stat-value {
+            font-size: 1.35rem;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.5px;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+
+        .table-custom td,
+        .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile */
+        @media (max-width: 767.98px) {
+            .table-custom {
+                display: table !important;
+                white-space: nowrap;
+            }
+
+            .table-custom thead {
+                display: table-header-group !important;
+            }
+
+            .table-custom tbody {
+                display: table-row-group !important;
+            }
+
+            .table-custom tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+
+            .table-custom th,
+            .table-custom td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+
+            .table-custom td::before {
+                display: none !important;
+            }
+
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Modal Inputs */
+        .form-control,
+        .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+        }
+
+        .form-control:focus,
+        .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+    </style>
+</head>
+
+<body>
+    <!-- Safety Check & Variable Preparation -->
+    <% 
+        const safeFilters = typeof filters !== 'undefined' ? filters : { dateFrom: '', dateTo: '' };
+        const c = typeof collector !== 'undefined' ? collector : {};
+        const s = typeof stats !== 'undefined' ? stats : {};
+        const prCount = typeof pendingRequestsCount !== 'undefined' ? pendingRequestsCount : 0;
+    %>
+
+        <%- include('../partials/sidebar') %>
+
+            <!-- MAIN CONTENT -->
+            <main class="main-content">
+                <div class="container-fluid py-4">
+
+                    <!-- Action Header -->
+                    <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade"
+                        style="animation-delay: 0.1s; position: relative; z-index: 1050;">
+                        <div class="d-flex align-items-center gap-3 mb-3 mb-md-0">
+                            <button
+                                class="btn btn-outline-secondary rounded-circle d-flex align-items-center justify-content-center no-print shadow-sm"
+                                onclick="goBack()"
+                                style="width: 42px; height: 42px; background: var(--card-bg); border-color: var(--card-border); color: var(--text-main);">
+                                <i class="bi bi-arrow-left fs-5"></i>
+                            </button>
+                            <div>
+                                <nav aria-label="breadcrumb">
+                                    <ol class="breadcrumb mb-1">
+                                        <li class="breadcrumb-item"><a href="/admin/collectors"
+                                                class="text-decoration-none text-primary fw-medium">Kolektor</a></li>
+                                        <li class="breadcrumb-item active fw-bold text-secondary">
+                                            <%= c.name || 'Detail' %>
+                                        </li>
+                                    </ol>
+                                </nav>
+                                <h3 class="fw-extrabold text-main mb-0"
+                                    style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Detail Kolektor
+                                </h3>
+                            </div>
+                        </div>
+
+                        <div class="no-print d-flex gap-2">
+                            <button type="button" class="theme-toggle-btn d-none d-md-flex me-1 shadow-sm"
+                                onclick="toggleTheme()" title="Toggle Theme"
+                                style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                                <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                            </button>
+                            <div class="dropdown">
+                                <button
+                                    class="btn btn-primary btn-sm rounded-pill d-flex align-items-center gap-2 dropdown-toggle shadow-sm fw-bold px-4 py-2"
+                                    type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                                    <i class="bi bi-download"></i> Export Data
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end shadow-lg border-0 rounded-3 mt-2"
+                                    style="background: var(--dropdown-bg); backdrop-filter: blur(15px);">
+                                    <li><a class="dropdown-item py-2 fw-medium text-secondary" href="#"
+                                            onclick="exportToPDF()"><i
+                                                class="bi bi-file-earmark-pdf text-danger me-2"></i> Export PDF</a></li>
+                                    <li><a class="dropdown-item py-2 fw-medium text-secondary" href="#"
+                                            onclick="exportToExcel()"><i
+                                                class="bi bi-file-earmark-excel text-success me-2"></i> Export Excel</a>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Export Wrapper -->
+                    <div id="export-container" class="row g-4 mb-4">
+
+                        <!-- Profile Header -->
+                        <div class="col-12 animate-fade" style="animation-delay: 0.2s;">
+                            <div class="card border-0 shadow-sm" style="background: var(--card-bg);">
+                                <div class="card-body p-4 p-md-5 text-center">
+                                    <div class="avatar-circle mx-auto mb-3">
+                                        <%= c.name ? c.name.charAt(0).toUpperCase() : 'C' %>
+                                    </div>
+                                    <h3 class="profile-name fw-bolder text-main mb-3"
+                                        style="text-shadow: var(--text-shadow);">
+                                        <%= c.name || 'Nama Tidak Tersedia' %>
+                                    </h3>
+                                    <div class="d-flex justify-content-center gap-3 mt-2 flex-wrap">
+                                        <div
+                                            class="badge bg-info-subtle text-info border border-info border-opacity-25 px-3 py-2 rounded-pill fs-6 fw-medium shadow-sm">
+                                            <i class="bi bi-telephone-fill me-1"></i>
+                                            <%= c.phone || '-' %>
+                                        </div>
+                                        <div
+                                            class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-3 py-2 rounded-pill fs-6 fw-bold shadow-sm">
+                                            <i class="bi bi-percent me-1"></i> Rate Komisi: <%= (c.commission_rate !== null && c.commission_rate !== undefined) ? c.commission_rate : 5 %>%
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Four Stats Grid -->
+                        <div class="col-12 animate-fade" style="animation-delay: 0.3s;">
+                            <!-- Label periode aktif -->
+                            <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+                                <span class="text-muted fw-semibold" style="font-size: 0.8rem;"><i class="bi bi-bar-chart-fill text-primary me-1"></i>Statistik Periode:</span>
+                                <span class="badge rounded-pill fw-semibold px-3 py-1" style="background: rgba(99,102,241,0.15); color: #6366f1; font-size: 0.78rem;">
+                                    <i class="bi bi-calendar-range me-1"></i>
+                                    <%= safeFilters.dateFrom %> &mdash; <%= safeFilters.dateTo %>
+                                </span>
+                            </div>
+                            <div class="row g-3 g-md-4">
+                                <div class="col-6 col-lg-3">
+                                    <div class="stat-card shadow-sm">
+                                        <div class="icon-square bg-indigo-subtle text-primary"><i class="bi bi-receipt"></i></div>
+                                        <div class="stat-content">
+                                            <div class="stat-label">Total Transaksi</div>
+                                            <div class="stat-value text-main"><%= s.total_payments || 0 %></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-lg-3">
+                                    <div class="stat-card shadow-sm">
+                                        <div class="icon-square bg-emerald-subtle text-success"><i class="bi bi-cash-coin"></i></div>
+                                        <div class="stat-content">
+                                            <div class="stat-label">Terkumpul</div>
+                                            <div class="stat-value text-success fs-4">Rp <%= Number(s.total_payment_amount || 0).toLocaleString('id-ID') %></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-lg-3">
+                                    <div class="stat-card shadow-sm">
+                                        <div class="icon-square bg-amber-subtle text-warning"><i class="bi bi-wallet2"></i></div>
+                                        <div class="stat-content">
+                                            <div class="stat-label">Total Komisi</div>
+                                            <div class="stat-value text-warning fs-4">Rp <%= Number(s.total_commission || 0).toLocaleString('id-ID') %></div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-6 col-lg-3">
+                                    <div class="stat-card shadow-sm">
+                                        <div class="icon-square bg-rose-subtle text-danger"><i class="bi bi-bank"></i></div>
+                                        <div class="stat-content">
+                                            <div class="stat-label">Wajib Setor</div>
+                                            <div class="stat-value text-danger fs-4">Rp <%= Number(s.total_setoran || 0).toLocaleString('id-ID') %></div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Pending Verification Alert -->
+                        <% if (prCount > 0) { %>
+                        <div class="col-12 animate-fade" style="animation-delay: 0.4s;">
+                            <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(135deg, #f59e0b, #d97706); border-radius: 20px;">
+                                <div class="card-body p-4 d-flex align-items-center justify-content-between text-white">
+                                    <div class="d-flex align-items-center gap-3">
+                                        <div class="bg-white bg-opacity-20 rounded-circle d-flex align-items-center justify-content-center" style="width: 54px; height: 54px;">
+                                            <i class="bi bi-shield-exclamation fs-3"></i>
+                                        </div>
+                                        <div>
+                                            <h5 class="mb-1 fw-bold">Ada <%= prCount %> Setoran Menunggu Verifikasi</h5>
+                                            <p class="mb-0 opacity-90 small fw-medium">Silakan verifikasi setoran kolektor ini di halaman verifikasi finansial.</p>
+                                        </div>
+                                    </div>
+                                    <a href="/admin/finance/collector-verifications" class="btn btn-white rounded-pill fw-bold px-4 py-2 shadow-sm text-warning">
+                                        Cek Sekarang <i class="bi bi-arrow-right ms-2"></i>
+                                    </a>
+                                </div>
+                            </div>
+                        </div>
+                        <% } %>
+
+                        <!-- Filter Section -->
+                        <div class="col-12 animate-fade no-print" style="animation-delay: 0.4s;">
+                            <div class="card border-0 shadow-sm" style="background: var(--card-bg); border-radius: 20px; position: relative; z-index: 10; overflow: visible;">
+                                <div class="card-body px-4 py-4">
+
+                                    <!-- Header filter -->
+                                    <div class="d-flex align-items-center justify-content-between mb-3 pb-3" style="border-bottom: 1px solid var(--card-border);">
+                                        <div class="d-flex align-items-center gap-2">
+                                            <div class="rounded-3 d-flex align-items-center justify-content-center" style="width: 34px; height: 34px; background: rgba(99,102,241,0.12);">
+                                                <i class="bi bi-funnel-fill text-primary" style="font-size: 0.85rem;"></i>
+                                            </div>
+                                            <div>
+                                                <div class="fw-bold text-main" style="font-size: 0.9rem;">Filter Periode</div>
+                                                <div class="text-muted" style="font-size: 0.75rem;">Statistik dan transaksi akan mengikuti filter tanggal</div>
+                                            </div>
+                                        </div>
+                                        <a href="/admin/billing/collector-details/<%= c.id %>" class="btn btn-sm btn-outline-secondary rounded-pill fw-medium px-3" style="font-size: 0.78rem;">
+                                            <i class="bi bi-x-circle me-1"></i>Reset
+                                        </a>
+                                    </div>
+
+                                    <!-- Form filter -->
+                                    <form method="GET" action="/admin/billing/collector-details/<%= c.id %>" id="filterForm">
+                                        <!-- Baris input -->
+                                        <div class="d-flex gap-3 align-items-end flex-wrap mb-3">
+                                            <div>
+                                                <label class="form-label text-secondary small fw-bold mb-1" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;">Dari Tanggal</label>
+                                                <input type="date" class="form-control form-control-sm shadow-sm" id="dateFrom" name="dateFrom" value="<%= safeFilters.dateFrom %>" style="width: 160px; height: 34px; border-radius: 10px;">
+                                            </div>
+                                            <div class="text-muted fw-bold" style="padding-bottom: 2px;">—</div>
+                                            <div>
+                                                <label class="form-label text-secondary small fw-bold mb-1" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;">Sampai Tanggal</label>
+                                                <input type="date" class="form-control form-control-sm shadow-sm" id="dateTo" name="dateTo" value="<%= safeFilters.dateTo %>" style="width: 160px; height: 34px; border-radius: 10px;">
+                                            </div>
+                                            <div style="width: 1px; height: 34px; background: var(--card-border); flex-shrink: 0;" class="d-none d-sm-block"></div>
+                                            <div>
+                                                <button type="submit" class="btn btn-primary btn-sm rounded-3 fw-bold px-4 shadow-sm" style="height: 34px; white-space: nowrap;">
+                                                    <i class="bi bi-search me-1"></i> Terapkan Filter
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- Shortcut bulan -->
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <span class="text-muted fw-semibold" style="font-size: 0.75rem; letter-spacing: 0.5px; white-space: nowrap;">
+                                                <i class="bi bi-calendar3 me-1"></i>Bulan Cepat:
+                                            </span>
+                                            <div class="d-flex gap-2 flex-wrap" id="detailMonthShortcuts"></div>
+                                        </div>
+                                    </form>
+
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Payments History Table -->
+                        <div class="col-12 animate-fade" style="animation-delay: 0.5s;">
+                            <div class="card border-0 shadow-sm overflow-hidden" style="background: var(--card-bg);">
+                                <div
+                                    class="card-header bg-transparent py-4 px-4 border-0 d-flex flex-column flex-sm-row justify-content-between align-items-sm-center gap-3">
+                                    <h5 class="mb-0 fw-bold fs-5 text-main" style="text-shadow: var(--text-shadow);"><i
+                                            class="bi bi-clock-history me-2 text-primary"
+                                            style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Riwayat Pembayaran
+                                    </h5>
+                                    <div class="no-print d-flex gap-2 align-items-center">
+                                        <!-- Selector Tampilkan -->
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="text-secondary small fw-bold text-nowrap d-none d-md-inline" style="font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px;">Tampilkan:</span>
+                                            <select id="lengthSelector" class="form-select form-select-sm border-0 bg-light-action shadow-sm rounded-3 fw-semibold text-main px-3 py-1" style="height: 31px; font-size: 0.82rem; cursor: pointer; width: 90px; color: var(--text-main);">
+                                                <option value="10">10</option>
+                                                <option value="25">25</option>
+                                                <option value="50">50</option>
+                                                <option value="100">100</option>
+                                                <option value="-1">Semua</option>
+                                            </select>
+                                        </div>
+                                        <div class="input-group input-group-sm shadow-sm rounded-3 overflow-hidden" style="height: 31px;">
+                                            <span class="input-group-text border-0 bg-light-action text-primary"><i class="bi bi-search"></i></span>
+                                            <input type="text" id="searchPayment" class="form-control border-0 bg-light-action ps-0" placeholder="Cari data..." style="min-width: 180px; font-size: 0.82rem;">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="card-body p-0 pb-3">
+                                    <div class="table-responsive px-4 pt-0 custom-scrollbar">
+                                        <table class="table table-custom align-middle w-100 mb-0" id="paymentTable">
+                                            <thead>
+                                                <tr>
+                                                    <th class="ps-4">Pelanggan</th>
+                                                    <th>Waktu</th>
+                                                    <th>Metode</th>
+                                                    <th>Total</th>
+                                                    <th>Komisi</th>
+                                                    <th>Setor</th>
+                                                    <th class="text-end pe-4 no-print">Aksi</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+            </main>
+
+            <!-- MODAL EDIT PAYMENT -->
+            <div class="modal fade" id="editPaymentModal" tabindex="-1" aria-hidden="true">
+                <div class="modal-dialog modal-dialog-centered">
+                    <div class="modal-content border-0 shadow-lg" style="border-radius: 20px;">
+                        <div class="modal-header border-0 pb-0 px-4 pt-4">
+                            <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);">
+                                <i class="bi bi-pencil-square text-primary me-2"
+                                    style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Edit Pembayaran
+                            </h5>
+                            <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal"
+                                aria-label="Close" style="background-color: var(--input-bg);"></button>
+                        </div>
+                        <form id="editPaymentForm">
+                            <div class="modal-body p-4">
+                                <input type="hidden" id="editPaymentId" name="id">
+
+                                <div class="mb-3">
+                                    <label class="form-label text-secondary fw-bold small">PELANGGAN</label>
+                                    <input type="text" class="form-control fw-bold shadow-sm"
+                                        style="background-color: var(--hover-bg); color: var(--text-muted);"
+                                        id="editPaymentCustomer" readonly>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label text-secondary fw-bold small">TANGGAL PEMBAYARAN</label>
+                                    <input type="datetime-local" class="form-control shadow-sm" id="editPaymentDate"
+                                        name="payment_date" required>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label text-secondary fw-bold small">METODE PEMBAYARAN</label>
+                                    <select class="form-select shadow-sm fw-medium" id="editPaymentMethod"
+                                        name="payment_method" required>
+                                        <option value="cash">Tunai (Cash)</option>
+                                        <option value="transfer">Transfer Bank</option>
+                                    </select>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="form-label text-success fw-bold small">JUMLAH BAYAR (RP)</label>
+                                    <input type="number"
+                                        class="form-control form-control-lg fw-bold text-success border-success border-opacity-50 shadow-sm"
+                                        style="background: var(--input-bg);" id="editPaymentAmount" name="amount"
+                                        required>
+                                </div>
+
+                                <div class="mb-1">
+                                    <label class="form-label text-secondary fw-bold small">CATATAN</label>
+                                    <textarea class="form-control shadow-sm" id="editPaymentNotes" name="notes" rows="2"
+                                        placeholder="Opsional..."></textarea>
+                                </div>
+                            </div>
+                            <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                                <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold"
+                                    data-bs-dismiss="modal">Batal</button>
+                                <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold"><i
+                                        class="bi bi-save me-1"></i> Simpan Perubahan</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TOAST CONTAINER -->
+            <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
+            </div>
+
+            <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+            <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+            
+            <!-- DataTables Core & Extensions -->
+            <script src="https://cdn.datatables.net/1.13.7/js/jquery.dataTables.min.js"></script>
+            <script src="https://cdn.datatables.net/1.13.7/js/dataTables.bootstrap5.min.js"></script>
+            <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+            <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.bootstrap5.min.js"></script>
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/pdfmake.min.js"></script>
+            <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.1.53/vfs_fonts.js"></script>
+            <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+            <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
+
+            <script>
+                let paymentTable;
+                let editPaymentModalInstance = null;
+
+                $(document).ready(function() {
+                    const collectorId = '<%= c.id %>';
+                    
+                    // Initialize DataTables
+                    paymentTable = $('#paymentTable').DataTable({
+                        processing: true,
+                        serverSide: true,
+                        ajax: {
+                            url: `/admin/billing/api/collector-payments-data/${collectorId}`,
+                            data: function(d) {
+                                d.dateFrom = $('#dateFrom').val();
+                                d.dateTo = $('#dateTo').val();
+                            }
+                        },
+                        columns: [
+                            { 
+                                data: 'customer_name',
+                                render: function(data, type, row) {
+                                    let notesHtml = row.notes ? `
+                                        <div class="small text-muted mt-1 bg-light-action d-inline-block px-2 py-1 rounded">
+                                            <i class="bi bi-chat-left-text me-1 text-primary"></i>
+                                            ${row.notes}
+                                        </div>` : '';
+                                    return `
+                                        <div class="fw-bold text-main" style="font-size: 1.05rem;">
+                                            ${data || 'Customer Tidak Diketahui'}
+                                        </div>
+                                        ${notesHtml}
+                                    `;
+                                }
+                            },
+                            { 
+                                data: 'collected_at',
+                                render: function(data) {
+                                    const date = new Date(data);
+                                    return `
+                                        <div class="fw-medium text-main mb-1"><i class="bi bi-calendar-event me-1 text-primary"></i>
+                                            ${date.toLocaleDateString('id-ID')}
+                                        </div>
+                                        <div class="small text-muted fw-medium"><i class="bi bi-clock me-1 text-info"></i>
+                                            ${date.toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'})}
+                                        </div>
+                                    `;
+                                }
+                            },
+                            { 
+                                data: 'payment_method',
+                                render: function(data) {
+                                    return `
+                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-3 py-2 rounded-pill">
+                                            <i class="bi bi-credit-card me-1"></i>
+                                            ${data || 'Tunai'}
+                                        </span>
+                                    `;
+                                }
+                            },
+                            { 
+                                data: 'payment_amount',
+                                render: function(data) {
+                                    return `<span class="fw-bold text-success fs-6">Rp ${Number(data).toLocaleString('id-ID')}</span>`;
+                                }
+                            },
+                            { 
+                                data: 'commission_amount',
+                                render: function(data) {
+                                    return `<span class="fw-bold text-warning fs-6">Rp ${Number(data).toLocaleString('id-ID')}</span>`;
+                                }
+                            },
+                            { 
+                                data: 'id',
+                                orderable: false,
+                                render: function(data, type, row) {
+                                    const setor = row.payment_amount - row.commission_amount;
+                                    return `<span class="fw-bold text-danger fs-6">Rp ${Number(setor).toLocaleString('id-ID')}</span>`;
+                                }
+                            },
+                            {
+                                data: 'id',
+                                orderable: false,
+                                className: 'text-end pe-4 no-print',
+                                render: function(data, type, row) {
+                                    return `
+                                        <div class="d-flex gap-1 flex-nowrap justify-content-end">
+                                            <button class="btn btn-sm btn-light border rounded shadow-sm text-primary py-1 px-2" 
+                                                    onclick="openEditPaymentModal('${row.id}', '${row.customer_name}', '${row.payment_amount}', '${row.payment_method}', '${row.collected_at}', '${row.notes || ''}')" 
+                                                    title="Edit">
+                                                <i class="bi bi-pencil-square"></i>
+                                            </button>
+                                            <button class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2" 
+                                                    onclick="deletePayment('${row.id}')" 
+                                                    title="Hapus">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </div>
+                                    `;
+                                }
+                            }
+                        ],
+                        searching: true,
+                        dom: '<"d-none"B>rt<"d-flex justify-content-between align-items-center mt-4"ip>',
+                        buttons: [
+                            {
+                                extend: 'excelHtml5',
+                                title: `Laporan_Kolektor_<%= c.name.replace(/\s+/g, '_') %>`,
+                                exportOptions: { 
+                                    columns: [0, 1, 2, 3, 4, 5],
+                                    format: {
+                                        body: function (data, row, column, node) {
+                                            if (column === 0) return $(node).find('.fw-bold').text().trim();
+                                            if (column === 1) {
+                                                const date = $(node).find('.text-main').text().trim();
+                                                const time = $(node).find('.text-muted').text().trim();
+                                                return date + ' ' + time;
+                                            }
+                                            if (column >= 3 && column <= 5) return data.replace(/[^\d]/g, '');
+                                            return data.replace(/<[^>]*>?/gm, '').trim();
+                                        }
+                                    }
+                                },
+                                action: function (e, dt, button, config) {
+                                    const self = this;
+                                    const oldPageLength = dt.page.len();
+                                    dt.one('draw', function () {
+                                        // Calculate Totals
+                                        let totalBayar = 0, totalKomisi = 0, totalSetor = 0;
+                                        dt.rows({ search: 'applied' }).every(function() {
+                                            const row = this.data();
+                                            totalBayar += parseFloat(row.payment_amount || 0);
+                                            totalKomisi += parseFloat(row.commission_amount || 0);
+                                            totalSetor += (parseFloat(row.payment_amount || 0) - parseFloat(row.commission_amount || 0));
+                                        });
+
+                                        config.messageBottom = `\r\nTOTAL PENAGIHAN: Rp ${totalBayar.toLocaleString('id-ID')}\r\nTOTAL KOMISI: Rp ${totalKomisi.toLocaleString('id-ID')}\r\nTOTAL SETORAN: Rp ${totalSetor.toLocaleString('id-ID')}`;
+                                        
+                                        $.fn.dataTable.ext.buttons.excelHtml5.action.call(self, e, dt, button, config);
+                                        dt.page.len(oldPageLength).draw();
+                                    });
+                                    dt.page.len(-1).draw();
+                                }
+                            },
+                            {
+                                extend: 'pdfHtml5',
+                                title: `Laporan_Kolektor_<%= c.name.replace(/\s+/g, '_') %>`,
+                                exportOptions: { 
+                                    columns: [0, 1, 2, 3, 4, 5],
+                                    format: {
+                                        body: function (data, row, column, node) {
+                                            if (column === 0) return $(node).find('.fw-bold').text().trim();
+                                            if (column === 1) {
+                                                const date = $(node).find('.text-main').text().trim();
+                                                const time = $(node).find('.text-muted').text().trim();
+                                                return date + ' ' + time;
+                                            }
+                                            return data.replace(/<[^>]*>?/gm, '').trim();
+                                        }
+                                    }
+                                },
+                                orientation: 'portrait',
+                                pageSize: 'A4',
+                                customize: function(doc) {
+                                    doc.content[1].table.widths = Array(doc.content[1].table.body[0].length).fill('*');
+                                    doc.styles.tableHeader.fillColor = '#4f46e5';
+                                    doc.styles.tableHeader.color = 'white';
+                                },
+                                action: function (e, dt, button, config) {
+                                    const self = this;
+                                    const oldPageLength = dt.page.len();
+                                    dt.one('draw', function () {
+                                        // Calculate Totals
+                                        let totalBayar = 0, totalKomisi = 0, totalSetor = 0;
+                                        dt.rows({ search: 'applied' }).every(function() {
+                                            const row = this.data();
+                                            totalBayar += parseFloat(row.payment_amount || 0);
+                                            totalKomisi += parseFloat(row.commission_amount || 0);
+                                            totalSetor += (parseFloat(row.payment_amount || 0) - parseFloat(row.commission_amount || 0));
+                                        });
+
+                                        config.messageBottom = `\nTOTAL PENAGIHAN: Rp ${totalBayar.toLocaleString('id-ID')}\nTOTAL KOMISI: Rp ${totalKomisi.toLocaleString('id-ID')}\nTOTAL SETORAN: Rp ${totalSetor.toLocaleString('id-ID')}`;
+
+                                        $.fn.dataTable.ext.buttons.pdfHtml5.action.call(self, e, dt, button, config);
+                                        dt.page.len(oldPageLength).draw();
+                                    });
+                                    dt.page.len(-1).draw();
+                                }
+                            }
+                        ],
+                        language: {
+                            processing: '<div class="spinner-border text-primary" role="status"></div>',
+                            zeroRecords: '<div class="py-5 text-center text-muted"><i class="bi bi-inbox fs-1 d-block mb-2"></i>Tidak ada riwayat pembayaran</div>',
+                            info: 'Menampilkan _START_ sampai _END_ dari _TOTAL_ data',
+                            infoEmpty: 'Menampilkan 0 sampai 0 dari 0 data',
+                            paginate: {
+                                previous: '<i class="bi bi-chevron-left"></i>',
+                                next: '<i class="bi bi-chevron-right"></i>'
+                            }
+                        },
+                        pageLength: 10,
+                        order: [[1, 'desc']],
+                        drawCallback: function() {
+                            $('.paginate_button').addClass('btn btn-sm btn-light-action border rounded mx-1');
+                            $('.paginate_button.current').addClass('btn-primary text-white border-primary');
+                        }
+                    });
+
+                    // Search reload
+                    $('#searchPayment').on('input', function() {
+                        paymentTable.search(this.value).draw();
+                    });
+
+                    // Length Selector
+                    $('#lengthSelector').on('change', function() {
+                        paymentTable.page.len(parseInt(this.value)).draw();
+                    });
+
+                    editPaymentModalInstance = new bootstrap.Modal(document.getElementById('editPaymentModal'));
+                });
+
+                // Month shortcuts initializer
+                (function initDetailMonthShortcuts() {
+                    const container = document.getElementById('detailMonthShortcuts');
+                    if (!container) return;
+                    const activeFrom = '<%= safeFilters.dateFrom %>';
+                    const activeTo   = '<%= safeFilters.dateTo %>';
+
+                    for (let i = 0; i < 6; i++) {
+                        const d = new Date();
+                        d.setDate(1);
+                        d.setMonth(d.getMonth() - i);
+                        const y = d.getFullYear();
+                        const m = String(d.getMonth() + 1).padStart(2, '0');
+                        const firstDay = `${y}-${m}-01`;
+                        const lastDay  = new Date(y, d.getMonth() + 1, 0);
+                        const lastDayStr = `${y}-${m}-${String(lastDay.getDate()).padStart(2, '0')}`;
+
+                        const label = i === 0
+                            ? d.toLocaleString('id-ID', { month: 'short' })
+                            : d.toLocaleString('id-ID', { month: 'short' }) + ' ' + String(y).slice(2);
+
+                        const isActive = (activeFrom === firstDay && activeTo === lastDayStr);
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.textContent = label;
+                        btn.className = 'btn btn-sm month-shortcut-btn' + (isActive ? ' active' : '');
+                        btn.style.cssText = `
+                            padding: 4px 14px; border-radius: 20px; font-size: 0.78rem; font-weight: 600;
+                            border: 1px solid var(--card-border); cursor: pointer; white-space: nowrap;
+                            transition: all 0.18s ease;
+                            background: ${isActive ? '#6366f1' : 'var(--hover-bg)'};
+                            color: ${isActive ? 'white' : 'var(--text-muted)'};
+                            box-shadow: ${isActive ? '0 3px 10px rgba(99,102,241,0.35)' : 'none'};
+                        `;
+                        btn.onclick = function() {
+                            document.getElementById('dateFrom').value = firstDay;
+                            document.getElementById('dateTo').value   = lastDayStr;
+                            document.getElementById('filterForm').submit();
+                        };
+                        container.appendChild(btn);
+                    }
+                })();
+
+                function applyFilters() {
+                    const dateFrom = document.getElementById('dateFrom').value;
+                    const dateTo   = document.getElementById('dateTo').value;
+                    const collectorId = '<%= c.id %>';
+                    window.location.href = `/admin/billing/collector-details/${collectorId}?dateFrom=${dateFrom}&dateTo=${dateTo}`;
+                }
+
+                function goBack() {
+                    window.location.href = '/admin/collectors';
+                }
+
+
+                function openEditPaymentModal(id, customer, amount, method, date, notes) {
+                    document.getElementById('editPaymentId').value = id;
+                    document.getElementById('editPaymentCustomer').value = customer;
+                    
+                    if (date) {
+                        let dateStr = date;
+                        if (!dateStr.includes('Z') && !dateStr.includes('+')) {
+                            dateStr = dateStr.replace(' ', 'T') + 'Z';
+                        }
+                        let dateObj = new Date(dateStr);
+                        const pad = (n) => String(n).padStart(2, '0');
+                        const localValue = `${dateObj.getFullYear()}-${pad(dateObj.getMonth() + 1)}-${pad(dateObj.getDate())}T${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+                        document.getElementById('editPaymentDate').value = localValue;
+                    }
+
+                    document.getElementById('editPaymentMethod').value = method;
+                    document.getElementById('editPaymentAmount').value = amount;
+                    document.getElementById('editPaymentNotes').value = (notes !== 'undefined' && notes !== 'null') ? notes : '';
+
+                    editPaymentModalInstance.show();
+                }
+
+                document.getElementById('editPaymentForm').addEventListener('submit', async function(e) {
+                    e.preventDefault();
+                    const btn = this.querySelector('button[type="submit"]');
+                    const originalText = btn.innerHTML;
+                    btn.disabled = true;
+                    btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...';
+
+                    const id = document.getElementById('editPaymentId').value;
+                    const formData = new FormData(this);
+                    const data = Object.fromEntries(formData.entries());
+
+                    try {
+                        const res = await fetch(`/admin/billing/api/payments/${id}`, {
+                            method: 'PUT',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(data)
+                        });
+                        const result = await res.json();
+
+                        if (result.success) {
+                            editPaymentModalInstance.hide();
+                            showToast('success', 'Berhasil', 'Pembayaran berhasil diperbarui.');
+                            paymentTable.ajax.reload(null, false);
+                        } else {
+                            showToast('error', 'Gagal', result.message || 'Terjadi kesalahan sistem saat update.');
+                        }
+                    } catch (e) {
+                        showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+                    } finally {
+                        btn.disabled = false;
+                        btn.innerHTML = originalText;
+                    }
+                });
+
+                async function deletePayment(id) {
+                    if (!confirm('Apakah Anda yakin ingin menghapus riwayat pembayaran ini? Saldo dan statistik akan otomatis disesuaikan.')) return;
+
+                    try {
+                        const res = await fetch(`/admin/billing/api/payments/${id}`, {
+                            method: 'DELETE',
+                            headers: { 'Content-Type': 'application/json' }
+                        });
+                        const result = await res.json();
+
+                        if (result.success) {
+                            showToast('success', 'Berhasil', 'Data pembayaran berhasil dihapus.');
+                            paymentTable.ajax.reload(null, false);
+                        } else {
+                            showToast('error', 'Gagal', result.message || 'Terjadi kesalahan sistem saat menghapus.');
+                        }
+                    } catch (e) {
+                        showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+                    }
+                }
+
+                // ==========================================
+                // FITUR TOAST NOTIFICATION
+                // ==========================================
+                function showToast(type, title, message) {
+                    const id = 'toast-' + Date.now();
+                    const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+
+                    let bgClass;
+                    if (type === 'success') { bgClass = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; }
+                    else if (type === 'error' || type === 'danger') { bgClass = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; }
+                    else if (type === 'warning') { bgClass = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+                    else { bgClass = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+                    const iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'danger' || type === 'error' ? 'bi-x-circle-fill' : 'bi-exclamation-triangle-fill');
+                    const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+                    const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+
+                    const html = `
+                        <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bgClass}; backdrop-filter: blur(10px);">
+                            <div class="d-flex p-2">
+                                <div class="toast-body d-flex align-items-center gap-3 py-2">
+                                    <i class="${iconClass} fs-4"></i>
+                                    <div>
+                                        <strong class="d-block mb-1">${title}</strong>
+                                        <span class="small" style="opacity:0.9;">${message}</span>
+                                    </div>
+                                </div>
+                                <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                            </div>
+                        </div>`;
+
+                    let container = document.getElementById('toastContainer');
+                    if (!container) {
+                        container = document.createElement('div');
+                        container.id = 'toastContainer';
+                        container.className = 'toast-container position-fixed top-0 end-0 p-3';
+                        container.style.zIndex = '1100';
+                        document.body.appendChild(container);
+                    }
+                    container.insertAdjacentHTML('beforeend', html);
+                    const el = document.getElementById(id);
+                    const t = new bootstrap.Toast(el, { delay: 4000 });
+                    t.show();
+                    el.addEventListener('hidden.bs.toast', () => el.remove());
+                }
+
+                // Modernized Exports using DataTables Buttons logic
+                function exportToExcel() {
+                    paymentTable.button('.buttons-excel').trigger();
+                }
+
+                function exportToPDF() {
+                    showToast('info', 'Memproses PDF', 'Sedang menyiapkan data untuk diexport...');
+
+                    // Simpan page length awal
+                    const oldPageLength = paymentTable.page.len();
+                    
+                    // Gunakan event 'draw' sekali untuk menangkap data setelah dimuat semua
+                    paymentTable.one('draw', function () {
+                        try {
+                            const { jsPDF } = window.jspdf;
+                            const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+                            
+                            // Dapatkan info filter
+                            const dateFrom = $('#dateFrom').val();
+                            const dateTo = $('#dateTo').val();
+                            let periodStr = 'Semua Periode';
+                            if (dateFrom && dateTo) {
+                                periodStr = `${dateFrom} s/d ${dateTo}`;
+                            } else if (dateFrom) {
+                                periodStr = `Mulai ${dateFrom}`;
+                            } else if (dateTo) {
+                                periodStr = `Sampai ${dateTo}`;
+                            }
+
+                            const now = new Date().toLocaleDateString('id-ID', { 
+                                day: 'numeric', 
+                                month: 'long', 
+                                year: 'numeric', 
+                                hour: '2-digit', 
+                                minute: '2-digit' 
+                            });
+
+                            const collectorName = '<%= c.name %>';
+                            const collectorPhone = '<%= c.phone || "-" %>';
+
+                            // Judul Laporan
+                            doc.setFontSize(16);
+                            doc.setFont('helvetica', 'bold');
+                            doc.setTextColor(60, 60, 60);
+                            doc.text('LAPORAN PENAGIHAN KOLEKTOR', 105, 18, { align: 'center' });
+
+                            // Informasi Header
+                            doc.setFontSize(10);
+                            doc.setFont('helvetica', 'normal');
+                            doc.setTextColor(100, 100, 100);
+                            doc.text(`Kolektor: ${collectorName} (${collectorPhone})`, 105, 24, { align: 'center' });
+                            doc.text(`Periode: ${periodStr}`, 105, 29, { align: 'center' });
+                            doc.text(`Dicetak: ${now}`, 105, 34, { align: 'center' });
+
+                            // Garis Pembatas
+                            doc.setDrawColor(79, 70, 229);
+                            doc.setLineWidth(0.6);
+                            doc.line(14, 38, 196, 38);
+
+                            // Siapkan Data
+                            const rows = [];
+                            let totalBayar = 0;
+                            let totalKomisi = 0;
+                            let totalSetor = 0;
+
+                            paymentTable.rows({ search: 'applied' }).every(function() {
+                                const row = this.data();
+                                const bayar = parseFloat(row.payment_amount || 0);
+                                const komisi = parseFloat(row.commission_amount || 0);
+                                const setor = bayar - komisi;
+
+                                totalBayar += bayar;
+                                totalKomisi += komisi;
+                                totalSetor += setor;
+
+                                const date = new Date(row.collected_at);
+                                const dateFormatted = date.toLocaleDateString('id-ID') + ' ' + date.toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'});
+
+                                rows.push([
+                                    rows.length + 1,
+                                    row.customer_name || 'Customer Tidak Diketahui',
+                                    dateFormatted,
+                                    row.payment_method || 'Tunai',
+                                    'Rp ' + bayar.toLocaleString('id-ID'),
+                                    'Rp ' + komisi.toLocaleString('id-ID'),
+                                    'Rp ' + setor.toLocaleString('id-ID')
+                                ]);
+                            });
+
+                            // Tambahkan baris total
+                            rows.push([
+                                { content: 'TOTAL', colSpan: 4, styles: { halign: 'right', fontStyle: 'bold', fillColor: [245, 245, 250] } },
+                                { content: 'Rp ' + totalBayar.toLocaleString('id-ID'), styles: { fontStyle: 'bold', fillColor: [240, 253, 244], textColor: [22, 101, 52], halign: 'right' } },
+                                { content: 'Rp ' + totalKomisi.toLocaleString('id-ID'), styles: { fontStyle: 'bold', fillColor: [254, 253, 237], textColor: [133, 77, 14], halign: 'right' } },
+                                { content: 'Rp ' + totalSetor.toLocaleString('id-ID'), styles: { fontStyle: 'bold', fillColor: [79, 70, 229], textColor: [255, 255, 255], halign: 'right' } }
+                            ]);
+
+                            doc.autoTable({
+                                startY: 42,
+                                head: [['No', 'Customer', 'Tanggal Penagihan', 'Metode', 'Total Bayar', 'Komisi', 'Setoran Bersih']],
+                                body: rows,
+                                theme: 'grid',
+                                headStyles: {
+                                    fillColor: [79, 70, 229],
+                                    textColor: 255,
+                                    fontStyle: 'bold',
+                                    fontSize: 9,
+                                    halign: 'center',
+                                    valign: 'middle'
+                                },
+                                bodyStyles: {
+                                    fontSize: 8.5,
+                                    valign: 'middle'
+                                },
+                                columnStyles: {
+                                    0: { halign: 'center', cellWidth: 10 },
+                                    1: { cellWidth: 42 },
+                                    2: { halign: 'center', cellWidth: 32 },
+                                    3: { halign: 'center', cellWidth: 18 },
+                                    4: { halign: 'right', cellWidth: 26 },
+                                    5: { halign: 'right', cellWidth: 26 },
+                                    6: { halign: 'right', cellWidth: 28 }
+                                },
+                                alternateRowStyles: {
+                                    fillColor: [248, 248, 255]
+                                },
+                                styles: {
+                                    overflow: 'linebreak',
+                                    cellPadding: 3
+                                },
+                                margin: { left: 14, right: 14 },
+                                didDrawPage: function(data) {
+                                    const pageCount = doc.internal.getNumberOfPages();
+                                    doc.setFontSize(8);
+                                    doc.setTextColor(150, 150, 150);
+                                    doc.text(`Halaman ${data.pageNumber} dari ${pageCount}`, 105, doc.internal.pageSize.height - 7, { align: 'center' });
+                                    doc.text('Sistem Billing - Laporan Detail Kolektor', 14, doc.internal.pageSize.height - 7);
+                                }
+                            });
+
+                            const dateStr = new Date().toISOString().split('T')[0];
+                            doc.save(`Laporan_Penagihan_${collectorName.replace(/\s+/g, '_')}_${dateStr}.pdf`);
+                            showToast('success', 'PDF Berhasil', 'Laporan PDF berhasil diunduh.');
+                        } catch (err) {
+                            console.error(err);
+                            showToast('error', 'Gagal', 'Terjadi kesalahan saat mengekspor ke PDF.');
+                        } finally {
+                            // Kembalikan page length asal dan render ulang
+                            paymentTable.page.len(oldPageLength).draw();
+                        }
+                    });
+
+                    // Tarik semua baris dari server
+                    paymentTable.page.len(-1).draw();
+                }
+            </script>
+            <script src="/js/admin-main.js"></script>
+</body>
+
+</html>

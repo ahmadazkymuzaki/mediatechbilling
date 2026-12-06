@@ -1,0 +1,298 @@
+<%
+    const c = typeof customer !== 'undefined' && customer ? customer : {};
+    const statusRaw = String(c.status || 'active').toLowerCase();
+    const statusLabel = statusRaw === 'active' ? 'Aktif'
+        : statusRaw === 'pending_approval' ? 'Menunggu Aktivasi'
+        : (statusRaw === 'suspended' || statusRaw === 'isolated') ? 'Terisolir Sementara'
+        : statusRaw;
+    const csWa = String(appSettings.contact_whatsapp || '085161110211').replace(/^\+/, '').replace(/^0/, '62').replace(/\D/g, '');
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Profil &amp; Akun Pelanggan | <%= appSettings.companyHeader || 'MediaTech Digital' %></title>
+
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="apple-touch-icon" href="/img/icons/icon-192.png">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link rel="stylesheet" href="/css/customer-app.css">
+    <%- include('../../partials/intl-phone-assets') %>
+</head>
+<body>
+
+    <%- include('../partials/portal-shell-top', {
+        activeNav: 'profile',
+        pageTitle: 'Profil & Pengaturan Akun',
+        customer: c
+    }) %>
+
+    <!-- Header Identitas Pelanggan -->
+    <div class="cp-card mb-4 animate-fade">
+        <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-between gap-3">
+            <div class="d-flex align-items-center gap-3">
+                <div class="profile-avatar-large">
+                    <%= c.name ? String(c.name).trim().charAt(0).toUpperCase() : 'P' %>
+                </div>
+                <div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <h2 class="fw-800 mb-0" style="font-size:1.3rem;"><%= c.name || 'Pelanggan' %></h2>
+                        <span class="cp-badge <%= statusRaw === 'active' ? 'cp-badge-online' : 'cp-badge-warn' %>"><%= statusLabel %></span>
+                    </div>
+                    <div class="small text-muted">
+                        ID Pelanggan: <span class="font-monospace fw-600 text-dark"><%= c.username || '-' %></span>
+                        <% if (c.id) { %>
+                            &middot; No. Reg: <span class="font-monospace">#<%= c.id %></span>
+                        <% } %>
+                    </div>
+                </div>
+            </div>
+            <button type="button" class="btn btn-primary px-3 align-self-start align-self-sm-center" data-bs-toggle="modal" data-bs-target="#editCustomerProfileModal">
+                <i class="bi bi-pencil-square"></i><span>Edit Kontak &amp; Alamat</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="row g-4">
+        <!-- Kolom Kiri: Data Identitas, Kontak, dan Pengaturan Akun -->
+        <div class="col-12 col-lg-6">
+            <div class="cp-card">
+                <div class="cp-section-header">
+                    <div>
+                        <h3 class="cp-section-title">Informasi Pelanggan</h3>
+                        <p class="cp-section-subtitle">Data kontak dan lokasi pemasangan terdaftar</p>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-primary-cp py-1 px-3" data-bs-toggle="modal" data-bs-target="#editCustomerProfileModal">
+                        Perbarui
+                    </button>
+                </div>
+
+                <div class="cp-spec-list">
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Nama Lengkap</span>
+                        <span class="cp-spec-val"><%= c.name || '-' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Nomor Pelanggan / Username</span>
+                        <span class="cp-spec-val font-monospace"><%= c.username || '-' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Nomor Telepon / WhatsApp</span>
+                        <span class="cp-spec-val font-monospace" id="displayCustomerPhone"><%= c.phone || '-' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Alamat Email</span>
+                        <span class="cp-spec-val"><%= c.email || 'Belum diatur' %></span>
+                    </div>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Alamat Pemasangan</span>
+                        <span class="cp-spec-val" id="displayCustomerAddress" style="max-width:60%;"><%= c.address || '-' %></span>
+                    </div>
+                    <% if (c.coverage_area_name) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Wilayah Jaringan</span>
+                            <span class="cp-spec-val"><%= c.coverage_area_name %></span>
+                        </div>
+                    <% } %>
+                    <% if (c.join_date) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Terdaftar Sejak</span>
+                            <span class="cp-spec-val cp-tabular"><%= new Date(c.join_date).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' }) %></span>
+                        </div>
+                    <% } %>
+                </div>
+            </div>
+
+            <!-- Pengaturan Cepat Perangkat & Sandi Wi-Fi -->
+            <div class="cp-card mb-0">
+                <div class="cp-section-header">
+                    <h3 class="cp-section-title">Pengaturan Layanan &amp; Keamanan</h3>
+                </div>
+                <div class="vstack gap-2">
+                    <a href="/customer/dashboard?view=modem#wifiSettingsCard" class="setting-list-item text-decoration-none mb-0">
+                        <div class="setting-icon"><i class="bi bi-wifi"></i></div>
+                        <div class="setting-content">
+                            <div class="fw-700 small text-dark">Nama &amp; Kata Sandi Wi-Fi</div>
+                            <div class="extra-small text-muted">Ubah SSID dan sandi jaringan Wi-Fi pada modem Anda</div>
+                        </div>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </a>
+                    <a href="/customer/billing/payments" class="setting-list-item text-decoration-none mb-0">
+                        <div class="setting-icon"><i class="bi bi-clock-history"></i></div>
+                        <div class="setting-content">
+                            <div class="fw-700 small text-dark">Riwayat Transaksi Pembayaran</div>
+                            <div class="extra-small text-muted">Lihat seluruh arsip pembayaran resmi</div>
+                        </div>
+                        <i class="bi bi-chevron-right text-muted"></i>
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <!-- Kolom Kanan: Paket Berlangganan, Formulir PDF, Support & Logout -->
+        <div class="col-12 col-lg-6">
+            <%- include('../partials/registration-form-card') %>
+
+            <div class="cp-card">
+                <div class="cp-section-header">
+                    <div>
+                        <h3 class="cp-section-title">Informasi Paket Internet</h3>
+                        <p class="cp-section-subtitle">Paket aktif yang melekat pada akun Anda</p>
+                    </div>
+                    <span class="cp-badge cp-badge-online"><%= statusLabel %></span>
+                </div>
+
+                <div class="cp-spec-list mb-3">
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Paket Aktif</span>
+                        <span class="cp-spec-val"><%= c.package_name || 'Standar' %></span>
+                    </div>
+                    <% if (c.package_speed) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Kapasitas Kecepatan</span>
+                            <span class="cp-spec-val cp-tabular"><%= c.package_speed %></span>
+                        </div>
+                    <% } %>
+                    <div class="cp-spec-row">
+                        <span class="cp-spec-label">Biaya Bulanan</span>
+                        <span class="cp-spec-val cp-tabular text-primary">
+                            <%= c.package_price ? ('Rp ' + parseFloat(c.package_price).toLocaleString('id-ID')) : '-' %>
+                        </span>
+                    </div>
+                    <% if (c.pppoe_username) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Username PPPoE</span>
+                            <span class="cp-spec-val font-monospace"><%= c.pppoe_username %></span>
+                        </div>
+                    <% } %>
+                    <% if (c.billing_day) { %>
+                        <div class="cp-spec-row">
+                            <span class="cp-spec-label">Tanggal Penagihan</span>
+                            <span class="cp-spec-val cp-tabular">Setiap Tanggal <%= c.billing_day %></span>
+                        </div>
+                    <% } %>
+                </div>
+
+                <a href="/customer/mutasi" class="btn btn-outline-primary-cp w-100">
+                    <i class="bi bi-box-seam"></i><span>Lihat / Ajukan Perubahan Paket</span>
+                </a>
+            </div>
+
+            <div class="cp-card mb-0">
+                <div class="cp-section-header">
+                    <h3 class="cp-section-title">Layanan Bantuan &amp; Sesi</h3>
+                </div>
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <a href="https://wa.me/<%= csWa %>" target="_blank" rel="noopener" class="btn btn-outline-primary-cp w-100">
+                            <i class="bi bi-whatsapp text-success"></i><span>WhatsApp CS</span>
+                        </a>
+                    </div>
+                    <div class="col-6">
+                        <a href="/customer/trouble/report" class="btn btn-outline-primary-cp w-100">
+                            <i class="bi bi-headset text-primary"></i><span>Buat Laporan</span>
+                        </a>
+                    </div>
+                </div>
+
+                <a href="/customer/logout" data-cp-logout class="btn-danger-soft">
+                    <i class="bi bi-box-arrow-right"></i><span>Keluar dari Akun Pelanggan</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Edit Kontak & Alamat Pelanggan -->
+    <div class="modal fade" id="editCustomerProfileModal" tabindex="-1" aria-labelledby="editCustomerProfileLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered" style="max-width: 460px;">
+            <div class="modal-content">
+                <div class="modal-header border-bottom px-4 py-3">
+                    <h6 class="modal-title fw-800" id="editCustomerProfileLabel">Perbarui Kontak &amp; Alamat</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <form id="customerProfileEditForm" novalidate>
+                    <div class="modal-body p-4">
+                        <div id="custProfileAlert" class="alert d-none py-2 px-3 small fw-semibold mb-3"></div>
+
+                        <%- include('../partials/international-phone-input', {
+                            id: 'custProfilePhone',
+                            name: 'phone',
+                            label: 'Nomor WhatsApp / Telepon Aktif',
+                            value: c.phone || '',
+                            placeholder: '812-3456-7890',
+                            required: true,
+                            helpText: 'Digunakan untuk masuk portal dan menerima notifikasi resmi.',
+                            wrapperClass: 'mb-3'
+                        }) %>
+
+                        <div class="mb-0">
+                            <label class="cp-label" for="custProfileAddress">Alamat Pemasangan / Penagihan</label>
+                            <textarea class="form-control cp-input" id="custProfileAddress" name="address" rows="3" placeholder="Masukkan alamat lengkap Anda..."><%= c.address || '' %></textarea>
+                        </div>
+                    </div>
+                    <div class="modal-footer border-top px-4 py-3">
+                        <button type="button" class="btn btn-outline-primary-cp px-3" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary px-4" id="btnSaveCustProfile">Simpan Perubahan</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <%- include('../partials/portal-shell-bottom', { activeNav: 'profile' }) %>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        document.getElementById('customerProfileEditForm')?.addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const alertEl = document.getElementById('custProfileAlert');
+            const phoneEl = document.getElementById('custProfilePhone');
+            let finalPhone = phoneEl.value.trim();
+            let finalCountry = 'ID';
+            if (window.MTBPhone && window.MTBPhone.getInstance(phoneEl)) {
+                const check = window.MTBPhone.validate(phoneEl, { showUI: true });
+                if (!check.valid) {
+                    alertEl.className = 'alert alert-danger py-2 px-3 small fw-semibold mb-3';
+                    alertEl.textContent = check.message;
+                    return;
+                }
+                finalPhone = check.e164;
+                finalCountry = check.country;
+            }
+            const btn = document.getElementById('btnSaveCustProfile');
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+            try {
+                const res = await fetch('/customer/billing/api/profile/update', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        phone: finalPhone,
+                        phone_country_code: finalCountry,
+                        address: document.getElementById('custProfileAddress').value.trim()
+                    })
+                });
+                const json = await res.json();
+                if (json.success) {
+                    if (window.CPUI) window.CPUI.toast('success', 'Profil Diperbarui', 'Informasi kontak berhasil disimpan.');
+                    setTimeout(function() { window.location.reload(); }, 700);
+                } else {
+                    alertEl.className = 'alert alert-danger py-2 px-3 small fw-semibold mb-3';
+                    alertEl.textContent = json.message || 'Gagal memperbarui profil.';
+                }
+            } catch (_) {
+                alertEl.className = 'alert alert-danger py-2 px-3 small fw-semibold mb-3';
+                alertEl.textContent = 'Terjadi kesalahan jaringan.';
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Simpan Perubahan';
+            }
+        });
+    </script>
+</body>
+</html>

@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Semua Invoice - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    
+    <!-- Theme Management (Must be in head to prevent flash) -->
+    <script src="/js/admin-main.js"></script>
+    
+    <style>
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* Filter Section Styling */
+        .filter-section {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 1.5rem;
+            margin-bottom: 2rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+        }
+        .bg-input {
+            background-color: var(--input-bg) !important;
+            color: var(--text-main) !important;
+            transition: all 0.2s ease;
+        }
+        .bg-input option {
+            background-color: var(--dropdown-bg);
+            color: var(--text-main);
+        }
+        [data-theme="dark"] .bg-input {
+            color-scheme: dark;
+        }
+        [data-theme="light"] .bg-input {
+            color-scheme: light;
+        }
+        .btn-light-action {
+            background: var(--hover-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+        }
+
+        /* Responsive Fixes */
+        @media (max-width: 767.98px) {
+            #invoiceTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #invoiceTable thead {
+                display: table-header-group !important;
+            }
+            #invoiceTable tbody {
+                display: table-row-group !important;
+            }
+            #invoiceTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #invoiceTable th,
+            #invoiceTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
+                <div>
+                    <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Semua Invoice</h3>
+                    <p class="text-secondary mb-0" style="font-size: 0.95rem;">Daftar riwayat tagihan dan status pembayaran</p>
+                </div>
+                <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button id="bulkDeleteBtn" class="btn btn-outline-danger btn-sm rounded-pill px-3 shadow-sm" disabled>
+                        <i class="bi bi-trash me-1"></i> Hapus Terpilih
+                    </button>
+                    <button class="btn btn-primary btn-sm px-4 shadow-sm" data-bs-toggle="modal" data-bs-target="#addInvoiceModal">
+                        <i class="bi bi-plus-lg me-1"></i> Buat Invoice
+                    </button>
+                </div>
+            </div>
+
+            <!-- Modern Filter Section -->
+            <div class="filter-section animate-fade" style="animation-delay: 0.2s;">
+                <div class="row g-3">
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Periode</label>
+                        <select class="form-select bg-input border-0" id="periodFilter">
+                            <option value="">Semua</option>
+                            <option value="this_month">Bulan Ini</option>
+                            <option value="last_month">Bulan Lalu</option>
+                            <option value="tunggakan">Tunggakan</option>
+                            <option value="terlambat">Terlambat</option>
+                            <option value="belum_bayar">Belum Bayar</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Status</label>
+                        <select class="form-select bg-input border-0" id="statusFilter">
+                            <option value="">Semua Status</option>
+                            <option value="paid">Lunas</option>
+                            <option value="unpaid">Belum Lunas</option>
+                            <option value="overdue">Jatuh Tempo</option>
+                            <option value="carried_over">Dipindahkan (Carry-over)</option>
+                            <option value="cancelled">Dibatalkan</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Tipe</label>
+                        <select class="form-select bg-input border-0" id="typeFilter">
+                            <option value="">Semua Tipe</option>
+                            <option value="monthly">Bulanan</option>
+                            <option value="voucher">Voucher</option>
+                            <option value="manual">Manual</option>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Area</label>
+                        <select class="form-select bg-input border-0" id="areaFilter">
+                            <option value="">Semua Area</option>
+                            <% coverageAreas.forEach(area => { %>
+                                <option value="<%= area.name %>"><%= area.name %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Dari Tanggal</label>
+                        <input type="date" class="form-control bg-input border-0" id="startDateFilter">
+                    </div>
+                    <div class="col-12 col-md-2">
+                        <label class="form-label small fw-bold text-secondary text-uppercase">Sampai Tanggal</label>
+                        <input type="date" class="form-control bg-input border-0" id="endDateFilter">
+                    </div>
+                    <div class="col-12 d-flex justify-content-end mt-4">
+                        <button class="btn btn-light-action fw-bold px-4 rounded-pill" id="btnResetFilters">
+                            <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table Card -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-header bg-transparent pt-4 pb-2 px-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center">
+                    <h6 class="mb-3 mb-md-0 fw-bold text-main"><i class="bi bi-receipt me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Riwayat Invoice</h6>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-outline-success btn-sm fw-bold px-3" onclick="exportData('excel')">
+                            <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm fw-bold px-3" onclick="exportData('pdf')">
+                            <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4">
+                        <table id="invoiceTable" class="table table-custom w-100 mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;" class="ps-4">
+                                        <input type="checkbox" id="selectAllInvoices" class="form-check-input" />
+                                    </th>
+                                    <th>No. Tagihan</th>
+                                    <th>Pelanggan</th>
+                                    <th>Area</th>
+                                    <th>PPPoE</th>
+                                    <th>Paket</th>
+                                    <th class="text-end">Jumlah</th>
+                                    <th>Status</th>
+                                    <th>Tipe</th>
+                                    <th>Jatuh Tempo</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal: Add Invoice (Same as original but styled) -->
+    <div class="modal fade" id="addInvoiceModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg">
+            <form id="addInvoiceForm" class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4">Buat Tagihan Baru</h5>
+                    <button type="button" class="btn-close rounded-circle" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body px-4 pt-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-medium">Pelanggan *</label>
+                            <select class="form-select border-light-subtle shadow-sm" name="customer_id" required>
+                                <option value="">-- Pilih Pelanggan --</option>
+                                <% customers.forEach(function(customer) { %>
+                                    <option value="<%= customer.id %>"><%= customer.name %> (<%= customer.phone %>)</option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-medium">Paket Layanan *</label>
+                            <select class="form-select border-light-subtle shadow-sm" name="package_id" id="packageSelect" required>
+                                <option value="">-- Pilih Paket --</option>
+                                <% packages.forEach(function(pkg) { %>
+                                    <option value="<%= pkg.id %>" data-price="<%= pkg.price %>"><%= pkg.name %> - Rp <%= Math.round(pkg.price).toLocaleString('id-ID') %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-medium">Total Tagihan *</label>
+                            <div class="input-group shadow-sm">
+                                <span class="input-group-text border-end-0">Rp</span>
+                                <input type="number" class="form-control border-start-0" name="amount" id="amountInput" required>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-medium">Jatuh Tempo *</label>
+                            <input type="date" class="form-control shadow-sm" name="due_date" required>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label text-secondary fw-medium">Catatan (Opsional)</label>
+                            <textarea class="form-control shadow-sm" name="notes" rows="2" placeholder="Masukkan catatan..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 px-4 pb-4 pt-0">
+                    <button type="button" class="btn btn-light rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 shadow-sm">Buat Tagihan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1060;"></div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <script>
+        $(document).ready(function() {
+            // === DATATABLES INITIALIZATION ===
+            const dt = $('#invoiceTable').DataTable({
+                processing: true,
+                serverSide: true,
+                ajax: {
+                    url: '/admin/billing/invoice-list',
+                    data: function(d) {
+                        d.status = $('#statusFilter').val();
+                        d.type = $('#typeFilter').val();
+                        d.period = $('#periodFilter').val();
+                        d.area = $('#areaFilter').val();
+                        d.startDate = $('#startDateFilter').val();
+                        d.endDate = $('#endDateFilter').val();
+                    }
+                },
+                columns: [
+                    { 
+                        data: null, 
+                        orderable: false, 
+                        className: 'ps-4',
+                        render: function(data, type, row) {
+                            return `<input type="checkbox" class="form-check-input invoice-checkbox" value="${row.id}" />`;
+                        }
+                    },
+                    { 
+                        data: 'invoice_number',
+                        render: function(data, type, row) {
+                            return `<a href="/admin/billing/invoices/${row.id}" class="text-primary fw-bold text-decoration-none">${data}</a>`;
+                        }
+                    },
+                    { 
+                        data: 'customer_name',
+                        render: function(data, type, row) {
+                            return `<div><div class="fw-bold text-main">${data}</div><small class="text-muted">${row.customer_phone || row.customer_username || '-'}</small></div>`;
+                        }
+                    },
+                    { data: 'coverage_area_name' },
+                    { 
+                        data: 'customer_username',
+                        render: function(data, type, row) {
+                            return `<span class="text-muted font-monospace">${data || '-'}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'package_name',
+                        render: function(data) {
+                            return `<span class="badge bg-slate-subtle text-secondary border border-light">${data || '-'}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'amount',
+                        className: 'text-end',
+                        render: function(data) {
+                            return `<span class="fw-bold text-main">Rp ${Math.round(data).toLocaleString('id-ID')}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'status',
+                        render: function(data, type, row) {
+                            const status = (data || '').toLowerCase();
+                            if (status === 'paid') return '<span class="badge bg-success-subtle text-success border border-success border-opacity-25"><i class="bi bi-check-circle-fill me-1"></i>Lunas</span>';
+                            if (status === 'carried_over') return '<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25"><i class="bi bi-arrow-right-circle-fill me-1"></i>Dipindahkan</span>';
+                            if (status === 'partial' || status === 'partially_paid') return '<span class="badge bg-info-subtle text-info border border-info border-opacity-25"><i class="bi bi-pie-chart-fill me-1"></i>Cicilan</span>';
+                            
+                            const dueDate = new Date(row.due_date);
+                            const today = new Date();
+                            if (dueDate < today && status === 'unpaid') {
+                                return '<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25"><i class="bi bi-exclamation-circle-fill me-1"></i>Terlambat</span>';
+                            }
+                            
+                            return `<span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25">${status === 'unpaid' ? '<i class="bi bi-clock-fill me-1"></i>Belum Lunas' : data}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'invoice_type',
+                        render: function(data) {
+                            const type = (data || '').toLowerCase();
+                            let cls = 'bg-slate-subtle text-secondary';
+                            if (type === 'monthly') cls = 'bg-primary-subtle text-primary';
+                            else if (type === 'voucher') cls = 'bg-info-subtle text-info';
+                            return `<span class="badge ${cls} border border-opacity-25 px-2">${data || 'Manual'}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'due_date',
+                        render: function(data) {
+                            return `<span class="text-secondary fw-medium">${new Date(data).toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'})}</span>`;
+                        }
+                    },
+                    { 
+                        data: null, 
+                        orderable: false, 
+                        className: 'text-end pe-md-4',
+                        render: function(data, type, row) {
+                            const status = (row.status || '').toLowerCase();
+                            let payBtn = status === 'unpaid' ? `
+                                <button class="btn btn-sm btn-light border text-success" onclick="markAsPaid('${row.id}')" title="Tandai Lunas">
+                                    <i class="bi bi-check-lg fw-bold"></i>
+                                </button>` : '';
+
+                            return `
+                                <div class="btn-group shadow-sm">
+                                    <a href="/admin/billing/invoices/${row.id}" class="btn btn-sm btn-light border text-primary" title="Detail"><i class="bi bi-eye"></i></a>
+                                    ${payBtn}
+                                    <button class="btn btn-sm btn-light border" style="color: #6366f1;" onclick="printThermal('${row.id}')" title="Cetak Thermal"><i class="bi bi-printer-fill"></i></button>
+                                    <a href="/admin/billing/invoices/${row.id}/print" target="_blank" class="btn btn-sm btn-light border text-info" title="Cetak A4"><i class="bi bi-printer"></i></a>
+                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteInvoice('${row.id}')" title="Hapus"><i class="bi bi-trash"></i></button>
+                                </div>`;
+                        }
+                    }
+                ],
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari nomor tagihan atau pelanggan..."
+                },
+                order: [[9, 'desc']],
+                pageLength: 25,
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
+            });
+
+            // === FILTER HANDLERS ===
+            $('#statusFilter, #typeFilter, #periodFilter, #areaFilter, #startDateFilter, #endDateFilter').on('change', () => dt.ajax.reload());
+            $('#btnResetFilters').on('click', function() {
+                $('#periodFilter, #statusFilter, #typeFilter, #areaFilter').val('');
+                $('#startDateFilter, #endDateFilter').val('');
+                dt.ajax.reload();
+            });
+
+            // === BULK SELECTION ===
+            $('#selectAllInvoices').on('change', function() {
+                $('.invoice-checkbox').prop('checked', this.checked);
+                updateBulkBtnStyle();
+            });
+            $(document).on('change', '.invoice-checkbox', updateBulkBtnStyle);
+            
+            function updateBulkBtnStyle() {
+                const count = $('.invoice-checkbox:checked').length;
+                $('#bulkDeleteBtn').prop('disabled', count === 0);
+            }
+
+            // === BULK DELETE ACTION ===
+            $('#bulkDeleteBtn').on('click', function() {
+                const checkedIds = $('.invoice-checkbox:checked').map(function() { 
+                    return $(this).val(); 
+                }).get();
+
+                if (checkedIds.length === 0) return;
+
+                if (!confirm(`Hapus ${checkedIds.length} invoice terpilih secara permanen?`)) return;
+
+                const btn = $(this);
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Hapus...');
+
+                $.ajax({
+                    url: '/admin/billing/invoices/bulk-delete',
+                    method: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify({ ids: checkedIds.map(Number), force: true }),
+                    success: function(data) {
+                        if (data.success) {
+                            showToast(`Berhasil menghapus ${data.summary.success} data.`, 'success');
+                            dt.ajax.reload();
+                            $('#selectAllInvoices').prop('checked', false);
+                            updateBulkBtnStyle();
+                        } else {
+                            showToast(data.message || 'Gagal menghapus data.', 'danger');
+                        }
+                    },
+                    error: function() {
+                        showToast('Terjadi kesalahan server.', 'danger');
+                    },
+                    complete: function() {
+                        btn.prop('disabled', false).html('<i class="bi bi-trash me-1"></i> Hapus Terpilih');
+                    }
+                });
+            });
+
+            // === MODAL LOGIC ===
+            $('#packageSelect').on('change', function() {
+                const price = $(this).find(':selected').data('price') || 0;
+                $('#amountInput').val(price);
+            });
+
+            $('#addInvoiceForm').on('submit', function(e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Memproses...');
+                
+                $.post('/admin/billing/invoices', $(this).serialize())
+                    .done(data => {
+                        if (data.success) {
+                            showToast('Invoice berhasil dibuat.', 'success');
+                            $('#addInvoiceModal').modal('hide');
+                            dt.ajax.reload();
+                        } else {
+                            showToast(data.message || 'Gagal membuat invoice.', 'danger');
+                        }
+                    })
+                    .fail(() => showToast('Terjadi kesalahan sistem.', 'danger'))
+                    .always(() => btn.prop('disabled', false).text('Buat Tagihan'));
+            });
+        });
+
+        // === ACTION FUNCTIONS ===
+        window.markAsPaid = function(id) {
+            if (!confirm('Tandai tagihan ini sebagai Lunas?')) return;
+            $.post('/admin/billing/invoices/bulk-mark-paid', { ids: [id] })
+                .done(data => {
+                    if (data.success) {
+                        showToast(data.message, 'success');
+                        $('#invoiceTable').DataTable().ajax.reload();
+                    } else {
+                        showToast(data.message || 'Gagal konfirmasi.', 'danger');
+                    }
+                })
+                .fail(() => showToast('Gagal memproses permintaan.', 'danger'));
+        };
+
+        window.printThermal = function(id) {
+            window.open(`/admin/billing/invoices/print/thermal/${id}`, '_blank', 'width=400,height=600');
+        };
+
+        window.deleteInvoice = function(id) {
+            if (!confirm('Hapus invoice ini secara permanen?')) return;
+            fetch(`/admin/billing/invoices/${id}?force=true`, { method: 'DELETE' })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast('Invoice berhasil dihapus.', 'success');
+                        $('#invoiceTable').DataTable().ajax.reload();
+                    } else {
+                        showToast(data.message || 'Gagal hapus.', 'danger');
+                    }
+                });
+        };
+
+        window.showToast = function(message, type = 'success') {
+            const id = 'toast-' + Date.now();
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white bg-${type === 'success' ? 'success' : 'danger'} border-0" role="alert" aria-live="assertive" aria-atomic="true">
+                    <div class="d-flex">
+                        <div class="toast-body fw-bold">${message}</div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            $('.toast-container').append(html);
+            const toast = new bootstrap.Toast(document.getElementById(id));
+            toast.show();
+        };
+
+        window.exportData = function(type) {
+            // DataTables export is usually easier with buttons extension, 
+            // but we can manually scrape the visible rows if needed for quick implementation.
+            showToast('Fitur export sedang diproses...', 'info');
+            // Logic for CSV/XLSX export would go here
+        };
+    </script>
+</body>
+</html>

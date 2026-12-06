@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .gh-shell { color: #0f172a; }
+        .gh-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        .gh-mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.79rem;
+        }
+        .gh-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.24rem 0.6rem;
+            border-radius: 6px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .gh-badge-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .gh-badge-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+        .gh-badge-err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .gh-badge-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .gh-badge-muted { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+
+        .gh-kpi {
+            padding: 1rem 1.15rem;
+            border-radius: 12px;
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            height: 100%;
+        }
+        .gh-kpi-label {
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #64748b;
+            text-transform: uppercase;
+            letter-spacing: 0.03em;
+            margin-bottom: 0.35rem;
+        }
+        .gh-kpi-val {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: #0f172a;
+        }
+        .gh-file-list {
+            max-height: 290px;
+            overflow-y: auto;
+        }
+        .gh-file-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.42rem 0.65rem;
+            border-bottom: 1px solid #f1f5f9;
+            font-size: 0.8rem;
+        }
+        .gh-file-row:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content gh-shell">
+        <div class="container-fluid py-3">
+            <!-- HEADER -->
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 pb-2 border-bottom">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h4 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-github me-2"></i>GitHub Repository Integration
+                        </h4>
+                        <span id="hdrConnectionBadge" class="gh-badge gh-badge-muted">Memuat...</span>
+                    </div>
+                    <p class="text-muted small mb-0 mt-1">
+                        Sinkronisasi resmi Git CLI &amp; pemantauan commit source code MediaTech Billing (tanpa ekspos kredensial maupun force-push).
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" id="btnSyncRepo">
+                        <i class="bi bi-arrow-repeat me-1"></i>Sync Repository
+                    </button>
+                    <button type="button" class="btn btn-outline-dark btn-sm" id="btnPullLatest">
+                        <i class="bi bi-cloud-arrow-down me-1"></i>Pull Latest Changes
+                    </button>
+                    <button type="button" class="btn btn-primary btn-sm fw-semibold px-3" id="btnOpenPushModal">
+                        <i class="bi bi-cloud-arrow-up-fill me-1"></i>Push Changes
+                    </button>
+                </div>
+            </div>
+
+            <!-- AUTHENTICATION ALERT IF CLI NOT CONNECTED YET -->
+            <div class="alert alert-warning d-none mb-3" id="authSetupAlert">
+                <div class="fw-bold mb-1"><i class="bi bi-key-fill me-2"></i>Autentikasi Resmi Git CLI Diperlukan</div>
+                <div class="small mb-2">
+                    Remote GitHub sudah terdaftar, namun sesi autentikasi Git CLI / Git Credential Manager di server belum aktif. Demi keamanan, sistem tidak menyimpan password GitHub atau menyalin cookie browser.
+                </div>
+                <div class="small gh-mono bg-white border rounded p-2 text-dark">
+                    git credential-manager github login --device<br>
+                    # atau menggunakan GitHub CLI:<br>
+                    gh auth login --git-protocol https --web
+                </div>
+            </div>
+
+            <!-- KPI STRIP -->
+            <div class="row g-3 mb-4">
+                <div class="col-xl-3 col-md-6">
+                    <div class="gh-kpi">
+                        <div class="gh-kpi-label">Repository &amp; URL</div>
+                        <div class="gh-kpi-val text-truncate" id="kpiRepoName">—</div>
+                        <div class="small mt-1 text-truncate">
+                            <a href="#" target="_blank" rel="noopener noreferrer" class="text-decoration-none gh-mono" id="kpiRepoUrl">—</a>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="gh-kpi">
+                        <div class="gh-kpi-label">Branch Aktif &amp; Status Sinkronisasi</div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="gh-kpi-val gh-mono" id="kpiBranch">main</span>
+                            <span id="kpiSyncBadge" class="gh-badge gh-badge-muted">—</span>
+                        </div>
+                        <div class="small text-muted mt-1" id="kpiAuthMethod">Metode Auth: —</div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="gh-kpi">
+                        <div class="gh-kpi-label">Commit &amp; Push Terakhir</div>
+                        <div class="gh-kpi-val text-truncate" id="kpiLastCommit">—</div>
+                        <div class="small text-muted mt-1" id="kpiLastPushTime">Push terakhir: —</div>
+                    </div>
+                </div>
+                <div class="col-xl-3 col-md-6">
+                    <div class="gh-kpi">
+                        <div class="gh-kpi-label">Perubahan Belum Di-Commit</div>
+                        <div class="gh-kpi-val" id="kpiDirtyCount">0 file</div>
+                        <div class="small text-muted mt-1" id="kpiDirtyBreakdown">Working tree bersih</div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row g-4">
+                <!-- WORKING TREE CHANGES & SECURITY EXCLUSION POLICY -->
+                <div class="col-lg-5">
+                    <div class="gh-card p-3 mb-3">
+                        <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom">
+                            <h6 class="fw-bold mb-0"><i class="bi bi-file-earmark-diff text-primary me-2"></i>Daftar File Belum Di-Commit</h6>
+                            <span class="gh-badge gh-badge-muted" id="badgeChangedFilesCount">0</span>
+                        </div>
+                        <div class="gh-file-list" id="changedFilesBox">
+                            <div class="text-muted small py-3 text-center">Tidak ada perubahan lokal yang tertunda.</div>
+                        </div>
+                    </div>
+
+                    <div class="gh-card p-3">
+                        <h6 class="fw-bold mb-2"><i class="bi bi-shield-check text-success me-2"></i>Proteksi File Sensitif Aktif</h6>
+                        <p class="small text-muted mb-2">
+                            Sistem memblokir otomatis pengiriman file sensitif berikut melalui <code class="gh-mono">.gitignore</code> &amp; Pre-Push Scanner:
+                        </p>
+                        <div class="d-flex flex-wrap gap-1">
+                            <span class="gh-badge gh-badge-muted gh-mono">.env / .env.*</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">data/*.db</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">settings.json</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">fcm/*.json</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">*.jks / *.keystore</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">google-services.json</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">*.apk / *.zip</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">private_uploads/</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">public/uploads/</span>
+                            <span class="gh-badge gh-badge-muted gh-mono">logs/</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- COMMIT HISTORY TABLE -->
+                <div class="col-lg-7">
+                    <div class="gh-card p-3 h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom">
+                            <h6 class="fw-bold mb-0"><i class="bi bi-clock-history text-primary me-2"></i>Riwayat Commit Repository</h6>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="btnRefreshCommits">
+                                <i class="bi bi-arrow-clockwise me-1"></i>View Commit History
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table table-sm table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th>Hash</th>
+                                        <th>Pesan Commit</th>
+                                        <th>Author</th>
+                                        <th class="text-end">Waktu</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="commitHistoryTbody">
+                                    <tr><td colspan="4" class="text-center text-muted py-4">Memuat riwayat commit...</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- PUSH CHANGES MODAL -->
+    <div class="modal fade" id="pushChangesModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <form class="modal-content" id="formPushChanges">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-cloud-arrow-up text-primary me-2"></i>Commit &amp; Push ke GitHub</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="alert alert-light border small mb-3">
+                        <div><strong>Target Repository:</strong> <span class="gh-mono" id="mdlPushRepo">—</span></div>
+                        <div><strong>Branch Aktif:</strong> <span class="gh-mono" id="mdlPushBranch">main</span></div>
+                        <div><strong>Perubahan Lokal:</strong> <span id="mdlPushDirtyCount">0 file</span></div>
+                    </div>
+                    <div class="mb-2" id="wrapCommitMsgInput">
+                        <label class="form-label small fw-semibold">Pesan Commit (Conventional Commits)</label>
+                        <input type="text" class="form-control gh-mono" id="inpCommitMessage" maxlength="140" placeholder="feat: update billing module">
+                        <div class="form-text">Contoh: <code>feat: add APK Builder module</code>, <code>fix: improve FCM token sync</code>.</div>
+                    </div>
+                    <div class="small text-muted mt-2">
+                        <i class="bi bi-shield-lock me-1"></i>Tanpa force-push. Proses dihentikan otomatis apabila terdeteksi file rahasia atau konflik branch.
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary fw-semibold" id="btnSubmitPush">
+                        <i class="bi bi-cloud-upload me-1"></i>Push Sekarang
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        window.__GITHUB_INTEGRATION_STATE__ = <%- jsonSafe({
+            basePath: '/admin/github-integration',
+            actor: githubActor,
+            initialStatus
+        }) %>;
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/admin-github-integration.js"></script>
+</body>
+</html>

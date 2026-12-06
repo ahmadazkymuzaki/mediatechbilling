@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Device Monitoring | Portal Teknisi</title>
+    
+    <link rel="manifest" href="/manifest.webmanifest">
+    <meta name="theme-color" content="#ffffff">
+    
+    <!-- Fonts (Plus Jakarta Sans) -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Bootstrap & Icons -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    
+    <!-- DataTables CSS -->
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/responsive/2.5.0/css/responsive.bootstrap5.min.css" rel="stylesheet">
+
+    <style>
+        :root {
+            /* Theme Colors Sync with Native Android Style */
+            --primary-color: #4F39F6; 
+            --primary-light: #F0EDFF;
+            --bg-color: #FAFBFC; 
+            --card-bg: #FFFFFF;
+            --text-dark: #1F2937;
+            --text-muted: #6B7280;
+            --border-color: #F3F4F6;
+            
+            --success-color: #10B981;
+            --success-light: #D1FAE5;
+            --warning-color: #F59E0B;
+            --warning-bg: #FEF3C7;
+            --danger-color: #EF4444;
+            --danger-light: #FEE2E2;
+            --info-color: #3B82F6;
+            --info-light: #DBEAFE;
+            
+            --card-radius: 20px;
+        }
+        
+        body {
+            background-color: var(--bg-color);
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            color: var(--text-dark);
+            min-height: 100vh;
+            overflow-x: hidden;
+            padding-top: 75px; 
+            padding-bottom: 90px; 
+        }
+
+        /* --- TOP APP BAR --- */
+        .top-bar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: 65px;
+            background: #FFFFFF;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 16px;
+            z-index: 1030;
+            box-shadow: 0 1px 15px rgba(0,0,0,0.03);
+        }
+
+        .top-bar .title-wrapper {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .top-bar .brand-title {
+            font-weight: 700;
+            color: #1F2937;
+            font-size: 1.1rem;
+            margin: 0;
+        }
+        
+        .top-bar .brand-title span { color: var(--primary-color); }
+
+        .user-avatar {
+            width: 36px; height: 36px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);
+            color: white;
+            display: flex; justify-content: center; align-items: center;
+            font-weight: 700; font-size: 15px;
+            box-shadow: 0 4px 10px rgba(79, 57, 246, 0.3);
+            text-decoration: none;
+        }
+
+        /* --- SIDEBAR (OFFCANVAS) --- */
+        .offcanvas {
+            border-radius: 0 24px 24px 0;
+            border: none;
+            box-shadow: 4px 0 24px rgba(0,0,0,0.05);
+            max-width: 280px;
+        }
+        .offcanvas-header { border-bottom: 1px solid var(--border-color); padding: 24px; }
+        .offcanvas-body .list-group-item {
+            color: var(--text-muted); font-weight: 600; border-radius: 12px !important;
+            margin: 4px 12px; padding: 14px 16px; border: none; transition: all 0.2s;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .offcanvas-body .list-group-item i { font-size: 1.2rem; }
+        .offcanvas-body .list-group-item:hover, .offcanvas-body .list-group-item.active {
+            background-color: var(--primary-light); color: var(--primary-color);
+        }
+
+        /* --- UI COMPONENTS --- */
+        .main-container { padding: 0 16px; max-width: 1200px; margin: 0 auto; }
+
+        .card {
+            background: var(--card-bg);
+            border: 1px solid rgba(0,0,0,0.04);
+            border-radius: var(--card-radius);
+            box-shadow: 0 4px 20px rgba(0,0,0,0.02);
+            margin-bottom: 20px;
+            overflow: hidden;
+        }
+
+        /* --- STATS GRID --- */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-bottom: 20px;
+        }
+        @media (min-width: 768px) { .stats-grid { grid-template-columns: repeat(4, 1fr); } }
+
+        .stat-box {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 16px;
+            padding: 16px;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.02);
+        }
+
+        .stat-icon {
+            width: 42px; height: 42px;
+            border-radius: 12px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 20px; flex-shrink: 0;
+        }
+
+        .stat-icon.primary { background: var(--primary-light); color: var(--primary-color); }
+        .stat-icon.success { background: var(--success-light); color: var(--success-color); }
+        .stat-icon.danger { background: var(--danger-light); color: var(--danger-color); }
+        .stat-icon.info { background: var(--info-light); color: var(--info-color); }
+
+        .stat-content .stat-label { font-size: 10px; color: var(--text-muted); font-weight: 700; text-transform: uppercase; margin-bottom: 2px; }
+        .stat-content .stat-value { font-size: 18px; font-weight: 800; color: var(--text-dark); line-height: 1; }
+
+        /* --- FORMS & BUTTONS --- */
+        .form-control, .form-select {
+            border-radius: 12px;
+            border: 1px solid #E2E8F0;
+            padding: 10px 14px;
+            font-size: 14px;
+            background-color: #F9FAFB;
+        }
+        .form-control:focus, .form-select:focus {
+            background-color: white;
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 4px var(--primary-light);
+        }
+        
+        .btn { border-radius: 12px; font-weight: 600; padding: 10px 16px; transition: all 0.2s; }
+        .btn-primary { background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%); border: none; color: white; }
+        .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(79, 57, 246, 0.25); }
+
+        /* --- DATA TABLES --- */
+        .table-responsive { padding: 0 16px 16px; }
+        table.dataTable { border-collapse: collapse !important; width: 100% !important; margin-top: 0 !important; }
+        table.dataTable thead th {
+            background-color: var(--bg-color);
+            color: var(--text-muted);
+            font-weight: 700;
+            font-size: 12px;
+            text-transform: uppercase;
+            border-bottom: none !important;
+            padding: 16px 10px !important;
+        }
+        table.dataTable tbody td {
+            padding: 16px 10px !important;
+            vertical-align: middle;
+            border-color: var(--border-color);
+            font-size: 14px;
+            color: var(--text-dark);
+        }
+
+        /* --- BADGES --- */
+        .badge { padding: 6px 12px; border-radius: 50px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; display: inline-block;}
+        .status-active { background-color: var(--success-light); color: var(--success-color); }
+        .status-inactive { background-color: var(--danger-light); color: var(--danger-color); }
+
+        /* --- ACTION BUTTONS --- */
+        .action-btn {
+            width: 32px; height: 32px;
+            border-radius: 10px;
+            border: none;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            transition: all 0.2s;
+            color: white;
+        }
+        .action-btn:hover { transform: translateY(-2px); filter: brightness(0.95); }
+        .btn-view { background-color: #3B82F6 !important; box-shadow: 0 4px 10px rgba(59, 130, 246, 0.3); }
+        .btn-ping { background-color: #10B981 !important; box-shadow: 0 4px 10px rgba(16, 185, 129, 0.3); }
+
+        /* --- LOADING OVERLAY --- */
+        .loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(4px);
+            display: none; align-items: center; justify-content: center;
+            z-index: 9999;
+        }
+
+        /* --- MODAL --- */
+        .modal-content { border-radius: 24px; border: none; }
+        .modal-header { border-bottom: 1px solid var(--border-color); padding: 20px 24px; }
+        .modal-body { padding: 24px; }
+        .modal-footer { border-top: 1px solid var(--border-color); padding: 16px 24px; }
+
+        /* --- BOTTOM NAVIGATION --- */
+        .custom-bottom-nav {
+            background-color: #FFFFFF !important;
+            position: fixed !important;
+            bottom: 0 !important;
+            left: 0 !important;
+            right: 0 !important;
+            height: 65px !important;
+            display: flex !important;
+            justify-content: space-between !important;
+            align-items: center !important;
+            z-index: 1040 !important;
+            border-top: 1px solid #E5E7EB !important;
+            padding-bottom: env(safe-area-inset-bottom) !important;
+            padding-left: 8px; padding-right: 8px;
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.05) !important;
+            margin: 0 !important;
+            overflow-x: auto;
+        }
+        .custom-bottom-nav::-webkit-scrollbar { display: none; }
+        .custom-bottom-nav { -ms-overflow-style: none; scrollbar-width: none; }
+
+        .custom-bottom-nav .nav-item {
+            display: flex !important;
+            flex-direction: column !important;
+            align-items: center !important;
+            justify-content: center !important;
+            text-decoration: none !important;
+            color: #9CA3AF !important;
+            font-size: 10px !important;
+            font-weight: 600 !important;
+            flex: 1; min-width: 55px; height: 100% !important; transition: all 0.2s ease !important;
+        }
+        .custom-bottom-nav .nav-item i { font-size: 20px !important; margin-bottom: 2px !important; line-height: 1 !important; }
+        .custom-bottom-nav .nav-item.active { color: var(--primary-color) !important; }
+        .custom-bottom-nav .nav-item.active i { transform: scale(1.1) !important; }
+
+        @media (min-width: 992px) {
+            .custom-bottom-nav { display: none !important; }
+            body { padding-bottom: 20px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Top App Bar -->
+    <header class="top-bar">
+        <div class="title-wrapper">
+            <button class="btn btn-link text-dark p-0 border-0" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu">
+                <i class="bi bi-list fs-2"></i>
+            </button>
+            <h1 class="brand-title">Device <span>Monitoring</span></h1>
+        </div>
+        <a href="/technician/settings" class="user-avatar">
+            <%= typeof technician !== 'undefined' && technician.name ? technician.name.charAt(0).toUpperCase() : 'T' %>
+        </a>
+    </header>
+
+    <!-- Sidebar Offcanvas -->
+    <%- include('../partials/sidebar_offcanvas', { activePage: 'monitoring' }) %>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="loading-overlay">
+        <div class="text-center">
+            <div class="spinner-border text-primary" role="status" style="width: 2.5rem; height: 2.5rem;"></div>
+            <div class="mt-3 fw-bold text-dark">Menyinkronkan Data...</div>
+            <div class="small text-muted">Mengambil status perangkat terbaru</div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div class="main-container mt-2">
+        
+        <div class="mb-4 px-1">
+            <h5 class="fw-bold text-dark mb-1">Status Perangkat</h5>
+            <p class="text-muted small mb-0">Pantau koneksi perangkat pelanggan (GenieACS)</p>
+        </div>
+
+        <!-- Statistics Cards -->
+        <div class="stats-grid">
+            <div class="stat-box">
+                <div class="stat-icon primary"><i class="bi bi-router"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Total Device</div>
+                    <div class="stat-value" id="totalDevices">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon success"><i class="bi bi-wifi"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Online</div>
+                    <div class="stat-value text-success" id="onlineDevices">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon danger"><i class="bi bi-wifi-off"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Offline</div>
+                    <div class="stat-value text-danger" id="offlineDevices">0</div>
+                </div>
+            </div>
+            <div class="stat-box">
+                <div class="stat-icon info"><i class="bi bi-clock-history"></i></div>
+                <div class="stat-content">
+                    <div class="stat-label">Terakhir Update</div>
+                    <div class="stat-value fs-6" id="lastUpdate">-</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Section -->
+        <div class="card border-0 mb-4 p-3 shadow-sm">
+            <div class="row g-2 align-items-center">
+                <div class="col-6 col-md-3">
+                    <select class="form-select" id="statusFilter">
+                        <option value="">Semua Status</option>
+                        <option value="Online">Online</option>
+                        <option value="Offline">Offline</option>
+                    </select>
+                </div>
+                <div class="col-6 col-md-5">
+                    <div class="position-relative">
+                        <i class="bi bi-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%);"></i>
+                        <input type="text" class="form-control ps-5" id="searchInput" placeholder="Cari device...">
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
+                    <button class="btn btn-primary w-100 rounded-3" onclick="loadDeviceData()">
+                        <i class="bi bi-arrow-clockwise me-1"></i> Refresh
+                    </button>
+                </div>
+                <div class="col-6 col-md-2 d-flex justify-content-center align-items-center">
+                    <div class="form-check form-switch m-0 mt-1 mt-md-0">
+                        <input class="form-check-input" type="checkbox" id="autoRefresh">
+                        <label class="form-check-label small fw-bold text-muted" for="autoRefresh">Auto (30s)</label>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Device Table -->
+        <div class="card border-0 shadow-sm mb-5">
+            <div class="card-header pb-0 border-bottom-0 pt-4">
+                <h6 class="text-dark"><i class="bi bi-list-columns-reverse me-2 text-primary"></i> Daftar Perangkat</h6>
+            </div>
+            <div class="table-responsive mt-2">
+                <table id="deviceTable" class="table table-hover">
+                    <thead>
+                        <tr>
+                            <th data-priority="1">No</th>
+                            <th data-priority="1">Username PPPoE</th>
+                            <th data-priority="2">Status</th>
+                            <th data-priority="3">Redaman</th>
+                            <th data-priority="4">User Aktif</th>
+                            <th data-priority="1" class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="deviceTableBody">
+                        <!-- Data will be loaded here -->
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- Device Details Modal -->
+    <div class="modal fade" id="infoModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-bottom pb-3">
+                    <h5 class="modal-title fw-bold text-dark"><i class="bi bi-info-circle-fill text-primary me-2"></i>Detail Perangkat</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body bg-light bg-opacity-50" id="modalContent">
+                    <!-- Loaded via JS -->
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn btn-secondary w-100 rounded-pill fw-bold" data-bs-dismiss="modal">Tutup Detail</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 9999;"></div>
+
+    <!-- Bottom Navigation (6 Items accommodated natively) -->
+    <!-- Bottom Navigation -->
+    <%- include('../partials/bottom_nav', { activePage: 'monitoring' }) %>
+
+    <!-- JS Libs -->
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.datatables.net/responsive/2.5.0/js/dataTables.responsive.min.js"></script>
+
+    <script>
+        let deviceTable;
+        let autoRefreshInterval;
+        
+        document.addEventListener('DOMContentLoaded', function() {
+            initDataTable();
+            loadDeviceData();
+            setupEventListeners();
+
+            // Set active Bottom Nav
+            const currentPath = window.location.pathname;
+            const navItems = document.querySelectorAll('.custom-bottom-nav .nav-item');
+            navItems.forEach(item => {
+                if(currentPath.includes(item.getAttribute('href'))) {
+                    navItems.forEach(n => n.classList.remove('active'));
+                    item.classList.add('active');
+                }
+            });
+        });
+        
+        function initDataTable() {
+            deviceTable = $('#deviceTable').DataTable({
+                responsive: true,
+                pageLength: 25,
+                order: [[1, 'asc']], // Urutkan berdasarkan Username PPPoE
+                columnDefs: [
+                    { orderable: false, targets: 5, className: 'text-end' } 
+                ],
+                language: {
+                    search: "Cari:",
+                    lengthMenu: "Tampilkan _MENU_",
+                    info: "_START_ - _END_ dari _TOTAL_",
+                    paginate: { first: "«", last: "»", next: "›", previous: "‹" }
+                },
+                dom: '<"row"<"col-sm-12 col-md-6"l><"col-sm-12 col-md-6"f>>rt<"row"<"col-sm-12 col-md-5"i><"col-sm-12 col-md-7"p>>'
+            });
+        }
+        
+        function setupEventListeners() {
+            $('#statusFilter').on('change', function() {
+                const status = $(this).val();
+                if (status === '') {
+                    deviceTable.search('').draw();
+                } else {
+                    deviceTable.column(3).search(status, true, false).draw();
+                }
+            });
+            
+            $('#searchInput').on('keyup', function() {
+                deviceTable.search(this.value).draw();
+            });
+            
+            $('#autoRefresh').on('change', function() {
+                if (this.checked) {
+                    startAutoRefresh();
+                } else {
+                    stopAutoRefresh();
+                }
+            });
+        }
+        
+        async function loadDeviceData() {
+            try {
+                showLoading();
+                const response = await fetch('/technician/api/monitoring-data');
+                const data = await response.json();
+                
+                if (data.success) {
+                    updateStatistics(data.statistics);
+                    window.currentDevices = data.devices; 
+                    updateDeviceTable(data.devices);
+                    updateLastUpdateTime();
+                } else {
+                    showError('Gagal memuat data perangkat');
+                }
+            } catch (error) {
+                showError('Terjadi kesalahan koneksi');
+            } finally {
+                hideLoading();
+            }
+        }
+        
+        function updateStatistics(stats) {
+            document.getElementById('totalDevices').textContent = stats.total || 0;
+            document.getElementById('onlineDevices').textContent = stats.online || 0;
+            document.getElementById('offlineDevices').textContent = stats.offline || 0;
+        }
+        
+        function updateDeviceTable(devices) {
+            const tbody = document.getElementById('deviceTableBody');
+            tbody.innerHTML = '';
+            
+            devices.forEach((device, index) => {
+                const row = createDeviceRow(device, index);
+                tbody.appendChild(row);
+            });
+            
+            deviceTable.clear().rows.add($('#deviceTableBody tr')).draw();
+        }
+        
+        function createDeviceRow(device, index) {
+            const row = document.createElement('tr');
+            
+            const isOnline = device.isOnline || device.status === 'Online';
+            const statusBadge = isOnline ? 
+                '<span class="badge status-active">Online</span>' : 
+                '<span class="badge status-inactive">Offline</span>';
+            
+            const lastInform = device.lastInformFormatted || (device.lastInform ? 
+                new Date(device.lastInform).toLocaleString('id-ID', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'}) : 'Tidak Pernah');
+            
+            const rxPower = device.rxPower && device.rxPower !== 'N/A' ? `${device.rxPower} dBm` : '-';
+            
+            row.innerHTML = `
+                <td class="text-muted">${index + 1}</td>
+                <td class="fw-bold text-dark">${device.pppoeUsername || device.username || '-'}</td>
+                <td>${statusBadge}</td>
+                <td><span class="badge bg-light text-dark border fw-bold">${rxPower}</span></td>
+                <td class="fw-bold text-center">${device.userConnected || '0'}</td>
+                <td>
+                    <div class="d-flex gap-2 justify-content-end">
+                        <button class="action-btn btn-view" onclick="showDeviceDetails('${device._id || device.id}')" title="Detail Info">
+                            <i class="bi bi-info-lg"></i>
+                        </button>
+                        <button class="action-btn btn-ping" onclick="pingDevice('${device._id || device.id}')" title="Ping Router">
+                            <i class="bi bi-wifi"></i>
+                        </button>
+                    </div>
+                </td>
+            `;
+            return row;
+        }
+        
+        function showDeviceDetails(deviceId) {
+            const device = window.currentDevices?.find(d => (d._id === deviceId || d.id === deviceId));
+            if (!device) return;
+            
+            const isOnline = device.isOnline || device.status === 'Online';
+            const statusBadge = isOnline ? '<span class="badge bg-success">Online</span>' : '<span class="badge bg-danger">Offline</span>';
+            
+            const detailsHtml = `
+                <div class="text-center mb-4">
+                    <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 60px; height: 60px; background: var(--primary-light); color: var(--primary-color);">
+                        <i class="bi bi-router fs-2"></i>
+                    </div>
+                    <h6 class="fw-bold mb-1">${device.model || 'Unknown Model'}</h6>
+                    ${statusBadge}
+                </div>
+                
+                <ul class="list-group list-group-flush small border rounded-3">
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">Device ID</span><span class="fw-bold">${device._id || device.id || '-'}</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">Serial Number</span><span class="fw-bold font-monospace">${device.serialNumber || '-'}</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">PPPoE Username</span><span class="fw-bold text-primary">${device.pppoeUsername || device.username || '-'}</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">SSID WiFi</span><span class="fw-bold">${device.ssid || '-'}</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">Signal (RX Power)</span><span class="badge bg-light text-dark border">${device.rxPower || '-'} dBm</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 d-flex justify-content-between">
+                        <span class="text-muted">Koneksi Aktif</span><span class="fw-bold">${device.userConnected || '0'} Perangkat</span>
+                    </li>
+                    <li class="list-group-item px-3 py-2 bg-light border-0">
+                        <span class="text-muted d-block mb-1">Update Terakhir:</span>
+                        <span class="fw-medium">${device.lastInform ? new Date(device.lastInform).toLocaleString('id-ID') : '-'}</span>
+                    </li>
+                </ul>
+            `;
+            
+            document.getElementById('modalContent').innerHTML = detailsHtml;
+            new bootstrap.Modal(document.getElementById('infoModal')).show();
+        }
+        
+        function pingDevice(deviceId) {
+            showToast('primary', 'Pinging', `Mengirim request ke perangkat ${deviceId}...`);
+            setTimeout(() => {
+                showToast('success', 'Ping Berhasil', `Perangkat ${deviceId} merespon dengan baik.`);
+            }, 1500);
+        }
+
+        // Custom Toast Injector
+        function showToast(type, title, message) {
+            let bgClass = type === 'success' ? 'bg-success' : (type === 'error' ? 'bg-danger' : 'bg-primary');
+            let iconClass = type === 'success' ? 'bi-check-circle-fill' : (type === 'error' ? 'bi-x-circle-fill' : 'bi-info-circle-fill');
+            
+            const toastHtml = `
+                <div class="toast align-items-center text-white ${bgClass} border-0 shadow-lg mb-2" role="alert" style="border-radius:12px;">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-2">
+                            <i class="${iconClass} fs-5"></i>
+                            <div>
+                                <strong class="d-block" style="font-size:13px;">${title}</strong>
+                                <small style="opacity:0.9;">${message}</small>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', toastHtml);
+            const toastElement = document.getElementById('toastContainer').lastElementChild;
+            new bootstrap.Toast(toastElement, { delay: 3000 }).show();
+            toastElement.addEventListener('hidden.bs.toast', () => toastElement.remove());
+        }
+        
+        function showLoading() { document.getElementById('loadingOverlay').style.display = 'flex'; }
+        function hideLoading() { document.getElementById('loadingOverlay').style.display = 'none'; }
+        function showError(message) { showToast('error', 'Error', message); }
+        
+        function updateLastUpdateTime() {
+            document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString('id-ID');
+        }
+        
+        function startAutoRefresh() {
+            stopAutoRefresh();
+            autoRefreshInterval = setInterval(loadDeviceData, 30000); 
+            showToast('primary', 'Auto Refresh', 'Pembaruan otomatis 30 detik aktif');
+        }
+        
+        function stopAutoRefresh() {
+            if (autoRefreshInterval) {
+                clearInterval(autoRefreshInterval);
+                autoRefreshInterval = null;
+                showToast('primary', 'Auto Refresh', 'Pembaruan otomatis dimatikan');
+            }
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,197 @@
+<%
+/**
+ * MediaTech Digital — Customer Portal Navigation Shell
+ * Props:
+ *   activeNav: 'overview' | 'modem' | 'wifi' | 'usage' | 'packages' | 'billing' | 'invoices' | 'payments' | 'support' | 'notifications' | 'profile'
+ *   pageTitle: string
+ *   customer: object (optional)
+ *   billingCustomer: object (optional)
+ *   customerName: string (optional)
+ *   unreadCount: number (optional)
+ */
+const navKey = typeof activeNav !== 'undefined' ? activeNav : 'overview';
+const headerTitle = typeof pageTitle !== 'undefined' ? pageTitle : 'Portal Pelanggan';
+const custObj = typeof customer !== 'undefined' && customer ? customer : null;
+const billCust = (typeof billingCustomer !== 'undefined' && billingCustomer)
+    ? billingCustomer
+    : (custObj && custObj.billingData && custObj.billingData.customer ? custObj.billingData.customer : null);
+
+const resolvedName = (typeof customerName !== 'undefined' && customerName)
+    ? customerName
+    : (billCust && billCust.name)
+        ? billCust.name
+        : (custObj && custObj.name)
+            ? custObj.name
+            : 'Pelanggan';
+
+const resolvedAccountCode = (billCust && billCust.username)
+    ? billCust.username
+    : (custObj && (custObj.username || custObj.pppoeUsername || custObj.phone))
+        ? (custObj.username || custObj.pppoeUsername || custObj.phone)
+        : '';
+
+const avatarInitial = resolvedName ? String(resolvedName).trim().charAt(0).toUpperCase() : 'P';
+const hasUnread = (typeof unreadCount !== 'undefined' && Number(unreadCount) > 0) ||
+                  (typeof unreadNotifCount !== 'undefined' && Number(unreadNotifCount) > 0);
+%>
+<div class="cp-shell">
+    <!-- Desktop Sidebar (>= 992px) -->
+    <aside class="cp-sidebar" aria-label="Navigasi Portal Pelanggan">
+        <a href="/customer/dashboard" class="cp-brand">
+            <img src="/public/logo-512.png" alt="Logo MediaTech Digital" width="32" height="32" class="cp-brand-logo">
+            <div class="cp-brand-text">
+                <span class="cp-brand-title">MediaTech<span>Digital</span></span>
+                <span class="cp-brand-sub">Customer Portal</span>
+            </div>
+        </a>
+
+        <div class="cp-nav-section-label">Layanan Internet</div>
+        <nav class="cp-nav-list" id="cpSidebarPrimaryNav">
+            <a href="/customer/dashboard" data-cp-view-link="overview" class="cp-nav-link <%= navKey === 'overview' ? 'active' : '' %>">
+                <i class="bi bi-grid-1x2"></i><span>Beranda</span>
+            </a>
+            <a href="/customer/dashboard?view=modem" data-cp-view-link="modem" class="cp-nav-link <%= (navKey === 'modem' || navKey === 'wifi') ? 'active' : '' %>">
+                <i class="bi bi-router"></i><span>Modem &amp; Wi-Fi</span>
+            </a>
+            <a href="/customer/dashboard?view=usage" data-cp-view-link="usage" class="cp-nav-link <%= navKey === 'usage' ? 'active' : '' %>">
+                <i class="bi bi-activity"></i><span>Penggunaan Internet</span>
+            </a>
+            <a href="/customer/mutasi" class="cp-nav-link <%= navKey === 'packages' ? 'active' : '' %>">
+                <i class="bi bi-box-seam"></i><span>Paket Internet</span>
+            </a>
+        </nav>
+
+        <div class="cp-nav-section-label mt-2">Tagihan &amp; Pembayaran</div>
+        <nav class="cp-nav-list">
+            <a href="/customer/billing/invoices" class="cp-nav-link <%= navKey === 'invoices' ? 'active' : '' %>">
+                <i class="bi bi-receipt"></i><span>Tagihan</span>
+            </a>
+            <a href="/customer/billing/payments" class="cp-nav-link <%= navKey === 'payments' ? 'active' : '' %>">
+                <i class="bi bi-clock-history"></i><span>Riwayat Pembayaran</span>
+            </a>
+            <a href="/customer/billing/dashboard" class="cp-nav-link <%= navKey === 'billing' ? 'active' : '' %>">
+                <i class="bi bi-wallet2"></i><span>Ringkasan Billing</span>
+            </a>
+        </nav>
+
+        <div class="cp-nav-section-label mt-2">Akun &amp; Bantuan</div>
+        <nav class="cp-nav-list">
+            <a href="/customer/trouble/report" class="cp-nav-link <%= navKey === 'support' ? 'active' : '' %>">
+                <i class="bi bi-headset"></i><span>Bantuan &amp; Laporan</span>
+            </a>
+            <a href="/customer/notifications" class="cp-nav-link <%= navKey === 'notifications' ? 'active' : '' %>">
+                <i class="bi bi-bell"></i><span>Notifikasi</span>
+                <% if (hasUnread) { %>
+                    <span class="ms-auto badge bg-danger rounded-pill" style="font-size:0.65rem;">Baru</span>
+                <% } %>
+            </a>
+            <a href="/customer/billing/profile" class="cp-nav-link <%= navKey === 'profile' ? 'active' : '' %>">
+                <i class="bi bi-person-gear"></i><span>Profil &amp; Akun</span>
+            </a>
+        </nav>
+
+        <div class="cp-sidebar-footer">
+            <div class="cp-sidebar-account">
+                <div class="user-avatar" style="width:32px;height:32px;font-size:0.8rem;"><%= avatarInitial %></div>
+                <div class="min-w-0 flex-grow-1">
+                    <div class="fw-700 small text-truncate" style="color:var(--cp-ink);"><%= resolvedName %></div>
+                    <div class="text-muted text-truncate font-monospace" style="font-size:0.7rem;"><%= resolvedAccountCode || 'Pelanggan Aktif' %></div>
+                </div>
+            </div>
+            <a href="/customer/logout" data-cp-logout class="btn-danger-soft">
+                <i class="bi bi-box-arrow-right"></i><span>Keluar Sesi</span>
+            </a>
+        </div>
+    </aside>
+
+    <!-- Mobile Offcanvas Menu (< 992px) -->
+    <div class="offcanvas offcanvas-start d-lg-none" tabindex="-1" id="sidebarMenu" aria-labelledby="sidebarMenuLabel">
+        <div class="offcanvas-header">
+            <div class="d-flex align-items-center gap-2" id="sidebarMenuLabel">
+                <img src="/public/logo-512.png" alt="MediaTech Digital" width="30" height="30" class="cp-brand-logo">
+                <div>
+                    <div class="fw-800" style="font-size:0.96rem;line-height:1.1;color:var(--cp-ink);">MediaTech <span class="text-primary">Digital</span></div>
+                    <div class="text-muted fw-semibold" style="font-size:0.64rem;letter-spacing:0.09em;text-transform:uppercase;">Customer Portal</div>
+                </div>
+            </div>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Tutup"></button>
+        </div>
+        <div class="offcanvas-body d-flex flex-column">
+            <div class="cp-sidebar-account mb-3">
+                <div class="user-avatar" style="width:34px;height:34px;font-size:0.82rem;"><%= avatarInitial %></div>
+                <div class="min-w-0">
+                    <div class="fw-700 small text-truncate"><%= resolvedName %></div>
+                    <div class="text-muted extra-small font-monospace text-truncate"><%= resolvedAccountCode || 'Akun Pelanggan' %></div>
+                </div>
+            </div>
+
+            <div class="list-group list-group-flush mb-auto">
+                <a href="/customer/dashboard" data-cp-view-link="overview" class="list-group-item <%= navKey === 'overview' ? 'active' : '' %>"><i class="bi bi-grid-1x2"></i> Beranda</a>
+                <a href="/customer/dashboard?view=modem" data-cp-view-link="modem" class="list-group-item <%= (navKey === 'modem' || navKey === 'wifi') ? 'active' : '' %>"><i class="bi bi-router"></i> Modem &amp; Wi-Fi</a>
+                <a href="/customer/dashboard?view=usage" data-cp-view-link="usage" class="list-group-item <%= navKey === 'usage' ? 'active' : '' %>"><i class="bi bi-activity"></i> Penggunaan Internet</a>
+                <a href="/customer/mutasi" class="list-group-item <%= navKey === 'packages' ? 'active' : '' %>"><i class="bi bi-box-seam"></i> Paket Internet</a>
+                <a href="/customer/billing/invoices" class="list-group-item <%= navKey === 'invoices' ? 'active' : '' %>"><i class="bi bi-receipt"></i> Tagihan</a>
+                <a href="/customer/billing/payments" class="list-group-item <%= navKey === 'payments' ? 'active' : '' %>"><i class="bi bi-clock-history"></i> Riwayat Pembayaran</a>
+                <a href="/customer/billing/dashboard" class="list-group-item <%= navKey === 'billing' ? 'active' : '' %>"><i class="bi bi-wallet2"></i> Ringkasan Billing</a>
+                <a href="/customer/trouble/report" class="list-group-item <%= navKey === 'support' ? 'active' : '' %>"><i class="bi bi-headset"></i> Bantuan &amp; Laporan</a>
+                <a href="/customer/notifications" class="list-group-item <%= navKey === 'notifications' ? 'active' : '' %>"><i class="bi bi-bell"></i> Notifikasi</a>
+                <a href="/customer/billing/profile" class="list-group-item <%= navKey === 'profile' ? 'active' : '' %>"><i class="bi bi-person-gear"></i> Profil &amp; Akun</a>
+            </div>
+
+            <div class="pt-3 mt-3 border-top">
+                <a href="/customer/logout" data-cp-logout class="btn-danger-soft">
+                    <i class="bi bi-box-arrow-right"></i><span>Keluar Sesi</span>
+                </a>
+                <div class="text-center mt-2 text-muted extra-small">&copy; <%= new Date().getFullYear() %> MediaTech Digital</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <div class="cp-main-wrap">
+        <header class="cp-topbar">
+            <div class="d-flex align-items-center gap-2 min-w-0">
+                <button class="cp-icon-btn d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebarMenu" aria-label="Buka Menu">
+                    <i class="bi bi-list fs-5"></i>
+                </button>
+                <div class="min-w-0">
+                    <h1 class="cp-topbar-title" id="cpTopbarTitle"><%= headerTitle %></h1>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                <div class="cp-topbar-greeting me-1">
+                    Halo, <strong style="color:var(--cp-ink);"><%= resolvedName %></strong>
+                    <% if (resolvedAccountCode) { %>
+                        <span class="text-muted font-monospace ms-1">&middot; <%= resolvedAccountCode %></span>
+                    <% } %>
+                </div>
+
+                <a href="/customer/notifications" class="cp-icon-btn" title="Notifikasi" aria-label="Notifikasi">
+                    <i class="bi bi-bell"></i>
+                    <% if (hasUnread) { %>
+                        <span class="cp-notif-dot" aria-label="Notifikasi belum dibaca"></span>
+                    <% } %>
+                </a>
+
+                <div class="dropdown">
+                    <button class="cp-account-pill dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Menu Akun Pelanggan">
+                        <span class="user-avatar" style="width:28px;height:28px;font-size:0.76rem;"><%= avatarInitial %></span>
+                        <span class="d-none d-sm-inline small fw-600 text-truncate" style="max-width:120px;"><%= resolvedName %></span>
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end shadow-sm border mt-1" style="min-width:210px;border-radius:8px;font-size:0.86rem;">
+                        <li class="px-3 py-2 border-bottom">
+                            <div class="fw-700 text-dark text-truncate"><%= resolvedName %></div>
+                            <div class="extra-small text-muted font-monospace text-truncate"><%= resolvedAccountCode || 'Akun Pelanggan' %></div>
+                        </li>
+                        <li><a class="dropdown-item py-2" href="/customer/billing/profile"><i class="bi bi-person-gear me-2 text-muted"></i>Profil &amp; Pengaturan Akun</a></li>
+                        <li><a class="dropdown-item py-2" href="/customer/billing/invoices"><i class="bi bi-receipt me-2 text-muted"></i>Tagihan Saya</a></li>
+                        <li><a class="dropdown-item py-2" href="/customer/trouble/report"><i class="bi bi-headset me-2 text-muted"></i>Pusat Bantuan</a></li>
+                        <li><hr class="dropdown-divider my-1"></li>
+                        <li><a class="dropdown-item py-2 text-danger fw-600" href="/customer/logout" data-cp-logout><i class="bi bi-box-arrow-right me-2"></i>Keluar Sesi</a></li>
+                    </ul>
+                </div>
+            </div>
+        </header>
+
+        <main class="cp-content">

@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'Network Analytics' %> - Admin Portal</title>
+
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .icon-square {
+            width: 52px;
+            height: 52px;
+            border-radius: 14px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.4rem;
+            font-weight: 800;
+            line-height: 1.2;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--input-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile */
+        @media (max-width: 767.98px) {
+            .table-custom {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            .table-custom thead {
+                display: table-header-group !important;
+            }
+            .table-custom tbody {
+                display: table-row-group !important;
+            }
+            .table-custom tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            .table-custom th,
+            .table-custom td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            .table-custom td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* ODP Heatmap Styling */
+        .heatmap-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(45px, 1fr));
+            gap: 12px;
+        }
+        .heatmap-cell {
+            width: 100%;
+            aspect-ratio: 1;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
+            border: 2px solid rgba(255,255,255,0.1);
+        }
+        .heatmap-cell:hover {
+            transform: scale(1.15);
+            z-index: 10;
+        }
+        .heatmap-legend {
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            font-size: 0.85rem;
+            color: var(--text-muted);
+            font-weight: 600;
+        }
+        .legend-item { display: flex; align-items: center; gap: 8px; }
+        .legend-color { width: 16px; height: 16px; border-radius: 4px; }
+
+        /* Alert/Recommendations Styling */
+        .alert-item {
+            background: var(--input-bg);
+            border: 1px solid var(--card-border);
+            border-left-width: 5px;
+            border-radius: 14px;
+            padding: 1.25rem;
+            margin-bottom: 1rem;
+            display: flex;
+            gap: 16px;
+            align-items: flex-start;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+        }
+        .alert-item:hover {
+            transform: translateX(5px);
+            background: var(--hover-bg);
+        }
+        .alert-icon {
+            font-size: 1.8rem;
+            line-height: 1;
+            background: var(--card-bg);
+            padding: 10px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.05);
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Network Analytics</h3>
+                    <p class="text-secondary fw-medium mb-0" style="font-size: 0.95rem;">Analisis kesehatan jaringan dan kapasitas infrastruktur (ODP & Kabel)</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
+                     <button type="button" class="theme-toggle-btn d-none d-md-flex me-1 shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 42px; height: 42px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button class="btn btn-primary btn-sm rounded-pill px-4 shadow-sm fw-bold d-flex align-items-center h-100" onclick="loadAnalyticsData()">
+                        <i class="bi bi-arrow-clockwise me-2 fs-6"></i> Refresh Data
+                    </button>
+                </div>
+            </div>
+
+            <!-- 1. Key Metrics -->
+            <div class="row g-3 g-md-4 mb-4">
+                <div class="col-6 col-lg-3 animate-fade" style="animation-delay: 0.2s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-box-seam"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total ODP</div>
+                            <div class="stat-value text-main" id="totalODPs"><span class="spinner-border spinner-border-sm text-primary"></span></div>
+                            <div class="small fw-bold text-success mt-1 d-flex align-items-center" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">
+                                <i class="bi bi-hdd-rack me-1"></i> <span id="totalPorts" class="me-1">0</span> Port Total
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-6 col-lg-3 animate-fade" style="animation-delay: 0.3s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"><i class="bi bi-diagram-2"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Jalur Kabel</div>
+                            <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);" id="totalCables"><span class="spinner-border spinner-border-sm text-success"></span></div>
+                            <div class="small text-muted fw-bold mt-1 d-flex align-items-center">
+                                <i class="bi bi-link me-1 text-secondary"></i> Terkoneksi Aktif
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-6 col-lg-3 animate-fade" style="animation-delay: 0.4s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-amber-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"><i class="bi bi-pie-chart-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Utilisasi Port</div>
+                            <div class="stat-value text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);" id="utilizationRate"><span class="spinner-border spinner-border-sm text-warning"></span></div>
+                            <div class="small text-muted fw-bold mt-1">
+                                Rata-rata penggunaan
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="col-6 col-lg-3 animate-fade" style="animation-delay: 0.5s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="icon-square bg-rose-subtle text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"><i class="bi bi-heart-pulse-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Network Health</div>
+                            <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);" id="healthScore"><span class="spinner-border spinner-border-sm text-danger"></span></div>
+                            <div class="small text-muted fw-bold mt-1">
+                                Skor Kesehatan ODP
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 2. Charts Section -->
+            <div class="row g-4 mb-4">
+                <!-- ODP Capacity Chart -->
+                <div class="col-lg-6 animate-fade" style="animation-delay: 0.6s;">
+                    <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg);">
+                        <div class="card-header bg-transparent py-4 border-0 pb-0 d-flex align-items-center">
+                            <h6 class="mb-0 fw-bold fs-5 text-main"><i class="bi bi-pie-chart-fill me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Distribusi Kapasitas ODP</h6>
+                        </div>
+                        <div class="card-body pt-4 pb-4">
+                            <div class="chart-container" style="position: relative; height: 300px; width: 100%;">
+                                <canvas id="odpCapacityChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Cable Status Chart -->
+                <div class="col-lg-6 animate-fade" style="animation-delay: 0.7s;">
+                    <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg);">
+                        <div class="card-header bg-transparent py-4 border-0 pb-0 d-flex align-items-center">
+                            <h6 class="mb-0 fw-bold fs-5 text-main"><i class="bi bi-bar-chart-fill me-2 text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"></i> Status Jalur Kabel</h6>
+                        </div>
+                        <div class="card-body pt-4 pb-4">
+                            <div class="chart-container" style="position: relative; height: 300px; width: 100%;">
+                                <canvas id="cableStatusChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Heatmap & Alerts -->
+            <div class="row g-4 mb-4">
+                <!-- ODP Heatmap -->
+                <div class="col-lg-8 animate-fade" style="animation-delay: 0.8s;">
+                    <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg);">
+                        <div class="card-header bg-transparent py-4 px-4 border-0 d-flex justify-content-between align-items-center border-bottom" style="border-color: var(--table-border) !important;">
+                            <h6 class="mb-0 fw-bold fs-5 text-main"><i class="bi bi-grid-3x3-gap-fill me-2 text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"></i> ODP Capacity Heatmap</h6>
+                            <span class="badge bg-light text-secondary border border-secondary border-opacity-25 px-3 py-2 rounded-pill shadow-sm fw-bold">Klik kotak untuk detail</span>
+                        </div>
+                        <div class="card-body p-4 d-flex flex-column justify-content-between">
+                            <div id="odpHeatmapContainer">
+                                <div class="loading-state text-center py-5">
+                                    <div class="spinner-border text-primary mb-3" role="status" style="width: 3rem; height: 3rem;"></div>
+                                    <p class="text-main fw-bold">Memuat data dari database...</p>
+                                </div>
+                            </div>
+                            <div class="heatmap-grid custom-scrollbar" id="odpHeatmapGrid" style="display:none; max-height: 400px; overflow-y: auto; padding-right: 5px;"></div>
+                            
+                            <div class="heatmap-legend border-top pt-4 mt-4" style="border-color: var(--table-border) !important;">
+                                <div class="legend-item"><div class="legend-color" style="background:#10b981; box-shadow: 0 0 8px #10b981;"></div> Aman (<30%)</div>
+                                <div class="legend-item"><div class="legend-color" style="background:#f59e0b; box-shadow: 0 0 8px #f59e0b;"></div> Sedang (30-70%)</div>
+                                <div class="legend-item"><div class="legend-color" style="background:#f97316; box-shadow: 0 0 8px #f97316;"></div> Penuh (70-90%)</div>
+                                <div class="legend-item"><div class="legend-color" style="background:#ef4444; box-shadow: 0 0 8px #ef4444;"></div> Kritis (>90%)</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Alerts & Recommendations -->
+                <div class="col-lg-4 animate-fade" style="animation-delay: 0.9s;">
+                    <div class="card border-0 shadow-sm h-100" style="background: var(--card-bg);">
+                        <div class="card-header bg-transparent py-4 px-4 border-0 pb-2 border-bottom" style="border-color: var(--table-border) !important;">
+                            <h6 class="mb-0 fw-bold fs-5 text-main"><i class="bi bi-exclamation-triangle-fill me-2 text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);"></i> Perlu Perhatian</h6>
+                        </div>
+                        <div class="card-body pt-4 px-4 pb-4">
+                            <div id="alertsList" class="custom-scrollbar" style="max-height: 400px; overflow-y: auto; padding-right: 5px;">
+                                <div class="loading-state py-4 text-center text-main fw-bold"><span class="spinner-border spinner-border-sm me-2 text-primary"></span>Memuat rekomendasi...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- 4. Top ODPs Table -->
+            <div class="row animate-fade" style="animation-delay: 1.0s;">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm" style="background: var(--card-bg);">
+                        <div class="card-header bg-transparent py-4 px-4 border-0 border-bottom" style="border-color: var(--table-border) !important;">
+                            <h6 class="mb-0 fw-bold fs-5 text-main"><i class="bi bi-trophy-fill me-2 text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"></i> ODP Terpadat (Top 5)</h6>
+                        </div>
+                        <div class="card-body p-0 pb-3 pt-3">
+                            <div class="table-responsive border-0 rounded-0 px-4 mt-2 custom-scrollbar">
+                                <table class="table table-custom align-middle w-100 mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th class="ps-4">Nama ODP</th>
+                                            <th>Kode ODP</th>
+                                            <th>Kapasitas Port</th>
+                                            <th>Port Terpakai</th>
+                                            <th class="pe-4">Utilisasi (%)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="topODPsList">
+                                        <tr><td colspan="5" class="text-center py-5 text-main fw-bold"><span class="spinner-border spinner-border-sm me-2 text-primary"></span>Menunggu data...</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+
+        // --- CHART THEME UPDATER ---
+        function updateChartColorsForTheme(theme) {
+            const isLight = theme === 'light';
+            const textColor = isLight ? '#64748b' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+            const tooltipBg = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+            const tooltipTitle = isLight ? '#1e293b' : '#fff';
+            const tooltipBody = isLight ? '#475569' : '#e2e8f0';
+
+            if(chartInstances.odp) {
+                chartInstances.odp.options.plugins.legend.labels.color = textColor;
+                chartInstances.odp.options.plugins.tooltip.backgroundColor = tooltipBg;
+                chartInstances.odp.options.plugins.tooltip.titleColor = tooltipTitle;
+                chartInstances.odp.options.plugins.tooltip.bodyColor = tooltipBody;
+                chartInstances.odp.update();
+            }
+            if(chartInstances.cable) {
+                chartInstances.cable.options.scales.y.grid.color = gridColor;
+                chartInstances.cable.options.scales.x.ticks.color = textColor;
+                chartInstances.cable.options.scales.y.ticks.color = textColor;
+                chartInstances.cable.options.plugins.tooltip.backgroundColor = tooltipBg;
+                chartInstances.cable.options.plugins.tooltip.titleColor = tooltipTitle;
+                chartInstances.cable.options.plugins.tooltip.bodyColor = tooltipBody;
+                chartInstances.cable.update();
+            }
+        }
+
+        let analyticsData = null;
+        let chartInstances = {};
+
+        // Modern UI Fonts for Chart
+        Chart.defaults.font.family = "'Plus Jakarta Sans', sans-serif";
+
+        document.addEventListener('DOMContentLoaded', function () {
+            loadAnalyticsData();
+        });
+
+        async function loadAnalyticsData() {
+            try {
+                const response = await fetch('/admin/cable-network/api/analytics');
+                if (!response.ok) throw new Error(`HTTP Error: ${response.status}`);
+                
+                const result = await response.json();
+
+                if (result.success) {
+                    analyticsData = result.data;
+                    updateUI();
+                } else {
+                    showEmptyState();
+                }
+            } catch (error) {
+                console.error('Error loading analytics:', error);
+                showEmptyState('Gagal memuat data dari server. Periksa koneksi Anda.');
+            }
+        }
+
+        function showEmptyState(msg = 'Belum ada data infrastruktur tersedia.') {
+            $('#odpHeatmapContainer').html(`<div class="text-center py-5"><i class="bi bi-inbox display-4 d-block text-muted opacity-50 mb-3"></i><p class="fw-bold text-main">${msg}</p></div>`);
+            $('#alertsList').html(`<div class="text-center py-5 text-main fw-bold"><i class="bi bi-shield-check fs-1 d-block mb-3 text-success opacity-50"></i>${msg}</div>`);
+            $('#topODPsList').html(`<tr><td colspan="5" class="text-center py-5"><i class="bi bi-inbox display-4 d-block text-muted opacity-50 mb-3"></i><span class="text-main fw-bold">${msg}</span></td></tr>`);
+            
+            // Set stats to 0
+            $('#totalODPs, #totalPorts, #totalCables, #utilizationRate, #healthScore').text('0');
+        }
+
+        function updateUI() {
+            if (!analyticsData) return;
+
+            // Safe checks using Optional Chaining and Defaults
+            const odps = analyticsData.odps || { total: 0, healthy: 0, warning: 0, critical: 0, heatmap: [] };
+            const cables = analyticsData.cables || { total: 0, connected: 0, disconnected: 0, maintenance: 0, damaged: 0 };
+            
+            // 1. Update Metrics
+            $('#totalODPs').text(odps.total);
+            $('#totalPorts').text(analyticsData.totalPorts || 0);
+            $('#totalCables').text(cables.total);
+            $('#utilizationRate').text((analyticsData.utilization || 0).toFixed(1) + '%');
+            $('#healthScore').text((analyticsData.healthScore || 0).toFixed(1) + '%');
+
+            // 2. Render Charts
+            renderCharts(odps, cables);
+
+            // 3. Render Heatmap
+            renderHeatmap(odps.heatmap || []);
+
+            // 4. Render Alerts
+            renderAlerts(analyticsData.alerts || []);
+
+            // 5. Render Top ODPs
+            renderTopODPs(analyticsData.topODPs || []);
+        }
+
+        function renderCharts(odps, cables) {
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            const isLight = currentTheme === 'light';
+            const textColor = isLight ? '#64748b' : '#94a3b8';
+            const gridColor = isLight ? 'rgba(0,0,0,0.05)' : 'rgba(255,255,255,0.05)';
+            const tooltipBg = isLight ? 'rgba(255, 255, 255, 0.95)' : 'rgba(15, 23, 42, 0.9)';
+            const tooltipTitle = isLight ? '#1e293b' : '#fff';
+            const tooltipBody = isLight ? '#475569' : '#e2e8f0';
+
+            // ODP Capacity (Doughnut)
+            const ctx1 = document.getElementById('odpCapacityChart').getContext('2d');
+            if(chartInstances.odp) chartInstances.odp.destroy();
+            chartInstances.odp = new Chart(ctx1, {
+                type: 'doughnut',
+                data: {
+                    labels: ['Aman (<70%)', 'Penuh (70-90%)', 'Kritis (>90%)'],
+                    datasets: [{
+                        data: [odps.healthy, odps.warning, odps.critical],
+                        backgroundColor: ['#10b981', '#f59e0b', '#ef4444'],
+                        borderWidth: 0,
+                        hoverOffset: 8
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    cutout: '75%', 
+                    plugins: { 
+                        legend: { position: 'bottom', labels: { color: textColor, padding: 20, usePointStyle: true, pointStyle: 'circle', font: {weight: '600'} } },
+                        tooltip: { backgroundColor: tooltipBg, titleColor: tooltipTitle, bodyColor: tooltipBody, padding: 12, cornerRadius: 8 }
+                    } 
+                }
+            });
+
+            // Cable Status (Bar)
+            const ctx2 = document.getElementById('cableStatusChart').getContext('2d');
+            if(chartInstances.cable) chartInstances.cable.destroy();
+            chartInstances.cable = new Chart(ctx2, {
+                type: 'bar',
+                data: {
+                    labels: ['Connected', 'Disconnected', 'Maintenance', 'Damaged'],
+                    datasets: [{
+                        label: 'Jumlah Kabel',
+                        data: [cables.connected, cables.disconnected, cables.maintenance, cables.damaged],
+                        backgroundColor: ['#10b981', '#64748b', '#f59e0b', '#ef4444'],
+                        borderRadius: 6,
+                        barThickness: 45
+                    }]
+                },
+                options: { 
+                    responsive: true, 
+                    maintainAspectRatio: false, 
+                    plugins: { 
+                        legend: { display: false },
+                        tooltip: { backgroundColor: tooltipBg, titleColor: tooltipTitle, bodyColor: tooltipBody, padding: 12, cornerRadius: 8 }
+                    }, 
+                    scales: { 
+                        y: { beginAtZero: true, grid: { color: gridColor, drawBorder: false }, border: { display: false }, ticks: { color: textColor, font: {weight: '600'} } }, 
+                        x: { grid: { display: false }, border: { display: false }, ticks: { color: textColor, font: {weight: '700'} } } 
+                    } 
+                }
+            });
+        }
+
+        function renderHeatmap(heatmapData) {
+            const container = $('#odpHeatmapGrid');
+            const loader = $('#odpHeatmapContainer .loading-state');
+            container.empty().show();
+            loader.hide();
+
+            if (heatmapData.length === 0) {
+                $('#odpHeatmapContainer').html('<div class="text-center py-5"><i class="bi bi-inbox display-4 d-block text-muted opacity-25 mb-3"></i><p class="fw-bold text-main">Belum ada data ODP.</p></div>');
+                return;
+            }
+
+            heatmapData.forEach(odp => {
+                const capacity = odp.capacity || 1; // Prevent div by zero
+                const percent = (odp.used_ports / capacity) * 100;
+                
+                let color = '#10b981'; // Green
+                let shadow = 'rgba(16,185,129,0.4)';
+                if(percent > 30) { color = '#f59e0b'; shadow = 'rgba(245,158,11,0.4)'; }
+                if(percent > 70) { color = '#f97316'; shadow = 'rgba(249,115,22,0.4)'; }
+                if(percent > 90) { color = '#ef4444'; shadow = 'rgba(239,68,68,0.4)'; }
+
+                const cell = $(`<div class="heatmap-cell" style="background:${color}; box-shadow: 0 4px 10px ${shadow};" title="ODP: ${odp.name}\nTerpakai: ${odp.used_ports}/${capacity} Port\nUtilisasi: ${percent.toFixed(0)}%"></div>`);
+                
+                cell.on('click', () => {
+                     alert(`Detail ODP:\nNama: ${odp.name}\nKapasitas Terpakai: ${odp.used_ports} dari ${capacity} port (${percent.toFixed(0)}%)`);
+                });
+                
+                container.append(cell);
+            });
+        }
+
+        function renderAlerts(alerts) {
+            const list = $('#alertsList');
+            list.empty();
+            
+            if(!alerts || alerts.length === 0) {
+                list.html('<div class="text-center py-5"><i class="bi bi-shield-check display-4 text-success opacity-75 d-block mb-3" style="text-shadow: 0 0 20px rgba(16,185,129,0.5);"></i><h6 class="fw-bold text-main" style="text-shadow: var(--text-shadow);">Sistem Sangat Sehat</h6><p class="small text-muted fw-medium">Tidak ada peringatan kapasitas atau masalah kabel yang terdeteksi.</p></div>');
+                return;
+            }
+
+            alerts.forEach(alert => {
+                let alertColor = '';
+                let bgClass = 'bg-primary-subtle';
+                
+                if(alert.type === 'danger') { alertColor = '#f43f5e'; bgClass = 'bg-danger-subtle'; }
+                if(alert.type === 'warning') { alertColor = '#f59e0b'; bgClass = 'bg-warning-subtle'; }
+                if(alert.type === 'success') { alertColor = '#10b981'; bgClass = 'bg-success-subtle'; }
+                if(alert.type === 'info') { alertColor = '#0ea5e9'; bgClass = 'bg-info-subtle'; }
+
+                const item = `
+                    <div class="alert-item shadow-sm" style="border-left-color: ${alertColor};">
+                        <div class="alert-icon ${bgClass}"><i class="bi ${alert.icon}" style="color: ${alertColor}; text-shadow: 0 0 10px ${alertColor};"></i></div>
+                        <div>
+                            <div class="fw-bold text-main" style="font-size:1.05rem; margin-bottom: 4px; text-shadow: var(--text-shadow);">${alert.title}</div>
+                            <div class="text-muted small fw-medium" style="line-height: 1.5;">${alert.message}</div>
+                        </div>
+                    </div>`;
+                list.append(item);
+            });
+        }
+
+        function renderTopODPs(topODPs) {
+            const tbody = $('#topODPsList');
+            tbody.empty();
+            
+            if (!topODPs || topODPs.length === 0) {
+                 tbody.html('<tr><td colspan="5" class="text-center py-5"><i class="bi bi-inbox display-4 d-block text-muted opacity-25 mb-3"></i><span class="text-main fw-bold">Belum ada data ODP untuk diurutkan.</span></td></tr>');
+                 return;
+            }
+
+            topODPs.forEach(odp => {
+                const capacity = odp.capacity || 1;
+                const percent = ((odp.used_ports / capacity) * 100).toFixed(1);
+                
+                let colorClass = 'text-success border-success';
+                let bgClass = 'bg-success-subtle';
+                if(percent > 70) { colorClass = 'text-warning border-warning'; bgClass = 'bg-warning-subtle'; }
+                if(percent > 90) { colorClass = 'text-danger border-danger'; bgClass = 'bg-danger-subtle'; }
+                
+                tbody.append(`
+                    <tr>
+                        <td data-label="Nama ODP" class="ps-md-4 fw-bold text-main" style="font-size: 1.05rem; text-shadow: var(--text-shadow);">${odp.name}</td>
+                        <td data-label="Kode"><code class="text-secondary border px-2 py-1 rounded-3" style="background: var(--input-bg); border-color: var(--card-border) !important;">${odp.code || '-'}</code></td>
+                        <td data-label="Kapasitas" class="fw-medium text-muted">${capacity} Port</td>
+                        <td data-label="Terpakai" class="fw-bold text-main">${odp.used_ports} Port</td>
+                        <td data-label="Utilisasi" class="pe-md-4">
+                            <span class="badge ${bgClass} ${colorClass} border border-opacity-25 px-3 py-1 fs-6 rounded-pill shadow-sm">${percent}%</span>
+                        </td>
+                    </tr>
+                `);
+            });
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

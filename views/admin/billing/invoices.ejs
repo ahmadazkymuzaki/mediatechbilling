@@ -1,0 +1,1691 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kelola Tagihan - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
+    
+    <!-- Export Libraries (Excel & PDF) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/css/select2.min.css" rel="stylesheet" />
+
+    <!-- CSS Tabel Diselaraskan dengan Page Transaksi -->
+    <style>
+        /* Gaya Kartu Statistik & Chart */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            padding: 24px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float);
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+        .chart-container {
+            position: relative;
+            height: 300px;
+            width: 100%;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 12px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #invoicesTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #invoicesTable thead {
+                display: table-header-group !important;
+            }
+            #invoicesTable tbody {
+                display: table-row-group !important;
+            }
+            #invoicesTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #invoicesTable th,
+            #invoicesTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #invoicesTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+        }
+
+        /* Select2 Checklist Style Refined (Only for Multiple Selects) */
+        .select2-container--default .select2-selection--multiple {
+            background-color: var(--input-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            border-radius: 12px !important;
+            height: 45px !important;
+            display: flex !important;
+            align-items: center !important;
+            padding: 0 12px !important;
+            position: relative !important;
+            overflow: hidden !important;
+        }
+        /* Specific result style for multiple/checklist */
+        .select2-container--default .select2-results__option[aria-selected] {
+            display: flex !important;
+            align-items: center;
+        }
+        /* Only add checkbox if it's a multiple select container */
+        .select2-container--multiple .select2-results__option::before {
+            content: "";
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            margin-right: 12px;
+            border: 2px solid var(--card-border);
+            border-radius: 4px;
+            background-color: transparent;
+            flex-shrink: 0;
+            transition: all 0.2s;
+        }
+        .select2-container--multiple .select2-results__option[aria-selected="true"]::before {
+            background-color: var(--primary-color);
+            border-color: var(--primary-color);
+            background-image: url("data:image/svg+xml,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3e%3cpath fill='none' stroke='%23fff' stroke-linecap='round' stroke-linejoin='round' stroke-width='3' d='m6 10 3 3 6-6'/%3e%3c/svg%3e");
+            background-size: 100% 100%;
+        }
+
+        .select2-container--default .select2-selection--multiple .select2-selection__rendered {
+            display: block !important;
+            width: 100% !important;
+            padding: 0 !important;
+            margin: 0 !important;
+            line-height: 43px !important;
+            height: 43px !important;
+            white-space: nowrap !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            color: transparent !important;
+        }
+        .select2-container--default .select2-selection--multiple .select2-selection__choice {
+            display: none !important;
+        }
+        .select2-container--default .select2-selection--multiple .select2-selection__rendered::after {
+            content: attr(data-summary);
+            position: absolute;
+            left: 12px;
+            top: 0;
+            height: 100%;
+            display: flex;
+            align-items: center;
+            pointer-events: none;
+            color: var(--text-main);
+            font-size: 0.9rem;
+            font-weight: 500;
+        }
+        .select2-search--inline {
+            display: none !important;
+        }
+        
+        .select2-dropdown {
+            background-color: var(--header-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            border-radius: 12px !important;
+            backdrop-filter: blur(20px) !important;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3) !important;
+            z-index: 9999 !important;
+        }
+        .filter-card, .filter-card .card-body {
+            overflow: visible !important;
+            z-index: 10 !important;
+            position: relative;
+        }
+
+        /* Select2 Standard (Single) Custom Styling */
+        .select2-container--default .select2-selection--single {
+            background-color: var(--input-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            border-radius: 12px !important;
+            height: 45px !important;
+            display: flex !important;
+            align-items: center !important;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__rendered {
+            color: var(--text-main) !important;
+            padding-left: 12px !important;
+        }
+        .select2-container--default .select2-selection--single .select2-selection__arrow {
+            height: 43px !important;
+        }
+        .select2-search--dropdown .select2-search__field {
+            background-color: var(--input-bg) !important;
+            border: 1px solid var(--card-border) !important;
+            border-radius: 8px !important;
+            color: var(--text-main) !important;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            
+            <!-- Header Section -->
+            <div class="saas-page-header">
+                <div>
+                    <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Invoice Management</div>
+                    <h1 class="saas-page-title">Daftar Tagihan</h1>
+                    <p class="saas-page-subtitle">Kelola tagihan langganan pelanggan, konfirmasi pelunasan, pengiriman WhatsApp, dan ekspor laporan.</p>
+                </div>
+                <div class="saas-page-actions">
+                    <button id="bulkDeleteBtn" class="btn btn-outline-danger" disabled>
+                        <i class="bi bi-trash"></i> Hapus Terpilih
+                    </button>
+                    <a href="/admin/billing/invoices/manual-create" class="btn saas-btn-secondary">
+                        <i class="bi bi-file-earmark-plus text-primary"></i> Invoice Manual
+                    </a>
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addInvoiceModal">
+                        <i class="bi bi-plus-lg"></i> Buat Tagihan
+                    </button>
+                </div>
+            </div>
+
+            <!-- Summary Cards -->
+            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.15s;">
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-primary-subtle text-primary mb-3">
+                            <i class="bi bi-receipt"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Tagihan Beredar</div>
+                            <% 
+                                const initialTotal = (parseFloat(stats.paid_amount || 0) + parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0));
+                            %>
+                            <div class="h3 fw-bold text-main mb-0" id="statTotalAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(initialTotal).toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-success-subtle text-success mb-3">
+                            <i class="bi bi-check-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Lunas</div>
+                            <div class="h3 fw-bold text-success mb-0" id="statPaidAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(stats.paid_amount || 0).toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-4">
+                    <div class="stat-card">
+                        <div class="stat-icon bg-danger-subtle text-danger mb-3">
+                            <i class="bi bi-clock-history"></i>
+                        </div>
+                        <div>
+                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Belum Lunas</div>
+                            <% 
+                                const initialUnpaid = (parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0));
+                            %>
+                            <div class="h3 fw-bold text-danger mb-0" id="statUnpaidAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(initialUnpaid).toLocaleString('id-ID') %></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Chart Section -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4">
+                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Rasio Status Pembayaran</h6>
+                </div>
+                <div class="card-body p-4">
+                    <div class="chart-container" style="height: 250px;">
+                        <canvas id="invoiceStatusChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Filter Card Section (Standardized with Finance) -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade filter-card" style="animation-delay: 0.25s;">
+                <div class="card-body p-4">
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Status</label>
+                            <select class="form-select bg-input border-0" id="statusFilter">
+                                <option value="" <%= !filters.status ? 'selected' : '' %>>Semua Status</option>
+                                <option value="Paid" <%= filters.status === 'Paid' ? 'selected' : '' %>>Lunas</option>
+                                <option value="Unpaid" <%= filters.status === 'Unpaid' ? 'selected' : '' %>>Belum Lunas</option>
+                                <option value="Void" <%= filters.status === 'Void' ? 'selected' : '' %>>Dibatalkan (Void)</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Bulan & Tahun</label>
+                            <div class="input-group">
+                                <select class="form-select bg-input border-0" id="monthFilter">
+                                    <option value="">Semua Bulan</option>
+                                    <% ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].forEach((m, idx) => { %>
+                                        <option value="<%= idx %>" <%= (filters.month !== "" && filters.month !== undefined && filters.month == idx) ? 'selected' : '' %>><%= m %></option>
+                                    <% }); %>
+                                </select>
+                                <select class="form-select bg-input border-0" id="yearFilter">
+                                    <% const currentYear = new Date().getFullYear(); %>
+                                    <% for(let y = currentYear - 1; y <= currentYear + 1; y++) { %>
+                                        <option value="<%= y %>" <%= filters.year == y || (!filters.year && y === currentYear) ? 'selected' : '' %>><%= y %></option>
+                                    <% } %>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-12 col-md-3 position-relative">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Area</label>
+                            <select class="form-select bg-input border-0" id="areaFilter" multiple="multiple">
+                                <% (typeof coverageAreas !== 'undefined' ? coverageAreas : []).forEach(function(area) { %>
+                                    <option value="<%= area.name %>"><%= area.name %></option>
+                                <% }); %>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Kolektor</label>
+                            <select class="form-select bg-input border-0" id="collectorFilter">
+                                <option value="">Semua</option>
+                                <option value="none">Tanpa Kolektor (Admin)</option>
+                                <% if (typeof collectors !== 'undefined') { collectors.forEach(c => { %>
+                                    <option value="<%= c.id %>" <%= filters.collector == c.id ? 'selected' : '' %>><%= c.name %></option>
+                                <% }) } %>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Dikonfirmasi Oleh</label>
+                            <select class="form-select bg-input border-0" id="adminFilter">
+                                <option value="">Semua Admin</option>
+                                <% if (typeof admins !== 'undefined') { admins.forEach(a => { %>
+                                    <option value="<%= a.id %>"><%= a.name %></option>
+                                <% }) } %>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Dari Tanggal</label>
+                            <input type="date" class="form-control bg-input border-0" id="startDateFilter" value="<%= filters.startDate %>">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Sampai Tanggal</label>
+                            <input type="date" class="form-control bg-input border-0" id="endDateFilter" value="<%= filters.endDate %>">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Konfirmasi Dari</label>
+                            <input type="date" class="form-control bg-input border-0" id="confirmStartDateFilter">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Konfirmasi Sampai</label>
+                            <input type="date" class="form-control bg-input border-0" id="confirmEndDateFilter">
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Status Pelanggan</label>
+                            <select class="form-select bg-input border-0" id="customerStatusFilter">
+                                <option value="">Semua Status</option>
+                                <option value="aktif">Aktif</option>
+                                <option value="isolir">Isolir / Nonaktif</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Tunggakan</label>
+                            <select class="form-select bg-input border-0" id="hasArrearsFilter">
+                                <option value="">Semua</option>
+                                <option value="yes">Tunggakan > 1 Invoice</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Broadcast</label>
+                            <select class="form-select bg-input border-0" id="broadcastFilter">
+                                <option value="">Semua Broadcast</option>
+                                <option value="sent">Sudah Broadcast</option>
+                                <option value="unsent">Belum Broadcast</option>
+                            </select>
+                        </div>
+                        <div class="col-12 col-md-3">
+                            <button class="btn btn-light border w-100 fw-bold" id="btnResetAllFilters" style="height: 45px;">
+                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
+                <div class="card-header bg-transparent pt-4 pb-2 px-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center">
+                    <h6 class="mb-3 mb-md-0 fw-bold text-main"><i class="bi bi-receipt me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Data Tabel Tagihan</h6>
+                    <div class="d-flex gap-2">
+                        <button class="btn btn-primary btn-sm fw-bold px-3 shadow-sm" id="btnBulkPrint" style="display:none;" onclick="bulkPrintInvoices()">
+                            <i class="bi bi-printer me-1"></i> Cetak Gabungan
+                        </button>
+                        <button class="btn btn-success btn-sm fw-bold px-3 shadow-sm" onclick="bulkMarkAsPaid()" id="btnBulkPay" style="display:none;">
+                            <i class="bi bi-check-all me-1"></i> Konfirmasi Lunas Terpilih
+                        </button>
+                        <button class="btn btn-info btn-sm fw-bold px-3 shadow-sm text-white" onclick="bulkBroadcast()" id="btnBulkBroadcast" style="display:none; background-color: #25D366; border-color: #25D366;">
+                            <i class="bi bi-whatsapp me-1"></i> Kirim WA Terpilih
+                        </button>
+                        <button class="btn btn-outline-success btn-sm fw-bold px-3 shadow-sm" onclick="exportExcel()">
+                            <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                        </button>
+                        <button class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm" onclick="exportCustomExcel()">
+                            <i class="bi bi-file-spreadsheet-fill me-1"></i> Excel Rekap (3-Bulan)
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm fw-bold px-3 shadow-sm" onclick="exportPDF()">
+                            <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                        </button>
+                    </div>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4">
+                        <table id="invoicesTable" class="table table-custom w-100 mb-0">
+                            <thead>
+                                <tr>
+                                    <th style="width:36px;" class="ps-4">
+                                        <input type="checkbox" id="selectAllInvoices" class="form-check-input" />
+                                    </th>
+                                    <th>No. Tagihan</th>
+                                    <th>Pelanggan</th>
+                                    <th>Area</th>
+                                    <th class="text-end">Jumlah Tagihan</th>
+                                    <th>Jatuh Tempo</th>
+                                    <th>Terakhir Broadcast</th>
+                                    <th>Konfirmasi Pembayaran</th>
+                                    <th>Dikonfirmasi Oleh</th>
+                                    <th class="text-center">Status</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- DataTables will populate this via AJAX -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3"></div>
+
+    <!-- MODAL: ADD INVOICE -->
+    <div class="modal fade" id="addInvoiceModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <form id="addInvoiceForm" class="modal-content border-0 shadow-lg">
+                <div class="modal-header border-0 pb-0">
+                    <h5 class="modal-title fw-bold text-main fs-4">Buat Tagihan Baru</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="customer_id" class="form-label text-secondary fw-medium">Pelanggan *</label>
+                            <select class="form-select border-light-subtle shadow-sm" id="customer_id" name="customer_id" required>
+                                <option value="">-- Pilih Pelanggan --</option>
+                                <% if (customers && customers.length > 0) { %>
+                                    <% customers.forEach(function(customer) { %>
+                                        <option value="<%= customer.id %>"><%= customer.name %> (<%= customer.phone %>)</option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="package_id" class="form-label text-secondary fw-medium">Paket Layanan *</label>
+                            <select class="form-select border-light-subtle shadow-sm" id="package_id" name="package_id" required>
+                                <option value="">-- Pilih Paket --</option>
+                                <% if (packages && packages.length > 0) { %>
+                                    <% packages.forEach(function(pkg) { %>
+                                        <option value="<%= pkg.id %>" 
+                                                data-price="<%= pkg.price %>" 
+                                                data-tax-rate="<%= pkg.tax_rate !== null ? pkg.tax_rate : 11.00 %>">
+                                            <%= pkg.name %> - Rp <%= Math.round(parseFloat(pkg.price)).toLocaleString('id-ID') %>
+                                            <%= pkg.tax_rate === 0 ? '(No PPN)' : `(PPN ${pkg.tax_rate}%)` %>
+                                        </option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+
+                        <div class="col-md-4">
+                            <label class="form-label text-secondary fw-medium">Harga Dasar</label>
+                            <div class="input-group shadow-sm rounded-3">
+                                <span class="input-group-text border-end-0 border-light-subtle">Rp</span>
+                                <input type="number" class="form-control border-start-0 border-light-subtle ps-0 bg-light text-muted" id="base_amount" readonly>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-secondary fw-medium">PPN</label>
+                            <input type="text" class="form-control border-light-subtle bg-light text-muted shadow-sm" id="tax_rate_display" readonly>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label text-success fw-bold" style="text-shadow: 0 0 5px rgba(16,185,129,0.3);">Total Tagihan *</label>
+                            <div class="input-group shadow-sm rounded-3">
+                                <span class="input-group-text border-end-0 border-success-subtle text-success fw-bold">Rp</span>
+                                <input type="number" class="form-control border-start-0 border-success-subtle ps-0 fw-bold text-success" style="font-size: 1.1rem;" id="amount" name="amount" required>
+                            </div>
+                        </div>
+
+                        <!-- Hidden Fields -->
+                        <input type="hidden" id="base_amount_hidden" name="base_amount">
+                        <input type="hidden" id="tax_rate_hidden" name="tax_rate">
+
+                        <div class="col-md-6 mt-4">
+                            <label for="due_date" class="form-label text-secondary fw-medium">Jatuh Tempo *</label>
+                            <input type="date" class="form-control border-light-subtle shadow-sm" id="due_date" name="due_date" required>
+                        </div>
+                        <div class="col-12">
+                            <label for="notes" class="form-label text-secondary fw-medium">Catatan Tambahan (Opsional)</label>
+                            <textarea class="form-control border-light-subtle shadow-sm" id="notes" name="notes" rows="2" placeholder="Masukkan catatan..."></textarea>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0">
+                    <button type="button" class="btn-light-action btn rounded-pill px-4" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-4 shadow-sm">Buat Tagihan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+
+    <script>
+        let dt; // DataTable instance global
+        let invoiceStatusChartInstance;
+
+        $(document).ready(function () {
+            // Filter Persistence Logic
+            const STORAGE_KEY = 'billing_invoice_filters';
+            
+            function saveFilters() {
+                const filters = {
+                    status: $('#statusFilter').val(),
+                    month: $('#monthFilter').val(),
+                    year: $('#yearFilter').val(),
+                    area: $('#areaFilter').val(),
+                    collectorId: $('#collectorFilter').val(),
+                    startDate: $('#startDateFilter').val(),
+                    endDate: $('#endDateFilter').val(),
+                    confirmStartDate: $('#confirmStartDateFilter').val(),
+                    confirmEndDate: $('#confirmEndDateFilter').val(),
+                    customerStatus: $('#customerStatusFilter').val(),
+                    hasArrears: $('#hasArrearsFilter').val(),
+                    broadcastStatus: $('#broadcastFilter').val()
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(filters));
+            }
+
+            function loadFilters() {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    try {
+                        const filters = JSON.parse(saved);
+                        if (filters.status !== undefined) $('#statusFilter').val(filters.status);
+                        if (filters.month !== undefined) $('#monthFilter').val(filters.month);
+                        if (filters.year !== undefined) $('#yearFilter').val(filters.year);
+                        if (filters.collectorId !== undefined) $('#collectorFilter').val(filters.collectorId);
+                        if (filters.area !== undefined) {
+                            $('#areaFilter').val(filters.area).trigger('change');
+                        }
+                        if (filters.startDate !== undefined) $('#startDateFilter').val(filters.startDate);
+                        if (filters.endDate !== undefined) $('#endDateFilter').val(filters.endDate);
+                        if (filters.confirmStartDate !== undefined) $('#confirmStartDateFilter').val(filters.confirmStartDate);
+                        if (filters.confirmEndDate !== undefined) $('#confirmEndDateFilter').val(filters.confirmEndDate);
+                        if (filters.customerStatus !== undefined) $('#customerStatusFilter').val(filters.customerStatus);
+                        if (filters.hasArrears !== undefined) $('#hasArrearsFilter').val(filters.hasArrears);
+                        if (filters.broadcastStatus !== undefined) $('#broadcastFilter').val(filters.broadcastStatus);
+                    } catch (e) {
+                        console.error('Error loading filters from storage:', e);
+                    }
+                }
+            }
+
+            // Load filters before initializing table/stats
+            loadFilters();
+
+            // Initialize Chart (Standardized with Finance)
+            function initChart(stats) {
+                const ctx = document.getElementById('invoiceStatusChart');
+                if (!ctx) return;
+                
+                if (invoiceStatusChartInstance) {
+                    invoiceStatusChartInstance.destroy();
+                }
+
+                // Combine unpaid and overdue for chart
+                const totalUnpaid = parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0);
+
+                invoiceStatusChartInstance = new Chart(ctx.getContext('2d'), {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Lunas', 'Belum Lunas'],
+                        datasets: [{
+                            data: [stats.paid_amount || 0, totalUnpaid],
+                            backgroundColor: ['#10b981', '#f43f5e'],
+                            borderWidth: 0,
+                            hoverOffset: 10
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '75%',
+                        plugins: {
+                            legend: { position: 'bottom', labels: { usePointStyle: true, padding: 20, color: '#94a3b8' } }
+                        }
+                    }
+                });
+            }
+
+            try {
+                const initialStats = <%- JSON.stringify(stats || { total_amount: 0, paid_amount: 0, unpaid_amount: 0, overdue_amount: 0 }) %>;
+                initChart(initialStats);
+                // Trigger stats update immediately in case filters were loaded from storage
+                updateSummaryStats();
+            } catch (err) {
+                console.error("Gagal meload chart tagihan:", err);
+            }
+
+            // Initialize DataTables Server-Side (Standardized with Finance)
+            dt = $('#invoicesTable').DataTable({
+                processing: true,
+                serverSide: true,
+                ajax: {
+                    url: '/admin/billing/invoices',
+                    data: function(d) {
+                        d.status = $('#statusFilter').val();
+                        d.month = $('#monthFilter').val();
+                        d.year = $('#yearFilter').val();
+                        d.area = $('#areaFilter').val();
+                        d.collectorId = $('#collectorFilter').val();
+                        d.startDate = $('#startDateFilter').val();
+                        d.endDate = $('#endDateFilter').val();
+                        d.confirmStartDate = $('#confirmStartDateFilter').val();
+                        d.confirmEndDate = $('#confirmEndDateFilter').val();
+                        d.adminId = $('#adminFilter').val();
+                        d.customerStatus = $('#customerStatusFilter').val();
+                        d.hasArrears = $('#hasArrearsFilter').val();
+                        d.broadcastStatus = $('#broadcastFilter').val();
+                    }
+                },
+                columns: [
+                    { 
+                        data: 'id',
+                        orderable: false,
+                        render: function(data) {
+                            return `<input type="checkbox" class="form-check-input invoice-checkbox" value="${data}" />`;
+                        },
+                        className: 'ps-md-4'
+                    },
+                    { 
+                        data: 'invoice_number',
+                        render: function(data, type, row) {
+                            const date = new Date(row.created_at).toLocaleDateString('id-ID');
+                            return `
+                                <div class="fw-bold text-primary">#${data}</div>
+                                <small class="text-secondary"><i class="bi bi-calendar3 me-1"></i>${date}</small>
+                            `;
+                        }
+                    },
+                    { 
+                        data: 'customer_name',
+                        render: function(data, type, row) {
+                            const username = row.username ? `<div class="small text-secondary d-flex align-items-center gap-1"><i class="bi bi-person"></i>${row.username}</div>` : '';
+                            
+                            // Customer Status Badge
+                            let statusBadge = '';
+                            const status = (row.customer_status || '').toLowerCase();
+                            if (status === 'active' || status === 'aktif') {
+                                statusBadge = '<span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill" style="font-size: 10px; padding: 2px 8px;">Aktif</span>';
+                            } else if (status === 'suspended' || status === 'isolir' || status === 'nonaktif') {
+                                statusBadge = '<span class="badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill" style="font-size: 10px; padding: 2px 8px;">Isolir</span>';
+                            } else if (status) {
+                                statusBadge = `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill" style="font-size: 10px; padding: 2px 8px;">${row.customer_status}</span>`;
+                            }
+
+                            return `
+                                <div class="d-flex flex-column gap-1">
+                                    <div class="fw-bold text-white">${data}</div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        ${username}
+                                        ${statusBadge}
+                                    </div>
+                                </div>
+                            `;
+                        }
+                    },
+                    { 
+                        data: 'coverage_area_name',
+                        render: function(data) {
+                            return `<span class="badge bg-light text-dark rounded-pill px-3">${data || '-'}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'amount',
+                        className: 'text-end fw-bold text-white',
+                        render: function(data) {
+                            return 'Rp ' + Math.round(data).toLocaleString('id-ID');
+                        }
+                    },
+                    { 
+                        data: 'due_date',
+                        render: function(data) {
+                            return `<span class="small text-secondary">${new Date(data).toLocaleDateString('id-ID')}</span>`;
+                        }
+                    },
+                    { 
+                        data: 'last_broadcast_at',
+                        render: function(data) {
+                            if (data) {
+                                return `<span class="small text-white fw-semibold"><i class="bi bi-send text-primary me-1"></i>${new Date(data).toLocaleDateString('id-ID')} ${new Date(data).toLocaleTimeString('id-ID', {hour: '2-digit', minute:'2-digit'})}</span>`;
+                            }
+                            return '<span class="text-muted small">-</span>';
+                        }
+                    },
+                    { 
+                        data: 'payment_date',
+                        render: function(data, type, row) {
+                            if (data) {
+                                return `
+                                    <div class="small text-white fw-semibold"><i class="bi bi-check2-all text-success me-1"></i>${new Date(data).toLocaleDateString('id-ID')}</div>
+                                    <div class="small text-secondary">${row.payment_method || ''}</div>
+                                    ${row.collector_name ? `<div class="small text-primary"><i class="bi bi-person-badge me-1"></i>${row.collector_name}</div>` : ''}
+                                `;
+                            }
+                            return '<span class="text-muted small">-</span>';
+                        }
+                    },
+                    { 
+                        data: 'confirmed_admin_name',
+                        render: function(data) {
+                            if (data) {
+                                return `<span class="small text-secondary"><i class="bi bi-person-check me-1 text-primary"></i>${data}</span>`;
+                            }
+                            return '<span class="text-muted small">-</span>';
+                        }
+                    },
+                    { 
+                        data: 'status',
+                        className: 'text-center',
+                        render: function(data, type, row) {
+                            const status = (data || '').toLowerCase();
+                            let badgeClass = 'bg-secondary';
+                            let statusText = data;
+                            if (status === 'paid') { badgeClass = 'bg-success'; statusText = 'Lunas'; }
+                            else if (status === 'unpaid') {
+                                const dueDate = new Date(row.due_date);
+                                if (dueDate < new Date()) {
+                                    badgeClass = 'bg-danger'; statusText = 'Terlambat';
+                                } else {
+                                    badgeClass = 'bg-warning text-dark'; statusText = 'Belum Lunas';
+                                }
+                            }
+                            else if (status === 'void') { badgeClass = 'bg-dark'; statusText = 'Void'; }
+                            return `<span class="badge ${badgeClass} rounded-pill px-3">${statusText}</span>`;
+                        }
+                    },
+                    { 
+                        data: null,
+                        orderable: false,
+                        className: 'text-end pe-md-4',
+                        render: function(data, type, row) {
+                            const status = (row.status || '').toLowerCase();
+                            const customerStatus = (row.customer_status || '').toLowerCase();
+                            
+                            let payBtn = status === 'unpaid' ? `
+                                <button class="btn btn-sm btn-success border shadow-sm" onclick="markAsPaid('${row.id}')" title="Tandai Lunas">
+                                    <i class="bi bi-check-lg fw-bold me-1"></i> Bayar
+                                </button>` : '';
+
+                            // Customer Status Toggle Logic - Only show if invoice is not paid
+                            const isSuspended = customerStatus === 'suspended' || customerStatus === 'isolir' || customerStatus === 'nonaktif';
+                            let isolirBtn = '';
+                            if (status !== 'paid') {
+                                isolirBtn = isSuspended ? 
+                                    `<button class="btn btn-sm btn-light border text-success" onclick="toggleIsolir('${row.id}', false)" title="Buka Isolir"><i class="bi bi-unlock-fill"></i></button>` :
+                                    `<button class="btn btn-sm btn-light border text-warning" onclick="toggleIsolir('${row.id}', true)" title="Isolir Pelanggan"><i class="bi bi-snow2"></i></button>`;
+                            }
+
+                            return `
+                                <div class="btn-group shadow-sm">
+                                    <a href="/admin/billing/invoices/${row.id}" class="btn btn-sm btn-light border text-primary" title="Detail"><i class="bi bi-eye"></i></a>
+                                    ${payBtn}
+                                    ${isolirBtn}
+                                    <button class="btn btn-sm btn-light border" style="color: #6366f1;" onclick="printThermal('${row.id}')" title="Cetak Thermal"><i class="bi bi-printer-fill"></i></button>
+                                    <button class="btn btn-sm btn-light border" style="color: #25D366;" onclick="sendWA(event, '${row.id}')" title="WhatsApp"><i class="bi bi-whatsapp"></i></button>
+                                    <a href="/admin/billing/invoices/${row.id}/print" target="_blank" class="btn btn-sm btn-light border text-info" title="Cetak A4"><i class="bi bi-printer"></i></a>
+                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteInvoice('${row.id}')" title="Hapus"><i class="bi bi-trash"></i></button>
+                                </div>`;
+                        }
+                    }
+                ],
+                language: {
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari tagihan..."
+                },
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
+                order: [[1, 'desc']],
+                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
+                     "<'row'<'col-sm-12'tr>>" +
+                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
+            });
+
+            // Selection logic
+            function updateBulkState() {
+                const total = $('.invoice-checkbox').length;
+                const checked = $('.invoice-checkbox:checked').length;
+                $('#selectAllInvoices').prop('checked', total > 0 && total === checked);
+                
+                // Toggle Delete Button
+                $('#bulkDeleteBtn').prop('disabled', checked === 0);
+
+                if (checked > 0) {
+                    $('#btnBulkPay').fadeIn();
+                    $('#btnBulkPrint').fadeIn();
+                    $('#btnBulkBroadcast').fadeIn();
+                } else {
+                    $('#btnBulkPay').fadeOut();
+                    $('#btnBulkPrint').fadeOut();
+                    $('#btnBulkBroadcast').fadeOut();
+                }
+            }
+
+            $('#selectAllInvoices').on('change', function() {
+                $('.invoice-checkbox').prop('checked', this.checked);
+                updateBulkState();
+            });
+
+            $(document).on('change', '.invoice-checkbox', function() {
+                updateBulkState();
+            });
+
+            // Filter Handlers (Standardized)
+            $('#statusFilter, #monthFilter, #yearFilter, #areaFilter, #collectorFilter, #adminFilter, #startDateFilter, #endDateFilter, #confirmStartDateFilter, #confirmEndDateFilter, #customerStatusFilter, #hasArrearsFilter, #broadcastFilter').on('change', function() {
+                saveFilters();
+                dt.ajax.reload();
+                updateSummaryStats();
+            });
+            
+            $('#btnResetAllFilters').on('click', function() {
+                localStorage.removeItem(STORAGE_KEY);
+                $('#statusFilter').val('');
+                $('#monthFilter').val('');
+                $('#yearFilter').val(new Date().getFullYear());
+                $('#areaFilter').val(null).trigger('change');
+                $('#collectorFilter').val('');
+                $('#adminFilter').val('');
+                $('#startDateFilter').val('');
+                $('#endDateFilter').val('');
+                $('#confirmStartDateFilter').val('');
+                $('#confirmEndDateFilter').val('');
+                $('#customerStatusFilter').val('');
+                $('#hasArrearsFilter').val('');
+                $('#broadcastFilter').val('');
+                dt.ajax.reload();
+                updateSummaryStats();
+            });
+
+            // Initialize Select2 as Checklist
+            $('#areaFilter').select2({
+                placeholder: "Semua Area",
+                allowClear: true,
+                width: '100%',
+                closeOnSelect: false,
+                dropdownParent: $('#areaFilter').parent(),
+                templateSelection: function(data, container) {
+                    return null; // Don't render individual tags
+                }
+            }).on('change', function() {
+                const selected = $(this).val();
+                const $rendered = $(this).next().find('.select2-selection__rendered');
+                
+                let text = 'Semua Area';
+                if (selected && selected.length > 0) {
+                    text = selected.length === 1 ? selected[0] : selected.length + ' Area Terpilih';
+                }
+                $rendered.attr('data-summary', text);
+                
+                saveFilters();
+                dt.ajax.reload();
+                updateSummaryStats();
+            });
+            
+            // Initial trigger for checklist summary
+            $('#areaFilter').trigger('change');
+            
+            // Initialize Select2 for Add Invoice Modal when shown
+            $('#addInvoiceModal').on('shown.bs.modal', function () {
+                $('#customer_id').select2({
+                    placeholder: "-- Pilih Pelanggan --",
+                    allowClear: true,
+                    width: '100%',
+                    dropdownAutoWidth: false,
+                    dropdownParent: $('#addInvoiceModal .modal-body')
+                });
+
+                $('#package_id').select2({
+                    placeholder: "-- Pilih Paket --",
+                    allowClear: true,
+                    width: '100%',
+                    dropdownAutoWidth: false,
+                    dropdownParent: $('#addInvoiceModal .modal-body')
+                });
+            });
+
+            async function updateSummaryStats() {
+                try {
+                    // Get search value from DataTable if initialized
+                    let searchVal = '';
+                    try {
+                        if (dt) searchVal = dt.search();
+                    } catch(e) {}
+
+                    const params = new URLSearchParams({
+                        status: $('#statusFilter').val() || '',
+                        month: $('#monthFilter').val() || '',
+                        year: $('#yearFilter').val() || '',
+                        area: $('#areaFilter').val() || '',
+                        collectorId: $('#collectorFilter').val() || '',
+                        startDate: $('#startDateFilter').val() || '',
+                        endDate: $('#endDateFilter').val() || '',
+                        confirmStartDate: $('#confirmStartDateFilter').val() || '',
+                        confirmEndDate: $('#confirmEndDateFilter').val() || '',
+                        customerStatus: $('#customerStatusFilter').val() || '',
+                        hasArrears: $('#hasArrearsFilter').val() || '',
+                        broadcastStatus: $('#broadcastFilter').val() || '',
+                        search: searchVal
+                    });
+
+                    const res = await fetch(`/admin/billing/api/invoices-stats?${params.toString()}`);
+                    const result = await res.json();
+                    
+                    if (result.success) {
+                        const stats = result.data;
+                        // Calculate total unpaid (unpaid + overdue)
+                        const totalUnpaid = parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0);
+                        // Use total_amount from backend or calculate if missing
+                        const totalDisplay = stats.total_amount !== undefined ? stats.total_amount : (parseFloat(stats.paid_amount || 0) + totalUnpaid);
+
+                        $('#statTotalAmount').text('Rp ' + Math.round(totalDisplay).toLocaleString('id-ID'));
+                        $('#statPaidAmount').text('Rp ' + Math.round(stats.paid_amount || 0).toLocaleString('id-ID'));
+                        $('#statUnpaidAmount').text('Rp ' + Math.round(totalUnpaid).toLocaleString('id-ID'));
+
+                        // Update Chart
+                        if (invoiceStatusChartInstance) {
+                            invoiceStatusChartInstance.data.datasets[0].data = [
+                                stats.paid_amount || 0,
+                                totalUnpaid
+                            ];
+                            invoiceStatusChartInstance.update();
+                        }
+                    }
+                } catch (err) {
+                    console.error('Error updating summary stats:', err);
+                }
+            }
+
+            // Bulk actions
+            window.bulkMarkAsPaid = function() {
+                const selectedIds = [];
+                $('.invoice-checkbox:checked').each(function() {
+                    selectedIds.push($(this).val());
+                });
+
+                if (selectedIds.length === 0) return;
+
+                if (!confirm(`Konfirmasi lunas ${selectedIds.length} tagihan terpilih?`)) return;
+
+                const btn = $('#btnBulkPay');
+                const originalHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Memproses...');
+
+                fetch('/admin/billing/invoices/bulk-mark-paid', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids: selectedIds })
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast(data.message + '<br><small>Catatan: Tagihan lunas mungkin tersembunyi jika filter "Belum Lunas" aktif.</small>', 'success');
+                        dt.ajax.reload();
+                        $('#selectAllInvoices').prop('checked', false);
+                        $('#btnBulkPay').hide();
+                    } else {
+                        showToast(data.message, 'error');
+                    }
+                })
+                .catch(err => {
+                    console.error(err);
+                    showToast('Gagal memproses pembayaran massal', 'error');
+                })
+                .finally(() => {
+                    btn.prop('disabled', false).html(originalHtml);
+                });
+            };
+
+            // Bulk Broadcast WhatsApp
+            window.bulkBroadcast = function() {
+                const selectedIds = [];
+                $('.invoice-checkbox:checked').each(function() {
+                    selectedIds.push($(this).val());
+                });
+
+                if (selectedIds.length === 0) return;
+
+                Swal.fire({
+                    title: 'Kirim WA Terpilih?',
+                    text: `Apakah Anda ingin mengirim tagihan via WhatsApp ke ${selectedIds.length} pelanggan terpilih?`,
+                    icon: 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: '#25D366',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Ya, Kirim!',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        const btn = $('#btnBulkBroadcast');
+                        const originalHtml = btn.html();
+                        btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Memproses...');
+
+                        Swal.fire({
+                            title: 'Mengirim WhatsApp...',
+                            text: 'Mohon tunggu sebentar, sistem sedang memproses pengiriman notifikasi massal.',
+                            icon: 'info',
+                            allowOutsideClick: false,
+                            didOpen: () => { Swal.showLoading(); }
+                        });
+
+                        fetch('/admin/billing/invoices/bulk-broadcast', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ ids: selectedIds })
+                        })
+                        .then(r => r.json())
+                        .then(data => {
+                            Swal.close();
+                            if (data.success) {
+                                Swal.fire({
+                                    title: 'Selesai',
+                                    text: data.message,
+                                    icon: 'success',
+                                    confirmButtonText: 'OK'
+                                });
+                                dt.ajax.reload();
+                                $('#selectAllInvoices').prop('checked', false);
+                                $('#btnBulkBroadcast').hide();
+                            } else {
+                                Swal.fire('Gagal', data.message, 'error');
+                            }
+                        })
+                        .catch(err => {
+                            console.error(err);
+                            Swal.close();
+                            Swal.fire('Error', 'Gagal memproses pengiriman WhatsApp massal', 'error');
+                        })
+                        .finally(() => {
+                            btn.prop('disabled', false).html(originalHtml);
+                        });
+                    }
+                });
+            };
+
+            // Print Thermal
+            window.printThermal = function(id) {
+                const url = `/admin/billing/invoices/print/thermal/${id}`;
+                const win = window.open(url, '_blank', 'width=400,height=600');
+                if (win) win.focus();
+            };
+
+            dt.on('xhr', function() { $('#selectAllInvoices').prop('checked', false); updateBulkState(); });
+
+            // Update stats on DataTables search
+            dt.on('search.dt', function() {
+                updateSummaryStats();
+            });
+
+            // Auto-fill Amount in Modal
+            $('#package_id').on('change', function () {
+                const selectedOption = $(this).find('option:selected');
+                const price = parseFloat(selectedOption.data('price')) || 0;
+                const taxRate = parseFloat(selectedOption.data('tax-rate')) || 0;
+
+                $('#base_amount').val(price);
+
+                if (taxRate === 0) {
+                    $('#tax_rate_display').val('0% (No PPN)');
+                    $('#amount').val(price);
+                } else {
+                    $('#tax_rate_display').val(`${taxRate}%`);
+                    const amount = price * (1 + taxRate / 100);
+                    const rounded = Math.round(amount);
+                    $('#amount').val(rounded);
+                }
+
+                $('#base_amount_hidden').val(price);
+                $('#tax_rate_hidden').val(taxRate);
+            });
+
+            // Default Due Date (+30 days)
+            const today = new Date();
+            const dueDate = new Date(today.getTime() + (30 * 24 * 60 * 60 * 1000));
+            $('#due_date').val(dueDate.toISOString().split('T')[0]);
+
+            // === FITUR EKSTRAK DATA DARI DATATABLES ===
+            window.getTableDataForExport = function() {
+                let data = [];
+                data.push(['No. Tagihan', 'Pelanggan', 'No. HP', 'PPPoE', 'Paket', 'Jumlah', 'Status', 'Jatuh Tempo', 'Tanggal Dibuat']);
+                
+                dt.rows({ search: 'applied', order: 'applied' }).every(function() {
+                    let r = this.data();
+                    let amount = 'Rp ' + Math.round(parseFloat(r.amount)).toLocaleString('id-ID');
+                    let statusTxt = r.status;
+                    if (r.status === 'unpaid' && new Date(r.due_date) < new Date()) statusTxt = 'Terlambat';
+                    
+                    data.push([
+                        r.invoice_number,
+                        r.customer_name,
+                        r.customer_phone || '',
+                        r.username || '',
+                        r.package_name || '',
+                        amount,
+                        statusTxt,
+                        new Date(r.due_date).toLocaleDateString('id-ID'),
+                        new Date(r.created_at).toLocaleDateString('id-ID')
+                    ]);
+                });
+                return data;
+            };
+
+            // === FITUR EXPORT EXCEL ===
+            window.exportExcel = function() {
+                const queryParams = new URLSearchParams();
+                queryParams.append('status', $('#statusFilter').val() || '');
+                queryParams.append('month', $('#monthFilter').val() || '');
+                queryParams.append('year', $('#yearFilter').val() || '');
+                queryParams.append('collectorId', $('#collectorFilter').val() || '');
+                queryParams.append('startDate', $('#startDateFilter').val() || '');
+                queryParams.append('endDate', $('#endDateFilter').val() || '');
+                queryParams.append('confirmStartDate', $('#confirmStartDateFilter').val() || '');
+                queryParams.append('confirmEndDate', $('#confirmEndDateFilter').val() || '');
+                queryParams.append('customerStatus', $('#customerStatusFilter').val() || '');
+                queryParams.append('hasArrears', $('#hasArrearsFilter').val() || '');
+                queryParams.append('broadcastStatus', $('#broadcastFilter').val() || '');
+                queryParams.append('search', dt ? dt.search() : '');
+                
+                const areas = $('#areaFilter').val();
+                if (Array.isArray(areas) && areas.length > 0) {
+                    queryParams.append('area', areas.join(','));
+                } else if (areas) {
+                    queryParams.append('area', areas);
+                }
+
+                window.location.href = `/admin/billing/api/invoices/export-excel?${queryParams.toString()}`;
+            };
+
+            // === FITUR EXPORT CUSTOM EXCEL ===
+            window.exportCustomExcel = function() {
+                const monthVal = $('#monthFilter').val();
+                const yearVal = $('#yearFilter').val() || new Date().getFullYear();
+                
+                const queryParams = new URLSearchParams();
+                queryParams.append('month', monthVal || '');
+                queryParams.append('year', yearVal);
+                
+                window.location.href = `/admin/billing/api/invoices/export-custom-excel?${queryParams.toString()}`;
+            };
+
+            // === FITUR EXPORT PDF ===
+            window.exportPDF = async function() {
+                Swal.fire({
+                    title: 'Export PDF',
+                    text: 'Mengambil data terfilter dari server...',
+                    icon: 'info',
+                    allowOutsideClick: false,
+                    didOpen: () => { Swal.showLoading(); }
+                });
+
+                try {
+                    // Dapatkan filter aktif
+                    const statusVal = $('#statusFilter').val() || '';
+                    const monthVal = $('#monthFilter').val() || '';
+                    const yearVal = $('#yearFilter').val() || '';
+                    const areasVal = $('#areaFilter').val();
+                    const collectorVal = $('#collectorFilter').val() || '';
+                    const adminVal = $('#adminFilter').val() || '';
+                    const dateFrom = $('#startDateFilter').val() || '';
+                    const dateTo = $('#endDateFilter').val() || '';
+                    const confirmFrom = $('#confirmStartDateFilter').val() || '';
+                    const confirmTo = $('#confirmEndDateFilter').val() || '';
+                    const searchVal = dt.search() || '';
+
+                    // Buat query parameters
+                    const queryParams = new URLSearchParams({
+                        draw: '1',
+                        start: '0',
+                        length: '-1', // Ambil semua data
+                        status: statusVal,
+                        month: monthVal,
+                        year: yearVal,
+                        collectorId: collectorVal,
+                        adminId: adminVal,
+                        startDate: dateFrom,
+                        endDate: dateTo,
+                        confirmStartDate: confirmFrom,
+                        confirmEndDate: confirmTo,
+                        customerStatus: $('#customerStatusFilter').val() || '',
+                        hasArrears: $('#hasArrearsFilter').val() || '',
+                        broadcastStatus: $('#broadcastFilter').val() || '',
+                        search: searchVal
+                    });
+
+                    if (Array.isArray(areasVal)) {
+                        areasVal.forEach(a => queryParams.append('area[]', a));
+                    } else if (areasVal) {
+                        queryParams.append('area', areasVal);
+                    }
+
+                    // Ambil data langsung dari server tanpa menyentuh DOM DataTables
+                    const response = await fetch(`/admin/billing/invoices?${queryParams.toString()}`);
+                    const result = await response.json();
+                    
+                    if (!result || !result.data || result.data.length === 0) {
+                        Swal.fire('Perhatian', 'Tidak ada data untuk diekspor.', 'warning');
+                        return;
+                    }
+
+                    const { jsPDF } = window.jspdf;
+                    const doc = new jsPDF('l', 'mm', 'a4'); // Landscape orientation
+                    
+                    let filterParts = [];
+                    if (statusVal) filterParts.push('Status: ' + statusVal);
+                    if (monthVal !== undefined && monthVal !== '') {
+                        const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+                        filterParts.push('Bulan: ' + months[parseInt(monthVal)]);
+                    }
+                    if (yearVal) filterParts.push('Tahun: ' + yearVal);
+                    if (areasVal && areasVal.length > 0) filterParts.push('Area: ' + (Array.isArray(areasVal) ? areasVal.join(', ') : areasVal));
+                    if (collectorVal) {
+                        if (collectorVal === 'none') {
+                            filterParts.push('Kolektor: Tanpa Kolektor (Admin)');
+                        } else {
+                            const collectorText = $('#collectorFilter option:selected').text();
+                            filterParts.push('Kolektor: ' + collectorText);
+                        }
+                    }
+                    if (adminVal) {
+                        const adminText = $('#adminFilter option:selected').text();
+                        filterParts.push('Admin: ' + adminText);
+                    }
+                    if (dateFrom || dateTo) {
+                        filterParts.push('Jatuh Tempo: ' + (dateFrom || '*') + ' s/d ' + (dateTo || '*'));
+                    }
+                    if (confirmFrom || confirmTo) {
+                        filterParts.push('Konfirmasi: ' + (confirmFrom || '*') + ' s/d ' + (confirmTo || '*'));
+                    }
+                    const broadcastVal = $('#broadcastFilter').val();
+                    if (broadcastVal === 'sent') filterParts.push('Broadcast: Sudah Broadcast');
+                    else if (broadcastVal === 'unsent') filterParts.push('Broadcast: Belum Broadcast');
+                    
+                    const filterInfo = filterParts.length > 0 ? filterParts.join('  |  ') : 'Semua Data';
+                    const reportDate = new Date().toLocaleDateString('id-ID', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+                    // Add Header
+                    const companyName = '<%= typeof appSettings !== "undefined" ? appSettings.company_header : "MEDIATECH DIGITAL" %>';
+                    doc.setFontSize(16);
+                    doc.setFont('helvetica', 'bold');
+                    doc.setTextColor(40, 40, 40);
+                    doc.text(companyName, 14, 16);
+                    
+                    doc.setFontSize(11);
+                    doc.setFont('helvetica', 'bold');
+                    doc.text('LAPORAN DATA INVOICE / TAGIHAN', 14, 22);
+                    
+                    doc.setFontSize(8.5);
+                    doc.setFont('helvetica', 'normal');
+                    doc.setTextColor(100, 100, 100);
+                    doc.text('Filter: ' + filterInfo, 14, 27);
+                    doc.text('Dicetak: ' + reportDate, 14, 32);
+                    
+                    // Line separator
+                    doc.setDrawColor(79, 70, 229);
+                    doc.setLineWidth(0.6);
+                    doc.line(14, 35, 283, 35);
+
+                    // Process rows
+                    const body = [];
+                    let counter = 1;
+                    let totalAmount = 0;
+
+                    result.data.forEach(r => {
+                        const amount = Math.round(r.amount);
+                        totalAmount += amount;
+                        
+                        let statusText = r.status || '';
+                        if (statusText.toLowerCase() === 'paid') statusText = 'Lunas';
+                        else if (statusText.toLowerCase() === 'unpaid') {
+                            const dueDate = new Date(r.due_date);
+                            if (dueDate < new Date()) {
+                                statusText = 'Terlambat';
+                            } else {
+                                statusText = 'Belum Lunas';
+                            }
+                        }
+                        else if (statusText.toLowerCase() === 'void') statusText = 'Dibatalkan (Void)';
+
+                        const dueDateStr = r.due_date ? new Date(r.due_date).toLocaleDateString('id-ID') : '-';
+
+                        body.push([
+                            counter++,
+                            r.invoice_number || '-',
+                            r.customer_name || r.non_customer_name || '-',
+                            r.username || r.customer_username || '-',
+                            r.coverage_area_name || '-',
+                            dueDateStr,
+                            statusText,
+                            'Rp ' + amount.toLocaleString('id-ID')
+                        ]);
+                    });
+
+                    // Add Total Row
+                    body.push([
+                        { content: 'TOTAL (' + (counter - 1) + ' Invoice)', colSpan: 7, styles: { halign: 'right', fontStyle: 'bold', fillColor: [245, 245, 250] } },
+                        { content: 'Rp ' + totalAmount.toLocaleString('id-ID'), styles: { fontStyle: 'bold', fillColor: [79, 70, 229], textColor: [255, 255, 255], halign: 'right' } }
+                    ]);
+
+                    doc.autoTable({
+                        startY: 38,
+                        head: [['No', 'No. Invoice', 'Pelanggan', 'Username', 'Area', 'Jatuh Tempo', 'Status', 'Jumlah']],
+                        body: body,
+                        theme: 'grid',
+                        headStyles: { 
+                            fillColor: [79, 70, 229], 
+                            textColor: [255, 255, 255], 
+                            fontStyle: 'bold',
+                            fontSize: 9,
+                            halign: 'center'
+                        },
+                        bodyStyles: { 
+                            fontSize: 8.5, 
+                            valign: 'middle' 
+                        },
+                        columnStyles: {
+                            0: { halign: 'center', cellWidth: 10 },
+                            1: { cellWidth: 34 },
+                            2: { cellWidth: 55 },
+                            3: { cellWidth: 40 },
+                            4: { cellWidth: 40 },
+                            5: { halign: 'center', cellWidth: 30 },
+                            6: { halign: 'center', cellWidth: 25 },
+                            7: { halign: 'right', cellWidth: 35 }
+                        },
+                        alternateRowStyles: { 
+                            fillColor: [248, 248, 255] 
+                        },
+                        styles: { 
+                            overflow: 'linebreak', 
+                            cellPadding: 3 
+                        },
+                        margin: { left: 14, right: 14 },
+                        didDrawPage: function (data) {
+                            const pageCount = doc.internal.getNumberOfPages();
+                            doc.setFontSize(8);
+                            doc.setTextColor(150, 150, 150);
+                            doc.text(`Halaman ${data.pageNumber} dari ${pageCount}`, 148.5, doc.internal.pageSize.height - 7, { align: 'center' });
+                            doc.text('Sistem Billing - Laporan Manajemen Invoice', 14, doc.internal.pageSize.height - 7);
+                        }
+                    });
+
+                    doc.save(`Laporan_Invoices_${new Date().toISOString().split('T')[0]}.pdf`);
+                    Swal.close();
+                    showToast('Data PDF berhasil diunduh.', 'success');
+                } catch (err) {
+                    console.error(err);
+                    Swal.fire('Error', 'Terjadi kesalahan saat membuat PDF', 'error');
+                }
+            };
+
+            // Add Invoice Logic
+            $('#addInvoiceForm').on('submit', function (e) {
+                e.preventDefault();
+                const btn = $(this).find('button[type="submit"]');
+                const originalText = btn.text();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Memproses...');
+
+                const formData = new URLSearchParams(new FormData(this)).toString();
+
+                fetch('/admin/billing/invoices', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+                    body: formData
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if(data.success) {
+                        showToast('Tagihan berhasil dibuat', 'success');
+                        $('#addInvoiceModal').modal('hide');
+                        dt.ajax.reload();
+                    } else {
+                        showToast(data.message || 'Gagal membuat tagihan', 'error');
+                    }
+                })
+                .catch(err => showToast('Terjadi kesalahan koneksi', 'error'))
+                .finally(() => btn.prop('disabled', false).text(originalText));
+            });
+
+            // Bulk Delete Logic
+            $('#bulkDeleteBtn').on('click', async function() {
+                const ids = $('.invoice-checkbox:checked').map(function() { return $(this).val(); }).get();
+                if(!ids.length || !confirm(`Hapus ${ids.length} tagihan terpilih secara paksa?`)) return;
+
+                const btn = $(this);
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+
+                try {
+                    const res = await fetch('/admin/billing/invoices/bulk-delete', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ids: ids.map(Number), force: true })
+                    });
+                    const data = await res.json();
+                    if(data.success) {
+                        showToast(`Berhasil menghapus ${data.summary.success} tagihan`, 'success');
+                        dt.ajax.reload();
+                    } else {
+                        showToast(data.message || 'Gagal hapus massal', 'error');
+                    }
+                } catch(e) {
+                    showToast('Error koneksi', 'error');
+                } finally {
+                    btn.prop('disabled', false).html('<i class="bi bi-trash me-1"></i> Hapus Terpilih');
+                }
+            });
+
+            // Mark as Paid
+            window.markAsPaid = function(id) {
+                if(!confirm('Tandai tagihan ini lunas?')) return;
+                fetch(`/admin/billing/api/invoices/${id}`)
+                    .then(r => r.json())
+                    .then(d => {
+                        if(d.success && d.invoice) {
+                            return fetch('/admin/billing/payments', {
+                                method: 'POST',
+                                headers: {'Content-Type': 'application/json'},
+                                body: JSON.stringify({
+                                    invoice_id: id,
+                                    amount: d.invoice.amount,
+                                    payment_method: 'manual_admin'
+                                })
+                            });
+                        }
+                        throw new Error('Gagal ambil data tagihan');
+                    })
+                    .then(r => r.json())
+                    .then(data => {
+                        if(data.success) {
+                            showToast('Tagihan Lunas', 'success');
+                            dt.ajax.reload();
+                        } else {
+                            showToast(data.message, 'error');
+                        }
+                    })
+                    .catch(e => showToast(e.message, 'error'));
+            };
+
+            // Kirim WhatsApp Manual
+            window.sendWA = function(event, id) {
+                if(!confirm('Kirim ulang pemberitahuan tagihan ini via WhatsApp?')) return;
+                
+                const btn = $(event.currentTarget);
+                const originalHtml = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm" style="width: 1rem; height: 1rem;"></span>');
+
+                fetch(`/admin/billing/api/invoices/${id}/send-wa`, { 
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if(data.success) {
+                        showToast('Pesan WhatsApp berhasil dikirim', 'success');
+                    } else {
+                        showToast(data.message || 'Gagal mengirim WhatsApp', 'error');
+                    }
+                })
+                .catch(e => {
+                    console.error(e);
+                    showToast('Terjadi kesalahan koneksi', 'error');
+                })
+                .finally(() => {
+                    btn.prop('disabled', false).html(originalHtml);
+                });
+            };
+
+            // Toggle Isolir logic using SweetAlert2
+            window.toggleIsolir = function(id, isIsolir) {
+                const actionText = isIsolir ? 'Isolir' : 'Buka Isolir';
+                const actionUrl = isIsolir ? `/admin/billing/invoices/${id}/isolir` : `/admin/billing/invoices/${id}/restore`;
+                
+                Swal.fire({
+                    title: `${actionText} Pelanggan?`,
+                    text: `Anda akan melakukan ${actionText} pada layanan pelanggan untuk tagihan ini.`,
+                    icon: isIsolir ? 'warning' : 'question',
+                    showCancelButton: true,
+                    confirmButtonColor: isIsolir ? '#f59e0b' : '#10b981',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: `Ya, ${actionText}!`,
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        fetch(actionUrl, { method: 'POST' })
+                            .then(r => r.json())
+                            .then(data => {
+                                if(data.success) {
+                                    Swal.fire({
+                                        title: 'Berhasil',
+                                        text: `${actionText} berhasil dilakukan`,
+                                        icon: 'success',
+                                        toast: true,
+                                        position: 'top-end',
+                                        showConfirmButton: false,
+                                        timer: 3000
+                                    });
+                                    dt.ajax.reload();
+                                } else {
+                                    Swal.fire('Gagal', data.message || `Gagal melakukan ${actionText}`, 'error');
+                                }
+                            })
+                            .catch(e => {
+                                console.error(e);
+                                Swal.fire('Error', 'Terjadi kesalahan koneksi', 'error');
+                            });
+                    }
+                });
+            };
+
+            // Delete Single Invoice
+            window.deleteInvoice = function(id) {
+                Swal.fire({
+                    title: 'Hapus Tagihan?',
+                    text: "Hapus tagihan ini secara paksa? Tindakan ini tidak dapat dibatalkan!",
+                    icon: 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: '#ef4444',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: 'Ya, Hapus!',
+                    cancelButtonText: 'Batal'
+                }).then((result) => {
+                    if (result.isConfirmed) {
+                        fetch(`/admin/billing/invoices/${id}?force=true`, { method: 'DELETE' })
+                            .then(r => r.json())
+                            .then(data => {
+                                if(data.success) {
+                                    Swal.fire({
+                                        title: 'Dihapus',
+                                        text: 'Tagihan berhasil dihapus',
+                                        icon: 'success',
+                                        toast: true,
+                                        position: 'top-end',
+                                        showConfirmButton: false,
+                                        timer: 3000
+                                    });
+                                    dt.ajax.reload();
+                                } else {
+                                    Swal.fire('Gagal', data.message, 'error');
+                                }
+                            });
+                    }
+                });
+            };
+
+            window.bulkPrintInvoices = function() {
+                const selected = [];
+                const customerIds = new Set();
+                
+                $('.invoice-checkbox:checked').each(function() {
+                    const id = $(this).val();
+                    const tr = $(this).closest('tr');
+                    const rowData = dt.row(tr).data();
+                    
+                    selected.push(id);
+                    if (rowData && rowData.customer_id) {
+                        customerIds.add(rowData.customer_id);
+                    }
+                });
+                
+                if (selected.length === 0) return;
+                
+                if (customerIds.size > 1) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Pelanggan Berbeda',
+                        text: 'Cetak gabungan hanya tersedia untuk invoice dari pelanggan yang sama. Silakan filter berdasarkan pelanggan terlebih dahulu.'
+                    });
+                    return;
+                }
+                
+                const url = `/admin/billing/invoices/bulk/print?ids=${selected.join(',')}`;
+                window.open(url, '_blank');
+            };
+        });
+
+        // Toast Helper Modern
+        function showToast(message, type = 'info') {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else if (type === 'warning') { bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+            else { bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
+
+            let icon = 'bi-info-circle-fill';
+            if (type === 'success') icon = 'bi-check-circle-fill';
+            if (type === 'error') icon = 'bi-x-circle-fill';
+            if (type === 'warning') icon = 'bi-exclamation-triangle-fill';
+            
+            const textColor = type === 'warning' ? 'text-dark' : 'text-white';
+            const closeBtnClass = type === 'warning' ? '' : 'btn-close-white';
+
+            const html = `
+                <div id="${id}" class="toast align-items-center ${textColor} border-0 shadow-lg mb-3" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex">
+                        <div class="toast-body d-flex align-items-center gap-2 py-3 px-4">
+                            <i class="bi ${icon} fs-5"></i>
+                            <div>
+                                <strong class="d-block mb-1">${type === 'success' ? 'Berhasil' : type === 'warning' ? 'Perhatian' : type === 'error' ? 'Gagal' : 'Info'}</strong>
+                                <span class="small opacity-75">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close ${closeBtnClass} me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

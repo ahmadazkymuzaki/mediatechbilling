@@ -1,0 +1,2712 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title || 'Kelola Pelanggan' %> - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
+    <link href="https://cdn.datatables.net/buttons/2.4.2/css/buttons.bootstrap5.min.css" rel="stylesheet">
+
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* Gaya Kartu Statistik */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 16px;
+            padding: 20px;
+            transition: all 0.3s ease;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            justify-content: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            background: var(--hover-bg);
+            box-shadow: 0 10px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .stat-icon {
+            width: 48px;
+            height: 48px;
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-bottom: 12px;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+        .stat-value {
+            color: var(--text-main);
+            font-size: 1.5rem;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.5px;
+        }
+
+        /* Gaya Tabel Kustom */
+        .table-custom {
+            border-collapse: separate;
+            border-spacing: 0 8px;
+        }
+        .table-custom tr {
+            background: var(--card-bg);
+            transition: all 0.2s ease;
+        }
+        .table-custom tr:hover td {
+            background: var(--table-hover) !important;
+        }
+        .table-custom td, .table-custom th {
+            border: none;
+            padding: 14px 15px;
+            vertical-align: middle;
+            color: var(--text-main);
+        }
+        .table-custom thead th {
+            background: transparent !important;
+            color: var(--text-muted);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 11px;
+            letter-spacing: 1px;
+            border: none !important;
+            border-bottom: 2px solid var(--card-border) !important;
+        }
+
+        /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
+        @media (max-width: 767.98px) {
+            #customersTable {
+                display: table !important;
+                white-space: nowrap; 
+            }
+            #customersTable thead {
+                display: table-header-group !important;
+            }
+            #customersTable tbody {
+                display: table-row-group !important;
+            }
+            #customersTable tr {
+                display: table-row !important;
+                box-shadow: none !important;
+                margin-bottom: 0 !important;
+            }
+            #customersTable th,
+            #customersTable td {
+                display: table-cell !important;
+                text-align: left !important;
+                padding: 12px 15px !important;
+            }
+            #customersTable td::before {
+                display: none !important; 
+            }
+            .table-responsive {
+                overflow-x: auto;
+                -webkit-overflow-scrolling: touch;
+                border: none !important;
+            }
+            
+            /* PERBAIKAN: Memaksa tombol aksi tetap horizontal di Mobile */
+            #customersTable td[data-label="Aksi"] .btn-group {
+                display: inline-flex !important;
+                flex-direction: row !important;
+                flex-wrap: nowrap !important;
+            }
+            #customersTable td[data-label="Aksi"] .btn {
+                display: inline-block !important;
+                flex: 0 0 auto !important;
+                width: auto !important;
+                margin: 0 !important;
+            }
+        }
+
+        /* Modal Inputs */
+        .form-control, .form-select {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus, .form-select:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+            background-color: var(--input-bg);
+            color: var(--text-main);
+        }
+        .form-control[readonly] {
+            background-color: var(--hover-bg);
+            opacity: 1;
+        }
+
+        .line-clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* Mobile Optimization Refinements */
+        @media (max-width: 767.98px) {
+            .header-actions-grid {
+                display: grid !important;
+                grid-template-columns: 1fr 1fr;
+                gap: 10px !important;
+                width: 100%;
+                margin-top: 15px;
+            }
+            .header-actions-grid .btn, .header-actions-grid a.btn {
+                width: 100% !important;
+                height: 48px !important;
+                display: flex !important;
+                align-items: center;
+                justify-content: center;
+                font-size: 0.75rem !important;
+                padding: 0 10px !important;
+                margin: 0 !important;
+                border-radius: 12px !important;
+                white-space: normal;
+                line-height: 1.2;
+                text-align: center;
+            }
+            .header-actions-grid .dropdown, .header-actions-grid .dropdown button {
+                width: 100% !important;
+            }
+            /* Fill the last grid cell if odd */
+            .header-actions-grid .dropdown {
+                grid-column: span 1;
+            }
+            
+            /* Stat Card Centering & Uniformity */
+            .stat-card {
+                align-items: center !important;
+                text-align: center !important;
+                min-height: 130px;
+                justify-content: center !important;
+                padding: 15px !important;
+            }
+            .stat-icon {
+                margin: 0 auto 10px auto !important;
+                width: 42px !important;
+                height: 42px !important;
+                font-size: 20px !important;
+            }
+            .stat-value {
+                font-size: 1.25rem !important;
+            }
+            .stat-label {
+                font-size: 0.65rem !important;
+            }
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header -->
+            <div class="saas-page-header">
+                <div>
+                    <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Customer Center</div>
+                    <h1 class="saas-page-title">Database Pelanggan</h1>
+                    <p class="saas-page-subtitle">Kelola profil pelanggan, status koneksi PPPoE/isolir, paket langganan, dan tagihan.</p>
+                </div>
+                <div class="saas-page-actions">
+                    <a href="/admin/network/unconfigured" class="btn saas-btn-secondary">
+                        <i class="bi bi-radar text-info"></i> Discovery ONU
+                    </a>
+                    <a href="/admin/billing/customers/register" class="btn saas-btn-secondary">
+                        <i class="bi bi-ui-checks-grid text-primary"></i> Wizard Registrasi
+                    </a>
+                    <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addCustomerModal">
+                        <i class="bi bi-plus-lg"></i> Tambah Cepat
+                    </button>
+                    <div class="dropdown">
+                        <button class="btn saas-btn-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                            <i class="bi bi-sliders"></i> Import / Export
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end">
+                            <li><a class="dropdown-item" href="#" id="exportCustomersJsonBtn"><i class="bi bi-filetype-json me-2 text-primary"></i>Export JSON</a></li>
+                            <li><a class="dropdown-item" href="#" id="exportCustomersXlsxBtn"><i class="bi bi-file-earmark-spreadsheet me-2 text-success"></i>Export Excel (.xlsx)</a></li>
+                            <li><a class="dropdown-item" href="#" id="exportCustomersMigrationBtn"><i class="bi bi-database-up me-2 text-warning"></i>Export Template Migrasi</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item text-primary fw-semibold" href="#" data-bs-toggle="modal" data-bs-target="#importCustomersModal"><i class="bi bi-cloud-upload me-2"></i>Import Data Pelanggan</a></li>
+                        </ul>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Statistics Cards -->
+            <div class="row g-3 g-md-4 mb-4">
+                <!-- Total -->
+                <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.15s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);">
+                            <i class="bi bi-people-fill"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Total</div>
+                            <div class="stat-value" id="stat_total"><%= (typeof stats !== 'undefined' && stats) ? stats.total : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Aktif -->
+                <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.2s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);">
+                            <i class="bi bi-check-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Aktif</div>
+                            <div class="stat-value text-success" id="stat_active"><%= (typeof stats !== 'undefined' && stats) ? stats.active : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Isolir -->
+                <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.25s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-rose-subtle text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.5);">
+                            <i class="bi bi-slash-circle-fill"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Isolir</div>
+                            <div class="stat-value text-danger" id="stat_suspended"><%= (typeof stats !== 'undefined' && stats) ? stats.suspended : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Free -->
+                <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.28s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-purple-subtle text-purple">
+                            <i class="bi bi-gift-fill"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Free</div>
+                            <div class="stat-value text-purple" id="stat_free"><%= (typeof stats !== 'undefined' && stats) ? stats.free : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Lunas -->
+                <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.3s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-info-subtle text-info" style="text-shadow: 0 0 10px rgba(14,165,233,0.5);">
+                            <i class="bi bi-cash-stack"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Lunas</div>
+                            <div class="stat-value text-info" id="stat_paid"><%= (typeof stats !== 'undefined' && stats) ? stats.paid_invoices : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Tagihan -->
+                 <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.35s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-amber-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);">
+                            <i class="bi bi-hourglass-split"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">Belum Bayar</div>
+                            <div class="stat-value text-warning" id="stat_unpaid"><%= (typeof stats !== 'undefined' && stats) ? stats.unpaid_invoices : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+                <!-- No Bill -->
+                 <div class="col-6 col-md-4 col-xl animate-fade" style="animation-delay: 0.4s;">
+                    <div class="stat-card shadow-sm border-0">
+                        <div class="stat-icon bg-secondary-subtle text-secondary">
+                            <i class="bi bi-receipt-cutoff"></i>
+                        </div>
+                        <div>
+                            <div class="stat-label">No Bill</div>
+                            <div class="stat-value text-secondary" id="stat_no_bill"><%= (typeof stats !== 'undefined' && stats) ? (stats.total - stats.paid_invoices - stats.unpaid_invoices) : 0 %></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Table Card -->
+            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.45s; background: var(--card-bg);">
+                <div class="card-header bg-transparent py-4 px-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center">
+                    <h6 class="card-title mb-3 mb-md-0 fw-bold fs-5 text-main"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Data Pelanggan</h6>
+                    <div class="d-flex align-items-center gap-2">
+                        <span id="selectedCountBadge" class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 rounded-pill px-3 py-2 fw-bold d-none animate-fade">
+                            <span class="count-val">0</span> Terpilih
+                        </span>
+                         <button id="bulkPrintQrBtn" class="btn btn-outline-info btn-sm rounded-pill fw-bold px-3 border-2 shadow-sm d-flex align-items-center" disabled>
+                            <i class="bi bi-qr-code-scan me-2"></i> Cetak QR
+                        </button>
+                         <button id="bulkDeleteBtn" class="btn btn-outline-danger btn-sm rounded-pill fw-bold px-3 border-2 shadow-sm d-flex align-items-center" disabled>
+                            <i class="bi bi-trash me-2"></i> Hapus Terpilih
+                        </button>
+                    </div>
+                </div>
+                <!-- Filter Section -->
+                <div class="card-body pt-0 pb-3 px-4 border-bottom border-light border-opacity-10">
+                    <div class="row g-2 align-items-end">
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1" style="font-size: 0.65rem;">Filter Area</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light-action border-0"><i class="bi bi-geo-alt text-danger"></i></span>
+                                <select class="form-select bg-light-action border-0 fw-bold" id="filterArea">
+                                    <option value="">Semua Area</option>
+                                    <% if (typeof coverageAreas !== 'undefined') { %>
+                                        <% coverageAreas.forEach(area => { %>
+                                            <option value="<%= area.name %>"><%= area.name %></option>
+                                        <% }) %>
+                                    <% } %>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1" style="font-size: 0.65rem;">Paket Layanan</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light-action border-0"><i class="bi bi-box-seam text-info"></i></span>
+                                <select class="form-select bg-light-action border-0 fw-bold" id="filterPackage">
+                                    <option value="">Semua Paket</option>
+                                    <% if (typeof packages !== 'undefined' && Array.isArray(packages)) { %>
+                                        <% packages.forEach(pkg => { %>
+                                            <option value="<%= pkg.id %>"><%= pkg.name %><%= pkg.price ? ' - Rp ' + Number(pkg.price).toLocaleString('id-ID') : '' %></option>
+                                        <% }) %>
+                                    <% } %>
+                                    <option value="none">Tanpa Paket</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1" style="font-size: 0.65rem;">Jatuh Tempo</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light-action border-0"><i class="bi bi-calendar-event text-primary"></i></span>
+                                <select class="form-select bg-light-action border-0 fw-bold" id="filterBillingDay">
+                                    <option value="">Semua</option>
+                                    <% for(let i=1; i<=28; i++) { %>
+                                        <option value="<%= i %>">Tgl <%= i %></option>
+                                    <% } %>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1" style="font-size: 0.65rem;">Status Akun</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light-action border-0"><i class="bi bi-person-check text-success"></i></span>
+                                <select class="form-select bg-light-action border-0 fw-bold" id="filterStatus">
+                                    <option value="">Semua</option>
+                                    <option value="active">Aktif</option>
+                                    <option value="suspended">Isolir</option>
+                                    <option value="inactive">Nonaktif</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-8 col-md-2">
+                            <label class="form-label small fw-bold text-secondary text-uppercase mb-1" style="font-size: 0.65rem;">Status Tagihan</label>
+                            <div class="input-group input-group-sm">
+                                <span class="input-group-text bg-light-action border-0"><i class="bi bi-receipt text-warning"></i></span>
+                                <select class="form-select bg-light-action border-0 fw-bold" id="filterPayment">
+                                    <option value="">Semua Status</option>
+                                    <option value="paid">Lunas</option>
+                                    <option value="unpaid">Belum Bayar</option>
+                                    <option value="overdue">Terlambat</option>
+                                    <option value="overdue_2m">Telat >= 2 Bulan</option>
+                                    <option value="no_invoice">Nihil / No Bill</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="col-4 col-md-1">
+                            <button class="btn btn-light-action btn-sm w-100 fw-bold rounded-3 border py-2" onclick="resetFilters()" title="Reset semua filter">
+                                <i class="bi bi-arrow-counterclockwise"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="card-body p-0 pb-3">
+                    <div class="table-responsive p-4 pt-0 custom-scrollbar">
+                        <table id="customersTable" class="table table-custom align-middle w-100 mb-0" style="opacity: 0; transition: opacity 0.3s ease;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 30px;" class="ps-4 text-center">
+                                        <input type="checkbox" class="form-check-input m-0" id="selectAllCustomers" style="transform: scale(1.1); cursor: pointer;">
+                                    </th>
+                                    <th>Pelanggan</th>
+                                    <th>Kontak / Akun</th>
+                                    <th>Paket</th>
+                                    <th>Area</th>
+                                    <th>Jatuh Tempo</th>
+                                    <th>Status</th>
+                                    <th>Tagihan</th>
+                                    <th class="text-end pe-4">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <!-- Data akan dimuat via JS Array (Smooth Load) -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
+
+    <!-- MODAL: ADD CUSTOMER -->
+    <div class="modal fade" id="addCustomerModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content border-0" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-person-plus-fill text-primary me-2"></i>Tambah Pelanggan</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <form id="addCustomerForm" enctype="multipart/form-data">
+                        <!-- 1. Identitas -->
+                        <h6 class="text-primary fw-bold small text-uppercase mb-3 d-flex align-items-center"><i class="bi bi-person-badge me-2 fs-5"></i>Identitas & Akun</h6>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">NAMA LENGKAP *</label>
+                                <input type="text" class="form-control shadow-sm fw-bold" id="name" name="name" required oninput="generateCredentialsFromName()">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">NIK (KTP) *</label>
+                                <input type="text" class="form-control shadow-sm fw-bold" id="nik" name="nik" placeholder="16 digit NIK" maxlength="16" pattern="\d{16}" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">NO. TELEPON / WA *</label>
+                                 <input type="tel" class="form-control shadow-sm fw-bold text-success" id="phone" name="phone" required placeholder="Contoh: 0812xxx atau +65xxx" pattern="\+?[0-9]{8,15}">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">USERNAME LOGIN *</label>
+                                <input type="text" class="form-control font-monospace text-primary fw-bold" id="username" name="username" placeholder="Auto-generated" style="background: var(--input-bg);">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">EMAIL (OPSIONAL)</label>
+                                <input type="email" class="form-control shadow-sm fw-medium" id="email" name="email" placeholder="customer@email.com">
+                            </div>
+                            <div class="col-md-12">
+                                <label class="form-label text-secondary fw-bold small">DATA KTP (SCAN / UPLOAD)</label>
+                                <div class="d-flex gap-2 mb-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-grow-1 fw-bold" onclick="document.getElementById('ktp_file').click()">
+                                        <i class="bi bi-upload me-1"></i> Upload KTP
+                                    </button>
+                                    <button type="button" class="btn btn-primary btn-sm flex-grow-1 fw-bold" onclick="startKtpScan()">
+                                        <i class="bi bi-camera-fill me-1"></i> Scan KTP
+                                    </button>
+                                </div>
+                                <input type="file" class="form-control d-none" id="ktp_file" name="ktp_file" accept="image/*" onchange="previewKtpImage(this)">
+                                
+                                <!-- KTP Preview Area -->
+                                <div id="ktpPreviewArea" class="mt-2 d-none">
+                                    <div class="position-relative d-inline-block">
+                                        <img id="ktpPreviewImg" src="#" alt="Preview KTP" class="img-thumbnail" style="max-height: 150px;">
+                                        <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1 rounded-circle" onclick="clearKtpPreview()">
+                                            <i class="bi bi-x"></i>
+                                        </button>
+                                    </div>
+                                    <div id="scanStatus" class="mt-1 small text-primary d-none">
+                                        <div class="spinner-border spinner-border-sm me-1" role="status"></div>
+                                        Memproses OCR...
+                                    </div>
+                                    <input type="hidden" id="ktp_temp_filename" name="ktp_temp_filename">
+                                </div>
+                                <div class="form-text mt-1 text-muted small">Max file: 5MB (JPG, PNG).</div>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">FOTO RUMAH (OPSIONAL)</label>
+                                <input type="file" class="form-control shadow-sm" id="foto_rumah" name="foto_rumah" accept="image/*">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">FOTO MODEM (OPSIONAL)</label>
+                                <input type="file" class="form-control shadow-sm" id="foto_modem" name="foto_modem" accept="image/*">
+                            </div>
+                        </div>
+
+                        <!-- 2. Layanan -->
+                        <h6 class="text-primary fw-bold small text-uppercase mb-3 border-top pt-4 d-flex align-items-center" style="border-color: var(--table-border) !important;"><i class="bi bi-hdd-network me-2 fs-5"></i>Paket & Koneksi</h6>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">PILIH PAKET *</label>
+                                <select class="form-select shadow-sm fw-bold text-main" id="package_id" name="package_id" onchange="updateProfileField()" required>
+                                    <option value="">-- Pilih Paket Internet --</option>
+                                    <% if (typeof packages !== 'undefined' && packages.length > 0) { %>
+                                        <% packages.forEach(function(pkg) { %>
+                                            <option value="<%= pkg.id %>" data-profile="<%= pkg.pppoe_profile || 'default' %>" data-router-id="<%= pkg.router_id || '' %>">
+                                                <%= pkg.name %> - Rp <%= parseFloat(pkg.price).toLocaleString('id-ID') %>
+                                            </option>
+                                        <% }); %>
+                                    <% } %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">PILIH ROUTER *</label>
+                                <select class="form-select shadow-sm fw-bold text-main" id="router_id" name="router_id" required>
+                                    <option value="">-- Pilih Router MikroTik --</option>
+                                    <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                        <% routers.forEach(function(router) { %>
+                                            <option value="<%= router.id %>"><%= router.name %> (<%= router.ip_address %>)</option>
+                                        <% }); %>
+                                    <% } %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">TANGGAL TAGIHAN (1-28)</label>
+                                <input type="number" class="form-control shadow-sm fw-bold" id="billing_day" name="billing_day" value="20" min="1" max="28">
+                            </div>
+                            
+                            <!-- PPPoE Config -->
+                            <div class="col-12 position-relative mt-2">
+                                <label class="form-label text-secondary fw-bold small">KONFIGURASI PPPOE</label>
+                                <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                    <span class="input-group-text border-0 bg-transparent text-primary"><i class="bi bi-router"></i></span>
+                                    <input type="text" class="form-control border-0 ps-0 fw-bold" id="pppoe_username" name="pppoe_username" placeholder="Cari / Ketik Username PPPoE..." autocomplete="off" style="background: var(--input-bg);">
+                                    <button class="btn btn-primary fw-bold" type="button" id="loadPppoeUsers" title="Load Data dari Mikrotik">
+                                        <i class="bi bi-arrow-clockwise"></i>
+                                    </button>
+                                </div>
+                                
+                                <div id="pppoe_dropdown" class="customer-search-result"></div>
+                                
+                                <div class="form-check form-switch mt-3 d-flex align-items-center p-3 rounded-4 shadow-sm border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
+                                    <input class="form-check-input ms-0 me-3 mt-0" type="checkbox" id="create_pppoe_user" name="create_pppoe_user" style="transform: scale(1.2);">
+                                    <div>
+                                        <label class="form-check-label small fw-bold text-main mb-0" for="create_pppoe_user">Buat user PPPoE baru di Mikrotik</label>
+                                        <small class="form-text mt-1 d-block text-muted">Akan otomatis di-inject ke router.</small>
+                                    </div>
+                                </div>
+                                <div class="mt-3 collapse" id="pppoe_pass_container">
+                                    <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                        <span class="input-group-text border-0 bg-transparent text-warning"><i class="bi bi-key-fill"></i></span>
+                                        <input type="text" class="form-control border-0 ps-0 fw-bold font-monospace" id="pppoe_password" name="pppoe_password" placeholder="Password PPPoE" style="background: var(--input-bg);">
+                                        <button class="btn btn-outline-info fw-bold bg-light-action border-0" type="button" id="genPppoePassBtn">Generate Pass</button>
+                                    </div>
+                                </div>
+                                <input type="hidden" id="pppoe_profile" name="pppoe_profile">
+                            </div>
+                        </div>
+
+                        <!-- 3. Network & Lokasi -->
+                        <h6 class="text-primary fw-bold small text-uppercase mb-3 border-top pt-4 d-flex align-items-center" style="border-color: var(--table-border) !important;"><i class="bi bi-geo-alt me-2 fs-5"></i>Network & Lokasi</h6>
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">STATIC IP (OPSIONAL)</label>
+                                <input type="text" class="form-control shadow-sm font-monospace" id="static_ip" name="static_ip" placeholder="192.168.1.xxx">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">ASSIGNED IP (OPSIONAL)</label>
+                                <input type="text" class="form-control shadow-sm font-monospace" id="assigned_ip" name="assigned_ip">
+                            </div>
+                            <div class="col-12">
+                                <label class="form-label text-secondary fw-bold small">MAC ADDRESS (OPSIONAL)</label>
+                                <input type="text" class="form-control shadow-sm font-monospace text-muted" id="mac_address" name="mac_address" placeholder="00:11:22:33:44:55">
+                            </div>
+                        </div>
+                        
+                        <!-- Kabel -->
+                        <h6 class="text-secondary fw-bold small text-uppercase mb-3 mt-4">Jalur Kabel (Opsional)</h6>
+                         <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">TIPE KABEL</label>
+                                <select class="form-select shadow-sm fw-medium" id="cable_type" name="cable_type">
+                                    <option value="fiber">Fiber Optic</option>
+                                    <option value="copper">LAN / Copper</option>
+                                    <option value="wireless">Wireless</option>
+                                </select>
+                            </div>
+                             <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">ODP PORT</label>
+                                <input type="number" class="form-control shadow-sm fw-bold" id="port_number" name="port_number" placeholder="Port ODP">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">STATUS KABEL</label>
+                                <select class="form-select shadow-sm fw-medium" id="cable_status" name="cable_status">
+                                    <option value="connected">Terhubung</option>
+                                    <option value="disconnected">Terputus</option>
+                                    <option value="maintenance">Maintenance</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">PANJANG KABEL (M)</label>
+                                <input type="number" class="form-control shadow-sm fw-bold text-success" id="cable_length" name="cable_length" placeholder="Misal: 150">
+                            </div>
+                        </div>
+
+                        <div class="mb-3">
+                            <label class="form-label text-secondary fw-bold small">ALAMAT LENGKAP</label>
+                            <textarea class="form-control shadow-sm fw-medium" id="address" name="address" rows="2" placeholder="Alamat pemasangan..."></textarea>
+                        </div>
+                         <!-- OLT Integration -->
+                        <h6 class="text-primary fw-bold small text-uppercase mb-3 border-top pt-4 d-flex align-items-center" style="border-color: var(--table-border) !important;"><i class="bi bi-cpu me-2 fs-5"></i>OLT Provisioning (ZTE)</h6>
+                        <div class="row g-3 mb-4">
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">PILIH OLT</label>
+                                <select class="form-select shadow-sm fw-bold" id="olt_id" name="olt_id">
+                                    <option value="">-- Pilih OLT --</option>
+                                    <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                        <% olts.forEach(function(olt) { %>
+                                            <option value="<%= olt.id %>"><%= olt.name %> (<%= olt.ip_address %>)</option>
+                                        <% }); %>
+                                    <% } %>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">MODEM SN</label>
+                                <input type="text" class="form-control shadow-sm fw-bold font-monospace" id="onu_sn" name="onu_sn" placeholder="ZTEGxxxxxxxx">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">OLT INTERFACE (R/S/S:P)</label>
+                                <input type="text" class="form-control shadow-sm fw-bold font-monospace" id="olt_interface" name="olt_interface" placeholder="1/1/1:1">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">ONU INDEX</label>
+                                <input type="number" class="form-control shadow-sm fw-bold" id="onu_index" name="onu_index" placeholder="1">
+                            </div>
+                        </div>
+
+                         <div class="row g-3 mb-4 border-top pt-4" style="border-color: var(--table-border) !important;">
+                            <h6 class="text-primary fw-bold small text-uppercase mb-1"><i class="bi bi-camera me-2 fs-5"></i>Dokumentasi Instalasi</h6>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">FOTO RUMAH (DEPAN)</label>
+                                <input type="file" class="form-control shadow-sm" id="foto_rumah" name="foto_rumah" accept="image/*">
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">FOTO MODEM / ONU</label>
+                                <input type="file" class="form-control shadow-sm" id="foto_modem" name="foto_modem" accept="image/*">
+                            </div>
+                        </div>
+
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="form-label text-secondary fw-bold small">LATITUDE</label>
+                                <input type="number" step="any" class="form-control font-monospace shadow-sm fw-bold" id="latitude" name="latitude" placeholder="Latitude">
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label text-secondary fw-bold small">LONGITUDE</label>
+                                <input type="number" step="any" class="form-control font-monospace shadow-sm fw-bold" id="longitude" name="longitude" placeholder="Longitude">
+                            </div>
+                             <div class="col-12 mt-2">
+                                <button type="button" class="btn btn-outline-secondary fw-bold w-100 py-2 rounded-pill shadow-sm" id="gpsButton" onclick="getCurrentLocation()">
+                                    <i class="bi bi-geo-alt-fill me-1 text-primary"></i> Dapatkan Lokasi GPS Saat Ini
+                                </button>
+                            </div>
+                        </div>
+                        
+                        <!-- 4. Settings -->
+                        <h6 class="text-primary fw-bold small text-uppercase mb-3 border-top pt-4 d-flex align-items-center" style="border-color: var(--table-border) !important;"><i class="bi bi-gear me-2 fs-5"></i>Sistem</h6>
+                        <div class="row g-3">
+                             <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">AUTO SUSPENSION (ISOLIR OTOMATIS)</label>
+                                <select class="form-select shadow-sm fw-bold text-main" id="auto_suspension" name="auto_suspension">
+                                    <option value="1">Ya (Aktif)</option>
+                                    <option value="0">Tidak</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">FREE CUSTOMER (GRATIS)</label>
+                                <select class="form-select shadow-sm fw-bold text-main" id="is_free" name="is_free">
+                                    <option value="0">Tidak (Berbayar)</option>
+                                    <option value="1">Ya (Gratis)</option>
+                                </select>
+                            </div>
+                             <div class="col-md-6">
+                                <label class="form-label text-secondary fw-bold small">COVERAGE AREA</label>
+                                <select class="form-select shadow-sm fw-medium" id="coverage_area_id" name="coverage_area_id">
+                                    <option value="">-- Pilih Wilayah Cakupan --</option>
+                                    <% if (typeof coverageAreas !== 'undefined' && coverageAreas && coverageAreas.length > 0) { %>
+                                        <% coverageAreas.forEach(function(area) { %>
+                                            <option value="<%= area.id %>"><%= area.name %></option>
+                                        <% }); %>
+                                    <% } %>
+                                </select>
+                            </div>
+                        </div>
+                    </form>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-3 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold" onclick="submitAddCustomer()">Simpan Pelanggan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- MODAL: EDIT CUSTOMER -->
+    <div class="modal fade" id="editCustomerModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-scrollable modal-lg modal-dialog-centered">
+            <form id="editCustomerForm" class="modal-content border-0" style="border-radius: 20px; background: var(--card-bg);" enctype="multipart/form-data">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-pencil-square text-info me-2"></i>Edit Pelanggan</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <!-- Identitas -->
+                    <div class="row g-3 mb-4">
+                        <div class="col-md-6">
+                            <label for="edit_name" class="form-label text-secondary fw-bold small">NAMA *</label>
+                            <input type="text" class="form-control fw-bold shadow-sm" id="edit_name" name="name" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_nik" class="form-label text-secondary fw-bold small">NIK (KTP)</label>
+                            <input type="text" class="form-control fw-bold shadow-sm" id="edit_nik" name="nik" maxlength="16" pattern="\d{16}" oninput="this.value = this.value.replace(/[^0-9]/g, '')">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_username" class="form-label text-secondary fw-bold small">USERNAME *</label>
+                            <input type="text" class="form-control font-monospace text-primary fw-bold" id="edit_username" name="username" required style="background: var(--input-bg);">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_phone" class="form-label text-secondary fw-bold small">TELEPON *</label>
+                            <input type="tel" class="form-control fw-bold shadow-sm" id="edit_phone" name="phone" required placeholder="Contoh: 0812xxx atau +65xxx">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_email" class="form-label text-secondary fw-bold small">EMAIL</label>
+                            <input type="email" class="form-control fw-medium shadow-sm" id="edit_email" name="email">
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label text-secondary fw-bold small">UPLOAD FOTO KTP (BARU / OPSIONAL)</label>
+                            <div class="d-flex gap-2 mb-2">
+                                <button type="button" class="btn btn-outline-primary btn-sm flex-grow-1 fw-bold" onclick="document.getElementById('edit_ktp_file').click()">
+                                    <i class="bi bi-upload me-1"></i> Upload Baru
+                                </button>
+                                <button type="button" class="btn btn-primary btn-sm flex-grow-1 fw-bold" onclick="startKtpScan('edit')">
+                                    <i class="bi bi-camera-fill me-1"></i> Scan Baru
+                                </button>
+                            </div>
+                            <input type="file" class="form-control d-none" id="edit_ktp_file" name="ktp_file" accept="image/*" onchange="previewKtpImage(this, 'edit')">
+                            
+                            <!-- Edit KTP Preview Area -->
+                            <div id="edit_ktpPreviewArea" class="mt-2 d-none">
+                                <div class="position-relative d-inline-block">
+                                    <img id="edit_ktpPreviewImg" src="#" alt="Preview KTP" class="img-thumbnail" style="max-height: 150px;">
+                                    <button type="button" class="btn btn-danger btn-sm position-absolute top-0 end-0 m-1 rounded-circle" onclick="clearKtpPreview('edit')">
+                                        <i class="bi bi-x"></i>
+                                    </button>
+                                </div>
+                                <div id="edit_scanStatus" class="mt-1 small text-primary d-none">
+                                    <div class="spinner-border spinner-border-sm me-1" role="status"></div>
+                                    Memproses OCR...
+                                </div>
+                            </div>
+                            <input type="hidden" id="edit_ktp_temp_filename" name="edit_ktp_temp_filename">
+                            <div class="form-text mt-1 text-muted small">Format: JPG, PNG. Kosongkan jika tidak ingin mengubah.</div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">FOTO RUMAH (BARU / OPSIONAL)</label>
+                            <input type="file" class="form-control shadow-sm" id="edit_foto_rumah" name="foto_rumah" accept="image/*">
+                            <div id="current_foto_rumah_area" class="mt-1 d-none">
+                                <a id="view_foto_rumah" href="#" target="_blank" class="btn btn-xs btn-outline-info p-1 py-0" style="font-size: 0.75rem;"><i class="bi bi-eye"></i> Lihat Foto Lama</a>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">FOTO MODEM (BARU / OPSIONAL)</label>
+                            <input type="file" class="form-control shadow-sm" id="edit_foto_modem" name="foto_modem" accept="image/*">
+                            <div id="current_foto_modem_area" class="mt-1 d-none">
+                                <a id="view_foto_modem" href="#" target="_blank" class="btn btn-xs btn-outline-info p-1 py-0" style="font-size: 0.75rem;"><i class="bi bi-eye"></i> Lihat Foto Lama</a>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- PPPoE -->
+                    <div class="mb-4 position-relative">
+                        <label class="form-label text-secondary fw-bold small">PPPOE USERNAME</label>
+                        <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                            <span class="input-group-text border-0 bg-transparent text-primary"><i class="bi bi-router"></i></span>
+                            <input type="text" class="form-control border-0 ps-0 fw-bold" id="edit_pppoe_username" name="pppoe_username" autocomplete="off" placeholder="Ketik untuk mencari PPPoE username..." style="background: var(--input-bg);">
+                            <button class="btn btn-primary fw-bold" type="button" id="loadEditPppoeUsers" title="Load dari Mikrotik">
+                                <i class="bi bi-arrow-clockwise"></i>
+                            </button>
+                        </div>
+                        <div id="edit_pppoe_dropdown" class="customer-search-result"></div>
+                        <div class="mt-3">
+                            <label class="form-label text-secondary fw-bold small">PPPOE PASSWORD</label>
+                            <div class="input-group shadow-sm rounded-3 overflow-hidden" style="border: 1px solid var(--card-border);">
+                                <span class="input-group-text border-0 bg-transparent text-warning"><i class="bi bi-key-fill"></i></span>
+                                <input type="text" class="form-control border-0 ps-0 fw-bold font-monospace" id="edit_pppoe_password" name="pppoe_password" placeholder="Password PPPoE" style="background: var(--input-bg);">
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Lanjutan Konfigurasi -->
+                     <!-- OLT Integration (Edit) -->
+                    <div class="card border-0 mb-4 rounded-4 shadow-none" style="background: var(--input-bg);">
+                        <div class="card-header bg-transparent py-3 border-0">
+                            <h6 class="mb-0 text-primary fw-bold small text-uppercase"><i class="bi bi-cpu me-2"></i>OLT Detail (ZTE)</h6>
+                        </div>
+                        <div class="card-body p-4 pt-0">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">OLT</label>
+                                    <select class="form-select shadow-sm fw-bold" id="edit_olt_id" name="olt_id">
+                                        <option value="">-- Pilih OLT --</option>
+                                        <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                            <% olts.forEach(function(olt) { %>
+                                                <option value="<%= olt.id %>"><%= olt.name %> (<%= olt.ip_address %>)</option>
+                                            <% }); %>
+                                        <% } %>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">MODEM SN</label>
+                                    <input type="text" class="form-control shadow-sm fw-bold font-monospace" id="edit_onu_sn" name="onu_sn">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">INTERFACE (R/S/S:P)</label>
+                                    <input type="text" class="form-control shadow-sm fw-bold font-monospace" id="edit_olt_interface" name="olt_interface" placeholder="1/1/1:1">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">ONU INDEX</label>
+                                    <input type="number" class="form-control shadow-sm fw-bold" id="edit_onu_index" name="onu_index">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3 mb-4">
+                         <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">PAKET *</label>
+                            <select class="form-select fw-bold shadow-sm text-main" id="edit_package_id" name="package_id" onchange="updateEditProfileField()" required>
+                                <option value="">Pilih Paket</option>
+                                <% if (typeof packages !== 'undefined' && packages.length > 0) { %>
+                                    <% packages.forEach(function(package) { %>
+                                        <option value="<%= package.id %>" data-profile="<%= package.pppoe_profile || 'default' %>" data-vlan="<%= package.vlan_id || '100' %>" data-router-id="<%= package.router_id || '' %>">
+                                            <%= package.name %> - Rp <%= parseFloat(package.price).toLocaleString('id-ID') %>
+                                        </option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">ROUTER *</label>
+                            <select class="form-select fw-bold shadow-sm text-main" id="edit_router_id" name="router_id" required>
+                                <option value="">-- Pilih Router --</option>
+                                <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                    <% routers.forEach(function(router) { %>
+                                        <option value="<%= router.id %>"><%= router.name %></option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">PPPOE PROFILE</label>
+                            <input type="text" class="form-control border-0 font-monospace fw-bold text-muted shadow-sm" id="edit_pppoe_profile" name="pppoe_profile" readonly style="background: var(--hover-bg);">
+                        </div>
+                         <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">ODP (OPTICAL DISTRIBUTION POINT)</label>
+                            <select class="form-select fw-medium shadow-sm" id="edit_odp_id" name="odp_id">
+                                <option value="">Pilih ODP (Opsional)</option>
+                                <% if (typeof odps !== 'undefined' && odps && odps.length > 0) { %>
+                                    <% odps.forEach(function(odp) { %>
+                                        <option value="<%= odp.id %>" data-capacity="<%= odp.capacity %>" data-used="<%= odp.used_ports %>">
+                                            <% if (odp.parent_name) { %>
+                                                └─ <%= odp.name %> (<%= odp.code %>) - <%= odp.used_ports %>/<%= odp.capacity %> ports
+                                            <% } else { %>
+                                                <%= odp.name %> (<%= odp.code %>) - <%= odp.used_ports %>/<%= odp.capacity %> ports
+                                            <% } %>
+                                        </option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">TANGGAL PENAGIHAN (1-28)</label>
+                            <input type="number" class="form-control fw-bold shadow-sm" id="edit_billing_day" name="billing_day" min="1" max="28" value="20">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">STATUS</label>
+                            <select class="form-select fw-bold shadow-sm text-main" id="edit_status" name="status">
+                                <option value="active" class="text-success">Aktif</option>
+                                <option value="suspended" class="text-danger">Isolir</option>
+                                <option value="inactive" class="text-secondary">Nonaktif</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">AUTO SUSPENSION</label>
+                            <select class="form-select fw-bold shadow-sm" id="edit_auto_suspension" name="auto_suspension">
+                                <option value="1">Ya (Aktif)</option>
+                                <option value="0">Tidak</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label text-secondary fw-bold small">FREE CUSTOMER</label>
+                            <select class="form-select fw-bold shadow-sm text-main" id="edit_is_free" name="is_free">
+                                <option value="0">Tidak</option>
+                                <option value="1">Ya (Gratis)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-12">
+                            <label class="form-label text-secondary fw-bold small">COVERAGE AREA</label>
+                            <select class="form-select fw-medium shadow-sm" id="edit_coverage_area_id" name="coverage_area_id">
+                                <option value="">Pilih Area (Opsional)</option>
+                                <% if (typeof coverageAreas !== 'undefined' && coverageAreas && coverageAreas.length > 0) { %>
+                                    <% coverageAreas.forEach(function(area) { %>
+                                        <option value="<%= area.id %>"><%= area.name %></option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                    </div>
+                    
+                    <!-- Kabel -->
+                    <div class="card border-0 mb-4 rounded-4 shadow-none" style="background: var(--input-bg);">
+                        <div class="card-header bg-transparent py-3 border-0">
+                            <h6 class="mb-0 text-primary fw-bold small text-uppercase"><i class="bi bi-diagram-3 me-2"></i>Jalur Kabel</h6>
+                        </div>
+                        <div class="card-body p-4 pt-0">
+                            <div class="row g-3">
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">TIPE</label>
+                                    <select class="form-select shadow-sm fw-medium" id="edit_cable_type" name="cable_type">
+                                        <option value="">Pilih</option>
+                                        <option value="fiber">Fiber Optic</option>
+                                        <option value="copper">Copper</option>
+                                        <option value="wireless">Wireless</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">PANJANG (M)</label>
+                                    <input type="number" class="form-control shadow-sm fw-bold text-success" id="edit_cable_length" name="cable_length">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">PORT ODP</label>
+                                    <input type="number" class="form-control shadow-sm fw-bold text-main" id="edit_port_number" name="port_number">
+                                </div>
+                                <div class="col-md-6">
+                                    <label class="form-label text-secondary small fw-bold">STATUS</label>
+                                    <select class="form-select shadow-sm fw-medium" id="edit_cable_status" name="cable_status">
+                                        <option value="connected">Terhubung</option>
+                                        <option value="disconnected">Terputus</option>
+                                        <option value="maintenance">Maintenance</option>
+                                    </select>
+                                </div>
+                                <div class="col-12">
+                                    <label class="form-label text-secondary small fw-bold">CATATAN</label>
+                                    <input type="text" class="form-control shadow-sm fw-medium" id="edit_cable_notes" name="cable_notes">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Static IP -->
+                    <div class="card border-0 mb-4 rounded-4 shadow-none" style="background: var(--input-bg);">
+                        <div class="card-header bg-transparent py-3 border-0">
+                            <h6 class="mb-0 text-info fw-bold small text-uppercase"><i class="bi bi-ethernet me-2"></i>IP Statik & MAC</h6>
+                        </div>
+                        <div class="card-body p-4 pt-0">
+                            <div class="row g-3">
+                                <div class="col-md-4">
+                                    <label class="form-label text-secondary small fw-bold">STATIC IP</label>
+                                    <input type="text" class="form-control shadow-sm font-monospace" id="edit_static_ip" name="static_ip" placeholder="192.168.x.x">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label text-secondary small fw-bold">ASSIGNED IP</label>
+                                    <input type="text" class="form-control shadow-sm font-monospace" id="edit_assigned_ip" name="assigned_ip">
+                                </div>
+                                <div class="col-md-4">
+                                    <label class="form-label text-secondary small fw-bold">MAC ADDRESS</label>
+                                    <input type="text" class="form-control shadow-sm font-monospace text-muted" id="edit_mac_address" name="mac_address" placeholder="00:11:22:...">
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label text-secondary fw-bold small">ALAMAT PEMASANGAN</label>
+                        <textarea class="form-control shadow-sm fw-medium" id="edit_address" name="address" rows="2"></textarea>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-6">
+                            <label class="form-label text-secondary fw-bold small">LATITUDE</label>
+                            <input type="number" class="form-control font-monospace shadow-sm fw-bold" id="edit_latitude" name="latitude" step="any">
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label text-secondary fw-bold small">LONGITUDE</label>
+                            <input type="number" class="form-control font-monospace shadow-sm fw-bold" id="edit_longitude" name="longitude" step="any">
+                        </div>
+                        <div class="col-12 mt-2">
+                            <button type="button" class="btn btn-outline-secondary w-100 fw-bold rounded-pill shadow-sm" onclick="getCurrentLocation('edit')" id="editGpsButton" style="background: var(--input-bg);">
+                                <i class="bi bi-geo-alt-fill me-1 text-primary"></i> Update Lokasi GPS
+                            </button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 mt-3 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold">Simpan Perubahan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL: IMPORT -->
+    <div class="modal fade" id="importCustomersModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="importCustomersForm" class="modal-content border-0" style="border-radius: 20px; background: var(--card-bg);">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold text-main fs-4" style="text-shadow: var(--text-shadow);"><i class="bi bi-cloud-upload text-primary me-2"></i>Import Pelanggan</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <div class="mb-4">
+                        <label class="form-label text-secondary fw-bold small">PILIH FILE (JSON / XLSX)</label>
+                        <input type="file" id="customersFile" name="file" accept=".json,.xlsx" class="form-control shadow-sm" required style="padding: 1rem; border-style: dashed; border-width: 2px;">
+                    </div>
+                    <div class="alert bg-primary bg-opacity-10 border-0 text-primary small rounded-4 shadow-sm p-3">
+                        <i class="bi bi-info-circle-fill me-1"></i> Sistem akan secara otomatis mengupdate data pelanggan jika nomor telepon sudah terdaftar, dan membuat baru jika belum ada.
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary rounded-pill px-5 shadow-sm fw-bold"><i class="bi bi-cloud-upload me-2"></i>Mulai Import</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Import Errors Modal -->
+    <div class="modal fade" id="importErrorsModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg rounded-4 overflow-hidden" style="background: var(--card-bg); backdrop-filter: blur(15px);">
+                <div class="modal-header border-0 bg-danger bg-opacity-10 p-4">
+                    <div class="d-flex align-items-center">
+                        <div class="bg-danger bg-opacity-25 rounded-circle p-2 me-3">
+                            <i class="bi bi-exclamation-triangle-fill text-danger fs-4"></i>
+                        </div>
+                        <div>
+                            <h5 class="modal-title fw-800 text-main mb-0">Riwayat Kegagalan Import</h5>
+                            <small class="text-muted">Beberapa data tidak dapat diproses karena kesalahan berikut</small>
+                        </div>
+                    </div>
+                    <button type="button" class="btn-close shadow-none" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body p-0">
+                    <div class="table-responsive" style="max-height: 400px;">
+                        <table class="table table-hover mb-0">
+                            <thead class="sticky-top bg-light-action border-bottom">
+                                <tr class="small text-muted text-uppercase fw-bold">
+                                    <th class="ps-4 py-3">Baris/Data</th>
+                                    <th class="py-3">Nama</th>
+                                    <th class="py-3">Phone</th>
+                                    <th class="pe-4 py-3 text-danger">Pesan Error</th>
+                                </tr>
+                            </thead>
+                            <tbody id="importErrorsBody">
+                                <!-- Errors populated via JS -->
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 p-4 bg-light-action bg-opacity-50">
+                    <div class="flex-grow-1">
+                        <span class="badge bg-danger-subtle text-danger rounded-pill px-3 py-2 fw-bold" id="importErrorCountBadge">0 Gagal</span>
+                    </div>
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold shadow-sm" data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold shadow-sm" onclick="location.reload()">
+                        <i class="bi bi-arrow-clockwise me-2"></i>Selesai & Refresh
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
+    <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/dataTables.buttons.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.bootstrap5.min.js"></script>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/pdfmake.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdfmake/0.2.7/vfs_fonts.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.html5.min.js"></script>
+    <script src="https://cdn.datatables.net/buttons/2.4.2/js/buttons.print.min.js"></script>
+    
+    <!-- Live Camera Modal -->
+    <div class="modal fade" id="cameraModal" tabindex="-1" aria-hidden="true" data-bs-backdrop="static">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content border-0 shadow-lg bg-dark">
+                <div class="modal-header border-0 text-white">
+                    <h5 class="modal-title"><i class="bi bi-camera me-2"></i>Ambil Foto KTP</h5>
+                    <button type="button" class="btn-close btn-close-white" onclick="closeCamera()"></button>
+                </div>
+                <div class="modal-body p-0 position-relative" style="min-height: 400px; background: #000;">
+                    <!-- Video Stream -->
+                    <video id="ktpVideo" autoplay playsinline class="w-100 h-100" style="object-fit: cover;"></video>
+                    
+                    <!-- Camera Permission/Error State -->
+                    <div id="cameraPermissionArea" class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center bg-dark text-white p-4 text-center d-none">
+                        <div class="mb-4">
+                            <div class="rounded-circle bg-primary bg-opacity-25 d-flex align-items-center justify-content-center shadow-lg" style="width: 80px; height: 80px;">
+                                <i class="bi bi-camera-fill text-primary" style="font-size: 2.5rem;"></i>
+                            </div>
+                        </div>
+                        <h5 class="fw-bold mb-2">Akses Kamera Diperlukan</h5>
+                        <p class="text-secondary small mb-4">Mohon klik tombol di bawah dan pilih "Izinkan" pada prompt browser untuk mulai mengambil foto KTP secara langsung.</p>
+                        <button type="button" class="btn btn-primary rounded-pill px-5 shadow" onclick="startCamera()">
+                            <i class="bi bi-unlock-fill me-2"></i>Izinkan Akses Kamera
+                        </button>
+                        <div class="mt-4 small text-muted">
+                            <i class="bi bi-info-circle me-1"></i> Jika tombol tidak berfungsi, periksa pengaturan privasi di bar alamat browser Anda.
+                        </div>
+                    </div>
+
+                    <!-- KTP Guide Overlay -->
+                    <div class="ktp-guide-overlay position-absolute top-0 start-0 w-100 h-100 d-flex align-items-center justify-content-center" style="pointer-events: none;">
+                        <div class="ktp-frame shadow" style="width: 85%; aspect-ratio: 1.58 / 1; border: 3px solid rgba(255,255,255,0.8); border-radius: 15px; box-shadow: 0 0 0 9999px rgba(0,0,0,0.5);">
+                            <div class="position-absolute top-0 start-0 w-100 h-100 d-flex flex-column align-items-center justify-content-center">
+                                <span class="text-white small fw-bold mb-2" style="text-shadow: 1px 1px 4px rgba(0,0,0,0.8);">POSISIKAN KTP DI DALAM KOTAK</span>
+                                <div class="w-25 border-top border-white opacity-50"></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Camera Status/Toast inside video -->
+                    <div id="cameraStatus" class="position-absolute bottom-0 start-50 translate-middle-x mb-3 d-none">
+                        <span class="badge bg-primary px-3 py-2 rounded-pill shadow">Memproses Kamera...</span>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 bg-dark justify-content-between p-3">
+                    <button type="button" class="btn btn-outline-light rounded-pill px-4" onclick="closeCamera()">Batal</button>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-info btn-icon rounded-circle" onclick="switchCamera()" title="Ganti Kamera">
+                            <i class="bi bi-arrow-repeat text-white"></i>
+                        </button>
+                        <button type="button" class="btn btn-primary rounded-pill px-5 fw-bold" onclick="captureKtpPhoto()">
+                            <i class="bi bi-camera-fill me-2"></i>Ambil Foto
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Hidden Canvas for Capture -->
+    <canvas id="ktpCanvas" class="d-none"></canvas>
+    
+    <script>
+        // --- DATA BINDING ---
+        // Mengonversi data server menjadi JS Array
+        const rawCustomersData = <%- JSON.stringify(typeof customers !== 'undefined' && customers ? customers : []).replace(/</g, '\\u003c') %>;
+        
+        // Sanitizer anti XSS untuk html render 
+        function escapeHtml(unsafe) {
+            return (unsafe || "").toString()
+                 .replace(/&/g, "&amp;")
+                 .replace(/</g, "&lt;")
+                 .replace(/>/g, "&gt;")
+                 .replace(/"/g, "&quot;")
+                 .replace(/'/g, "&#039;");
+        }
+
+        // --- THEME TOGGLE LOGIC ---
+        window.toggleTheme = window.toggleTheme || function() {
+            const html = document.documentElement;
+            const currentTheme = html.getAttribute('data-theme') || 'light';
+            const newTheme = currentTheme === 'dark' ? 'light' : 'dark';
+            html.setAttribute('data-theme', newTheme);
+            localStorage.setItem('dashboard-theme', newTheme);
+            
+            const icons = document.querySelectorAll('.theme-icon');
+            icons.forEach(icon => {
+                icon.className = newTheme === 'dark' ? 'bi bi-moon-stars-fill theme-icon text-primary' : 'bi bi-sun-fill theme-icon text-warning';
+            });
+            
+        };
+
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                // HANDLE OLT DISCOVERY PARAMETERS
+                const urlParams = new URLSearchParams(window.location.search);
+                const sn = urlParams.get('sn');
+                const port = urlParams.get('port');
+                const oltId = urlParams.get('olt_id');
+                const onuIndex = urlParams.get('onu_index');
+
+                if (sn || port || oltId || onuIndex) {
+                    const modal = new bootstrap.Modal(document.getElementById('addCustomerModal'));
+                    
+                    if (sn) {
+                        document.getElementById('onu_sn').value = sn;
+                        document.getElementById('onu_sn').readOnly = true;
+                    }
+                    if (port) {
+                        document.getElementById('olt_interface').value = port;
+                        document.getElementById('olt_interface').readOnly = true;
+                    }
+                    if (oltId) {
+                        document.getElementById('olt_id').value = oltId;
+                        // For select, we can't easily make it read-only but we can disable or lock it
+                        document.getElementById('olt_id').style.pointerEvents = 'none';
+                        document.getElementById('olt_id').style.background = 'var(--hover-bg)';
+                    }
+                    if (onuIndex) {
+                        document.getElementById('onu_index').value = onuIndex;
+                        document.getElementById('onu_index').readOnly = true;
+                    }
+
+                    modal.show();
+                    showToast('info', 'Data modem otomatis diisi dari penemuan OLT.');
+                }
+            });
+        })();
+
+        // --- TOAST HELPER ---
+        function showToast(type, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else { bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+
+            const icon = type === 'success' ? 'bi-check-circle-fill' : type === 'error' || type === 'danger' ? 'bi-x-circle-fill' : 'bi-info-circle-fill';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex p-2">
+                        <div class="toast-body d-flex align-items-center gap-3 py-2">
+                            <i class="bi ${icon} fs-4"></i>
+                            <div>
+                                <strong class="d-block mb-1">${type === 'success' ? 'Berhasil' : type === 'error' ? 'Gagal' : 'Info'}</strong>
+                                <span class="small opacity-75">${message}</span>
+                            </div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            setTimeout(() => $(`#${id}`).remove(), 5000);
+        }
+
+        // Init DataTable
+        setTimeout(function() {
+            // Config Export untuk PDF & Print (Tampilan Dokumen Ringkas)
+            const exportConfigDoc = {
+                columns: [1, 2, 3, 4, 5, 6, 7], 
+                modifier: {
+                    page: 'all',
+                    search: 'applied',
+                    order: 'applied'
+                },
+                format: {
+                    body: function (inner, rowidx, colidx, node) {
+                        const $n = $(node);
+                        if (colidx === 1) {
+                            const name = $n.find('.ex-name').text().trim();
+                            const user = $n.find('small').text().trim();
+                            return user ? `${name} (${user})` : name;
+                        }
+                        if (colidx === 2) {
+                            const phone = $n.find('.ex-phone').text().trim();
+                            const pppoe = $n.find('span.text-primary').text().trim();
+                            return pppoe && pppoe !== '-' ? `${phone} (PPPoE: ${pppoe})` : phone;
+                        }
+                        if (colidx === 3) {
+                            const pkg = $n.find('.ex-package').text().trim();
+                            const prof = $n.find('span.text-main').text().trim();
+                            return prof && prof !== 'default' ? `${pkg} [${prof}]` : pkg;
+                        }
+                        if (colidx === 4) return $n.text().trim();
+                        if (colidx === 5) return $n.find('.ex-billing').text().trim() || $n.text().trim();
+                        if (colidx === 6) return $n.text().replace(/\s+/g, ' ').trim();
+                        if (colidx === 7) return $n.text().replace(/\s+/g, ' ').trim();
+                        return $n.text().replace(/\s+/g, ' ').trim();
+                    },
+                    header: function (inner, colidx, node) {
+                        if (colidx === 1) return 'Nama Pelanggan';
+                        if (colidx === 2) return 'No. HP / PPPoE';
+                        if (colidx === 3) return 'Paket Layanan';
+                        if (colidx === 4) return 'Area';
+                        if (colidx === 5) return 'Jatuh Tempo';
+                        if (colidx === 6) return 'Status Akun';
+                        if (colidx === 7) return 'Status Tagihan';
+                        return inner;
+                    }
+                }
+            };
+            
+            // Restore Filter States from localStorage
+            $('#filterArea').val(localStorage.getItem('cust_filter_filterArea') || '');
+            $('#filterPackage').val(localStorage.getItem('cust_filter_filterPackage') || '');
+            $('#filterBillingDay').val(localStorage.getItem('cust_filter_filterBillingDay') || '');
+            $('#filterStatus').val(localStorage.getItem('cust_filter_filterStatus') || '');
+            $('#filterPayment').val(localStorage.getItem('cust_filter_filterPayment') || '');
+
+            // Persistent selection across DataTables pagination & filters
+            const selectedCustomerIds = new Set();
+            window.getSelectedCustomerIds = function () {
+                return Array.from(selectedCustomerIds);
+            };
+            window.clearSelectedCustomerIds = function () {
+                selectedCustomerIds.clear();
+                $('.customer-checkbox').prop('checked', false);
+                updateBulkState();
+            };
+
+            const dt = $('#customersTable').DataTable({
+                processing: true,
+                serverSide: false, // Switch to Client-Side for instant search
+                ajax: {
+                    url: '/admin/billing/api/customers-datalist',
+                    data: function(d) {
+                        d.length = -1; // Request all data for client-side search
+                        d.area = $('#filterArea').val();
+                        d.package_id = $('#filterPackage').val();
+                        d.billing_day = $('#filterBillingDay').val();
+                        d.status = $('#filterStatus').val();
+                        d.payment_status = $('#filterPayment').val();
+                    }
+                },
+                deferRender: true,
+                autoWidth: false,
+                language: { 
+                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
+                    search: "",
+                    searchPlaceholder: "Cari pelanggan..."
+                },
+                dom: '<"row align-items-center mb-3 px-4 pt-4"<"col-md-4"l><"col-md-8 d-flex flex-column flex-md-row justify-content-md-end align-items-md-center gap-2 mt-2 mt-md-0"fB>>rt<"row align-items-center mt-3 px-4 pb-4"<"col-md-5"i><"col-md-7"p>>',
+                pageLength: 25,
+                lengthMenu: [[10, 25, 50, 100, 250, 500, -1], [10, 25, 50, 100, 250, 500, "Semua (Tampilkan Semua Data)"]],
+                order: [[1, 'asc']], // Sort by Name
+                columns: [
+                    {
+                        data: null,
+                        className: 'ps-md-4 text-center',
+                        orderable: false,
+                        render: function(data, type, row) {
+                            const isChecked = selectedCustomerIds.has(Number(row.id)) ? 'checked' : '';
+                            return `<input type="checkbox" class="form-check-input customer-checkbox" style="transform: scale(1.1); cursor: pointer;"
+                                        value="${row.phone}" 
+                                        data-id="${row.id}" 
+                                        data-name="${escapeHtml(row.name)}" 
+                                        data-pppoe="${row.pppoe_username || '-'}" 
+                                        data-billing="${row.billing_day || '-'}" ${isChecked}>`;
+                        }
+                    },
+                    {
+                        data: 'name',
+                        render: function(data, type, row) {
+                            return `
+                                <div class="fw-bold text-main ex-name" style="font-size: 1.05rem; text-shadow: var(--text-shadow);">${escapeHtml(row.name)}</div>
+                                <small class="text-muted fw-medium font-monospace">@${row.username || '-'}</small>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'phone',
+                        render: function(data, type, row) {
+                            return `
+                                <div class="small fw-bold ex-phone text-main"><i class="bi bi-telephone text-muted me-1"></i>${row.phone}</div>
+                                <div class="small text-muted mt-1 fw-medium">PPPoE: <span class="text-primary font-monospace">${row.pppoe_username || '-'}</span></div>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'package_name',
+                        render: function(data, type, row) {
+                            return `
+                                <span class="badge bg-slate-subtle text-secondary border border-light rounded-pill px-2 py-1 ex-package shadow-sm">${row.package_name || '-'}</span>
+                                <div class="small text-muted mt-1 fw-medium" style="font-size:0.75rem">Profile: <span class="text-main">${row.pppoe_profile || 'default'}</span></div>
+                            `;
+                        }
+                    },
+                    {
+                        data: 'coverage_area_name',
+                        render: function(data, type, row) {
+                            return `<div class="small fw-bold text-secondary"><i class="bi bi-geo-alt-fill text-danger me-1"></i>${row.coverage_area_name || '-'}</div>`;
+                        }
+                    },
+                    {
+                        data: 'billing_day',
+                        render: function(data, type, row) {
+                            return `<div class="small fw-bold text-main ex-billing bg-light-action d-inline-block px-2 py-1 rounded-3">Tgl ${row.billing_day || '20'}</div>`;
+                        }
+                    },
+                    {
+                        data: 'status',
+                        render: function(data, type, row) {
+                            let statusHtml = '';
+                            if (row.status === 'active') {
+                                statusHtml = `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-check-circle-fill me-1"></i>Aktif</span>`;
+                            } else if (row.status === 'suspended') {
+                                statusHtml = `<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill"><i class="bi bi-slash-circle-fill me-1"></i>Isolir</span>`;
+                            } else {
+                                statusHtml = `<span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1 rounded-pill">Nonaktif</span>`;
+                            }
+                            
+                            if (row.auto_suspension === 1) {
+                                statusHtml += ` <i class="bi bi-robot text-primary ms-1" title="Auto Suspend Active" style="font-size: 0.9rem; text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>`;
+                            }
+                            if (row.is_free === 1) {
+                                statusHtml += ` <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-2 py-1 rounded-pill ms-1" style="font-size:0.7rem"><i class="bi bi-gift-fill me-1"></i>FREE</span>`;
+                            }
+                            return statusHtml;
+                        }
+                    },
+                    {
+                        data: 'payment_status',
+                        render: function(data, type, row) {
+                            const pStatus = (row.payment_status || '').toLowerCase();
+                            if (pStatus === 'paid') {
+                                return `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1 rounded-pill shadow-sm">Lunas</span>`;
+                            } else if (pStatus === 'unpaid') {
+                                return `<span class="badge bg-warning-subtle text-warning border border-warning border-opacity-25 px-2 py-1 rounded-pill shadow-sm">Belum Bayar</span>`;
+                            } else if (pStatus === 'overdue') {
+                                return `<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 px-2 py-1 rounded-pill shadow-sm">Terlambat</span>`;
+                            } else {
+                                return `<span class="badge bg-slate-subtle text-secondary border border-light px-2 py-1 rounded-pill shadow-sm">Nihil</span>`;
+                            }
+                        }
+                    },
+                    {
+                        data: null,
+                        className: 'text-end pe-md-4',
+                        orderable: false,
+                        render: function(data, type, row) {
+                            const escapedName = escapeHtml(row.name).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            return `
+                                <div class="d-flex gap-1 flex-nowrap justify-content-start justify-content-md-end">
+                                    <a href="/admin/billing/customers/${row.id}" class="btn btn-sm btn-light border rounded shadow-sm text-primary py-1 px-2" title="Detail"><i class="bi bi-eye"></i></a>
+                                    <a href="/admin/billing/customers/${row.id}/registration-form.pdf" class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2" title="Download Formulir Pendaftaran (PDF)"><i class="bi bi-file-earmark-pdf"></i></a>
+                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-success py-1 px-2" onclick="showQrCode('${row.id}', '${escapedName}', '${row.pppoe_username || '-'}', '${row.billing_day || '-'}')" title="Cetak QR Modem"><i class="bi bi-qr-code"></i></button>
+                                    ${row.payment_status === 'paid' ? 
+                                        `<button class="btn btn-sm btn-light border rounded shadow-sm text-success py-1 px-2 wa-notif-btn" data-id="${row.id}" data-type="confirmation" onclick="sendWhatsAppNotification('${row.id}', 'confirmation', this)" title="Kirim Konfirmasi Pembayaran"><i class="bi bi-whatsapp"></i></button>` :
+                                        (row.payment_status === 'unpaid' || row.payment_status === 'overdue' || row.status === 'suspended' ?
+                                            `<button class="btn btn-sm btn-light border rounded shadow-sm text-warning py-1 px-2 wa-notif-btn" data-id="${row.id}" data-type="reminder" onclick="sendWhatsAppNotification('${row.id}', 'reminder', this)" title="Kirim Pengingat Tagihan"><i class="bi bi-whatsapp"></i></button>` :
+                                            `<button class="btn btn-sm btn-light border rounded shadow-sm text-secondary py-1 px-2" disabled title="Tidak ada tagihan"><i class="bi bi-whatsapp"></i></button>`
+                                        )
+                                    }
+                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-info py-1 px-2" onclick="editCustomer('${row.id}')" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2" onclick="deleteCustomer('${row.id}')" title="Hapus"><i class="bi bi-trash"></i></button>
+                                </div>
+                            `;
+                        }
+                    }
+                ],
+                buttons: [
+                    { 
+                        extend: 'excelHtml5', 
+                        text: '<i class="bi bi-file-earmark-excel me-1"></i> Excel', 
+                        className: 'btn btn-sm btn-outline-success border fw-bold shadow-sm rounded-pill', 
+                        title: null,
+                        filename: function() {
+                            const areaVal = $('#filterArea').val();
+                            const statusVal = $('#filterStatus').val();
+                            const paymentVal = $('#filterPayment').val();
+                            const billDayVal = $('#filterBillingDay').val();
+
+                            let parts = ['Data_Pelanggan'];
+                            if (areaVal) parts.push(areaVal.replace(/\s+/g, '_'));
+                            if (billDayVal) parts.push('Tgl' + billDayVal);
+                            if (statusVal) parts.push(statusVal);
+                            if (paymentVal) parts.push(paymentVal);
+
+                            const d = new Date();
+                            const dateStr = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+                            parts.push(dateStr);
+
+                            return parts.join('_');
+                        },
+                        exportOptions: { 
+                            modifier: { 
+                                page: 'all', 
+                                search: 'applied',
+                                order: 'applied'
+                            } 
+                        },
+                        customizeData: function(excelData) {
+                            const table = $('#customersTable').DataTable();
+                            // Ambil seluruh data pelanggan yang lolos filter (kategori filter + pencarian)
+                            const rows = table.rows({ search: 'applied', order: 'applied', page: 'all' }).data().toArray();
+                            
+                            // Definisikan header kolom lengkap terpisah satu per satu
+                            excelData.header = [
+                                'No',
+                                'ID Pelanggan',
+                                'Nama Pelanggan',
+                                'Username',
+                                'No. WhatsApp / HP',
+                                'NIK / KTP',
+                                'Email',
+                                'Alamat Lengkap',
+                                'Area Coverage',
+                                'Paket Layanan',
+                                'Tarif Bulanan (Rp)',
+                                'Username PPPoE',
+                                'Password PPPoE',
+                                'Profil PPPoE',
+                                'Router MikroTik',
+                                'Jatuh Tempo',
+                                'Status Akun',
+                                'Status Tagihan',
+                                'Auto Isolir',
+                                'Pelanggan Gratis',
+                                'Tgl Pasang / Join',
+                                'Koordinat (Lat, Long)',
+                                'SN Modem'
+                            ];
+
+                            // Susun data per kolom untuk setiap pelanggan
+                            excelData.body = rows.map(function(row, idx) {
+                                let statusText = 'Nonaktif';
+                                if (row.status === 'active') statusText = 'Aktif';
+                                else if (row.status === 'suspended') statusText = 'Isolir';
+
+                                let paymentText = 'Nihil / No Bill';
+                                const pStatus = (row.payment_status || '').toLowerCase();
+                                if (pStatus === 'paid') paymentText = 'Lunas';
+                                else if (pStatus === 'unpaid') paymentText = 'Belum Bayar';
+                                else if (pStatus === 'overdue') paymentText = 'Terlambat';
+
+                                const coords = (row.latitude && row.longitude) ? `${row.latitude}, ${row.longitude}` : '-';
+                                let joinDate = '-';
+                                if (row.join_date) {
+                                    try {
+                                        const jd = new Date(row.join_date);
+                                        if (!isNaN(jd.getTime())) {
+                                            joinDate = jd.toLocaleDateString('id-ID');
+                                        } else {
+                                            joinDate = String(row.join_date);
+                                        }
+                                    } catch (e) {
+                                        joinDate = String(row.join_date);
+                                    }
+                                }
+
+                                return [
+                                    (idx + 1),
+                                    row.id || '',
+                                    row.name || '',
+                                    row.username || '-',
+                                    row.phone ? String(row.phone) : '-',
+                                    row.nik || '-',
+                                    row.email || '-',
+                                    row.address || '-',
+                                    row.coverage_area_name || '-',
+                                    row.package_name || '-',
+                                    row.package_price ? Number(row.package_price) : 0,
+                                    row.pppoe_username || '-',
+                                    row.pppoe_password || '-',
+                                    row.pppoe_profile || 'default',
+                                    row.router_name || '-',
+                                    row.billing_day ? `Tgl ${row.billing_day}` : '-',
+                                    statusText,
+                                    paymentText,
+                                    row.auto_suspension === 1 ? 'Aktif' : 'Nonaktif',
+                                    row.is_free === 1 ? 'Ya (FREE)' : 'Tidak',
+                                    joinDate,
+                                    coords,
+                                    row.onu_sn || '-'
+                                ];
+                            });
+
+                            if (window.showToast) {
+                                window.showToast('success', `Berhasil mengekspor ${rows.length} data pelanggan sesuai filter.`);
+                            }
+                        }
+                    },
+                    { 
+                        text: '<i class="bi bi-database-up me-1"></i> Migrasi', 
+                        className: 'btn btn-sm btn-outline-warning border fw-bold shadow-sm rounded-pill btn-migrasi-excel', 
+                        action: function () {
+                            if (window.MegadataMigration && typeof window.MegadataMigration.openFromSelection === 'function') {
+                                window.MegadataMigration.openFromSelection();
+                            }
+                        }
+                    },
+                    { 
+                        extend: 'pdfHtml5', 
+                        text: '<i class="bi bi-filetype-pdf me-1"></i> PDF', 
+                        className: 'btn btn-sm btn-outline-danger border fw-bold shadow-sm rounded-pill', 
+                        title: 'Data Pelanggan', 
+                        exportOptions: exportConfigDoc, 
+                        orientation: 'landscape', 
+                        pageSize: 'A4', 
+                        customize: function(doc) { 
+                            doc.styles.tableHeader.fillColor = '#4f46e5'; 
+                            doc.styles.tableHeader.color = 'white'; 
+                            doc.defaultStyle.fontSize = 8; 
+                            if (doc.content && doc.content[1] && doc.content[1].table) {
+                                doc.content[1].table.widths = ['18%', '16%', '15%', '13%', '10%', '12%', '16%']; 
+                            }
+                        } 
+                    },
+                    { 
+                        extend: 'print', 
+                        text: '<i class="bi bi-printer me-1"></i> Print', 
+                        className: 'btn btn-sm btn-outline-info border fw-bold shadow-sm rounded-pill', 
+                        title: 'Data Pelanggan', 
+                        exportOptions: exportConfigDoc, 
+                        customize: function (win) { 
+                            let $body = $(win.document.body); 
+                            let $head = $(win.document.head); 
+                            $body.css('font-family', "'Plus Jakarta Sans', sans-serif").css('background', '#fff'); 
+                            let $table = $body.find('table'); 
+                            $table.removeClass('table-custom table-hover').addClass('table table-sm').css('font-size', '12px').css('width', '100%').css('border-collapse', 'collapse'); 
+                            $head.append(`<style>@media print { body { -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; } } table { border: 1px solid #e2e8f0; width: 100%; } table th { background-color: #eef2ff !important; color: #4338ca !important; padding: 12px 8px !important; border: 1px solid #c7d2fe !important; text-transform: uppercase; font-size: 11px; } table td { padding: 8px !important; border: 1px solid #e2e8f0 !important; vertical-align: middle; } table tr:nth-child(even) td { background-color: #f8fafc !important; } h1 { text-align: center; font-size: 22px; font-weight: bold; margin-bottom: 20px; color: #1e293b; }</style>`); 
+                            $table.find('tr, td, th, thead, tbody').css('display', '').css('text-align', 'left'); 
+                        } 
+                    }
+                ],
+                initComplete: function() {
+                    $('.dataTables_filter input').addClass('form-control shadow-sm border-light-subtle bg-white').css('width', '250px');
+                    $('.dataTables_length select').addClass('form-select shadow-sm border-light-subtle').css('width', 'auto');
+                    // Smooth Load Reveal
+                    $('#customersTable').animate({opacity: 1}, 200);
+                }
+            });
+
+            window.dt = dt; // Store in global for bulk operations
+
+            // Trigger Redraw on Filter Change and Save state
+            $('#filterArea, #filterPackage, #filterBillingDay, #filterStatus, #filterPayment').on('change', function() {
+                localStorage.setItem('cust_filter_' + this.id, $(this).val());
+                dt.ajax.reload(); // Use ajax.reload() for server-side
+            });
+
+            // Global Reset Function
+            window.resetFilters = function() {
+                $('#filterArea').val('');
+                $('#filterPackage').val('');
+                $('#filterBillingDay').val('');
+                $('#filterStatus').val('');
+                $('#filterPayment').val('');
+                // Clear localStorage filter states
+                localStorage.removeItem('cust_filter_filterArea');
+                localStorage.removeItem('cust_filter_filterPackage');
+                localStorage.removeItem('cust_filter_filterBillingDay');
+                localStorage.removeItem('cust_filter_filterStatus');
+                localStorage.removeItem('cust_filter_filterPayment');
+                dt.ajax.reload();
+            };
+
+            // Dynamic Stats Refresh
+            window.refreshCustomerStats = function() {
+                fetch('/admin/billing/customers/stats')
+                    .then(r => r.json())
+                    .then(res => {
+                        if (res.success && res.stats) {
+                            const s = res.stats;
+                            $('#stat_total').text(s.total || 0);
+                            $('#stat_active').text(s.active || 0);
+                            $('#stat_suspended').text(s.suspended || 0);
+                            $('#stat_free').text(s.free || 0);
+                            $('#stat_paid').text(s.paid_invoices || 0);
+                            $('#stat_unpaid').text(s.unpaid_invoices || 0);
+                            $('#stat_no_bill').text((s.total || 0) - (s.paid_invoices || 0) - (s.unpaid_invoices || 0));
+                        }
+                    }).catch(err => console.error('Error refreshing stats:', err));
+            };
+
+            // Bulk Actions Logic (konsisten lintas pagination & filter)
+            function updateBulkState() {
+                const checkedCount = selectedCustomerIds.size;
+                $('#bulkDeleteBtn').prop('disabled', checkedCount === 0);
+                $('#bulkPrintQrBtn').prop('disabled', checkedCount === 0);
+                
+                // Update Badge
+                if (checkedCount > 0) {
+                    $('#selectedCountBadge').removeClass('d-none').find('.count-val').text(checkedCount);
+                    $('#bulkDeleteBtn').removeClass('btn-outline-danger').addClass('btn-danger');
+                    $('#bulkPrintQrBtn').removeClass('btn-outline-info').addClass('btn-info text-white');
+                } else {
+                    $('#selectedCountBadge').addClass('d-none');
+                    $('#bulkDeleteBtn').addClass('btn-outline-danger').removeClass('btn-danger');
+                    $('#bulkPrintQrBtn').addClass('btn-outline-info').removeClass('btn-info text-white');
+                }
+
+                const $visibleBoxes = $('.customer-checkbox');
+                const totalVisible = $visibleBoxes.length;
+                let visibleChecked = 0;
+                $visibleBoxes.each(function () {
+                    const id = Number($(this).data('id'));
+                    const shouldCheck = selectedCustomerIds.has(id);
+                    if (this.checked !== shouldCheck) this.checked = shouldCheck;
+                    if (shouldCheck) visibleChecked += 1;
+                });
+
+                const el = document.getElementById('selectAllCustomers');
+                if (el) {
+                    el.checked = (totalVisible > 0 && totalVisible === visibleChecked);
+                    el.indeterminate = (visibleChecked > 0 && visibleChecked < totalVisible);
+                }
+            }
+
+            $('#customersTable').on('change', '#selectAllCustomers', function () {
+                const isChecked = this.checked;
+                $('.customer-checkbox').each(function () {
+                    const id = Number($(this).data('id'));
+                    this.checked = isChecked;
+                    if (isChecked) selectedCustomerIds.add(id);
+                    else selectedCustomerIds.delete(id);
+                });
+                updateBulkState();
+            });
+
+            $('#customersTable tbody').on('change', '.customer-checkbox', function () {
+                const id = Number($(this).data('id'));
+                if (this.checked) selectedCustomerIds.add(id);
+                else selectedCustomerIds.delete(id);
+                updateBulkState();
+            });
+            dt.on('draw', function() {
+                updateBulkState();
+                if (window.refreshCustomerStats) {
+                    window.refreshCustomerStats();
+                }
+            });
+
+            // Handler Delete Terpilih
+            $('#bulkDeleteBtn').on('click', function () {
+                const selectedNodes = $('.customer-checkbox:checked');
+                const ids = selectedNodes.map(function () { return $(this).data('id'); }).get();
+                
+                if (ids.length === 0) return;
+                if (!confirm(`Hapus ${ids.length} pelanggan terpilih?`)) return;
+
+                const btn = $(this);
+                const original = btn.html();
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Menghapus...');
+
+                fetch('/admin/billing/customers/bulk-delete', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ ids })
+                })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast('success', 'Hapus massal berhasil');
+                        if (window.dt) window.dt.ajax.reload(null, false);
+                    } else {
+                        showToast('error', data.message || 'Gagal hapus');
+                    }
+                })
+                .catch(() => showToast('error', 'Terjadi kesalahan'))
+                .finally(() => btn.prop('disabled', false).html(original));
+            });
+
+            // Handler Print QR Terpilih
+            $('#bulkPrintQrBtn').on('click', function () {
+                const selectedNodes = $('.customer-checkbox:checked');
+                if (selectedNodes.length === 0) return;
+
+                const printData = [];
+                selectedNodes.each(function () {
+                    printData.push({
+                        id: $(this).data('id'),
+                        name: $(this).data('name'),
+                        pppoe: $(this).data('pppoe'),
+                        billing: $(this).data('billing')
+                    });
+                });
+
+                localStorage.setItem('printStickersData', JSON.stringify(printData));
+                window.open('/admin/billing/print-stickers', '_blank'); 
+            });
+
+            // Export JSON & XLSX Dropdown Menu Handlers
+            $('#exportCustomersJsonBtn').on('click', function (e) {
+                e.preventDefault(); 
+                const params = new URLSearchParams();
+                if ($('#filterArea').val()) params.append('area', $('#filterArea').val());
+                if ($('#filterPackage').val()) params.append('package_id', $('#filterPackage').val());
+                if ($('#filterBillingDay').val()) params.append('billing_day', $('#filterBillingDay').val());
+                if ($('#filterStatus').val()) params.append('status', $('#filterStatus').val());
+                if ($('#filterPayment').val()) params.append('payment_status', $('#filterPayment').val());
+                const searchVal = $('.dataTables_filter input').val();
+                if (searchVal) params.append('search', searchVal);
+                window.location.href = '/admin/billing/export/customers.json?' + params.toString();
+            });
+
+            $('#exportCustomersXlsxBtn').on('click', function (e) {
+                e.preventDefault(); 
+                const $excelBtn = $('.buttons-excel');
+                if ($excelBtn.length) {
+                    $excelBtn.trigger('click');
+                } else {
+                    const params = new URLSearchParams();
+                    if ($('#filterArea').val()) params.append('area', $('#filterArea').val());
+                    if ($('#filterBillingDay').val()) params.append('billing_day', $('#filterBillingDay').val());
+                    if ($('#filterStatus').val()) params.append('status', $('#filterStatus').val());
+                    if ($('#filterPayment').val()) params.append('payment_status', $('#filterPayment').val());
+                    const searchVal = $('.dataTables_filter input').val();
+                    if (searchVal) params.append('search', searchVal);
+                    window.location.href = '/admin/billing/export/customers.xlsx?' + params.toString();
+                }
+            });
+
+            $('#exportCustomersMigrationBtn').on('click', function (e) {
+                e.preventDefault(); 
+                if (window.MegadataMigration && typeof window.MegadataMigration.openFromSelection === 'function') {
+                    window.MegadataMigration.openFromSelection();
+                }
+            });
+            
+            // IMPORT LOGIC
+            $('#importCustomersForm').on('submit', function (e) {
+                e.preventDefault();
+                const fileInput = document.getElementById('customersFile');
+                if (!fileInput.files || fileInput.files.length === 0) {
+                    showToast('error', 'Silakan pilih file JSON atau XLSX terlebih dahulu');
+                    return;
+                }
+
+                const formData = new FormData();
+                formData.append('file', fileInput.files[0]);
+
+                const submitBtn = $(this).find('button[type="submit"]');
+                const originalText = submitBtn.html();
+                submitBtn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Proses...');
+
+                const isXlsx = /\.xlsx$/i.test(fileInput.files[0].name);
+                const url = isXlsx ? '/admin/billing/import/customers/xlsx' : '/admin/billing/import/customers/json';
+                
+                fetch(url, { method: 'POST', body: formData })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        const s = data.summary || {};
+                        const errs = data.errors || [];
+                        
+                        showToast('success', `Import selesai. Dibuat: ${s.created || 0}, Diupdate: ${s.updated || 0}, Gagal: ${s.failed || 0}`);
+                        $('#importCustomersModal').modal('hide');
+
+                        if (errs.length > 0) {
+                            // Populate Error Modal
+                            const tbody = $('#importErrorsBody');
+                            tbody.empty();
+                            errs.forEach(err => {
+                                tbody.append(`
+                                    <tr class="small align-middle">
+                                        <td class="ps-4 fw-bold text-secondary">${err.row || '-'}</td>
+                                        <td class="fw-medium text-main">${escapeHtml(err.name || 'N/A')}</td>
+                                        <td class="font-monospace text-muted" style="font-size:0.85rem">${err.phone || 'N/A'}</td>
+                                        <td class="pe-4 text-danger fw-semibold">${escapeHtml(err.error)}</td>
+                                    </tr>
+                                `);
+                            });
+                            $('#importErrorCountBadge').text(`${errs.length} Gagal`);
+                            
+                            // Show Error Modal
+                            const errModal = new bootstrap.Modal(document.getElementById('importErrorsModal'));
+                            errModal.show();
+                        } else {
+                            // No errors, proceed to reload
+                            setTimeout(() => location.reload(), 1500);
+                        }
+                    } else {
+                        showToast('error', data.message || 'Gagal import data pelanggan');
+                    }
+                })
+                .catch(err => {
+                    console.error(err);
+                    showToast('error', 'Terjadi kesalahan jaringan');
+                })
+                .finally(() => submitBtn.prop('disabled', false).html(originalText));
+
+            });
+        }, 100);
+
+        // 1. Generate Credentials from Name
+        function generateCredentialsFromName() {
+            const nameField = document.getElementById('name');
+            const usernameField = document.getElementById('username');
+            const emailField = document.getElementById('email');
+
+            if (nameField && nameField.value) {
+                const fullName = nameField.value;
+                // Preserve case, allow alphanumeric, hyphen, underscore. Remove spaces.
+                const cleanName = fullName.replace(/\s/g, '').replace(/[^a-zA-Z0-9_-]/g, '');
+                
+                if (cleanName.length > 0) {
+                    const now = new Date();
+                    const dateStr = String(now.getDate()).padStart(2, '0') + String(now.getMonth() + 1).padStart(2, '0') + String(now.getFullYear()).slice(-2);
+                    
+                    // Limit name part to 10 chars, then append date
+                    usernameField.value = cleanName.substring(0, 10) + '_' + dateStr;
+                    const domain = (typeof safeSettings !== 'undefined' && safeSettings.default_email_domain) ? safeSettings.default_email_domain : '@sibango.net';
+                    // Email usually lowercased for standards
+                    emailField.value = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '') + domain;
+                }
+            }
+        }
+
+        // --- OCR & KTP SCAN LOGIC ---
+        // --- CAMERA CAPTURE LOGIC ---
+        let cameraStream = null;
+        let currentFacingMode = 'environment'; // default to back camera
+
+        window.openKtpCamera = async function(context = 'add') {
+            const isLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+            const isSecure = location.protocol === 'https:';
+
+            if (!isLocalhost && !isSecure) {
+                alert("⚠️ Peringatan Keamanan:\n\nFitur Kamera diblokir oleh browser karena koneksi Anda tidak menggunakan HTTPS (Tidak Aman).\n\nSilakan gunakan HTTPS atau akses via localhost agar kamera dapat digunakan.");
+                showToast('error', 'Koneksi HTTPS diperlukan untuk Kamera');
+                return;
+            }
+
+            const modal = new bootstrap.Modal(document.getElementById('cameraModal'));
+            modal.show();
+            window._cameraContext = context;
+            startCamera();
+        }
+
+        async function startCamera() {
+            const video = document.getElementById('ktpVideo');
+            const status = document.getElementById('cameraStatus');
+            const permissionArea = document.getElementById('cameraPermissionArea');
+            const captureBtn = document.querySelector('button[onclick="captureKtpPhoto()"]');
+            
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+            }
+
+            $(permissionArea).addClass('d-none');
+            $(status).removeClass('d-none').html('<span class="badge bg-primary px-3 py-2 rounded-pill shadow">Meminta Izin...</span>');
+            if (captureBtn) captureBtn.disabled = true;
+
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                $(status).addClass('d-none');
+                $(permissionArea).removeClass('d-none');
+                $(permissionArea).find('h5').text('Koneksi Tidak Aman');
+                $(permissionArea).find('p').text('Akses kamera hanya diizinkan pada koneksi HTTPS (Aman). Mohon gunakan HTTPS atau akses melalui localhost.');
+                return;
+            }
+
+            try {
+                cameraStream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: currentFacingMode,
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    },
+                    audio: false
+                });
+                video.srcObject = cameraStream;
+                $(status).addClass('d-none');
+                if (captureBtn) captureBtn.disabled = false;
+            } catch (err) {
+                console.error("Camera error:", err);
+                $(status).addClass('d-none');
+                $(permissionArea).removeClass('d-none');
+                
+                if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                    $(permissionArea).find('p').text('Akses kamera ditolak. Mohon aktifkan izin kamera di pengaturan browser Anda untuk menggunakan fitur ini.');
+                } else {
+                    $(permissionArea).find('p').text('Gagal mengakses kamera: ' + err.message);
+                }
+            }
+        }
+
+        window.switchCamera = function() {
+            currentFacingMode = currentFacingMode === 'user' ? 'environment' : 'user';
+            startCamera();
+        }
+
+        window.closeCamera = function() {
+            if (cameraStream) {
+                cameraStream.getTracks().forEach(track => track.stop());
+                cameraStream = null;
+            }
+            $('#cameraModal').modal('hide');
+        }
+
+        window.captureKtpPhoto = function() {
+            const video = document.getElementById('ktpVideo');
+            const canvas = document.getElementById('ktpCanvas');
+            const context = canvas.getContext('2d');
+            
+            // Set canvas size to video size
+            canvas.width = video.videoWidth;
+            canvas.height = video.videoHeight;
+            
+            // Draw video frame to canvas
+            context.drawImage(video, 0, 0, canvas.width, canvas.height);
+            
+            // Convert to blob
+            canvas.toBlob(async (blob) => {
+                const file = new File([blob], "captured_ktp.jpg", { type: "image/jpeg" });
+                
+                // Set the file to the input element
+                const inputId = window._cameraContext === 'add' ? 'ktp_file' : 'edit_ktp_file';
+                const dataTransfer = new DataTransfer();
+                dataTransfer.items.add(file);
+                document.getElementById(inputId).files = dataTransfer.files;
+                
+                // Trigger preview
+                previewKtpImage(document.getElementById(inputId), window._cameraContext);
+                
+                // Close camera and start OCR
+                closeCamera();
+                startKtpScan(window._cameraContext);
+                
+            }, 'image/jpeg', 0.9);
+        }
+
+        window.previewKtpImage = function(input, context = 'add') {
+            if (input.files && input.files[0]) {
+                const reader = new FileReader();
+                const previewImgId = context === 'add' ? '#ktpPreviewImg' : '#edit_ktpPreviewImg';
+                const previewAreaId = context === 'add' ? '#ktpPreviewArea' : '#edit_ktpPreviewArea';
+                
+                reader.onload = function(e) {
+                    $(previewImgId).attr('src', e.target.result);
+                    $(previewAreaId).removeClass('d-none');
+                    
+                    // Auto-trigger scan if it's a new selection from file picker (not camera flow)
+                    if (window._isScanning) {
+                        window._isScanning = false;
+                        startKtpScan(context);
+                    }
+                }
+                reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        window.clearKtpPreview = function(context = 'add') {
+            const inputId = context === 'add' ? '#ktp_file' : '#edit_ktp_file';
+            const previewImgId = context === 'add' ? '#ktpPreviewImg' : '#edit_ktpPreviewImg';
+            const previewAreaId = context === 'add' ? '#ktpPreviewArea' : '#edit_ktpPreviewArea';
+            
+            $(inputId).val('');
+            $(previewImgId).attr('src', '#');
+            $(previewAreaId).addClass('d-none');
+            if (context === 'add') $('#ktp_temp_filename').val('');
+        }
+
+        window.startKtpScan = async function(context = 'add') {
+            const inputId = context === 'add' ? 'ktp_file' : 'edit_ktp_file';
+            const input = document.getElementById(inputId);
+            const statusId = context === 'add' ? '#scanStatus' : '#edit_scanStatus';
+            const nameId = context === 'add' ? '#name' : '#edit_name';
+            const nikId = context === 'add' ? '#nik' : '#edit_nik';
+            const addressId = context === 'add' ? '#address' : '#edit_address';
+
+            if (!input) {
+                console.error('[OCR-ADMIN] Input element not found:', inputId);
+                return;
+            }
+
+            if (input.files && input.files[0]) {
+                const formData = new FormData();
+                formData.append('ktp_photo', input.files[0]);
+
+                $(statusId).removeClass('d-none');
+                console.log('[OCR-ADMIN] Starting scan request to /api/customers/scan-ktp');
+                try {
+                    const response = await fetch('/api/customers/scan-ktp', {
+                        method: 'POST',
+                        body: formData
+                    });
+                    
+                    if (!response.ok) {
+                        const errorText = await response.text();
+                        throw new Error(`HTTP Error ${response.status}: ${errorText}`);
+                    }
+
+                    const res = await response.json();
+                    console.log('[OCR-ADMIN] Response:', res);
+                    
+                    if (res.success) {
+                        const data = res.data;
+                        let foundCount = 0;
+                        if (data.nama) { $(nameId).val(data.nama.toUpperCase()); foundCount++; }
+                        if (data.nik) { $(nikId).val(data.nik); foundCount++; }
+                        if (data.alamat) { $(addressId).val(data.alamat); foundCount++; }
+                        
+                        // Set the hidden temp filename field
+                        const tempFilenameId = context === 'add' ? '#ktp_temp_filename' : '#edit_ktp_temp_filename';
+                        if (data.temp_filename) {
+                            $(tempFilenameId).val(data.temp_filename);
+                        }
+
+                        if (res.warning) {
+                            showToast('warning', res.warning);
+                        } else if (foundCount === 0) {
+                            showToast('warning', 'Scan selesai tapi tidak ada data yang terbaca. Pastikan foto KTP jelas.');
+                        } else {
+                            showToast('success', `Scan berhasil menggunakan ${data.engineUsed || 'OCR'}`);
+                        }
+                        
+                        if (context === 'add' && data.nama) generateCredentialsFromName();
+                    } else {
+                        showToast('error', 'Gagal memproses KTP: ' + res.message);
+                    }
+                } catch (err) {
+                    showToast('error', 'Terjadi kesalahan saat memindai KTP');
+                    console.error('[OCR-ADMIN] Error:', err);
+                } finally {
+                    $(statusId).addClass('d-none');
+                }
+            } else {
+                // If no file, open camera instead of file picker by default
+                openKtpCamera(context);
+            }
+        }
+
+        // 2. PPPoE Load & Dropdown Logic
+        let pppoeUsersList = [];
+
+        $('#loadPppoeUsers, #loadEditPppoeUsers').click(async function() {
+            const btn = $(this);
+            const isEdit = btn.attr('id') === 'loadEditPppoeUsers';
+            const inputSelector = isEdit ? '#edit_pppoe_username' : '#pppoe_username';
+            const originalHtml = btn.html();
+            
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+            
+            try {
+                const routerId = isEdit ? $('#edit_router_id').val() : $('#router_id').val();
+                const url = `/admin/billing/api/pppoe-users${routerId ? '?router_id=' + routerId : ''}`;
+                const res = await fetch(url); 
+                const data = await res.json();
+                const users = data.users || data.data || [];
+
+                if(data.success && users.length > 0) {
+                    pppoeUsersList = users;
+                    const dropdownId = isEdit ? 'edit_pppoe_dropdown' : 'pppoe_dropdown';
+                    renderPppoeDropdown(pppoeUsersList, dropdownId, inputSelector);
+                    showToast('success', `Berhasil muat ${users.length} data PPPoE`);
+                } else {
+                    showToast('warning', 'Tidak ada data PPPoE ditemukan');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('error', 'Error koneksi ke Mikrotik');
+            } finally {
+                btn.prop('disabled', false).html(originalHtml);
+            }
+        });
+
+        function renderPppoeDropdown(users, dropdownId, inputSelector) {
+            const dropdown = $('#' + dropdownId);
+            dropdown.empty();
+            if(users.length === 0) { dropdown.hide(); return; }
+
+            // Using inline styling to mimic the original anti-gravity style
+            const dropdownStyle = `position: absolute; top: calc(100% + 5px); left: 0; right: 0; z-index: 1050; background-color: var(--card-bg); border: 1px solid var(--card-border); border-radius: 12px; box-shadow: 0 10px 25px var(--shadow-float); max-height: 250px; overflow-y: auto; display: none;`;
+            dropdown.attr('style', dropdownStyle);
+
+            users.slice(0, 50).forEach(u => {
+                const uName = u.name || u.username || 'Unknown';
+                const uProfile = u.profile || '-';
+                const isActive = u.active === true || u.active === 'true' || u.disabled === 'false' || u.disabled === false;
+                const statusText = isActive ? 'Aktif' : 'Nonaktif';
+                const badgeClass = isActive ? 'bg-success' : 'bg-secondary';
+                
+                const item = $(`
+                    <button type="button" class="list-group-item list-group-item-action text-start p-3 border-bottom" style="border-color: var(--card-border) !important; background: transparent;">
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div>
+                                <span class="fw-bold d-block text-main mb-1" style="font-size:1.05rem;">${uName}</span>
+                                <small class="text-muted fw-medium"><i class="bi bi-router me-1"></i>${uProfile}</small>
+                            </div>
+                            <span class="badge ${badgeClass} text-white px-2 py-1 rounded-pill" style="font-size:0.7rem">${statusText}</span>
+                        </div>
+                    </button>
+                `);
+
+                item.hover(
+                    function() { $(this).css('background-color', 'var(--hover-bg)'); },
+                    function() { $(this).css('background-color', 'transparent'); }
+                );
+
+                item.click(() => {
+                    $(inputSelector).val(uName);
+                    dropdown.hide();
+
+                    // Auto-fill nama dari PPPoE username (hanya untuk form Tambah Baru)
+                    if (inputSelector === '#pppoe_username') {
+                        const nameField = $('#name');
+                        // Hanya auto-fill jika nama masih kosong
+                        if (!nameField.val().trim()) {
+                            const suggestedName = parsePppoeUsername(uName);
+                            if (suggestedName) {
+                                nameField.val(suggestedName);
+                                // Trigger credentials generation (username login + email)
+                                generateCredentialsFromName();
+                                // Show hint
+                                showToast('info', `✨ Nama auto-filled dari PPPoE: "${uName}" → "${suggestedName}"`);
+                            }
+                        }
+                    }
+                });
+                dropdown.append(item);
+            });
+            dropdown.show();
+        }
+
+        $('#pppoe_username, #edit_pppoe_username').on('input focus', function() {
+            const val = $(this).val().toLowerCase();
+            const id = $(this).attr('id');
+            const dropdownId = id === 'pppoe_username' ? 'pppoe_dropdown' : 'edit_pppoe_dropdown';
+            const inputSelector = '#' + id;
+            
+            if(pppoeUsersList.length > 0) {
+                 const filtered = pppoeUsersList.filter(u => {
+                    const name = u.name || u.username || '';
+                    return name.toLowerCase().includes(val);
+                });
+                renderPppoeDropdown(filtered, dropdownId, inputSelector);
+            }
+        });
+
+        // Auto-fill nama dari PPPoE username (mengetik langsung / paste)
+        $('#pppoe_username').on('input', function() {
+            const val = $(this).val().trim();
+            const nameField = $('#name');
+            
+            // Hanya auto-fill jika nama masih kosong ATAU sebelumnya di-auto-fill (tidak diedit manual)
+            if (val && (!nameField.val().trim() || nameField.data('auto-filled')) && !nameField.data('manually-edited')) {
+                const suggestedName = parsePppoeUsername(val);
+                if (suggestedName) {
+                    nameField.val(suggestedName);
+                    nameField.data('auto-filled', true);
+                    generateCredentialsFromName();
+                }
+            } else if (!val && nameField.data('auto-filled')) {
+                // Jika PPPoE dikosongkan dan nama masih status auto-filled, kosongkan juga namanya
+                nameField.val('');
+                nameField.data('auto-filled', false);
+                $('#username').val('');
+                $('#email').val('');
+            }
+        });
+
+        $(document).click(function(e) {
+            if (!$(e.target).closest('.input-group, .customer-search-result, .pppoe-results-container').length) {
+                $('.customer-search-result, .pppoe-results-container').hide();
+            }
+        });
+
+        // =============================================
+        // === AUTO-FILL HELPERS (PPPoE → Nama/Email) ===
+        // =============================================
+
+        /**
+         * Parse PPPoE username menjadi nama lengkap yang bisa dibaca
+         * Contoh: "20-DawirMasajati" → "Dawir Masajati"
+         *         "BudiSantoso" → "Budi Santoso"
+         */
+        function parsePppoeUsername(username) {
+            if (!username) return '';
+            let name = username;
+            // 1. Buang prefix angka+pemisah di awal: "20-", "20.", "20_"
+            name = name.replace(/^\d+[-_.\s]+/, '');
+            // 2. Split CamelCase → spasi
+            name = name.replace(/([a-z])([A-Z])/g, '$1 $2');
+            // 3. Replace tanda baca jadi spasi
+            name = name.replace(/[-_.]/g, ' ');
+            // 4. Hapus spasi berlebih + Title Case
+            return name.replace(/\s+/g, ' ').trim()
+                       .split(' ')
+                       .filter(w => w.length > 0)
+                       .map(w => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+                       .join(' ');
+        }
+
+        /**
+         * Generate email dari nama lengkap
+         * Contoh: "Budi Santoso" → "budisantoso@sibango.net"
+         */
+        function generateEmailFromName(name) {
+            if (!name) return '';
+            // Ambil domain dari meta atau fallback
+            const domain = window._emailDomain || 'pelanggan.net';
+            const slug = name.toLowerCase().replace(/\s+/g, '').replace(/[^a-z0-9]/g, '');
+            return slug ? `${slug}@${domain}` : '';
+        }
+
+        // Load domain email dari settings
+        (function loadEmailDomain() {
+            fetch('/admin/sync/config').then(r => r.json()).then(d => {
+                if (d.success && d.emailDomain) window._emailDomain = d.emailDomain;
+            }).catch(() => {});
+        })();
+
+        /**
+         * Dipanggil saat nama diketik di form Tambah Pelanggan.
+         * Auto-generates: username login + email (jika kosong)
+         */
+        window.generateCredentialsFromName = function() {
+            const name = $('#name').val().trim();
+            if (!name) return;
+
+            // Auto-generate username login (lowercase, no spaces)
+            const usernameSlug = name.toLowerCase().replace(/\s+/g, '.').replace(/[^a-z0-9.]/g, '');
+            const usernameField = $('#username');
+            // Only overwrite if field is empty or was auto-generated (not manually typed)
+            if (!usernameField.data('manually-edited')) {
+                usernameField.val(usernameSlug);
+            }
+
+            // Auto-generate email (only if field is empty)
+            const emailField = $('#email');
+            if (!emailField.val() || emailField.data('auto-generated')) {
+                const generatedEmail = generateEmailFromName(name);
+                emailField.val(generatedEmail);
+                emailField.data('auto-generated', true);
+            }
+        }
+
+        // Mark email as manually edited when user types in it
+        $('#email').on('input', function() {
+            if ($(this).data('auto-generated')) {
+                // User is editing auto-generated — mark as manual from now on
+                $(this).data('auto-generated', false);
+            }
+        });
+
+        // Mark username as manually edited when user types in it
+        $('#username').on('input', function() {
+            $(this).data('manually-edited', true);
+        });
+
+        // Mark name as manually edited when user types in it
+        $('#name').on('input', function() {
+            $(this).data('manually-edited', true);
+            $(this).data('auto-filled', false);
+        });
+
+        // Reset manual-edit flags when add modal opens
+        $('#addCustomerModal').on('show.bs.modal', function() {
+            $('#username').data('manually-edited', false);
+            $('#email').data('auto-generated', false);
+            $('#name').data('manually-edited', false);
+            $('#name').data('auto-filled', false);
+        });
+
+        $('#create_pppoe_user').change(function() {
+            $('#pppoe_pass_container').collapse($(this).is(':checked') ? 'show' : 'hide');
+        });
+        $('#genPppoePassBtn').click(function() {
+             $('#pppoe_password').val(Math.random().toString(36).slice(-8));
+        });
+
+        window.updateProfileField = function() {
+            const opt = $('#package_id').find(':selected');
+            if(opt.data('profile')) $('#pppoe_profile').val(opt.data('profile'));
+            if(opt.data('router-id')) $('#router_id').val(opt.data('router-id'));
+        }
+        window.updateEditProfileField = function() {
+            const opt = $('#edit_package_id').find(':selected');
+            if(opt.data('profile')) $('#edit_pppoe_profile').val(opt.data('profile'));
+            if(opt.data('router-id')) $('#edit_router_id').val(opt.data('router-id'));
+        }
+
+        // 3. Submit Add Customer
+        window.submitAddCustomer = function() {
+            const form = document.getElementById('addCustomerForm');
+            if (!form.checkValidity()) {
+                form.reportValidity();
+                return;
+            }
+
+            const formData = new FormData(form);
+            
+            // Manual checkbox handle to ensure boolean/integer consistency
+            formData.set('create_pppoe_user', $('#create_pppoe_user').is(':checked') ? 1 : 0);
+
+            const submitBtn = $('button[onclick="submitAddCustomer()"]');
+            const originalText = submitBtn.html();
+            submitBtn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span> Menyimpan...');
+
+            fetch('/admin/billing/customers/register', {
+                method: 'POST',
+                body: formData
+            }).then(async r => {
+                const res = await r.json();
+                if(r.ok && res.success) {
+                    showToast('success', 'Pelanggan berhasil ditambahkan');
+                    $('#addCustomerModal').modal('hide');
+                    form.reset();
+                    if (window.dt) window.dt.ajax.reload(null, false);
+                } else {
+                    showToast('error', res.message || 'Gagal menyimpan');
+                }
+            }).catch(() => showToast('error', 'Koneksi error'))
+            .finally(() => {
+                submitBtn.prop('disabled', false).html(originalText);
+            });
+        }
+
+        // Edit Customer
+        window.editCustomer = function(identifier) {
+            fetch(`/admin/billing/api/customers/${identifier}`)
+            .then(r => r.json())
+            .then(data => {
+                if(data.success) {
+                    const c = data.customer;
+                    $('#edit_name').val(c.name);
+                    $('#edit_username').val(c.username);
+                    $('#edit_phone').val(c.phone);
+                    if (window.MTBPhone) window.MTBPhone.setNumber('#edit_phone', c.phone);
+                    $('#editCustomerForm').data('identifier', c.id);
+                    $('#edit_email').val(c.email);
+                    $('#edit_package_id').val(c.package_id);
+                    $('#edit_status').val(c.status);
+                    $('#edit_pppoe_username').val(c.pppoe_username);
+                    $('#edit_pppoe_password').val(c.pppoe_password || '123456');
+                    $('#edit_router_id').val(c.router_id || '');
+                    $('#edit_pppoe_profile').val(c.pppoe_profile);
+                    $('#edit_address').val(c.address);
+                    $('#edit_billing_day').val(c.billing_day);
+                    $('#edit_auto_suspension').val(c.auto_suspension);
+                    $('#edit_is_free').val(c.is_free || 0);
+                    
+                    // Cable
+                    $('#edit_cable_type').val(c.cable_type || '');
+                    $('#edit_cable_length').val(c.cable_length || '');
+                    $('#edit_port_number').val(c.port_number || '');
+                    $('#edit_cable_status').val(c.cable_status || 'connected');
+                    $('#edit_cable_notes').val(c.cable_notes || '');
+                    
+                    // Static IP
+                    $('#edit_static_ip').val(c.static_ip || '');
+                    $('#edit_assigned_ip').val(c.assigned_ip || '');
+                    $('#edit_mac_address').val(c.mac_address || '');
+                    
+                    // GPS
+                    $('#edit_latitude').val(c.latitude || '');
+                    $('#edit_longitude').val(c.longitude || '');
+                    $('#edit_coverage_area_id').val(c.coverage_area_id || '');
+
+                    // OLT
+                    $('#edit_olt_id').val(c.olt_id || '');
+                    $('#edit_onu_sn').val(c.onu_sn || '');
+                    $('#edit_onu_index').val(c.onu_index || '');
+                    if (c.olt_shelf !== null && c.olt_shelf !== undefined) {
+                        if (c.olt_rack !== null && c.olt_rack !== undefined && c.olt_rack !== '') {
+                            $('#edit_olt_interface').val(`${c.olt_rack}/${c.olt_shelf}/${c.olt_slot}/${c.olt_pon}`);
+                        } else {
+                            $('#edit_olt_interface').val(`${c.olt_shelf}/${c.olt_slot}/${c.olt_pon}`);
+                        }
+                    } else {
+                        $('#edit_olt_interface').val('');
+                    }
+
+                    // Photos Info Area
+                    if (c.ktp_filename) {
+                        $('#view_ktp_btn').remove(); // Clear old if exists
+                        $('<a id="view_ktp_btn" href="/uploads/ktp/' + c.ktp_filename + '" target="_blank" class="btn btn-xs btn-outline-primary ms-2 p-1 py-0" style="font-size:0.7rem;"><i class="bi bi-eye"></i> Lihat</a>').insertAfter('label[for="edit_ktp_file"]');
+                    }
+                    if (c.foto_rumah) {
+                        $('#current_foto_rumah_area').removeClass('d-none');
+                        $('#view_foto_rumah').attr('href', '/uploads/customers/' + c.foto_rumah);
+                    } else {
+                        $('#current_foto_rumah_area').addClass('d-none');
+                    }
+                    if (c.foto_modem) {
+                        $ ( '#current_foto_modem_area' ) . removeClass ( 'd-none' );
+                        $('#view_foto_modem').attr('href', '/uploads/customers/' + c.foto_modem);
+                    } else {
+                        $('#current_foto_modem_area').addClass('d-none');
+                    }
+                    
+                    // Reset photo inputs
+                    $('#edit_ktp_file').val('');
+                    $('#edit_foto_rumah').val('');
+                    $('#edit_foto_modem').val('');
+                    $('#edit_ktp_temp_filename').val('');
+                    
+                    $('#editCustomerModal').modal('show');
+                } else showToast('error', 'Gagal memuat data');
+            });
+        }
+
+        $('#editCustomerForm').submit(function(e) {
+            e.preventDefault();
+            const identifier = $(this).data('identifier');
+            const formData = new FormData(this);
+
+            const btn = $(this).find('button[type="submit"]');
+            const originalText = btn.html();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span> Menyimpan...');
+
+            fetch(`/admin/billing/customers/${identifier}`, {
+                method: 'PUT',
+                body: formData
+            }).then(r => r.json()).then(res => {
+                if(res.success) {
+                    showToast('success', 'Data berhasil diperbarui');
+                    $('#editCustomerModal').modal('hide');
+                    if (window.dt) window.dt.ajax.reload(null, false);
+                } else showToast('error', res.message);
+            }).finally(() => {
+                btn.prop('disabled', false).html(originalText);
+            });
+        });
+
+        // Delete
+        window.deleteCustomer = function(identifier) {
+            if(!confirm('Hapus pelanggan ini secara permanen? Semua tagihan & data terkait akan ikut terhapus.')) return;
+            fetch(`/admin/billing/customers/${identifier}`, { method: 'DELETE' })
+            .then(r => r.json()).then(res => {
+                if(res.success) {
+                    showToast('success', 'Pelanggan berhasil dihapus');
+                    if (window.dt) window.dt.ajax.reload(null, false);
+                } else showToast('error', res.message);
+            });
+        }
+
+        // Get GPS
+        async function getCurrentLocation(context = 'add') {
+            const gpsButton = document.getElementById(context === 'add' ? 'gpsButton' : 'editGpsButton');
+            const originalButtonHtml = gpsButton.innerHTML;
+
+            const isLocalhost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+            const isSecure = location.protocol === 'https:';
+            
+            if (!isLocalhost && !isSecure) {
+                alert("Peringatan Keamanan:\nFitur GPS diblokir oleh browser pada jaringan HTTP.\nSilakan gunakan HTTPS.");
+                showToast('error', 'Koneksi tidak aman untuk GPS');
+                return;
+            }
+
+            if (gpsButton) {
+                gpsButton.disabled = true;
+                gpsButton.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mencari Satelit...';
+            }
+
+            if (!navigator.geolocation) {
+                showToast('error', 'Geolocation tidak didukung di perangkat ini');
+                if (gpsButton) { gpsButton.disabled = false; gpsButton.innerHTML = originalButtonHtml; }
+                return;
+            }
+
+            navigator.geolocation.getCurrentPosition(
+                function (position) {
+                    const latId = context === 'add' ? '#latitude' : '#edit_latitude';
+                    const lngId = context === 'add' ? '#longitude' : '#edit_longitude';
+
+                    $(latId).val(position.coords.latitude.toFixed(8));
+                    $(lngId).val(position.coords.longitude.toFixed(8));
+                    
+                    showToast('success', `Lokasi didapatkan (Akurasi: ${Math.round(position.coords.accuracy)}m)`);
+                    
+                    if (gpsButton) {
+                        gpsButton.disabled = false;
+                        gpsButton.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Lokasi Tersimpan';
+                        setTimeout(() => { gpsButton.innerHTML = originalButtonHtml; }, 3000);
+                    }
+                },
+                function (error) {
+                    let msg = 'Gagal mengambil lokasi.';
+                    switch(error.code) {
+                        case error.PERMISSION_DENIED: msg = 'Izin lokasi ditolak perangkat.'; break;
+                        case error.POSITION_UNAVAILABLE: msg = 'Sinyal GPS tidak tersedia.'; break;
+                        case error.TIMEOUT: msg = 'Waktu pencarian satelit habis.'; break;
+                    }
+                    showToast('error', msg);
+                    if (gpsButton) { gpsButton.disabled = false; gpsButton.innerHTML = originalButtonHtml; }
+                },
+                { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+            );
+        }
+
+        // Print QR
+        window.showQrCode = function(customerId, customerName, pppoe, billing) {
+            const printData = [{
+                id: customerId,
+                name: customerName,
+                pppoe: pppoe,
+                billing: billing
+            }];
+            localStorage.setItem('printStickersData', JSON.stringify(printData));
+            window.open('/admin/billing/print-stickers', '_blank'); 
+        };
+
+        // Real-time Username Sanitization
+        $(document).on('input', '#username, #edit_username', function() {
+            let val = $(this).val();
+            // Allow capitals, numbers, hyphens and underscores. Remove spaces and other special chars.
+            let sanitized = val.replace(/\s/g, '').replace(/[^a-zA-Z0-9_-]/g, '');
+            if (val !== sanitized) {
+                $(this).val(sanitized);
+            }
+        });
+
+        // Real-time Phone/WA Sanitization (skip raw stripping when managed by intl-tel-input)
+        $(document).on('input', '#phone, #edit_phone', function() {
+            if (window.MTBPhone && window.MTBPhone.getInstance(this)) return;
+            let val = $(this).val();
+            let sanitized = val.replace(/(?!^\+)[^\d]/g, '');
+            if (val !== sanitized) {
+                $(this).val(sanitized);
+            }
+        });
+
+        // Sync PPPoE Password with Username
+        $(document).on('input', '#pppoe_username, #edit_pppoe_username', function() {
+            const isEdit = $(this).attr('id').startsWith('edit_');
+            const passId = isEdit ? '#edit_pppoe_password' : '#pppoe_password';
+            $(passId).val($(this).val());
+        });
+
+        // WhatsApp Notification Handler
+        function sendWhatsAppNotification(customerId, type, btnEl) {
+            const btn = $(btnEl);
+            const originalHtml = btn.html();
+            
+            if (btn.prop('disabled')) return;
+            
+            if (!confirm(`Kirim notifikasi WhatsApp ${type === 'confirmation' ? 'pembayaran' : 'penagihan'} ke pelanggan ini?`)) return;
+
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+
+            fetch('/admin/billing/api/whatsapp-notification', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ customerId, type })
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res.success) {
+                    showToast('success', res.message);
+                } else {
+                    showToast('error', res.message || 'Gagal mengirim notification');
+                }
+            })
+            .catch(err => {
+                console.error(err);
+                showToast('error', 'Terjadi kesalahan koneksi');
+            })
+            .finally(() => {
+                btn.prop('disabled', false).html(originalHtml);
+            });
+        }
+    </script>
+    <%- include('partials/megadata-migration-modal') %>
+    <script src="/js/megadata-migration.js"></script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>

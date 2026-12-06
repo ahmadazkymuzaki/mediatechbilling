@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pendaftaran Agent - Admin Portal</title>
+    
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- CSS Libraries -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <!-- Custom Styles -->
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        /* Gaya Kartu Statistik Utama */
+        .stat-card {
+            background: var(--card-bg);
+            backdrop-filter: blur(10px);
+            border: 1px solid var(--card-border) !important;
+            border-radius: 20px;
+            padding: 20px;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+            height: 100%;
+            display: flex;
+            align-items: center;
+        }
+        .stat-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 12px 30px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .icon-square {
+            width: 56px;
+            height: 56px;
+            border-radius: 16px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 24px;
+            margin-right: 16px;
+            flex-shrink: 0;
+            box-shadow: 0 8px 15px rgba(0,0,0,0.05);
+        }
+        .stat-content {
+            flex-grow: 1;
+        }
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.75rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            margin-bottom: 2px;
+        }
+        .stat-value {
+            font-size: 1.5rem;
+            font-weight: 800;
+            line-height: 1.2;
+            letter-spacing: -0.5px;
+        }
+
+        /* Nav Pills Custom */
+        .nav-pills .nav-link {
+            color: var(--text-muted);
+            font-weight: 600;
+            border-radius: 50rem;
+            padding: 10px 24px;
+            transition: all 0.3s ease;
+            white-space: nowrap;
+        }
+        .nav-pills .nav-link.active {
+            background-color: #4f46e5;
+            color: #fff;
+            box-shadow: 0 4px 12px rgba(79, 70, 229, 0.3);
+        }
+        .nav-pills .nav-link:not(.active):hover {
+            background-color: var(--hover-bg);
+            color: var(--text-main);
+        }
+
+        /* Agent Card Items */
+        .agent-card-item {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .agent-card-item:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 15px 35px var(--shadow-float) !important;
+            border-color: var(--table-border) !important;
+        }
+        .line-clamp-2 {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        /* Modal Form Controls */
+        .form-control {
+            background-color: var(--input-bg);
+            border: 1px solid var(--card-border);
+            color: var(--text-main);
+            border-radius: 12px;
+        }
+        .form-control:focus {
+            box-shadow: 0 0 0 2px rgba(99, 102, 241, 0.25);
+            border-color: #6366f1;
+        }
+    </style>
+</head>
+
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <!-- Main Content -->
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+                <div>
+                    <h3 class="fw-extrabold text-main mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Pendaftaran Agent</h3>
+                    <p class="text-secondary mb-0 fw-medium" style="font-size: 0.95rem;">Verifikasi dan kelola pendaftaran agent baru</p>
+                </div>
+                <div class="mt-3 mt-md-0 d-flex align-items-center gap-2">
+                    <button type="button" class="theme-toggle-btn d-none d-md-flex shadow-sm" onclick="toggleTheme()" title="Toggle Theme" style="width: 40px; height: 40px; border-radius: 12px; align-items: center; justify-content: center;">
+                        <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
+                    </button>
+                    <button class="btn btn-outline-primary btn-sm rounded-pill px-4 fw-bold shadow-sm d-flex align-items-center h-100" onclick="refreshData()">
+                        <i class="bi bi-arrow-clockwise me-2"></i> Refresh Data
+                    </button>
+                </div>
+            </div>
+
+            <!-- Stats Row -->
+            <div class="row g-3 g-md-4 mb-4 animate-fade" style="animation-delay: 0.2s;">
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm">
+                        <div class="icon-square bg-orange-subtle text-warning"><i class="bi bi-hourglass-split"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Menunggu</div>
+                            <div class="stat-value text-warning" id="pendingCount">0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm">
+                        <div class="icon-square bg-emerald-subtle text-success"><i class="bi bi-check-circle-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Disetujui</div>
+                            <div class="stat-value text-success" id="approvedCount">0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm">
+                        <div class="icon-square bg-rose-subtle text-danger"><i class="bi bi-x-circle-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Ditolak</div>
+                            <div class="stat-value text-danger" id="rejectedCount">0</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-3">
+                    <div class="stat-card shadow-sm">
+                        <div class="icon-square bg-indigo-subtle text-primary"><i class="bi bi-people-fill"></i></div>
+                        <div class="stat-content">
+                            <div class="stat-label">Total</div>
+                            <div class="stat-value text-main" id="totalCount">0</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Modern Tabs -->
+            <div class="card border-0 shadow-sm mb-4 animate-fade p-2" style="animation-delay: 0.3s; background: var(--card-bg);">
+                <ul class="nav nav-pills d-flex flex-nowrap overflow-auto custom-scrollbar" id="statusTabs" role="tablist">
+                    <li class="nav-item flex-shrink-0" role="presentation">
+                        <button class="nav-link active d-flex align-items-center" id="pending-tab" data-bs-toggle="tab" data-bs-target="#pending" type="button" role="tab">
+                            <i class="bi bi-hourglass-split me-2"></i> Menunggu Approval
+                        </button>
+                    </li>
+                    <li class="nav-item flex-shrink-0" role="presentation">
+                        <button class="nav-link d-flex align-items-center" id="approved-tab" data-bs-toggle="tab" data-bs-target="#approved" type="button" role="tab">
+                            <i class="bi bi-check-circle-fill me-2"></i> Disetujui
+                        </button>
+                    </li>
+                    <li class="nav-item flex-shrink-0" role="presentation">
+                        <button class="nav-link d-flex align-items-center" id="rejected-tab" data-bs-toggle="tab" data-bs-target="#rejected" type="button" role="tab">
+                            <i class="bi bi-x-circle-fill me-2"></i> Ditolak
+                        </button>
+                    </li>
+                </ul>
+            </div>
+
+            <!-- Tab Content -->
+            <div class="tab-content animate-fade" id="statusTabContent" style="animation-delay: 0.4s;">
+                <div class="tab-pane fade show active" id="pending" role="tabpanel">
+                    <div class="row g-4" id="pendingAgents">
+                        <!-- Populated via JS -->
+                        <div class="col-12 text-center py-5">
+                            <div class="spinner-border text-primary" role="status"></div>
+                            <p class="mt-2 text-secondary fw-medium">Memuat data...</p>
+                        </div>
+                    </div>
+                </div>
+                
+                <div class="tab-pane fade" id="approved" role="tabpanel">
+                    <div class="row g-4" id="approvedAgents"></div>
+                </div>
+                
+                <div class="tab-pane fade" id="rejected" role="tabpanel">
+                    <div class="row g-4" id="rejectedAgents"></div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- TOAST CONTAINER -->
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1060;"></div>
+
+    <!-- Registration Action Modal -->
+    <div class="modal fade" id="actionModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow-lg border-0" style="border-radius: 20px;">
+                <div class="modal-header border-0 pb-0 px-4 pt-4">
+                    <h5 class="modal-title fw-bold fs-4 text-main" id="actionModalTitle">Konfirmasi</h5>
+                    <button type="button" class="btn-close rounded-circle p-2" data-bs-dismiss="modal" style="background-color: var(--input-bg);"></button>
+                </div>
+                <div class="modal-body px-4">
+                    <div id="actionModalBody" class="fs-6 mb-3 text-secondary fw-medium"></div>
+                    <div id="rejectReasonDiv" style="display:none;" class="mt-2">
+                        <label class="form-label text-danger fw-bold small">ALASAN PENOLAKAN (OPSIONAL)</label>
+                        <textarea class="form-control border-danger border-opacity-50" id="rejectReason" rows="3" placeholder="Masukkan alasan penolakan..." style="background-color: rgba(244, 63, 94, 0.05);"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer border-0 pt-0 px-4 pb-4 mt-2">
+                    <button type="button" class="btn btn-light-action rounded-pill px-4 fw-bold" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn rounded-pill px-5 fw-bold shadow-sm" id="confirmAction">Konfirmasi</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <script>
+        // Apply saved theme on load
+        (function() {
+            const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
+            if (savedTheme === 'light') {
+                document.documentElement.setAttribute('data-theme', 'light');
+            }
+            document.addEventListener('DOMContentLoaded', () => {
+                if(typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
+            });
+        })();
+
+        // --- MODERN TOAST HELPER ---
+        function showToast(type, message) {
+            const id = 'toast-' + Date.now();
+            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
+            
+            let bg;
+            if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
+            else if (type === 'error' || type === 'danger') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
+            else { bg = currentTheme === 'light' ? 'rgba(245, 158, 11, 1)' : 'rgba(245, 158, 11, 0.9)'; }
+
+            const icon = type === 'success' ? 'bi-check-circle-fill' : type === 'warning' ? 'bi-exclamation-triangle-fill' : 'bi-x-circle-fill';
+            
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3 animate-fade" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bg}; backdrop-filter: blur(10px);">
+                    <div class="d-flex">
+                        <div class="toast-body d-flex align-items-center gap-3 py-3 px-4">
+                            <i class="bi ${icon} fs-5"></i>
+                            <div class="fw-medium">${message}</div>
+                        </div>
+                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>
+            `;
+            $('#toastContainer').append(html);
+            const el = document.getElementById(id);
+            const t = new bootstrap.Toast(el, { delay: 4000 });
+            t.show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        // --- CORE LOGIC ---
+        let currentAgentId = null;
+        let currentAction = null;
+
+        document.addEventListener('DOMContentLoaded', function () {
+            loadAgentRegistrations();
+            // Auto refresh
+            setInterval(loadAgentRegistrations, 30000);
+        });
+
+        async function loadAgentRegistrations() {
+            try {
+                const response = await fetch('/admin/api/agent-registrations');
+                const data = await response.json();
+
+                if (data.success) {
+                    displayAgents(data.agents);
+                    updateStats(data.stats);
+                } else {
+                    showToast('error', 'Gagal memuat data pendaftaran');
+                }
+            } catch (error) {
+                console.error(error);
+                showToast('error', 'Terjadi kesalahan jaringan');
+            }
+        }
+
+        function displayAgents(agents) {
+            const pendingContainer = document.getElementById('pendingAgents');
+            const approvedContainer = document.getElementById('approvedAgents');
+            const rejectedContainer = document.getElementById('rejectedAgents');
+
+            pendingContainer.innerHTML = '';
+            approvedContainer.innerHTML = '';
+            rejectedContainer.innerHTML = '';
+
+            const createCard = (a) => {
+                let badgeClass = '';
+                let badgeText = '';
+                let badgeIcon = '';
+                
+                if (a.status === 'pending') {
+                    badgeClass = 'bg-warning-subtle text-warning border-warning';
+                    badgeText = 'Menunggu';
+                    badgeIcon = 'bi-hourglass-split';
+                } else if (a.status === 'active') {
+                    badgeClass = 'bg-success-subtle text-success border-success';
+                    badgeText = 'Disetujui';
+                    badgeIcon = 'bi-check-circle-fill';
+                } else {
+                    badgeClass = 'bg-danger-subtle text-danger border-danger';
+                    badgeText = 'Ditolak';
+                    badgeIcon = 'bi-x-circle-fill';
+                }
+
+                return `
+                <div class="col-md-6 col-lg-4 col-xl-3">
+                    <div class="card agent-card-item h-100 border-0 shadow-sm" style="background: var(--card-bg); border: 1px solid var(--card-border) !important; border-radius: 20px;">
+                        <div class="card-body p-4 d-flex flex-column">
+                            <!-- Header: Avatar + Name -->
+                            <div class="d-flex align-items-center gap-3 mb-3 border-bottom pb-3" style="border-color: var(--card-border) !important;">
+                                <div style="width: 52px; height: 52px; background: var(--primary-gradient); color: white; border-radius: 14px; font-size: 1.3rem; font-weight: 800; display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 8px 15px rgba(99, 102, 241, 0.2);">
+                                    ${a.name.charAt(0).toUpperCase()}
+                                </div>
+                                <div style="min-width: 0;">
+                                    <div class="fw-bold text-truncate text-main" style="font-size: 1.1rem; letter-spacing: -0.5px;">${a.name}</div>
+                                    <div class="text-primary small fw-medium font-monospace">@${a.username}</div>
+                                </div>
+                            </div>
+                            
+                            <!-- Body: Info -->
+                            <div class="mb-4 flex-grow-1">
+                                <div class="d-flex align-items-center mb-2">
+                                    <div class="bg-light-action rounded p-2 me-3 text-muted"><i class="bi bi-phone"></i></div>
+                                    <span class="fw-bold text-main" style="font-size: 0.95rem;">${a.phone}</span>
+                                </div>
+                                ${a.email ? `
+                                <div class="d-flex align-items-center mb-2">
+                                    <div class="bg-light-action rounded p-2 me-3 text-muted"><i class="bi bi-envelope"></i></div>
+                                    <span class="small text-truncate text-muted fw-medium">${a.email}</span>
+                                </div>` : ''}
+                                <div class="d-flex align-items-start mb-3">
+                                    <div class="bg-light-action rounded p-2 me-3 text-muted mt-1"><i class="bi bi-geo-alt"></i></div>
+                                    <span class="small line-clamp-2 mt-2 text-muted fw-medium">${a.address || '-'}</span>
+                                </div>
+                                
+                                <div class="d-flex align-items-center p-2 rounded-3 border" style="background: var(--hover-bg); border-color: var(--card-border) !important;">
+                                    <i class="bi bi-calendar-event text-muted me-2 ms-1"></i>
+                                    <span class="small fw-medium text-muted">Daftar: ${new Date(a.created_at).toLocaleDateString('id-ID')}</span>
+                                </div>
+                            </div>
+                            
+                            <!-- Footer: Actions/Status -->
+                            ${a.status === 'pending' ? `
+                                <div class="d-flex gap-2 mt-auto pt-3 border-top" style="border-color: var(--card-border) !important;">
+                                    <button class="btn btn-outline-danger flex-grow-1 fw-bold rounded-pill shadow-sm" onclick="showActionModal(${a.id}, 'reject')"><i class="bi bi-x-lg me-1"></i> Tolak</button>
+                                    <button class="btn btn-success flex-grow-1 fw-bold rounded-pill shadow-sm" onclick="showActionModal(${a.id}, 'approve')"><i class="bi bi-check-lg me-1"></i> Setuju</button>
+                                </div>
+                            ` : `
+                                <div class="mt-auto pt-3 border-top text-center" style="border-color: var(--card-border) !important;">
+                                    <span class="badge ${badgeClass} px-3 py-2 w-100 fs-6 border border-opacity-25 rounded-pill">
+                                        <i class="${badgeIcon} me-1"></i> ${badgeText}
+                                    </span>
+                                </div>
+                            `}
+                        </div>
+                    </div>
+                </div>
+                `;
+            }
+
+            const emptyHTML = `
+                <div class="col-12 text-center py-5 mt-3">
+                    <div class="rounded-4 p-5 border shadow-sm mx-auto" style="background: var(--card-bg); border-color: var(--card-border); max-width: 450px;">
+                        <div class="rounded-circle d-inline-flex align-items-center justify-content-center mb-4" style="width: 80px; height: 80px; background: var(--hover-bg);">
+                            <i class="bi bi-inbox display-4 text-muted opacity-75"></i>
+                        </div>
+                        <h5 class="fw-bold text-main">Tidak ada pendaftaran</h5>
+                        <p class="text-muted small mb-0">Belum ada agent di kategori ini.</p>
+                    </div>
+                </div>
+            `;
+
+            const pending = agents.filter(a => a.status === 'pending');
+            const approved = agents.filter(a => a.status === 'active');
+            const rejected = agents.filter(a => a.status === 'rejected');
+
+            pendingContainer.innerHTML = pending.length ? pending.map(createCard).join('') : emptyHTML;
+            approvedContainer.innerHTML = approved.length ? approved.map(createCard).join('') : emptyHTML;
+            rejectedContainer.innerHTML = rejected.length ? rejected.map(createCard).join('') : emptyHTML;
+        }
+
+        function updateStats(stats) {
+            document.getElementById('pendingCount').textContent = stats.pending || 0;
+            document.getElementById('approvedCount').textContent = stats.approved || 0;
+            document.getElementById('rejectedCount').textContent = stats.rejected || 0;
+            document.getElementById('totalCount').textContent = stats.total || 0;
+        }
+
+        function showActionModal(agentId, action) {
+            currentAgentId = agentId;
+            currentAction = action;
+
+            const modal = new bootstrap.Modal(document.getElementById('actionModal'));
+            const title = document.getElementById('actionModalTitle');
+            const body = document.getElementById('actionModalBody');
+            const confirmBtn = document.getElementById('confirmAction');
+            const rejectReasonDiv = document.getElementById('rejectReasonDiv');
+            const rejectReasonTextarea = document.getElementById('rejectReason');
+
+            // Reset textarea
+            rejectReasonTextarea.value = '';
+
+            if (action === 'approve') {
+                title.innerHTML = '<i class="bi bi-check-circle-fill text-success me-2"></i>Setujui Pendaftaran';
+                body.innerHTML = 'Anda yakin ingin menyetujui pendaftaran agent ini? Akun Agent akan otomatis aktif dan siap digunakan untuk login.';
+                rejectReasonDiv.style.display = 'none';
+                confirmBtn.className = 'btn btn-success rounded-pill px-5 fw-bold shadow-sm';
+                confirmBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i> Ya, Setujui';
+            } else {
+                title.innerHTML = '<i class="bi bi-x-circle-fill text-danger me-2"></i>Tolak Pendaftaran';
+                body.innerHTML = 'Tolak pendaftaran agent ini? Agent tidak akan dapat login ke dalam sistem.';
+                rejectReasonDiv.style.display = 'block';
+                confirmBtn.className = 'btn btn-danger rounded-pill px-5 fw-bold shadow-sm';
+                confirmBtn.innerHTML = '<i class="bi bi-x-lg me-1"></i> Tolak';
+            }
+
+            modal.show();
+        }
+
+        document.getElementById('confirmAction').addEventListener('click', async function () {
+            if (currentAction === 'approve') {
+                await processAgentAction(`/admin/api/agent-registrations/${currentAgentId}/approve`, {});
+            } else if (currentAction === 'reject') {
+                const reason = document.getElementById('rejectReason').value;
+                await processAgentAction(`/admin/api/agent-registrations/${currentAgentId}/reject`, { reason });
+            }
+        });
+
+        async function processAgentAction(url, bodyData) {
+            const btn = document.getElementById('confirmAction');
+            const oriText = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Proses...';
+
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(bodyData)
+                });
+                const data = await response.json();
+
+                if (data.success) {
+                    showToast('success', 'Tindakan berhasil diproses');
+                    bootstrap.Modal.getInstance(document.getElementById('actionModal')).hide();
+                    loadAgentRegistrations();
+                } else {
+                    showToast('error', data.message || 'Gagal memproses data');
+                }
+            } catch (error) {
+                console.error(error);
+                showToast('error', 'Terjadi kesalahan sistem');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = oriText;
+            }
+        }
+
+        function refreshData() {
+            loadAgentRegistrations();
+            showToast('success', 'Data diperbarui');
+        }
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>
