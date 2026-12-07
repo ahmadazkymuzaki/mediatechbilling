@@ -61,6 +61,10 @@ async function createOnnxSessionAdapter(preferredMode) {
     if (ortWeb.env && ortWeb.env.wasm) {
         ortWeb.env.wasm.numThreads = 1;
         ortWeb.env.wasm.proxy = false;
+        try {
+            const nodePath = require('path');
+            ortWeb.env.wasm.wasmPaths = require('url').pathToFileURL(nodePath.dirname(require.resolve('onnxruntime-web')) + nodePath.sep).href;
+        } catch (_) {}
     }
     try {
         ortWeb.env.logLevel = 'error';
@@ -195,8 +199,10 @@ async function getEngine() {
     return enginePromise;
 }
 
+process.on('disconnect', () => process.exit(0));
 process.on('message', async (msg) => {
     if (!msg || typeof msg !== 'object') return;
+    if (msg.type === 'shutdown') process.exit(0);
     const { id, type, imagePath } = msg;
 
     try {

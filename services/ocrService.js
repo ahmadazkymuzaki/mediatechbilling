@@ -1,7 +1,8 @@
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
-const { fork } = require('child_process');
+const { fork, spawn } = require('child_process');
+const EventEmitter = require('events');
 const Tesseract = require('tesseract.js');
 const logger = require('../config/logger');
 const {
@@ -22,6 +23,7 @@ try {
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PADDLE_WORKER_SCRIPT = path.join(__dirname, 'paddleOcrWorker.js');
+const PYTHON_WORKER_SCRIPT = path.join(PROJECT_ROOT, 'scripts', 'paddle_ocr_worker.py');
 const HAS_PADDLE_PACKAGE = fs.existsSync(path.join(PROJECT_ROOT, 'node_modules', '@gutenye', 'ocr-common', 'package.json'));
 
 let vision = null;
@@ -171,6 +173,11 @@ class OCRService {
 
         // Isolated PaddleOCR v4 Mobile child worker (Sharp-free; auto-falls back from onnxruntime-node -> onnxruntime-web WASM!)
         this.paddleChild = null;
+        this.paddleState = 'STOPPED';
+        this.paddleWorkerType = null;
+        this.paddleRetryAt = 0;
+        this.paddleLastError = null;
+        this._paddleStarting = null;
         this.paddleInitPromise = null;
         this.paddleQueue = Promise.resolve();
         this.paddleInitMs = null;
@@ -221,8 +228,12 @@ class OCRService {
      */
     getEngineStatus() {
         return {
-            paddleAvailable: Boolean(HAS_PADDLE_PACKAGE && !this.paddleDisabledReason),
-            paddleReady: Boolean(this.paddleChild && this.paddleChild.connected && !this.paddleDisabledReason),
+            paddleAvailable: Boolean((HAS_PADDLE_PACKAGE || this._resolvePythonOcr()) && !this.paddleDisabledReason),
+            paddleReady: Boolean(this.paddleState === 'READY' && this.paddleChild && this.paddleChild.connected),
+            paddleState: this.paddleState,
+            paddleWorkerType: this.paddleWorkerType,
+            paddleLastError: this.paddleLastError,
+            pythonInterpreter: this._resolvePythonOcr(),
             paddleBackend: this.paddleBackend,
             paddleDisabledReason: this.paddleDisabledReason,
             paddleInitMs: this.paddleInitMs,
@@ -243,7 +254,7 @@ class OCRService {
      */
     async warmup() {
         const tasks = [this.getPersistentTesseractWorker().catch(() => null)];
-        if (HAS_PADDLE_PACKAGE && !this.paddleDisabledReason) {
+        if ((HAS_PADDLE_PACKAGE || this._resolvePythonOcr()) && !this.paddleDisabledReason) {
             tasks.push(this._ensurePaddleChildReady().catch(() => null));
         }
         await Promise.all(tasks);
@@ -298,144 +309,231 @@ class OCRService {
     }
 
     /**
-     * Spawn & initialize the isolated PaddleOCR child process (`services/paddleOcrWorker.js`).
-     * - Tier 1: `onnxruntime-node` native C++ CPU backend (Sharp-free!).
-     * - Tier 2: If the VPS CPU lacks AVX2/x86_64-v2 and kills the child with SIGILL/SIGSEGV (or native load fails),
-     *   automatically respawns with `PADDLE_ONNX_BACKEND=wasm` (`onnxruntime-web` pure WebAssembly, ~1.5-2.8s, ~94% accuracy)!
+     * Resolve dedicated Python OCR interpreter (NEVER system python unless OCR_PYTHON_PATH is explicit).
+     */
+    _resolvePythonOcr() {
+        if (process.env.OCR_WORKER_MODE === 'node') return null;
+        if (!fs.existsSync(PYTHON_WORKER_SCRIPT)) return null;
+        const candidates = [
+            process.env.OCR_PYTHON_PATH,
+            path.join(PROJECT_ROOT, '.venv-ocr', 'bin', 'python'),
+            path.join(PROJECT_ROOT, '.venv-ocr', 'Scripts', 'python.exe')
+        ].filter(Boolean);
+        for (const c of candidates) {
+            if (fs.existsSync(c)) return c;
+        }
+        return null;
+    }
+
+    _spawnPythonChannel(pythonPath) {
+        const proc = spawn(pythonPath, ['-u', PYTHON_WORKER_SCRIPT], {
+            stdio: ['pipe', 'pipe', 'pipe'],
+            windowsHide: true,
+            cwd: PROJECT_ROOT,
+            env: {
+                ...process.env,
+                PYTHONUNBUFFERED: '1',
+                PYTHONIOENCODING: 'utf-8',
+                OCR_MODEL_DIR: process.env.OCR_MODEL_DIR || path.join(PROJECT_ROOT, 'data', 'ocr_models'),
+                OCR_PROJECT_ROOT: PROJECT_ROOT
+            }
+        });
+        const ch = new EventEmitter();
+        ch.connected = true;
+        ch.stderr = proc.stderr;
+        ch.send = (obj) => {
+            if (!ch.connected || !proc.stdin.writable) return false;
+            proc.stdin.write(JSON.stringify(obj) + '\n');
+            return true;
+        };
+        ch.kill = () => { ch.connected = false; try { proc.kill('SIGKILL'); } catch (_) {} };
+        let buf = '';
+        proc.stdout.on('data', (chunk) => {
+            buf += chunk.toString('utf8');
+            let idx;
+            while ((idx = buf.indexOf('\n')) >= 0) {
+                const line = buf.slice(0, idx).trim();
+                buf = buf.slice(idx + 1);
+                if (!line) continue;
+                try { ch.emit('message', JSON.parse(line)); } catch (_) { /* ignore non-JSON noise */ }
+            }
+        });
+        proc.stdin.on('error', () => {});
+        proc.on('exit', (code, signal) => { ch.connected = false; ch.emit('exit', code, signal); });
+        proc.on('error', (err) => { ch.connected = false; ch.emit('error', err); });
+        return ch;
+    }
+
+    /**
+     * Worker lifecycle: STOPPED -> STARTING -> READY | ERROR.
+     * Callers only get `true` when state === READY (never merely because the child is forked).
+     * Order: Python .venv-ocr worker (if present) -> Node ONNX native -> Node ONNX WASM.
      */
     async _ensurePaddleChildReady() {
-        if (this.paddleDisabledReason || !HAS_PADDLE_PACKAGE || !fs.existsSync(PADDLE_WORKER_SCRIPT)) {
-            return false;
+        if (this.paddleDisabledReason || !fs.existsSync(PADDLE_WORKER_SCRIPT)) {
+            if (!this._resolvePythonOcr()) return false;
         }
-        if (this.paddleChild && this.paddleChild.connected) {
+        if (this.paddleState === 'READY' && this.paddleChild && this.paddleChild.connected) {
             return true;
         }
         if (this.paddleInitPromise) {
             return this.paddleInitPromise;
         }
+        if (Date.now() < this.paddleRetryAt) {
+            return false;
+        }
 
-        const spawnForMode = (mode) => new Promise((resolve) => {
+        this.paddleState = 'STARTING';
+        const spawnWorker = (kind, mode) => new Promise((resolve) => {
             const t0 = performance.now();
             let settled = false;
-            const child = fork(PADDLE_WORKER_SCRIPT, [], {
-                stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
-                windowsHide: true,
-                env: {
-                    ...process.env,
-                    PADDLE_ONNX_BACKEND: mode
-                }
-            });
-            this.paddleChild = child;
-
             let stderrTail = '';
+            let child;
+            try {
+                if (kind === 'python') {
+                    child = this._spawnPythonChannel(this._resolvePythonOcr());
+                } else {
+                    child = fork(PADDLE_WORKER_SCRIPT, [], {
+                        stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+                        windowsHide: true,
+                        env: { ...process.env, PADDLE_ONNX_BACKEND: mode }
+                    });
+                }
+            } catch (err) {
+                return resolve({ ok: false, reason: err.message });
+            }
+            this._paddleStarting = child;
             if (child.stderr) {
                 child.stderr.on('data', (chunk) => {
                     stderrTail = (stderrTail + chunk.toString()).slice(-400);
                 });
             }
-
-            const failAllPending = (reason) => {
-                for (const [, pending] of this.paddlePendingCallbacks.entries()) {
-                    clearTimeout(pending.timer);
-                    pending.reject(new Error(reason));
-                }
-                this.paddlePendingCallbacks.clear();
-            };
+            const settle = (r) => { if (!settled) { settled = true; resolve(r); } };
 
             child.on('message', (msg) => {
                 if (!msg || typeof msg !== 'object') return;
                 const pending = this.paddlePendingCallbacks.get(msg.id);
-                if (!pending) return;
+                if (!pending || pending.child !== child) return;
                 clearTimeout(pending.timer);
                 this.paddlePendingCallbacks.delete(msg.id);
                 if (msg.ok) pending.resolve(msg);
                 else pending.reject(new Error(msg.error || 'PaddleOCR worker error'));
             });
-
-            child.on('exit', (code, signal) => {
+            const onGone = (reason) => {
                 if (this.paddleChild === child) {
                     this.paddleChild = null;
+                    this.paddleState = 'ERROR';
                 }
-                const crashReason = `PaddleOCR child (${mode}) exited (code=${code}, signal=${signal || 'none'})${stderrTail ? ': ' + stderrTail.trim() : ''}`;
-                failAllPending(crashReason);
-                if (!settled) {
-                    settled = true;
-                    resolve({ ok: false, reason: crashReason });
-                }
-            });
-
-            child.on('error', (err) => {
-                if (this.paddleChild === child) {
-                    this.paddleChild = null;
-                }
-                failAllPending(err.message);
-                if (!settled) {
-                    settled = true;
-                    resolve({ ok: false, reason: err.message });
-                }
-            });
-
-            this._sendPaddleWorkerRequest({ type: 'init' }, 15000)
-                .then((res) => {
-                    this.paddleInitMs = res.initMs || Math.round(performance.now() - t0);
-                    this.paddleBackend = res.backend || mode;
-                    logger.info(`[OCR] Isolated PaddleOCR Mobile worker ready (${this.paddleBackend}, sharp=${Boolean(res.sharpUsed)}) in ${this.paddleInitMs}ms`);
-                    if (!settled) {
-                        settled = true;
-                        resolve({ ok: true });
+                for (const [id, p] of this.paddlePendingCallbacks.entries()) {
+                    if (p.child === child) {
+                        clearTimeout(p.timer);
+                        p.reject(new Error(reason));
+                        this.paddlePendingCallbacks.delete(id);
                     }
+                }
+                settle({ ok: false, reason });
+            };
+            child.on('exit', (code, signal) => {
+                onGone(`OCR worker ${kind}/${mode} exited (code=${code}, signal=${signal || 'none'})${stderrTail ? ': ' + stderrTail.trim() : ''}`);
+            });
+            child.on('error', (err) => onGone(err.message));
+
+            this._sendPaddleWorkerRequest({ type: 'init' }, kind === 'python' ? 120000 : 30000, child)
+                .then((res) => {
+                    this.paddleChild = child;
+                    this.paddleState = 'READY';
+                    this.paddleWorkerType = kind === 'python' ? 'python-venv' : (res.backend || mode);
+                    this.paddleInitMs = res.initMs || Math.round(performance.now() - t0);
+                    this.paddleBackend = res.backend || res.engine || mode;
+                    logger.info(`[OCR] PaddleOCR worker READY (${this.paddleWorkerType}) in ${this.paddleInitMs}ms`);
+                    settle({ ok: true });
                 })
                 .catch((err) => {
                     try { child.kill(); } catch (_) {}
-                    if (this.paddleChild === child) {
-                        this.paddleChild = null;
-                    }
-                    if (!settled) {
-                        settled = true;
-                        resolve({ ok: false, reason: err.message });
-                    }
+                    settle({ ok: false, reason: err.message + (stderrTail ? ' | ' + stderrTail.trim() : '') });
                 });
         });
 
         this.paddleInitPromise = (async () => {
-            if (!this.paddlePreferWasm) {
-                const nativeRes = await spawnForMode('auto');
-                if (nativeRes.ok) return true;
-                this.paddlePreferWasm = true;
-                logger.warn(`[OCR] PaddleOCR native ONNX gagal (${nativeRes.reason}); beralih otomatis ke PaddleOCR WebAssembly (onnxruntime-web)!`);
+            const reasons = [];
+            if (this._resolvePythonOcr()) {
+                const r = await spawnWorker('python', 'python');
+                if (r.ok) return true;
+                reasons.push(r.reason);
+                logger.warn(`[OCR] Python OCR worker gagal (${r.reason}); mencoba worker Node.`);
             }
-
-            const wasmRes = await spawnForMode('wasm');
-            if (wasmRes.ok) return true;
-
-            this.paddleDisabledReason = `PaddleOCR gagal diinisialisasi (${wasmRes.reason}); menggunakan Persistent Tesseract 5.`;
-            logger.warn(`[OCR] ${this.paddleDisabledReason}`);
+            if (HAS_PADDLE_PACKAGE && fs.existsSync(PADDLE_WORKER_SCRIPT)) {
+                if (!this.paddlePreferWasm) {
+                    const r = await spawnWorker('node', 'auto');
+                    if (r.ok) return true;
+                    reasons.push(r.reason);
+                    this.paddlePreferWasm = true;
+                    logger.warn(`[OCR] PaddleOCR native ONNX gagal (${r.reason}); beralih ke WebAssembly.`);
+                }
+                const w = await spawnWorker('node', 'wasm');
+                if (w.ok) return true;
+                reasons.push(w.reason);
+            }
+            this.paddleState = 'ERROR';
+            this.paddleRetryAt = Date.now() + 60000; // bounded backoff, never permanently disabled
+            this.paddleLastError = reasons.join(' || ').slice(0, 600);
+            logger.warn(`[OCR] PaddleOCR tidak dapat dimulai (${this.paddleLastError}); memakai Persistent Tesseract 5, coba lagi dalam 60 dtk.`);
             return false;
         })().finally(() => {
-            if (!this.paddleChild || !this.paddleChild.connected) {
-                this.paddleInitPromise = null;
-            }
+            this.paddleInitPromise = null;
         });
 
         return this.paddleInitPromise;
     }
 
-    _sendPaddleWorkerRequest(payload, timeoutMs = 20000) {
+    _sendPaddleWorkerRequest(payload, timeoutMs = 20000, child = this.paddleChild) {
         return new Promise((resolve, reject) => {
-            if (!this.paddleChild || !this.paddleChild.connected) {
+            if (!child || !child.connected) {
                 return reject(new Error('PaddleOCR worker not connected'));
             }
             const id = ++this.paddleReqSeq;
             const timer = setTimeout(() => {
                 this.paddlePendingCallbacks.delete(id);
-                try { this.paddleChild?.kill(); } catch (_) {}
-                this.paddleChild = null;
+                try { child.kill(); } catch (_) {}
+                if (this.paddleChild === child) {
+                    this.paddleChild = null;
+                    this.paddleState = 'ERROR';
+                }
                 reject(new Error('PaddleOCR worker timeout'));
             }, timeoutMs);
-
-            this.paddlePendingCallbacks.set(id, { resolve, reject, timer });
-            this.paddleChild.send({ ...payload, id });
+            this.paddlePendingCallbacks.set(id, { resolve, reject, timer, child });
+            const ok = child.send({ ...payload, id });
+            if (ok === false) {
+                clearTimeout(timer);
+                this.paddlePendingCallbacks.delete(id);
+                reject(new Error('PaddleOCR worker not connected'));
+            }
         });
+    }
+
+    /** Detect with automatic reconnect: one retry after the worker is respawned. */
+    async _detectOnPaddle(imagePath) {
+        for (let attempt = 0; attempt < 2; attempt++) {
+            const ready = await this._ensurePaddleChildReady();
+            if (!ready) throw new Error('PaddleOCR worker belum READY');
+            try {
+                return await this._sendPaddleWorkerRequest({ type: 'detect', imagePath }, 30000);
+            } catch (err) {
+                if (attempt === 0 && /not connected|exited|timeout/i.test(err.message)) continue;
+                throw err;
+            }
+        }
+        return null;
+    }
+
+    async shutdownPaddleWorker() {
+        this.paddleState = 'STOPPED';
+        const c = this.paddleChild || this._paddleStarting;
+        this.paddleChild = null;
+        if (c) {
+            try { c.send({ type: 'shutdown', id: -1 }); } catch (_) {}
+            setTimeout(() => { try { c.kill(); } catch (_) {} }, 300).unref();
+        }
     }
 
     /**
@@ -993,7 +1091,7 @@ class OCRService {
 
             const tOcr0 = performance.now();
             const workerRes = await this._runOnPaddle(() =>
-                this._sendPaddleWorkerRequest({ type: 'detect', imagePath: tmpPath }, 15000)
+                this._detectOnPaddle(tmpPath)
             );
             const ocrMs = Math.round(performance.now() - tOcr0);
 
@@ -1004,11 +1102,12 @@ class OCRService {
 
             const rawText = boxes.map(b => b.text).join('\n');
             const isWasm = String(workerRes?.backend || this.paddleBackend || '').includes('wasm');
+            const isPy = this.paddleWorkerType === 'python-venv';
             return {
                 ...parsed,
                 rawText,
-                engineUsed: isWasm ? 'local-paddleocr-wasm' : 'local-paddleocr-mobile',
-                engineLabel: isWasm ? 'PaddleOCR Mobile WASM (Lokal)' : 'PaddleOCR Mobile (Lokal)',
+                engineUsed: isPy ? 'local-paddleocr-python' : (isWasm ? 'local-paddleocr-wasm' : 'local-paddleocr-mobile'),
+                engineLabel: isPy ? 'PaddleOCR Python (Lokal)' : (isWasm ? 'PaddleOCR Mobile WASM (Lokal)' : 'PaddleOCR Mobile (Lokal)'),
                 timings: {
                     preprocessMs,
                     ocrMs,
@@ -1059,9 +1158,9 @@ class OCRService {
             const strippedLine = singleLine
                 .toUpperCase()
                 .replace(/N[I1L|]K(?![A-Z])/g, ' ')
-                .replace(/^[\s:：;=\-._]+/, ' ');
+                .replace(/^[\s:ï¼š;=\-._]+/, ' ');
 
-            for (const tok of strippedLine.split(/[\s:：;,\-]+/)) {
+            for (const tok of strippedLine.split(/[\s:ï¼š;,\-]+/)) {
                 const realDigitCount = (tok.match(/\d/g) || []).length;
                 if (tok.length >= 14 && realDigitCount >= 10) {
                     addCandidatesFromDigits(normalizeDigits(tok));
@@ -1239,7 +1338,7 @@ class OCRService {
         if (labelRegex) {
             cleaned = cleaned.replace(labelRegex, '').trim();
         }
-        cleaned = cleaned.replace(/^[\s:：;=\-._]+/, '').trim();
+        cleaned = cleaned.replace(/^[\s:ï¼š;=\-._]+/, '').trim();
 
         // If leading Mixed-Case label fragment remains (e.g. "Na AHMAD SUBARDJO" or "Amat KARANGBANAR"),
         // strip leading tokens that contain lowercase letters when followed by ALL-CAPS value tokens!
@@ -1255,7 +1354,7 @@ class OCRService {
             }
         }
 
-        return cleaned.replace(/^[\s:：;=\-._]+/, '').trim();
+        return cleaned.replace(/^[\s:ï¼š;=\-._]+/, '').trim();
     }
 
     /**
@@ -1371,7 +1470,7 @@ class OCRService {
                     fields.jenis_kelamin = 'LAKI-LAKI';
                     fieldConfidence.jenis_kelamin = rows[i].conf;
                 }
-                const golMatch = u.match(/GOL[.\s]*DAR\w*\s*[:：\-]?\s*(AB|A|B|O|\-)(?:\+|\-)?(?:\s|$)/);
+                const golMatch = u.match(/GOL[.\s]*DAR\w*\s*[:ï¼š\-]?\s*(AB|A|B|O|\-)(?:\+|\-)?(?:\s|$)/);
                 if (golMatch) {
                     fields.golongan_darah = golMatch[1];
                     fieldConfidence.golongan_darah = rows[i].conf;
@@ -1495,7 +1594,7 @@ class OCRService {
             // Alamat (explicit label Alamat / Alarnat)
             if (!fields.alamat && (/^(?:[A4]L[A4]M[A4]T|ALARNAT)\b/.test(u))) {
                 const al = this._extractUppercaseValueFromRow(raw, /^(?:Alamat|Alarnat|[A4]l[a4]m[a4]t)/i)
-                    .replace(/^[:：\-.\s]+/, '')
+                    .replace(/^[:ï¼š\-.\s]+/, '')
                     .trim()
                     .toUpperCase();
                 if (al.length >= 2) {
@@ -1537,7 +1636,7 @@ class OCRService {
                 for (let i = afterJk; i < beforeRt; i++) {
                     if (claimedRows.has(i)) continue;
                     const cand = this._extractUppercaseValueFromRow(rows[i].raw, /^(?:Alamat|Alarnat|A\w{1,5}t)/i)
-                        .replace(/^[:：\-.\s]+/, '')
+                        .replace(/^[:ï¼š\-.\s]+/, '')
                         .trim()
                         .toUpperCase();
                     if (cand.length >= 3) {
@@ -1852,7 +1951,7 @@ CRITICAL RULES:
         const totalStart = performance.now();
         const forceRescan = Boolean(options.forceRescan);
         const preferredLocal = options.preferredLocal || 'auto'; // 'auto' | 'tesseract' | 'paddle'
-        const allowGeminiFallback = options.allowGeminiFallback !== false;
+        const allowGeminiFallback = options.allowGeminiFallback === true;
 
         try {
             const inputBuffer = fs.readFileSync(filePath);
@@ -1889,7 +1988,7 @@ CRITICAL RULES:
             const regionMs = Math.round(performance.now() - tReg0);
 
             // 3. Execute Local-First PaddleOCR Mobile Primary Pipeline:
-            //    - Primary: PaddleOCR v4 Mobile (Native ONNX or WebAssembly ONNX — Sharp-free, ~1.1-2.5s, ~94% accuracy!)
+            //    - Primary: PaddleOCR v4 Mobile (Native ONNX or WebAssembly ONNX â€” Sharp-free, ~1.1-2.5s, ~94% accuracy!)
             //    - Micro-assist: Focused 200ms Tesseract 5 NIK strip check ONLY if NIK digits need disambiguation
             //    - Fallback: Persistent Tesseract 5 full-page ONLY if PaddleOCR is unavailable or returned < 2 fields
             let result = null;
@@ -2021,4 +2120,8 @@ CRITICAL RULES:
     }
 }
 
-module.exports = new OCRService();
+const ocrServiceInstance = new OCRService();
+for (const sig of ['SIGINT', 'SIGTERM', 'exit']) {
+    process.once(sig, () => { try { ocrServiceInstance.shutdownPaddleWorker(); } catch (_) {} });
+}
+module.exports = ocrServiceInstance;

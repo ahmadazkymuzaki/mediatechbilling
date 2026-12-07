@@ -8324,7 +8324,7 @@ async function handleAdminKtpOcrRequest(req, res) {
 
         const result = await ocrService.scanKTP(targetFilePath, {
             forceRescan,
-            allowGeminiFallback: true
+            allowGeminiFallback: (() => { try { return require('../config/settingsManager').getSetting('ocr_allow_external_ai_fallback') === true; } catch (_) { return false; } })()
         });
 
         const hasData = Boolean(result && (result.nik || result.nama));
