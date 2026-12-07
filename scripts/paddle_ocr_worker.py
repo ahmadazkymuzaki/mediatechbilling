@@ -69,7 +69,13 @@ def load_engine():
         m = find_onnx_models()
         if m:
             kw = dict(det_model_path=m[0], rec_model_path=m[1], rec_keys_path=m[2])
-        engine = RapidOCR(**kw)
+        nthreads = max(1, min(4, (os.cpu_count() or 2)))
+        kw.update(intra_op_num_threads=int(os.environ.get('OCR_THREADS', nthreads)), inter_op_num_threads=1)
+        try:
+            engine = RapidOCR(**kw)
+        except TypeError:
+            kw.pop('intra_op_num_threads', None); kw.pop('inter_op_num_threads', None)
+            engine = RapidOCR(**kw)
         engine_name = "rapidocr-onnx"
         return
     except Exception as e:
@@ -82,8 +88,22 @@ def detect(path):
         res = engine.ocr(path, cls=False)
         lines = (res[0] if res else None) or []
         return [{"text": t[0], "mean": float(t[1]), "box": [[float(x), float(y)] for x, y in b]} for b, t in lines]
-    res, _ = engine(path)
+    res, _ = engine(path, use_cls=False)
     return [{"text": t, "mean": float(s), "box": [[float(x), float(y)] for x, y in b]} for b, t, s in (res or [])]
+
+
+def warmup():
+    # first ONNX inference is slow (graph optimisation); pay it once at init, not on first scan
+    try:
+        import numpy as np, cv2, tempfile
+        img = np.full((200, 600, 3), 255, dtype=np.uint8)
+        cv2.putText(img, 'NIK 3302051234567890', (10, 100), cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 0), 2)
+        fd, p = tempfile.mkstemp(suffix='.jpg'); os.close(fd)
+        cv2.imwrite(p, img)
+        t0 = time.time(); detect(p); os.remove(p)
+        log('warmup inference %dms' % int((time.time() - t0) * 1000))
+    except Exception as e:
+        log('warmup skipped:', e)
 
 
 def stop(*_):
@@ -110,6 +130,7 @@ for line in sys.stdin:
             t0 = time.time()
             if engine is None:
                 load_engine()
+            warmup()
             state = "READY"
             reply({"id": rid, "ok": True, "status": state, "engine": engine_name, "backend": engine_name,
                    "initMs": int((time.time() - t0) * 1000)})

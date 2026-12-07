@@ -2090,6 +2090,7 @@ CRITICAL RULES:
             // Privacy-safe log (NEVER logs full NIK!)
             logger.info(
                 `[OCR] KTP scan selesai via ${result.engineUsed} dalam ${result.timings.totalMs}ms ` +
+                `[pre=${result.timings.preprocessMs ?? '-'} ocr=${result.timings.ocrMs ?? '-'} region=${result.timings.regionDetectMs ?? '-'}] ` +
                 `(NIK=${maskNik(result.nik)}, fields=${result.validation.extractedFieldCount}/14, conf=${Math.round((result.validation.overallConfidence || 0) * 100)}%)`
             );
 
