@@ -72,7 +72,7 @@ def load_engine():
         nthreads = max(1, min(4, (os.cpu_count() or 2)))
         kw.update(intra_op_num_threads=int(os.environ.get('OCR_THREADS', nthreads)), inter_op_num_threads=1)
         try:
-            engine = RapidOCR(det_limit_side_len=int(os.environ.get('OCR_MAX_SIDE', '640')), det_limit_type='max', **kw)
+            engine = RapidOCR(det_limit_side_len=int(os.environ.get('OCR_MAX_SIDE', '720')), det_limit_type='max', **kw)
         except TypeError:
             kw.pop('intra_op_num_threads', None); kw.pop('inter_op_num_threads', None)
             engine = RapidOCR(**kw)
@@ -91,7 +91,7 @@ def detect(path):
     import cv2
     img = cv2.imread(path)
     scale = 1.0
-    max_side = int(os.environ.get('OCR_MAX_SIDE', '640'))
+    max_side = int(os.environ.get('OCR_MAX_SIDE', '720'))
     if img is not None:
         h, w = img.shape[:2]
         if max(h, w) > max_side:
