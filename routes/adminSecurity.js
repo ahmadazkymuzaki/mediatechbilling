@@ -103,7 +103,8 @@ const ALLOWED_MONITORING_PERMISSIONS = [
     'apk_builder_manage',
     'github_manage',
     'backup_manage',
-    'backup_restore'
+    'backup_restore',
+    'oauth_manage'
 ];
 
 function sanitizeMonitoringPermissions(raw, defaultAll = true) {

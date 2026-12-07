@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= companyName %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .oa-shell { color: #0f172a; }
+        .oa-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 12px;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+        }
+        .oa-mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.79rem;
+        }
+        .oa-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.22rem 0.58rem;
+            border-radius: 6px;
+            font-size: 0.74rem;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .oa-badge-ok { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+        .oa-badge-warn { background: #fffbeb; color: #b45309; border: 1px solid #fde68a; }
+        .oa-badge-err { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
+        .oa-badge-info { background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+        .oa-badge-muted { background: #f1f5f9; color: #475569; border: 1px solid #e2e8f0; }
+
+        .oa-tabs {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.45rem;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+        .oa-tab-btn {
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            color: #475569;
+            font-weight: 600;
+            font-size: 0.83rem;
+            padding: 0.48rem 0.9rem;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            cursor: pointer;
+        }
+        .oa-tab-btn.active { background: #0b5ed7; color: #ffffff; border-color: #0b5ed7; }
+        .oa-pane { display: none; }
+        .oa-pane.active { display: block; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: page }) %>
+
+    <main class="main-content oa-shell">
+        <div class="container-fluid py-3">
+            <!-- HEADER -->
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3 pb-2 border-bottom">
+                <div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <h4 class="fw-bold mb-0 text-dark">
+                            <i class="bi bi-shield-lock-fill text-primary me-2"></i>Authentication &amp; Google OAuth
+                        </h4>
+                        <span id="hdrOAuthBadge" class="oa-badge oa-badge-muted">Memuat...</span>
+                    </div>
+                    <p class="text-muted small mb-0 mt-1">
+                        Pusat kendali Google Identity Services (OpenID Connect) untuk Sign-Up Customer, Sign-In seluruh role, dan Account Linking aman berbasis Google <code class="oa-mono">sub</code>.
+                    </p>
+                </div>
+            </div>
+
+            <!-- CONNECTED GOOGLE ACCOUNT FOR CURRENT ADMIN -->
+            <div class="mb-3" id="adminSelfGoogleCard" data-google-connect-widget data-portal="admin" data-return-to="/admin/oauth-management"></div>
+
+            <!-- MAIN MANAGEMENT CARD -->
+            <div class="oa-card p-3 p-md-4">
+                <div class="oa-tabs" role="tablist">
+                    <button type="button" class="oa-tab-btn active" data-oa-tab="config">
+                        <i class="bi bi-sliders"></i> 1. OAuth Configuration
+                    </button>
+                    <button type="button" class="oa-tab-btn" data-oa-tab="roles">
+                        <i class="bi bi-people"></i> 2. Role Access Policy
+                    </button>
+                    <button type="button" class="oa-tab-btn" data-oa-tab="accounts">
+                        <i class="bi bi-link-45deg"></i> 3. Connected Accounts
+                    </button>
+                    <button type="button" class="oa-tab-btn" data-oa-tab="logs">
+                        <i class="bi bi-journal-text"></i> 4. OAuth Login Logs
+                    </button>
+                </div>
+
+                <!-- TAB 1: OAUTH CONFIGURATION -->
+                <div class="oa-pane active" id="oaPane-config">
+                    <form id="formOAuthConfig" class="row g-3" autocomplete="off">
+                        <div class="col-12">
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" id="inpOAuthEnabled" checked>
+                                <label class="form-check-label fw-bold" for="inpOAuthEnabled">Aktifkan Google OAuth Authentication Global</label>
+                            </div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Google OAuth Client ID</label>
+                            <input type="text" class="form-control oa-mono" id="inpClientId" placeholder="xxxx-xxxx.apps.googleusercontent.com">
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Google OAuth Client Secret (Terenkripsi AES-256-GCM)</label>
+                            <input type="password" class="form-control oa-mono" id="inpClientSecret" placeholder="Kosongkan jika tidak ingin mengubah secret" autocomplete="new-password">
+                            <div class="form-text" id="txtSecretStatus">Status Secret: —</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Canonical Callback / Authorized Redirect URI</label>
+                            <input type="url" class="form-control oa-mono" id="inpRedirectUri" placeholder="https://mediatechdigital.net/auth/google/callback">
+                            <div class="form-text">Daftarkan URL ini persis pada <strong>Authorized redirect URIs</strong> di Google Cloud Console.</div>
+                        </div>
+
+                        <div class="col-md-6">
+                            <label class="form-label small fw-semibold">Legacy Customer Callback URI (Kompatibilitas Mundur)</label>
+                            <input type="text" class="form-control oa-mono bg-light" id="inpLegacyCallback" readonly>
+                            <div class="form-text" id="txtUpdatedAt">Pembaruan terakhir: —</div>
+                        </div>
+
+                        <div class="col-12">
+                            <div class="alert alert-light border small mb-0">
+                                <strong>Scopes OpenID Connect Minimum:</strong> <code class="oa-mono">openid email profile</code> — Sistem memvalidasi signature RSA ID Token, <code class="oa-mono">iss</code>, <code class="oa-mono">aud</code>, <code class="oa-mono">exp</code>, <code class="oa-mono">nonce</code>, dan menggunakan <code class="oa-mono">sub</code> sebagai identifier unik.
+                            </div>
+                        </div>
+
+                        <div class="col-12 d-flex justify-content-end pt-2 border-top">
+                            <button type="submit" class="btn btn-primary px-4">
+                                <i class="bi bi-check2-circle me-1"></i>Simpan Konfigurasi OAuth
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- TAB 2: ROLE ACCESS POLICY -->
+                <div class="oa-pane" id="oaPane-roles">
+                    <div class="alert alert-info py-2 px-3 small mb-3">
+                        <i class="bi bi-shield-exclamation me-1"></i>
+                        <strong>Prinsip Keamanan Role:</strong> Pengaturan di bawah ini hanya mengatur role mana yang diizinkan menggunakan tombol Google. Role dan hak akses pengguna selalu berasal dari database MediaTech Billing — akun internal (Admin, Teknisi, Kolektor, Kasir, Agen, NOC) <strong>tidak pernah dibuat otomatis</strong> melalui Google.
+                    </div>
+                    <form id="formRoleAccess" class="row g-3">
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raCustomerSignup" checked>
+                                    <label class="form-check-label fw-semibold" for="raCustomerSignup">Customer — Google Sign-Up (Pendaftaran Baru)</label>
+                                </div>
+                                <div class="small text-muted mt-1">Mengisi nama &amp; email terverifikasi Google, tetap wajib melengkapi WhatsApp + OTP &amp; alamat pemasangan.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raCustomerLogin" checked>
+                                    <label class="form-check-label fw-semibold" for="raCustomerLogin">Customer — Google Login</label>
+                                </div>
+                                <div class="small text-muted mt-1">Login pelanggan aktif yang telah menghubungkan akun Google.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raAdminLogin" checked>
+                                    <label class="form-check-label fw-semibold" for="raAdminLogin">Admin &amp; Super Admin — Google Login</label>
+                                </div>
+                                <div class="small text-muted mt-1">Wajib terhubung sebelumnya dari akun Admin; tetap mematuhi kebijakan 2FA internal.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raTechnicianLogin" checked>
+                                    <label class="form-check-label fw-semibold" for="raTechnicianLogin">Teknisi — Google Login</label>
+                                </div>
+                                <div class="small text-muted mt-1">Hanya untuk teknisi aktif yang telah menautkan Google Account.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raCollectorLogin" checked>
+                                    <label class="form-check-label fw-semibold" for="raCollectorLogin">Kolektor — Google Login</label>
+                                </div>
+                                <div class="small text-muted mt-1">Hanya untuk kolektor berstatus aktif yang telah menautkan Google Account.</div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="border rounded-3 p-3">
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="raCashierLogin" checked>
+                                    <label class="form-check-label fw-semibold small" for="raCashierLogin">Kasir — Google Login</label>
+                                </div>
+                                <div class="form-check form-switch mb-2">
+                                    <input class="form-check-input" type="checkbox" id="raAgentLogin" checked>
+                                    <label class="form-check-label fw-semibold small" for="raAgentLogin">Agen Voucher — Google Login</label>
+                                </div>
+                                <div class="form-check form-switch">
+                                    <input class="form-check-input" type="checkbox" id="raNocLogin" checked>
+                                    <label class="form-check-label fw-semibold small" for="raNocLogin">NOC — Google Login</label>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 d-flex justify-content-end pt-2 border-top">
+                            <button type="submit" class="btn btn-primary px-4">
+                                <i class="bi bi-check2-circle me-1"></i>Simpan Kebijakan Akses Role
+                            </button>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- TAB 3: CONNECTED ACCOUNTS -->
+                <div class="oa-pane" id="oaPane-accounts">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <select class="form-select form-select-sm" id="fltAccRole">
+                                <option value="">Semua Role</option>
+                                <option value="customer">Customer</option>
+                                <option value="super_admin">Super Admin</option>
+                                <option value="admin">Admin</option>
+                                <option value="technician">Teknisi</option>
+                                <option value="collector">Kolektor</option>
+                                <option value="cashier">Kasir</option>
+                                <option value="agent">Agen</option>
+                                <option value="noc">NOC</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <input type="search" class="form-control form-control-sm" id="fltAccSearch" placeholder="Cari email Google, nama, atau user_id...">
+                        </div>
+                        <div class="col-md-3 d-grid">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="btnFilterAccounts">
+                                <i class="bi bi-funnel me-1"></i>Terapkan Filter
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-hover align-middle mb-2">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Nama Google</th>
+                                    <th>User ID</th>
+                                    <th>Role</th>
+                                    <th>Google Email</th>
+                                    <th>Verifikasi</th>
+                                    <th>Tanggal Linking</th>
+                                    <th>Terakhir Login</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="connectedAccountsTbody"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center small text-muted" id="accountsPaginationBar"></div>
+                </div>
+
+                <!-- TAB 4: OAUTH LOGIN LOGS -->
+                <div class="oa-pane" id="oaPane-logs">
+                    <div class="row g-2 mb-3">
+                        <div class="col-md-3">
+                            <select class="form-select form-select-sm" id="fltLogRole">
+                                <option value="">Semua Role</option>
+                                <option value="customer">Customer</option>
+                                <option value="super_admin">Super Admin</option>
+                                <option value="admin">Admin</option>
+                                <option value="technician">Teknisi</option>
+                                <option value="collector">Kolektor</option>
+                                <option value="cashier">Kasir</option>
+                                <option value="agent">Agen</option>
+                                <option value="noc">NOC</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <select class="form-select form-select-sm" id="fltLogStatus">
+                                <option value="">Semua Status</option>
+                                <option value="success">Success</option>
+                                <option value="failed">Failed</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <input type="search" class="form-control form-control-sm" id="fltLogSearch" placeholder="Cari user, IP, atau pesan error...">
+                        </div>
+                        <div class="col-md-2 d-grid">
+                            <button type="button" class="btn btn-outline-primary btn-sm" id="btnFilterLogs">Filter</button>
+                        </div>
+                    </div>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm table-striped align-middle mb-2">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Waktu (WIB)</th>
+                                    <th>User</th>
+                                    <th>Role</th>
+                                    <th>Aksi / Provider</th>
+                                    <th>Status</th>
+                                    <th>IP</th>
+                                    <th>Keterangan / Error</th>
+                                </tr>
+                            </thead>
+                            <tbody id="oauthLogsTbody"></tbody>
+                        </table>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center small text-muted" id="logsPaginationBar"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        window.__OAUTH_ADMIN_STATE__ = <%- jsonSafe({
+            basePath: '/admin/oauth-management',
+            config,
+            connectedAccounts,
+            loginLogs
+        }) %>;
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/google-connected-account.js"></script>
+    <script src="/js/admin-oauth-management.js"></script>
+</body>
+</html>

@@ -294,7 +294,8 @@ function createQaApp() {
                 '/admin/update': 'update',
                 '/admin/apk-builder': 'apk_builder',
                 '/admin/github-integration': 'github_integration',
-                '/admin/backup-restore': 'backup_restore'
+                '/admin/backup-restore': 'backup_restore',
+                '/admin/oauth-management': 'oauth_management'
             };
             if (pathMap[p]) res.locals.page = pathMap[p];
         }
@@ -303,6 +304,7 @@ function createQaApp() {
 
     // Mount all routers in exact app.js order
     app.use(['/pay', '/quickpay'], require('../routes/quickPay'));
+    app.use('/auth/google', noCache, require('../routes/googleOAuthRoutes'));
     app.use('/admin/file-manager', noCache, blockTechnicianAccess, adminAuth, require('../routes/adminFileManager'));
     app.use('/noc', noCache, require('../routes/noc'));
     app.use('/admin', require('../middleware/nocAuth').blockNocFromAdmin);
@@ -321,6 +323,7 @@ function createQaApp() {
     app.use('/admin/apk-builder', noCache, blockTechnicianAccess, require('../routes/adminApkBuilder'));
     app.use('/admin/github-integration', noCache, blockTechnicianAccess, require('../routes/adminGithubIntegration'));
     app.use('/admin/backup-restore', noCache, blockTechnicianAccess, require('../routes/adminBackupRestore'));
+    app.use('/admin/oauth-management', noCache, blockTechnicianAccess, require('../routes/adminOAuthManagement'));
     app.use('/admin/config', noCache, blockTechnicianAccess, require('../routes/configValidation'));
     app.use('/admin/trouble', blockTechnicianAccess, adminAuth, require('../routes/adminTroubleReport'));
     app.use('/admin/billing', noCache, blockTechnicianAccess, adminAuth, require('../routes/adminBilling'));

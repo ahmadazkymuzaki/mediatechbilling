@@ -8,8 +8,9 @@ const adminNotificationService = require('../services/adminNotificationService')
 const userNotificationService = require('../services/userNotificationService');
 const db = require('../config/billing').db;
 const { normalizePhone, validatePhone, toE164 } = require('../utils/phone');
-const { timingSafeEqualStr } = require('../utils/securityConfig');
+const { timingSafeEqualStr, signPortalJwt } = require('../utils/securityConfig');
 const { otpRateLimit, regenerateSession } = require('../middleware/security');
+const googleOAuthService = require('../services/googleOAuthService');
 
 // Helper: Normalize phone number (imported from utils/phone)
 
@@ -186,11 +187,26 @@ router.post('/api/register/verify-otp', otpRateLimit, async (req, res) => {
             .generateOnRegistration(customer.id, `customer:${customer.username}`)
             .catch(() => {});
 
-        // Regenerate session ID dan set Session Login
+        // Simpan referensi Google profile sebelum session ID dirotasi
+        const pendingGoogleProfile = req.session ? req.session.googleProfile : null;
+        if (pendingGoogleProfile) {
+            await googleOAuthService.linkNewCustomerAfterRegistration(customer.id, pendingGoogleProfile, req).catch(() => {});
+        }
+
+        // Regenerate session ID, set Session Login & persistent HttpOnly cookie
         await regenerateSession(req);
         req.session.phone = normalizedPhone;
         req.session.customer_username = customer.username;
         req.session.customer_phone = normalizedPhone;
+
+        const customerJwt = signPortalJwt({ phone: normalizedPhone }, 'customer', { expiresIn: '14d' });
+        res.cookie('customer_token', customerJwt, {
+            maxAge: 14 * 24 * 60 * 60 * 1000,
+            httpOnly: true,
+            secure: Boolean(req.secure || req.headers['x-forwarded-proto'] === 'https'),
+            sameSite: 'lax',
+            path: '/'
+        });
 
         // Trigger admin notification
         try {

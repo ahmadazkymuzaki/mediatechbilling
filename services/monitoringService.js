@@ -19,7 +19,8 @@ const ALL_MONITORING_PERMISSIONS = [
     'apk_builder_manage',
     'github_manage',
     'backup_manage',
-    'backup_restore'
+    'backup_restore',
+    'oauth_manage'
 ];
 
 const ALL_ROLES = [
