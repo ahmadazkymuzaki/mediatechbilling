@@ -1,329 +1,60 @@
+<%
+    const companyName = (typeof settings !== 'undefined' && settings && settings.company_header)
+        ? settings.company_header
+        : 'MediaTech Digital';
+    const otpLen = (typeof settings !== 'undefined' && settings && settings.otp_length)
+        ? parseInt(settings.otp_length, 10)
+        : 6;
+    const isOtpStep = (typeof step !== 'undefined' && step === 'otp');
+%>
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Login Teknisi | <%= typeof settings !== 'undefined' && settings.company_header ? settings.company_header : 'MediaTech Digital' %></title>
-    
-    <!-- PWA & Meta -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Login Teknisi | <%= companyName %></title>
+
     <link rel="manifest" href="/manifest.webmanifest">
-    <meta name="theme-color" content="#ffffff">
+    <meta name="theme-color" content="#0b1220">
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
     <link rel="apple-touch-icon" href="/img/icons/icon-192.png">
 
-    <!-- Fonts (Plus Jakarta Sans) -->
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- Bootstrap 5 & Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
-    
-    <style>
-        :root {
-            /* Theme Colors Sync */
-            --primary-color: #4F39F6; 
-            --primary-light: #F0EDFF;
-            --bg-color: #FFFFFF;
-            --surface-color: #FAFBFC;
-            --text-dark: #1F2937;
-            --text-muted: #6B7280;
-            --border-color: #E5E7EB;
-            
-            --success-color: #10B981;
-            --danger-color: #EF4444;
-        }
-
-        body {
-            background-color: var(--bg-color);
-            font-family: 'Plus Jakarta Sans', sans-serif;
-            color: var(--text-dark);
-            margin: 0; padding: 0;
-            overflow-x: hidden;
-        }
-
-        /* --- SPLIT LAYOUT --- */
-        .page-wrapper {
-            display: flex;
-            min-height: 100vh;
-            width: 100vw;
-        }
-
-        /* Sisi Kiri: Ilustrasi */
-        .illustration-side {
-            flex: 1.2;
-            background-color: #F8F9FF;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            padding: 60px;
-            position: relative;
-            overflow: hidden;
-        }
-
-        .illustration-side::before {
-            content: '';
-            position: absolute;
-            width: 150%; height: 150%;
-            background: radial-gradient(circle at 80% 80%, rgba(79, 57, 246, 0.05) 0%, transparent 50%);
-            z-index: 1;
-        }
-
-        .illustration-container {
-            position: relative;
-            z-index: 2;
-            max-width: 500px;
-            width: 100%;
-            text-align: center;
-        }
-
-        .illustration-svg {
-            width: 100%;
-            height: auto;
-            max-height: 400px;
-            filter: drop-shadow(0 20px 40px rgba(0,0,0,0.05));
-        }
-
-        /* Sisi Kanan: Form */
-        .form-side {
-            flex: 1;
-            background-color: #FFFFFF;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-            align-items: center;
-            padding: 40px;
-            z-index: 10;
-            position: relative;
-        }
-
-        .form-wrapper {
-            max-width: 400px;
-            width: 100%;
-        }
-
-        .footer-bottom {
-            position: absolute;
-            bottom: 24px;
-            left: 0;
-            right: 0;
-            text-align: center;
-        }
-
-        /* --- BRANDING --- */
-        .text-logo-wrapper {
-            margin-bottom: 40px;
-            display: flex;
-            flex-direction: column;
-            align-items: flex-start;
-            user-select: none;
-        }
-
-        .text-logo-main {
-            font-size: 2rem;
-            font-weight: 800;
-            letter-spacing: -1.2px;
-            margin: 0;
-            color: var(--text-dark);
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .logo-icon-pill {
-            width: 34px; height: 34px;
-            background: linear-gradient(135deg, var(--primary-color) 0%, #9333EA 100%);
-            border-radius: 10px;
-            display: flex; align-items: center; justify-content: center;
-            color: white; font-size: 18px;
-        }
-
-        .text-logo-main span {
-            background: linear-gradient(135deg, var(--primary-color) 0%, #9333EA 100%);
-            -webkit-background-clip: text;
-            -webkit-text-fill-color: transparent;
-            background-clip: text;
-        }
-
-        .text-logo-sub {
-            font-size: 0.7rem; font-weight: 700; letter-spacing: 4px;
-            color: var(--text-muted); text-transform: uppercase; margin-top: 2px;
-        }
-
-        /* --- MULTI-STEP LOGIC --- */
-        .step { display: none; opacity: 0; transition: opacity 0.3s ease; }
-        .step.active { display: block; opacity: 1; animation: slideUp 0.4s ease forwards; }
-
-        @keyframes slideUp {
-            from { transform: translateY(10px); opacity: 0; }
-            to { transform: translateY(0); opacity: 1; }
-        }
-
-        /* --- HEADINGS --- */
-        .login-heading { font-size: 28px; font-weight: 800; color: var(--text-dark); margin-bottom: 8px; letter-spacing: -0.5px; }
-        .login-subheading { color: var(--text-muted); font-size: 14px; font-weight: 500; margin-bottom: 32px; line-height: 1.5; }
-
-        /* --- INPUTS --- */
-        .custom-input-group { position: relative; margin-bottom: 24px; }
-        
-        .custom-input-group .form-control {
-            border: 1px solid var(--border-color);
-            background-color: var(--surface-color);
-            border-radius: 14px;
-            height: 56px;
-            padding-left: 52px;
-            font-size: 15px;
-            font-weight: 600;
-            transition: all 0.2s;
-            color: var(--text-dark);
-            box-shadow: none;
-        }
-
-        .custom-input-group .input-icon {
-            position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
-            color: var(--text-muted); font-size: 18px; z-index: 5;
-        }
-
-        .form-control:focus {
-            background-color: #FFFFFF;
-            border-color: var(--primary-color);
-            box-shadow: 0 0 0 4px var(--primary-light);
-            outline: none;
-        }
-
-        /* --- OTP BOXES --- */
-        .otp-input-group {
-            display: flex;
-            gap: 10px;
-            justify-content: center;
-            margin-bottom: 24px;
-        }
-        
-        .otp-input {
-            width: 48px;
-            height: 56px;
-            text-align: center;
-            border: 1px solid var(--border-color);
-            background: var(--surface-color);
-            border-radius: 12px;
-            font-size: 20px;
-            font-weight: 800;
-            color: var(--primary-color);
-            transition: all 0.2s ease;
-        }
-        
-        .otp-input:focus {
-            border-color: var(--primary-color);
-            background: #FFFFFF;
-            box-shadow: 0 0 0 4px var(--primary-light);
-            outline: none;
-        }
-
-        /* --- OTP SENT INFO --- */
-        .otp-sent-box {
-            background-color: var(--surface-color);
-            border: 1px solid var(--border-color);
-            border-radius: 14px;
-            padding: 14px 16px;
-            margin-bottom: 24px;
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .otp-sent-box i { font-size: 20px; color: var(--primary-color); }
-        .otp-sent-box span { font-size: 13px; font-weight: 500; color: var(--text-dark); }
-
-        /* --- BUTTON --- */
-        .btn-login {
-            background: linear-gradient(135deg, var(--primary-color) 0%, #7C3AED 100%);
-            border: none; border-radius: 14px; height: 56px;
-            font-size: 15px; font-weight: 700; color: white;
-            letter-spacing: 1px; width: 100%;
-            box-shadow: 0 8px 20px rgba(79, 57, 246, 0.2);
-            transition: all 0.2s;
-            display: flex; align-items: center; justify-content: center; gap: 10px; text-transform: uppercase;
-        }
-        .btn-login:hover { transform: translateY(-2px); box-shadow: 0 10px 25px rgba(79, 57, 246, 0.3); }
-        .btn-login:disabled { background: #CBD5E1; box-shadow: none; transform: none; color: #9CA3AF; cursor: not-allowed; }
-
-        .btn-back {
-            display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700;
-            color: var(--text-muted); text-decoration: none; transition: color 0.2s; margin-bottom: 24px;
-        }
-        .btn-back:hover { color: var(--primary-color); }
-
-        /* --- ALERTS --- */
-        .alert-custom {
-            border-radius: 14px; border: none; padding: 14px 16px; font-size: 13px; font-weight: 600;
-            margin-bottom: 20px; display: flex; align-items: center; gap: 10px;
-        }
-        .alert-danger { background-color: #FEE2E2; color: #991B1B; }
-        .alert-success { background-color: #D1FAE5; color: #065F46; }
-
-        .resend-wrapper { text-align: center; margin-top: 20px; font-size: 13px; }
-        .resend-btn { background: none; border: none; color: var(--primary-color); font-weight: 700; padding: 0; cursor: pointer; text-decoration: underline; }
-        .resend-btn:disabled { color: var(--text-muted); text-decoration: none; cursor: not-allowed; }
-
-        /* --- RESPONSIVE --- */
-        @media (max-width: 991px) {
-            .illustration-side { display: none; }
-            .form-side { flex: 1; padding: 30px; }
-        }
-        @media (max-width: 576px) {
-            .form-side { padding: 40px 24px 80px 24px; justify-content: flex-start; padding-top: 60px; }
-            .login-heading { font-size: 24px; }
-            .otp-input { width: 42px; height: 50px; font-size: 18px; }
-        }
-    </style>
+    <link rel="stylesheet" href="/css/auth-unified.css">
     <%- include('../../partials/intl-phone-assets') %>
 </head>
-<body>
+<body class="mt-auth-body">
 
-    <div class="page-wrapper">
-        
-        <!-- Sisi Kiri (Desktop Only) -->
-        <div class="illustration-side d-none d-lg-flex">
-            <div class="illustration-container">
-                <svg class="illustration-svg" viewBox="0 0 500 400" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <circle cx="250" cy="200" r="140" fill="white" fill-opacity="0.8"/>
-                    <!-- Server / Router Box -->
-                    <rect x="180" y="160" width="140" height="80" rx="12" fill="#4F39F6" fill-opacity="0.1"/>
-                    <path d="M180 200H320" stroke="#4F39F6" stroke-width="4" stroke-dasharray="4 4" opacity="0.3"/>
-                    <circle cx="200" cy="180" r="6" fill="#4F39F6"/>
-                    <circle cx="220" cy="180" r="6" fill="#4F39F6" fill-opacity="0.5"/>
-                    <!-- Tool Wrench outline -->
-                    <path d="M290 120L270 140C265 145 265 155 270 160L280 170C285 175 295 175 300 170L320 150" stroke="#4F39F6" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-                    <circle cx="310" cy="130" r="15" fill="white" stroke="#4F39F6" stroke-width="6"/>
-                </svg>
-                <h4 class="fw-bold mt-4" style="color: var(--primary-color)">Technician Portal</h4>
-                <p class="text-muted px-5">Sistem manajemen tugas harian, perbaikan, dan instalasi untuk tim teknisi lapangan.</p>
-            </div>
-        </div>
+    <div class="mt-auth-shell">
+        <%- include('../../partials/auth-split-brand', {
+            companyName,
+            portalLabel: 'TECHNICAL SERVICE PORTAL',
+            headline: 'Manajemen Tugas Lapangan, Instalasi & Perbaikan.',
+            description: 'Pantau tiket gangguan, aktivasi perangkat pelanggan, dan laporan operasional tim teknisi secara terintegrasi.'
+        }) %>
 
-        <!-- Sisi Kanan (Form) -->
-        <div class="form-side">
-            <div class="form-wrapper">
-                
-                <!-- Logo Tipografi -->
-                <div class="text-logo-wrapper">
-                    <div class="text-logo-main">
-                        <div class="logo-icon-pill"><i class="bi bi-wrench-adjustable-circle"></i></div>
-                        <span>MediaTech</span>
-                    </div>
-                    <div class="text-logo-sub">Technician Ops</div>
+        <main class="mt-auth-main">
+            <div class="mt-auth-card">
+                <div class="mt-auth-mobile-brand">
+                    <img src="/public/logo-512.png" alt="Logo MediaTech Digital" width="32" height="32" onerror="this.style.display='none'">
+                    <div class="mt-auth-mobile-brand__name">MediaTech <span>Digital</span></div>
                 </div>
 
-                <!-- Alert Messages Logic Preserved -->
+                <!-- Alert Messages -->
                 <div id="dynamicAlertContainer">
                     <% if (typeof error !== 'undefined' && error) { %>
-                        <div class="alert-custom alert-danger">
-                            <i class="bi bi-exclamation-octagon-fill"></i> <%= error %>
+                        <div class="mt-auth-alert mt-auth-alert--danger" role="alert">
+                            <i class="bi bi-exclamation-circle-fill"></i>
+                            <span><%= error %></span>
                         </div>
                     <% } %>
-                    
+
                     <% if (typeof success !== 'undefined' && success) { %>
-                        <div class="alert-custom alert-success">
-                            <i class="bi bi-check-circle-fill"></i> <%= success %>
+                        <div class="mt-auth-alert mt-auth-alert--success" role="alert">
+                            <i class="bi bi-check-circle-fill"></i>
+                            <span><%= success %></span>
                         </div>
                     <% } %>
                 </div>
@@ -331,104 +62,93 @@
                 <div data-oauth-banner-slot></div>
 
                 <!-- STEP 1: INPUT NOMOR HP -->
-                <div class="step <%= typeof step !== 'undefined' && step === 'phone' ? 'active' : (typeof step === 'undefined' ? 'active' : '') %>" id="phoneStep">
-                    <h2 class="login-heading">Login Teknisi</h2>
-                    <p class="login-subheading">Masukkan nomor handphone terdaftar untuk menerima OTP akses sistem.</p>
+                <div class="mt-auth-step <%= !isOtpStep ? 'active' : '' %>" id="phoneStep">
+                    <div class="mt-auth-card__header">
+                        <div class="mt-auth-portal-badge">Technical Service Portal</div>
+                        <h2 class="mt-auth-heading">Masuk Akun Teknisi</h2>
+                        <p class="mt-auth-subheading">Masukkan nomor WhatsApp terdaftar untuk menerima kode OTP akses sistem.</p>
+                    </div>
 
                     <form method="POST" action="/technician/request-otp" id="phoneForm">
-                        <div class="custom-input-group">
-                            <i class="bi bi-phone-fill input-icon"></i>
-                            <input type="tel" class="form-control" id="phone" name="phone" placeholder="Contoh: 0812xxxx atau +65xxxx" 
-                                   pattern="\+?[0-9]{8,15}"
-                                   value="<%= typeof phone !== 'undefined' && phone ? phone : '' %>" required autocomplete="off" autofocus>
+                        <div class="mt-auth-field">
+                            <label class="mt-auth-label" for="phone">Nomor WhatsApp Teknisi</label>
+                            <div class="mt-auth-input-wrap">
+                                <i class="bi bi-telephone mt-auth-input-icon"></i>
+                                <input type="tel" class="mt-auth-input" id="phone" name="phone"
+                                    placeholder="Contoh: 0812xxxx atau +62xxxx"
+                                    pattern="\+?[0-9]{8,15}"
+                                    value="<%= typeof phone !== 'undefined' && phone ? phone : '' %>"
+                                    required autocomplete="off" autofocus>
+                            </div>
                         </div>
-                        
-                        <button type="submit" class="btn btn-login">
-                            Minta Kode Akses <i class="bi bi-arrow-right ms-2"></i>
+
+                        <button type="submit" class="mt-auth-btn-primary mt-1">
+                            Kirim Kode OTP <i class="bi bi-arrow-right ms-1"></i>
                         </button>
                     </form>
 
-                    <div style="display:flex;align-items:center;gap:10px;margin:20px 0;color:var(--text-muted);font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.05em;">
-                        <span style="flex:1;height:1px;background:var(--border-color);"></span>
-                        <span>Atau</span>
-                        <span style="flex:1;height:1px;background:var(--border-color);"></span>
-                    </div>
-
-                    <a href="/auth/google?portal=technician&amp;intent=login" style="display:flex;align-items:center;justify-content:center;gap:10px;width:100%;height:50px;border-radius:14px;border:1px solid var(--border-color);background:#FFFFFF;color:var(--text-dark);font-size:14.5px;font-weight:700;text-decoration:none;">
-                        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
-                            <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
-                            <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
-                            <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
-                            <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
-                        </svg>
-                        <span>Continue with Google</span>
-                    </a>
+                    <%- include('../../partials/auth-google-btn', { portal: 'technician', dividerText: 'Atau masuk melalui' }) %>
                 </div>
 
                 <!-- STEP 2: INPUT OTP -->
-                <div class="step <%= typeof step !== 'undefined' && step === 'otp' ? 'active' : '' %>" id="otpStep">
-                    <a href="/technician/login" class="btn-back">
+                <div class="mt-auth-step <%= isOtpStep ? 'active' : '' %>" id="otpStep">
+                    <a href="/technician/login" class="mt-auth-back-link">
                         <i class="bi bi-arrow-left"></i> Ganti Nomor Telepon
                     </a>
 
-                    <h2 class="login-heading">Verifikasi</h2>
-                    <p class="login-subheading">Masukkan <%= typeof settings !== 'undefined' && settings.otp_length ? settings.otp_length : 6 %> digit kode yang kami kirimkan ke WhatsApp Anda.</p>
+                    <div class="mt-auth-card__header">
+                        <div class="mt-auth-portal-badge">Verifikasi Keamanan</div>
+                        <h2 class="mt-auth-heading">Masukkan Kode OTP</h2>
+                        <p class="mt-auth-subheading">Masukkan <%= otpLen %> digit kode yang kami kirimkan ke WhatsApp Anda.</p>
+                    </div>
 
-                    <div class="otp-sent-box">
+                    <div class="mt-auth-otp-info">
                         <i class="bi bi-chat-dots-fill"></i>
-                        <span>Kode dikirim ke: <br><strong><%= typeof phone !== 'undefined' && phone ? phone : '' %></strong></span>
+                        <span>Kode dikirim ke <strong><%= typeof phone !== 'undefined' && phone ? phone : '' %></strong></span>
                     </div>
 
                     <form method="POST" action="/technician/verify-otp" id="otpForm">
-                        <div class="otp-input-group">
-                            <% for (let i = 0; i < (typeof settings !== 'undefined' && settings.otp_length ? parseInt(settings.otp_length) : 6); i++) { %>
-                                <input type="text" class="otp-input" maxlength="1" data-index="<%= i %>" inputmode="numeric" pattern="[0-9]" required>
+                        <div class="mt-auth-otp-group">
+                            <% for (let i = 0; i < otpLen; i++) { %>
+                                <input type="text" class="mt-auth-otp-box otp-input" maxlength="1" data-index="<%= i %>" inputmode="numeric" pattern="[0-9]" required>
                             <% } %>
                         </div>
-                        
+
                         <input type="hidden" name="otp_code" id="otpCode">
                         <input type="hidden" name="phone" value="<%= typeof phone !== 'undefined' && phone ? phone : '' %>">
-                        
-                        <button type="submit" class="btn btn-login" id="verifyBtn" disabled>
+
+                        <button type="submit" class="mt-auth-btn-primary" id="verifyBtn" disabled>
                             Verifikasi OTP
                         </button>
                     </form>
 
-                    <div class="resend-wrapper">
-                        <button type="button" class="resend-btn" id="resendBtn" onclick="resendOTP()" disabled>
+                    <div class="mt-auth-resend">
+                        <button type="button" class="mt-auth-resend-btn" id="resendBtn" onclick="resendOTP()" disabled>
                             Kirim Ulang Kode
                         </button>
-                        <div class="text-muted mt-2 fw-medium" id="countdown"></div>
+                        <div class="mt-1" id="countdown"></div>
                     </div>
                 </div>
 
+                <footer class="mt-auth-footer">
+                    &copy; <%= new Date().getFullYear() %> <%= companyName %>
+                </footer>
             </div>
-
-            <!-- Footer Bottom -->
-            <div class="footer-bottom">
-                <div class="opacity-50 small fw-medium text-muted">
-                    &copy; <%= new Date().getFullYear() %> MediaTech Digital Network
-                </div>
-            </div>
-
-        </div>
+        </main>
     </div>
 
-    <!-- JS Libs -->
     <script src="https://code.jquery.com/jquery-3.7.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/google-connected-account.js"></script>
     <script src="/js/security-turnstile.js"></script>
-    
+
     <script>
-        // Custom Alert Injector
         function showMessage(message, type) {
             const container = document.getElementById('dynamicAlertContainer');
-            const bgClass = type === 'error' ? 'alert-danger' : 'alert-success';
-            const icon = type === 'error' ? 'bi-exclamation-octagon-fill' : 'bi-check-circle-fill';
-            
+            const alertCls = type === 'error' ? 'mt-auth-alert--danger' : 'mt-auth-alert--success';
+            const icon = type === 'error' ? 'bi-exclamation-circle-fill' : 'bi-check-circle-fill';
             container.innerHTML = `
-                <div class="alert-custom ${bgClass} animate__animated animate__headShake">
+                <div class="mt-auth-alert ${alertCls}" role="alert">
                     <i class="bi ${icon}"></i>
                     <span>${message}</span>
                 </div>
@@ -436,10 +156,9 @@
             setTimeout(() => { container.innerHTML = ''; }, 5000);
         }
 
-        // Phone Formatting (Allow only digits and leading +)
         const phoneInput = document.getElementById('phone');
         if (phoneInput) {
-            phoneInput.addEventListener('input', function(e) {
+            phoneInput.addEventListener('input', function() {
                 if (window.MTBPhone && window.MTBPhone.getInstance(this)) return;
                 this.value = this.value.replace(/(?!^\+)[^\d]/g, '');
             });
@@ -459,40 +178,40 @@
             });
         }
 
-        // OTP Input Logic
         const otpInputs = document.querySelectorAll('.otp-input');
         const otpCodeInput = document.getElementById('otpCode');
         const verifyBtn = document.getElementById('verifyBtn');
         const resendBtn = document.getElementById('resendBtn');
         const countdownEl = document.getElementById('countdown');
-        
+
         let countdownInterval;
-        let countdownTime = <%= typeof settings !== 'undefined' && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes) * 60 : 300 %>;
+        let countdownTime = <%= typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
 
         if (otpInputs.length > 0) {
-            // Auto focus on load if on OTP step
-            setTimeout(() => { if(document.getElementById('otpStep').classList.contains('active')) otpInputs[0].focus(); }, 300);
+            setTimeout(() => {
+                if (document.getElementById('otpStep').classList.contains('active')) otpInputs[0].focus();
+            }, 300);
 
             otpInputs.forEach((input, index) => {
                 input.addEventListener('input', function(e) {
                     const value = e.target.value;
-                    if (!/^\d$/.test(value)) { e.target.value = ''; return; } // Numbers only
+                    if (!/^\d$/.test(value)) { e.target.value = ''; return; }
                     if (value && index < otpInputs.length - 1) { otpInputs[index + 1].focus(); }
                     updateOTPCode();
                 });
-                
+
                 input.addEventListener('keydown', function(e) {
                     if (e.key === 'Backspace' && !e.target.value && index > 0) {
                         otpInputs[index - 1].focus();
                     }
                 });
-                
+
                 input.addEventListener('paste', function(e) {
                     e.preventDefault();
                     const pastedData = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, otpInputs.length);
                     pastedData.split('').forEach((num, i) => { if (otpInputs[i]) otpInputs[i].value = num; });
                     updateOTPCode();
-                    if(pastedData.length > 0) otpInputs[Math.min(pastedData.length, otpInputs.length) - 1].focus();
+                    if (pastedData.length > 0) otpInputs[Math.min(pastedData.length, otpInputs.length) - 1].focus();
                 });
             });
         }
@@ -503,17 +222,16 @@
             verifyBtn.disabled = code.length !== otpInputs.length;
         }
 
-        // Countdown Logic
         function startCountdown() {
             resendBtn.disabled = true;
-            countdownTime = <%= typeof settings !== 'undefined' && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes) * 60 : 300 %>;
-            
+            countdownTime = <%= typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
+
             clearInterval(countdownInterval);
             countdownInterval = setInterval(() => {
                 const minutes = Math.floor(countdownTime / 60);
                 const seconds = countdownTime % 60;
                 countdownEl.textContent = `Tunggu ${minutes}:${seconds.toString().padStart(2, '0')} untuk kirim ulang`;
-                
+
                 if (countdownTime <= 0) {
                     clearInterval(countdownInterval);
                     resendBtn.disabled = false;
@@ -527,11 +245,10 @@
             startCountdown();
         }
 
-        // Resend OTP Logic
         function resendOTP() {
             const phoneStr = '<%= typeof phone !== 'undefined' && phone ? phone : '' %>';
             if (!phoneStr) return;
-            
+
             resendBtn.disabled = true;
             resendBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Mengirim...';
 
@@ -555,7 +272,7 @@
                     resendBtn.innerHTML = 'Kirim Ulang Kode';
                 }
             })
-            .catch(error => {
+            .catch(() => {
                 showMessage('Terjadi kesalahan koneksi sistem.', 'error');
                 resendBtn.disabled = false;
                 resendBtn.innerHTML = 'Kirim Ulang Kode';
