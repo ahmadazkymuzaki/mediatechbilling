@@ -370,6 +370,7 @@ class OCRService {
      * Order: Python .venv-ocr worker (if present) -> Node ONNX native -> Node ONNX WASM.
      */
     async _ensurePaddleChildReady() {
+        if (process.env.OCR_WORKER_MODE === 'tesseract') return false;
         if (this.paddleDisabledReason || !fs.existsSync(PADDLE_WORKER_SCRIPT)) {
             if (!this._resolvePythonOcr()) return false;
         }
