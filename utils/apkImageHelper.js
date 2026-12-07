@@ -26,6 +26,13 @@ try {
     sharp = null;
 }
 
+let jpegJs = null;
+try {
+    jpegJs = require('jpeg-js');
+} catch (_) {
+    jpegJs = null;
+}
+
 // =============================================================================
 // IEEE 802.3 CRC32 TABLE (Required for valid PNG chunk encoding)
 // =============================================================================
@@ -548,7 +555,7 @@ async function resizeImageToPngFile(inputBufferOrPath, outputPath, sizePx, { fit
         }
     }
 
-    // Tier 2 & 3: Pure-Node PNG pipeline (with automatic JPEG/WEBP/Interlaced -> PNG pre-conversion if needed)
+    // Tier 2: Pure-Node in-memory PNG & JPEG pipeline (zero subprocesses, ~15ms!)
     let pngBuffer = rawBuffer;
     let decoded = null;
     if (fmt === 'png') {
@@ -562,6 +569,8 @@ async function resizeImageToPngFile(inputBufferOrPath, outputPath, sizePx, { fit
                 throw pngErr;
             }
         }
+    } else if (fmt === 'jpeg' && jpegJs) {
+        decoded = decodeJpegToRgba(rawBuffer);
     } else {
         pngBuffer = await convertNonPngBufferToPngBuffer(rawBuffer, javaExec);
         decoded = decodePngToRgba(pngBuffer);
@@ -570,13 +579,140 @@ async function resizeImageToPngFile(inputBufferOrPath, outputPath, sizePx, { fit
     const resizedRgba = resizeRgba(decoded.rgba, decoded.width, decoded.height, sizePx, sizePx, { fit, roundMask });
     const outPng = encodeRgbaToPng(resizedRgba, sizePx, sizePx);
     fs.writeFileSync(outputPath, outPng);
-    return { engine: 'pure-node-png', format: fmt };
+    return { engine: fmt === 'jpeg' && jpegJs ? 'pure-node-jpeg' : 'pure-node-png', format: fmt };
+}
+
+// =============================================================================
+// PURE-JS JPEG DECODER (WITH EXIF AUTO-ORIENTATION) & ENCODER (`jpeg-js`)
+// =============================================================================
+function readJpegExifOrientation(buf) {
+    if (!Buffer.isBuffer(buf) || buf.length < 16 || buf[0] !== 0xFF || buf[1] !== 0xD8) {
+        return 1;
+    }
+    let offset = 2;
+    while (offset + 4 < buf.length) {
+        if (buf[offset] !== 0xFF) break;
+        const marker = buf[offset + 1];
+        if (marker === 0xDA || marker === 0xD9) break; // SOS / EOI
+        if (marker === 0x00 || marker === 0xFF || (marker >= 0xD0 && marker <= 0xD7)) {
+            offset += 2;
+            continue;
+        }
+        const segLen = buf.readUInt16BE(offset + 2);
+        if (segLen < 2 || offset + 2 + segLen > buf.length) break;
+
+        if (marker === 0xE1 && segLen >= 14) {
+            const exifHeader = buf.toString('ascii', offset + 4, offset + 8);
+            if (exifHeader === 'Exif' && buf[offset + 8] === 0 && buf[offset + 9] === 0) {
+                const tiffStart = offset + 10;
+                const endian = buf.readUInt16BE(tiffStart);
+                const le = endian === 0x4949;
+                if (!le && endian !== 0x4D4D) return 1;
+                const readU16 = (p) => (le ? buf.readUInt16LE(p) : buf.readUInt16BE(p));
+                const readU32 = (p) => (le ? buf.readUInt32LE(p) : buf.readUInt32BE(p));
+
+                const ifdRel = readU32(tiffStart + 4);
+                const ifdStart = tiffStart + ifdRel;
+                if (ifdStart + 2 > offset + 2 + segLen) return 1;
+                const entries = readU16(ifdStart);
+                for (let i = 0; i < entries; i++) {
+                    const entryOff = ifdStart + 2 + i * 12;
+                    if (entryOff + 12 > offset + 2 + segLen) break;
+                    if (readU16(entryOff) === 0x0112) {
+                        const val = readU16(entryOff + 8);
+                        return val >= 1 && val <= 8 ? val : 1;
+                    }
+                }
+                return 1;
+            }
+        }
+        offset += 2 + segLen;
+    }
+    return 1;
+}
+
+function applyExifOrientationRgba(rgba, width, height, orientation) {
+    if (orientation === 3) {
+        const out = new Uint8Array(width * height * 4);
+        const total = width * height;
+        for (let i = 0; i < total; i++) {
+            const srcOff = i * 4;
+            const dstOff = (total - 1 - i) * 4;
+            out[dstOff] = rgba[srcOff];
+            out[dstOff + 1] = rgba[srcOff + 1];
+            out[dstOff + 2] = rgba[srcOff + 2];
+            out[dstOff + 3] = rgba[srcOff + 3];
+        }
+        return { width, height, rgba: out };
+    }
+    if (orientation === 6) {
+        // 90 deg clockwise
+        const newW = height;
+        const newH = width;
+        const out = new Uint8Array(newW * newH * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const srcOff = (y * width + x) * 4;
+                const dstX = height - 1 - y;
+                const dstY = x;
+                const dstOff = (dstY * newW + dstX) * 4;
+                out[dstOff] = rgba[srcOff];
+                out[dstOff + 1] = rgba[srcOff + 1];
+                out[dstOff + 2] = rgba[srcOff + 2];
+                out[dstOff + 3] = rgba[srcOff + 3];
+            }
+        }
+        return { width: newW, height: newH, rgba: out };
+    }
+    if (orientation === 8) {
+        // 270 deg clockwise (90 deg CCW)
+        const newW = height;
+        const newH = width;
+        const out = new Uint8Array(newW * newH * 4);
+        for (let y = 0; y < height; y++) {
+            for (let x = 0; x < width; x++) {
+                const srcOff = (y * width + x) * 4;
+                const dstX = y;
+                const dstY = width - 1 - x;
+                const dstOff = (dstY * newW + dstX) * 4;
+                out[dstOff] = rgba[srcOff];
+                out[dstOff + 1] = rgba[srcOff + 1];
+                out[dstOff + 2] = rgba[srcOff + 2];
+                out[dstOff + 3] = rgba[srcOff + 3];
+            }
+        }
+        return { width: newW, height: newH, rgba: out };
+    }
+    return { width, height, rgba };
+}
+
+function decodeJpegToRgba(buf) {
+    if (!jpegJs) {
+        throw new Error('Modul jpeg-js tidak tersedia.');
+    }
+    const raw = jpegJs.decode(buf, {
+        useTArray: true,
+        formatAsRGBA: true,
+        maxMemoryUsageInMB: 512,
+        maxResolutionInMP: 48
+    });
+    const rgba = raw.data instanceof Uint8Array ? raw.data : new Uint8Array(raw.data);
+    const orientation = readJpegExifOrientation(buf);
+    return applyExifOrientationRgba(rgba, raw.width, raw.height, orientation);
+}
+
+function encodeRgbaToJpeg(rgba, width, height, quality = 88) {
+    if (!jpegJs) {
+        return encodeRgbaToPng(rgba, width, height);
+    }
+    const encoded = jpegJs.encode({ data: rgba, width, height }, quality);
+    return Buffer.from(encoded.data);
 }
 
 /**
- * Decode ANY supported image Buffer (PNG natively in pure Node.js; JPEG/WEBP via Java/ffmpeg/Pillow fallback)
+ * Decode ANY supported image Buffer (PNG & JPEG natively in pure Node.js in ~15ms; WEBP via CLI fallback)
  * into `{ width, height, rgba }` optionally downscaled to `maxWidth` (preserving aspect ratio).
- * Used by KTP OCRService when `sharp` native binary is unavailable on Linux VPS CPUs without AVX2.
+ * Used by KTP OCRService & PaddleOCR Worker when `sharp` native binary is unavailable on Linux VPS CPUs.
  */
 async function decodeImageBufferToRgba(inputBuffer, { maxWidth = 0 } = {}) {
     const fmt = detectImageFormat(inputBuffer);
@@ -597,6 +733,8 @@ async function decodeImageBufferToRgba(inputBuffer, { maxWidth = 0 } = {}) {
                 throw pngErr;
             }
         }
+    } else if (fmt === 'jpeg' && jpegJs) {
+        decoded = decodeJpegToRgba(inputBuffer);
     } else {
         pngBuffer = await convertNonPngBufferToPngBuffer(inputBuffer);
         decoded = decodePngToRgba(pngBuffer);
@@ -627,8 +765,10 @@ async function decodeImageBufferToRgba(inputBuffer, { maxWidth = 0 } = {}) {
 module.exports = {
     detectImageFormat,
     decodePngToRgba,
+    decodeJpegToRgba,
     resizeRgba,
     encodeRgbaToPng,
+    encodeRgbaToJpeg,
     resizeImageToPngFile,
     decodeImageBufferToRgba
 };

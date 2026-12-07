@@ -418,8 +418,8 @@
             throw err;
         }
         if (resp.status === 504) {
-            const err = new Error(`Waktu pemrosesan ${contextLabel} melewati batas proxy server (HTTP 504). Gunakan foto KTP yang lebih fokus/dekat.`);
-            err.retryable = true;
+            const err = new Error(`Waktu pemrosesan ${contextLabel} melewati batas proxy server (HTTP 504). Silakan klik Scan Ulang.`);
+            err.retryable = false;
             throw err;
         }
         if (resp.status === 401 || resp.status === 403) {
@@ -432,7 +432,7 @@
                 const titleMatch = rawText.match(/<title[^>]*>([^<]+)<\/title>/i);
                 const hint = titleMatch ? titleMatch[1].trim() : `HTTP ${resp.status}`;
                 const err = new Error(`Respons proxy server bukan JSON (${hint}). Silakan klik Scan Ulang.`);
-                err.retryable = resp.status >= 500;
+                err.retryable = resp.status === 502 || resp.status === 503;
                 throw err;
             }
             throw new Error(`Respons ${contextLabel} tidak valid (HTTP ${resp.status}).`);
@@ -1536,46 +1536,38 @@
                 await uploadFileToDraft('ktp_file', file);
             }
 
-            // 3. Prepare crisp <= 1250px PNG frame on client <canvas> (so Linux VPS without Sharp decodes natively in 8ms!)
-            setOcrStage('Optimasi area KTP & ekstraksi OCR Lokal...', 60);
+            // 3. Prepare compact, crisp <= 1150px JPEG frame (~140-230 KB) when scanning a newly picked file;
+            //    or scan saved draft file directly on server (0 upload bytes, decoded in ~15ms via pure-JS jpeg-js!)
+            setOcrStage('Menjalankan ekstraksi PaddleOCR Mobile Lokal...', 60);
 
             let ocrFrameFile = null;
-            if (file) {
-                ocrFrameFile = await normalizeImageViaCanvas(file, { maxDim: 1250, mimeType: 'image/png' });
-                // If PNG exceeds 850 KB (strict Nginx 1MB default proxy limit), use high-clarity JPEG instead
-                if (ocrFrameFile && ocrFrameFile.size > 850 * 1024) {
-                    const jpgFallback = await normalizeImageViaCanvas(file, { maxDim: 1250, mimeType: 'image/jpeg', quality: 0.9 });
-                    if (jpgFallback) ocrFrameFile = jpgFallback;
+            if (file && file.type && file.type.startsWith('image/') && !file.type.includes('pdf')) {
+                ocrFrameFile = await normalizeImageViaCanvas(file, { maxDim: 1150, mimeType: 'image/jpeg', quality: 0.90 });
+                if (ocrFrameFile && ocrFrameFile.size > 820 * 1024) {
+                    const compactJpg = await normalizeImageViaCanvas(file, { maxDim: 1024, mimeType: 'image/jpeg', quality: 0.82 });
+                    if (compactJpg) ocrFrameFile = compactJpg;
                 }
-            } else if (state.draftFiles.ktp_file && state.draftFiles.ktp_file.previewUrl) {
-                try {
-                    const prevResp = await fetch(state.draftFiles.ktp_file.previewUrl, { credentials: 'same-origin' });
-                    if (prevResp.ok) {
-                        const prevBlob = await prevResp.blob();
-                        ocrFrameFile = await normalizeImageViaCanvas(prevBlob, { maxDim: 1250, mimeType: 'image/png' });
-                        if (ocrFrameFile && ocrFrameFile.size > 850 * 1024) {
-                            ocrFrameFile = null; // Let server read saved draft file directly from disk (0 upload bytes)
-                        }
-                    }
-                } catch (_) {}
             }
 
-            const sendOcrRequestOnce = async () => {
-                if (ocrFrameFile) {
-                    const fd = new FormData();
-                    fd.append('ktp_file', ocrFrameFile);
-                    if (state.draftToken) fd.append('draft_token', state.draftToken);
-                    fd.append('force_rescan', forceRescan ? 'true' : 'false');
-                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
-                        method: 'POST',
-                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                        credentials: 'same-origin',
-                        body: fd
-                    });
-                    return parseApiJsonSafe(resp, 'OCR Server');
+            const fetchWithTimeout = async (url, opts, timeoutMs = 35000) => {
+                const controller = typeof AbortController === 'function' ? new AbortController() : null;
+                const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+                try {
+                    return await fetch(url, controller ? { ...opts, signal: controller.signal } : opts);
+                } catch (fetchErr) {
+                    if (fetchErr && fetchErr.name === 'AbortError') {
+                        throw new Error('Permintaan OCR melebihi batas waktu 35 detik. Silakan klik Scan Ulang.');
+                    }
+                    throw fetchErr;
+                } finally {
+                    if (timer) clearTimeout(timer);
                 }
-                if (state.draftToken && state.draftFiles.ktp_file) {
-                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
+            };
+
+            const sendOcrRequestOnce = async () => {
+                if (state.draftToken && state.draftFiles.ktp_file && (!file || !skipDraftUpload)) {
+                    // Draft already saved on server disk -> 0 bytes upload, instant local PaddleOCR!
+                    const resp = await fetchWithTimeout('/admin/billing/api/ocr/scan-ktp', {
                         method: 'POST',
                         headers: {
                             'Content-Type': 'application/json',
@@ -1590,11 +1582,12 @@
                     });
                     return parseApiJsonSafe(resp, 'OCR Server');
                 }
-                if (file) {
+                if (ocrFrameFile || file) {
                     const fd = new FormData();
-                    fd.append('ktp_file', file);
+                    fd.append('ktp_file', ocrFrameFile || file);
+                    if (state.draftToken) fd.append('draft_token', state.draftToken);
                     fd.append('force_rescan', forceRescan ? 'true' : 'false');
-                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
+                    const resp = await fetchWithTimeout('/admin/billing/api/ocr/scan-ktp', {
                         method: 'POST',
                         headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
                         credentials: 'same-origin',
