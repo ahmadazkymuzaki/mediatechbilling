@@ -518,7 +518,7 @@ class OCRService {
             const ready = await this._ensurePaddleChildReady();
             if (!ready) throw new Error('PaddleOCR worker belum READY');
             try {
-                return await this._sendPaddleWorkerRequest({ type: 'detect', imagePath }, 30000);
+                return await this._sendPaddleWorkerRequest({ type: 'detect', imagePath }, 45000);
             } catch (err) {
                 if (attempt === 0 && /not connected|exited|timeout/i.test(err.message)) continue;
                 throw err;
@@ -851,10 +851,8 @@ class OCRService {
         }
 
         await pipe
-            .resize(960, null, { withoutEnlargement: true })
-            .normalise({ lower: 1, upper: 99 })
-            .sharpen({ sigma: 0.65 })
-            .jpeg({ quality: 90 })
+            .resize(720, null, { withoutEnlargement: true })
+            .jpeg({ quality: 88 })
             .toFile(tmpFile);
 
         return tmpFile;

@@ -58,7 +58,7 @@ def load_engine():
             os.environ["OMP_NUM_THREADS"] = str(nth)
             os.environ["MKL_NUM_THREADS"] = str(nth)
             side = int(os.environ.get('OCR_MAX_SIDE', '640'))
-            use_mkldnn = os.environ.get('OCR_MKLDNN', '1') != '0'
+            use_mkldnn = os.environ.get('OCR_MKLDNN', '0') == '1'
             base = dict(use_angle_cls=False, lang='en', show_log=False, use_gpu=False,
                         det_limit_side_len=side, det_limit_type='max', rec_batch_num=8,
                         det_model_dir=os.path.join(MODEL_DIR, 'det'),
