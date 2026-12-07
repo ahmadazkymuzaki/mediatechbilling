@@ -4,11 +4,21 @@ const { getBooleanSetting, parseStrictBoolean } = require('../config/settingsMan
 
 // Configuration is already done in pushController, but we can repeat it here for safety or move to a config file
 // Re-configuring for pushService
-webpush.setVapidDetails(
-    'mailto:admin@sibango.net',
-    process.env.VAPID_PUBLIC_KEY,
-    process.env.VAPID_PRIVATE_KEY
-);
+let vapidConfigured = false;
+if (
+    process.env.VAPID_PUBLIC_KEY &&
+    process.env.VAPID_PRIVATE_KEY &&
+    !String(process.env.VAPID_PUBLIC_KEY).startsWith('your_')
+) {
+    try {
+        webpush.setVapidDetails(
+            'mailto:admin@sibango.net',
+            process.env.VAPID_PUBLIC_KEY,
+            process.env.VAPID_PRIVATE_KEY
+        );
+        vapidConfigured = true;
+    } catch (_) {}
+}
 
 /**
  * Sends a push notification based on customer preferences and settings.
@@ -60,6 +70,7 @@ async function sendPushToCustomer(customerId, message, options = {}) {
             }).catch(() => {});
         } catch (_) {}
     }
+    if (!vapidConfigured) return false;
     return new Promise((resolve) => {
         // Get customer push subscription
         db.get("SELECT push_subscription FROM customers WHERE id = ?", [customerId], (err, customer) => {
@@ -117,6 +128,7 @@ async function notifyAdmins(message, options = {}) {
             }).catch(() => {});
         } catch (_) {}
     }
+    if (!vapidConfigured) return false;
     return new Promise((resolve) => {
         db.all("SELECT push_subscription FROM admins WHERE push_subscription IS NOT NULL", [], (err, admins) => {
             if (err || !admins || admins.length === 0) return resolve(false);

@@ -9,7 +9,9 @@ const { normalizePhone, generatePhoneVariants } = require('../utils/phone');
 const logger = require('../config/logger');
 const dbService = require('../services/dbService');
 const { timingSafeEqualStr } = require('../utils/securityConfig');
-const { loginRateLimit, otpRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { authGate, actionLimiter, loginFailed, loginSucceeded } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const auditService = require('../services/auditService');
 
 // Helper to parse cookies from header
@@ -296,8 +298,11 @@ router.get('/login', (req, res) => {
 const authHistoryService = require('../services/authHistoryService');
 
 // POST: Request OTP
-router.post('/request-otp', loginRateLimit, async (req, res) => {
-    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/request-otp',
+    actionLimiter({ actionType: 'OTP_SEND', portal: 'technician', targetField: 'phone', policyKeys: { target: 'otpSendMaxPerTarget' }, maxPerIp: 15 }),
+    authGate('technician', { usernameField: 'phone', renderHtml: (res, gate) => res.status(gate.httpStatus || 429).render('technician/auth/technicianLogin', { error: gate.message, success: null, step: 'phone', phone: null, settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') }, versionInfo: getVersionInfo(), versionBadge: getVersionBadge() }) }),
+    async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
 
     try {
@@ -333,12 +338,16 @@ router.post('/request-otp', loginRateLimit, async (req, res) => {
                 message: 'Nomor telepon tidak terdaftar sebagai teknisi'
             });
 
+            await loginFailed(req, { portal: 'technician', rawUsername: formattedPhone, reason: 'Nomor tidak terdaftar sebagai teknisi' });
+
+            // Anti-enumeration: identical response as a successful OTP dispatch
+            await regenerateSession(req);
             return res.render('technician/auth/technicianLogin', { 
-                error: 'Nomor telepon tidak terdaftar sebagai teknisi',
-                success: null,
-                step: 'phone',
-                phone: null,
-                settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') },
+                error: null,
+                success: `Jika nomor terdaftar, kode OTP telah dikirim via WhatsApp`,
+                step: 'otp',
+                phone: formattedPhone,
+                settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL'), otp_length: authManager.otpLength, customerPortalOtp: true },
                 versionInfo: getVersionInfo(),
                 versionBadge: getVersionBadge()
             });
@@ -395,8 +404,12 @@ router.post('/request-otp', loginRateLimit, async (req, res) => {
 });
 
 // POST: Verify OTP dan login
-router.post('/verify-otp', otpRateLimit, async (req, res) => {
-    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/verify-otp',
+    (req, res, next) => { req.body = req.body || {}; req.body.phone = req.session?.pendingTechnicianPhone || ''; next(); },
+    actionLimiter({ actionType: 'OTP_VERIFY', portal: 'technician', targetField: 'phone', maxPerTarget: 10, maxPerIp: 30 }),
+    authGate('technician', { usernameField: 'phone', renderHtml: (res, gate) => res.status(gate.httpStatus || 429).render('technician/auth/technicianLogin', { error: gate.message, success: null, step: 'phone', phone: null, settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL') }, versionInfo: getVersionInfo(), versionBadge: getVersionBadge() }) }),
+    async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
 
     try {
@@ -411,6 +424,7 @@ router.post('/verify-otp', otpRateLimit, async (req, res) => {
         const verification = await authManager.verifyOTP(phone, otp_code);
         
         if (!verification.valid) {
+            await loginFailed(req, { portal: 'technician', rawUsername: phone, reason: verification.reason === 'too_many_attempts' ? 'Terlalu banyak OTP gagal' : 'OTP teknisi salah/kadaluarsa' });
             // Log failure - invalid OTP
             await authHistoryService.logLogin({
                 user_id: phone,
@@ -472,6 +486,7 @@ router.post('/verify-otp', otpRateLimit, async (req, res) => {
         });
 
         // Log success
+        await loginSucceeded(req, { portal: 'technician', rawUsername: phone, method: 'whatsapp_otp' });
         await authHistoryService.logLogin({
             user_id: technician.id,
             user_type: 'technician',

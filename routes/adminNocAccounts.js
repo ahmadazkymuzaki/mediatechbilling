@@ -105,7 +105,9 @@ router.post('/api/accounts/:id/status', async (req, res) => {
     }
 });
 
-router.post('/api/accounts/:id/reset-password', async (req, res) => {
+const { actionLimiter } = require('../middleware/authGuard');
+const nocPassResetLimiter = actionLimiter({ actionType: 'PASSWORD_RESET', portal: 'noc', targetField: 'none', maxPerTarget: 0, maxPerIp: 20, windowMinutes: 15 });
+router.post('/api/accounts/:id/reset-password', nocPassResetLimiter, async (req, res) => {
     try {
         const resObj = await nocAccountService.resetAccountPassword(req.params.id, req.body && req.body.password, getAdminActor(req), req.ip);
         res.json({ success: true, message: `Password akun @${resObj.username} berhasil direset.` });

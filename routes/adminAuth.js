@@ -9,7 +9,10 @@ const auditService = require('../services/auditService');
 const db = require('../services/database');
 const { generateSecret, generateURI, verifySync } = require('otplib');
 const { signPortalJwt, verifyPortalJwt, timingSafeEqualStr, revokeJwt } = require('../utils/securityConfig');
-const { loginRateLimit, otpRateLimit, regenerateSession } = require('../middleware/security');
+const { otpRateLimit, regenerateSession } = require('../middleware/security');
+const { authGate, actionLimiter, loginFailed, loginSucceeded, captchaInfo } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
+const { decryptSecuritySecret, hashRecoveryCode } = require('../migrations/security_hardening_schema');
 
 const wantsJson = (req) => Boolean(req.xhr || (req.headers.accept && req.headers.accept.includes('json')));
 
@@ -117,8 +120,8 @@ router.get('/test', adminAuth, (req, res) => {
 });
 
 // POST: Proses login admin - Optimized
-router.post('/login', loginRateLimit, async (req, res) => {
-  const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/login', authGate('admin', { renderHtml: (res, gate) => res.status(gate.httpStatus || 429).render('admin/dashboard/adminLogin', { error: gate.message }) }), async (req, res) => {
+  const ip_address = resolveTrustedClientIp(req);
   const user_agent = req.headers['user-agent'];
   
   try {
@@ -178,7 +181,7 @@ router.post('/login', loginRateLimit, async (req, res) => {
         }
       }
 
-      if (user && user.is_active !== undefined && user.is_active !== null && Number(user.is_active) === 0) {
+      if (user && isPasswordCorrect && user.is_active !== undefined && user.is_active !== null && Number(user.is_active) === 0) {
         await authHistoryService.logLogin({
           user_id: user.username,
           user_type: userTypeLabel,
@@ -199,6 +202,7 @@ router.post('/login', loginRateLimit, async (req, res) => {
           status: 'denied',
           req
         });
+        await loginFailed(req, { portal: 'admin', rawUsername: username, reason: 'Akun nonaktif' });
         const inactiveMsg = `Akun ${isNocAccount ? 'NOC' : 'Admin'} ini sedang dinonaktifkan. Hubungi Administrator.`;
         if (wantsJson(req)) {
           return res.status(403).json({ success: false, message: inactiveMsg });
@@ -314,6 +318,7 @@ router.post('/login', loginRateLimit, async (req, res) => {
           user_agent,
           status: 'success'
         });
+        await loginSucceeded(req, { portal: 'admin', rawUsername: username, method: 'password' });
 
         if (wantsJson(req)) {
           res.json({ success: true, message: 'Login berhasil!', token, role: userTypeLabel, redirect: targetRedirect });
@@ -331,9 +336,10 @@ router.post('/login', loginRateLimit, async (req, res) => {
           status: 'failed',
           message: 'Password atau username salah'
         });
+        const fail = await loginFailed(req, { portal: 'admin', rawUsername: username, reason: 'Username atau password salah' });
 
         if (wantsJson(req)) {
-          res.status(401).json({ success: false, message: 'Username atau password salah!' });
+          res.status(401).json({ success: false, message: 'Username atau password salah!', ...captchaInfo(fail) });
         } else {
           res.render('admin/dashboard/adminLogin', { error: 'Username atau password salah.' });
         }
@@ -369,28 +375,92 @@ router.get('/verify-2fa', (req, res) => {
   res.render('admin/dashboard/verify-2fa', { error: null });
 });
 
-// GET: Setup 2FA - Halaman pengaturan
+// GET: Setup 2FA - Halaman pengaturan (NEVER leaks existing encrypted two_factor_secret to frontend!)
 router.get('/setup-2fa', adminAuth, (req, res) => {
   if (!req.session.adminId || req.session.isApiToken) {
     return res.status(403).render('error', { message: 'Halaman ini hanya untuk akun admin interaktif.' });
   }
   const username = req.session.adminUser;
-  const secret = generateSecret();
-  req.session.pending2FASecret = secret;
-  const otpauth = generateURI({ issuer: 'MediaTech Billing', label: username, secret });
-  
-  const QRCode = require('qrcode');
-  QRCode.toDataURL(otpauth, (err, imageUrl) => {
-    if (err) {
-      console.error('QR Code error:', err);
-      return res.status(500).send('Terjadi kesalahan saat generate QR Code.');
+  const wantReconfigure = req.query.reconfigure === '1';
+
+  db.get(
+    'SELECT is_two_factor_enabled, phone_number, two_factor_recovery_hashes, two_factor_updated_at FROM admins WHERE id = ?',
+    [req.session.adminId],
+    (dbErr, adminRow) => {
+      const isEnabled = Boolean(adminRow && Number(adminRow.is_two_factor_enabled) === 1);
+      let recoveryCount = 0;
+      try {
+        const arr = JSON.parse(adminRow?.two_factor_recovery_hashes || '[]');
+        recoveryCount = Array.isArray(arr) ? arr.length : 0;
+      } catch (_) {}
+
+      if (isEnabled && !wantReconfigure) {
+        delete req.session.pending2FASecret;
+        return res.render('admin/settings/2fa', {
+          secret: null,
+          qrCode: null,
+          is_enabled: true,
+          phone_number: adminRow?.phone_number || '',
+          recoveryCount,
+          updatedAt: adminRow?.two_factor_updated_at || null,
+          error: null
+        });
+      }
+
+      const secret = generateSecret();
+      req.session.pending2FASecret = secret;
+      const otpauth = generateURI({ issuer: 'MediaTech Billing', label: username, secret });
+      const QRCode = require('qrcode');
+      QRCode.toDataURL(otpauth, (err, imageUrl) => {
+        if (err) {
+          console.error('QR Code error:', err);
+          return res.status(500).send('Terjadi kesalahan saat generate QR Code.');
+        }
+        res.render('admin/settings/2fa', {
+          secret,
+          qrCode: imageUrl,
+          is_enabled: false,
+          phone_number: adminRow?.phone_number || '',
+          recoveryCount,
+          updatedAt: adminRow?.two_factor_updated_at || null,
+          error: null
+        });
+      });
     }
-    res.render('admin/settings/2fa', { 
-      secret, 
-      qrCode: imageUrl,
-      is_enabled: false, // Default for setup page
-      error: null 
-    });
+  );
+});
+
+// POST: Regenerate 8 single-use 2FA Recovery Codes (requires valid TOTP code verification)
+router.post('/regenerate-2fa-recovery', adminAuth, otpRateLimit, (req, res) => {
+  if (!req.session.adminId || req.session.isApiToken) {
+    return res.status(403).json({ success: false, message: 'Aksi ini hanya untuk sesi admin interaktif.' });
+  }
+  const { code } = req.body || {};
+  db.get('SELECT two_factor_secret, is_two_factor_enabled FROM admins WHERE id = ?', [req.session.adminId], async (err, row) => {
+    if (err || !row || !Number(row.is_two_factor_enabled)) {
+      return res.status(400).json({ success: false, message: '2FA belum aktif pada akun ini.' });
+    }
+    const plainSecret = decryptSecuritySecret(row.two_factor_secret);
+    const valid = plainSecret ? verifySync({ token: String(code || '').trim(), secret: plainSecret }).valid : false;
+    if (!valid) {
+      await auditService.logSecurityEvent(req, '2FA_FAILED', 'ADMIN', req.session.adminId, 'Gagal verifikasi TOTP saat regenerasi recovery code');
+      return res.status(401).json({ success: false, message: 'Kode Google Authenticator tidak sesuai.' });
+    }
+    const { generateRecoveryCodes } = require('../migrations/security_hardening_schema');
+    const recovery = generateRecoveryCodes(8);
+    db.run(
+      "UPDATE admins SET two_factor_recovery_hashes = ?, two_factor_updated_at = datetime('now', '+7 hours') WHERE id = ?",
+      [JSON.stringify(recovery.hashes), req.session.adminId],
+      async (uErr) => {
+        if (uErr) return res.status(500).json({ success: false, message: 'Gagal menyimpan recovery code baru.' });
+        await auditService.logSecurityEvent(req, '2FA_RECOVERY_REGENERATED', 'ADMIN', req.session.adminId, 'Regenerated 8 2FA recovery codes');
+        res.json({
+          success: true,
+          message: '8 Kode Pemulihan baru berhasil dibuat. Kode lama otomatis hangus.',
+          recoveryCodes: recovery.plainCodes
+        });
+      }
+    );
   });
 });
 
@@ -408,14 +478,16 @@ router.post('/setup-2fa', adminAuth, (req, res) => {
 
   if (isValid) {
     const { phone_number } = req.body;
-    db.run("UPDATE admins SET two_factor_secret = ?, is_two_factor_enabled = 1, phone_number = ? WHERE id = ?", [secret, phone_number, req.session.adminId], async (err) => {
+    const { encryptSecuritySecret, generateRecoveryCodes } = require('../migrations/security_hardening_schema');
+    const recovery = generateRecoveryCodes(8);
+    db.run("UPDATE admins SET two_factor_secret = ?, is_two_factor_enabled = 1, phone_number = ?, two_factor_recovery_hashes = ?, two_factor_updated_at = datetime('now', '+7 hours') WHERE id = ?", [encryptSecuritySecret(secret), phone_number, JSON.stringify(recovery.hashes), req.session.adminId], async (err) => {
       if (err) {
         console.error('DB Error enabling 2FA:', err);
         return res.json({ success: false, message: 'Gagal mengaktifkan 2FA di database.' });
       }
       delete req.session.pending2FASecret;
       await auditService.logSecurityEvent(req, '2FA_ENABLED', 'ADMIN', req.session.adminId, 'Admin enabled 2FA');
-      res.json({ success: true, message: 'Dual 2FA berhasil diaktifkan!' });
+      res.json({ success: true, message: 'Dual 2FA berhasil diaktifkan! Simpan kode pemulihan Anda — hanya ditampilkan sekali.', recoveryCodes: recovery.plainCodes });
     });
   } else {
     res.json({ success: false, message: 'Kode verifikasi salah. Silakan coba lagi.' });
@@ -423,7 +495,7 @@ router.post('/setup-2fa', adminAuth, (req, res) => {
 });
 
 // POST: Kirim OTP via WhatsApp (Fallback — mendukung Admin maupun NOC)
-router.post('/send-wa-otp', otpRateLimit, (req, res) => {
+router.post('/send-wa-otp', actionLimiter({ actionType: 'OTP_SEND', portal: 'admin', targetField: 'tempAdminUser', maxPerTarget: 4, maxPerIp: 10 }), otpRateLimit, (req, res) => {
   const isNoc = req.session.tempAuthRole === 'noc' && req.session.tempNocId;
   const targetId = isNoc ? req.session.tempNocId : req.session.tempAdminId;
   if (!targetId) return res.status(403).json({ success: false, message: 'Unauthorized' });
@@ -469,7 +541,7 @@ router.post('/send-wa-otp', otpRateLimit, (req, res) => {
 });
 
 // POST: Verifikasi 2FA (Google Auth / WhatsApp — mendukung Admin maupun NOC)
-router.post('/verify-2fa', otpRateLimit, (req, res) => {
+router.post('/verify-2fa', (req, res, next) => { req.body = req.body || {}; req.body.username = req.session?.tempAdminUser || ''; next(); }, authGate('admin'), otpRateLimit, (req, res) => {
   const { code, method } = req.body;
   const isNoc = req.session.tempAuthRole === 'noc' && req.session.tempNocId;
   const targetId = isNoc ? req.session.tempNocId : req.session.tempAdminId;
@@ -534,28 +606,47 @@ router.post('/verify-2fa', otpRateLimit, (req, res) => {
         user_id: user.username,
         user_type: isNoc ? 'noc' : 'admin',
         username: user.username,
-        ip_address: req.ip || req.socket?.remoteAddress,
+        ip_address: resolveTrustedClientIp(req),
         user_agent: req.headers['user-agent'],
         status: 'success',
         message: `2FA verified via ${method}`
       });
+      await loginSucceeded(req, { portal: 'admin', rawUsername: user.username, method: `2fa_${method}` });
+    };
+
+    const fail2fa = async (msg, reason) => {
+      await auditService.logSecurityEvent(req, '2FA_FAILED', isNoc ? 'NOC' : 'ADMIN', targetId, reason);
+      const f = await loginFailed(req, { portal: 'admin', rawUsername: user.username, reason: `2FA gagal: ${reason}` });
+      return res.json({ success: false, message: msg, ...captchaInfo(f) });
     };
 
     const redirectAfter2FA = isNoc ? '/noc/dashboard' : '/admin/dashboard';
 
     if (method === 'google') {
       try {
-        const isValid = verifySync({ token: String(code || '').trim(), secret: user.two_factor_secret }).valid;
+        const secretPlain = decryptSecuritySecret(user.two_factor_secret);
+        const isValid = secretPlain ? verifySync({ token: String(code || '').trim(), secret: secretPlain }).valid : false;
         if (isValid) {
           await complete2FALogin();
           return res.json({ success: true, redirect: redirectAfter2FA });
-        } else {
-          await auditService.logSecurityEvent(req, '2FA_FAILED', isNoc ? 'NOC' : 'ADMIN', targetId, 'Kode Google Authenticator salah');
-          return res.json({ success: false, message: 'Kode Google Authenticator salah.' });
         }
+        return fail2fa('Kode Google Authenticator salah.', 'Kode Google Authenticator salah');
       } catch (e) {
         return res.json({ success: false, message: 'Error verifikasi Google Auth.' });
       }
+    } else if (method === 'recovery') {
+      // Recovery code (single-use, stored only as HMAC hash)
+      let hashes = [];
+      try { hashes = JSON.parse(user.two_factor_recovery_hashes || '[]'); } catch (_) { hashes = []; }
+      const h = hashRecoveryCode(code);
+      const idx = hashes.findIndex((x) => timingSafeEqualStr(String(x), h));
+      if (idx >= 0) {
+        hashes.splice(idx, 1);
+        await new Promise((r) => db.run(`UPDATE ${tableName} SET two_factor_recovery_hashes = ? WHERE id = ?`, [JSON.stringify(hashes), targetId], () => r()));
+        await complete2FALogin();
+        return res.json({ success: true, redirect: redirectAfter2FA, recoveryCodesLeft: hashes.length });
+      }
+      return fail2fa('Kode pemulihan tidak valid.', 'Recovery code salah');
     } else if (method === 'whatsapp') {
       const now = new Date();
       const expires = user.wa_otp_expires ? new Date(user.wa_otp_expires) : null;
@@ -565,10 +656,8 @@ router.post('/verify-2fa', otpRateLimit, (req, res) => {
         db.run(`UPDATE ${tableName} SET wa_otp_code = NULL, wa_otp_expires = NULL WHERE id = ?`, [targetId]);
         await complete2FALogin();
         return res.json({ success: true, redirect: redirectAfter2FA });
-      } else {
-        await auditService.logSecurityEvent(req, '2FA_FAILED', isNoc ? 'NOC' : 'ADMIN', targetId, 'Kode OTP WhatsApp salah atau kadaluarsa');
-        return res.json({ success: false, message: 'Kode OTP WhatsApp salah atau sudah kadaluarsa.' });
       }
+      return fail2fa('Kode OTP WhatsApp salah atau sudah kadaluarsa.', 'Kode OTP WhatsApp salah atau kadaluarsa');
     }
     res.json({ success: false, message: 'Metode verifikasi tidak dikenali.' });
   });

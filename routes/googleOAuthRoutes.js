@@ -13,6 +13,16 @@
 const express = require('express');
 const router = express.Router();
 const googleOAuthService = require('../services/googleOAuthService');
+const { actionLimiter } = require('../middleware/authGuard');
+
+const oauthRateLimiter = actionLimiter({
+    actionType: 'OAUTH',
+    portal: 'oauth',
+    targetField: 'portal',
+    maxPerTarget: 0,
+    maxPerIp: 80,
+    windowMinutes: 10
+});
 
 const LOGIN_FALLBACKS = {
     customer: '/customer/login',
@@ -26,7 +36,7 @@ const LOGIN_FALLBACKS = {
 };
 
 // 1. Start Google Sign-In or Customer Sign-Up
-router.get('/', async (req, res) => {
+router.get('/', oauthRateLimiter, async (req, res) => {
     const portalHint = String(req.query.portal || 'customer').toLowerCase();
     const intent = req.query.intent === 'signup' ? 'signup' : 'login';
     const fallback = intent === 'signup' ? '/register' : (LOGIN_FALLBACKS[portalHint] || '/customer/login');
@@ -42,7 +52,7 @@ router.get('/', async (req, res) => {
 });
 
 // 2. Start Explicit Authenticated Account Linking (`Connect Google`)
-router.get('/link', async (req, res) => {
+router.get('/link', oauthRateLimiter, async (req, res) => {
     const portalHint = req.query.portal ? String(req.query.portal).toLowerCase() : null;
     const returnTo = req.query.returnTo ? String(req.query.returnTo) : null;
     try {
@@ -66,7 +76,7 @@ router.get('/link', async (req, res) => {
 });
 
 // 3. Unified OpenID Connect Callback
-router.get('/callback', async (req, res) => {
+router.get('/callback', oauthRateLimiter, async (req, res) => {
     return googleOAuthService.handleCallback(req, res);
 });
 
@@ -107,7 +117,7 @@ router.get('/status', async (req, res) => {
 });
 
 // 5. Disconnect Google Account (`Unlink`)
-router.post('/unlink', async (req, res) => {
+router.post('/unlink', oauthRateLimiter, async (req, res) => {
     try {
         const preferredPortal = req.body?.portal ? String(req.body.portal).toLowerCase() : null;
         const actor = await googleOAuthService.resolveAuthenticatedActor(req, preferredPortal);

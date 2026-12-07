@@ -1,16 +1,11 @@
 const { AsyncLocalStorage } = require('async_hooks');
 const crypto = require('crypto');
+const { resolveTrustedClientIp, normalizeIpAddress } = require('./ipSecurityUtils');
 
 const requestContextStorage = new AsyncLocalStorage();
 
 function normalizeIp(rawIp) {
-    if (!rawIp) return null;
-    let ip = String(rawIp).split(',')[0].trim();
-    if (ip.startsWith('::ffff:')) {
-        ip = ip.slice(7);
-    }
-    if (ip === '::1') return '127.0.0.1';
-    return ip.slice(0, 64) || null;
+    return normalizeIpAddress(rawIp);
 }
 
 function getClientIp(req) {
@@ -18,10 +13,7 @@ function getClientIp(req) {
         const ctx = requestContextStorage.getStore();
         return ctx?.ip || null;
     }
-    const forwarded = req.headers?.['x-forwarded-for'];
-    const realIp = req.headers?.['x-real-ip'];
-    const direct = req.ip || req.socket?.remoteAddress || req.connection?.remoteAddress;
-    return normalizeIp(forwarded || realIp || direct);
+    return resolveTrustedClientIp(req);
 }
 
 function getUserAgent(req) {

@@ -11,6 +11,7 @@ const { getSetting } = require('../config/settingsManager');
 const logger = require('../config/logger');
 const { publicApiRateLimit } = require('../middleware/security');
 const { toWhatsAppJid } = require('../utils/phone');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 
 const paymentProofDir = path.join(__dirname, '../private_uploads/payments');
 if (!fs.existsSync(paymentProofDir)) {
@@ -62,10 +63,7 @@ router.get('/', async (req, res) => {
     try {
         const companyHeader = getSetting('company_header', 'MediaTech Digital');
         
-        const clientIp = (req.headers['x-forwarded-for'] || 
-                         req.headers['x-real-ip'] || 
-                         req.socket.remoteAddress || 
-                         req.connection.remoteAddress || '').replace('::ffff:', '').split(',')[0].trim();
+        const clientIp = resolveTrustedClientIp(req) || '';
         
         let customerId = req.query.id || (req.session ? req.session.detected_customer_id : '') || '';
         

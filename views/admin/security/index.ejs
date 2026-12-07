@@ -1,121 +1,101 @@
+<%
+    const m = (analytics && analytics.metrics) || {};
+    const policy = (analytics && analytics.policy) || {};
+    const ts = (analytics && analytics.turnstile) || {};
+    const storage = (analytics && analytics.storageBackend) || { mode: 'sqlite_persistent' };
+    const whitelists = (analytics && analytics.whitelists) || [];
+    const activeLockouts = (analytics && analytics.activeLockouts) || [];
+    const portalDist = (analytics && analytics.portalDistribution) || [];
+    const topIps = (analytics && analytics.topIps) || [];
+    const topUsers = (analytics && analytics.topUsernames) || [];
+    const captchaHist = (analytics && analytics.captchaHistory) || [];
+    const ipBlocks = (analytics && analytics.ipBlockHistory) || [];
+    const recentEvents = (analytics && analytics.recentEvents) || [];
+    const wlHistory = Array.isArray(whitelistHistory) ? whitelistHistory : [];
+    const canManage = Boolean(canManageSecurity);
+%>
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Pusat Keamanan - <%= appSettings.companyName %></title>
-    
-    <!-- Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- CSS Libraries -->
+    <title>Security Management &amp; Anti-Brute Force - <%= appSettings.companyName %></title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    
-    <!-- Custom Styles -->
     <link href="/css/admin-style.css" rel="stylesheet">
-    
+
     <style>
-        :root {
-            --glass-bg: rgba(255, 255, 255, 0.05);
-            --glass-border: rgba(255, 255, 255, 0.1);
+        .sec-surface {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 16px;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
-
-        [data-theme="light"] {
-            --glass-bg: rgba(0, 0, 0, 0.02);
-            --glass-border: rgba(0, 0, 0, 0.05);
+        [data-theme="dark"] .sec-surface {
+            background: #1e293b;
+            border-color: #334155;
+            color: #f8fafc;
         }
-
-        .security-card {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 20px;
-            backdrop-filter: blur(10px);
-            transition: all 0.3s ease;
+        .sec-kpi {
+            padding: 18px 20px;
+            border-radius: 14px;
+            border: 1px solid #e2e8f0;
+            background: #ffffff;
+            height: 100%;
         }
-
-        .backup-card {
-            background: linear-gradient(135deg, rgba(37, 99, 235, 0.1) 0%, rgba(30, 64, 175, 0.05) 100%);
-            border: 1px solid rgba(37, 99, 235, 0.2);
-            border-radius: 20px;
-            overflow: hidden;
-            position: relative;
+        [data-theme="dark"] .sec-kpi {
+            background: #1e293b;
+            border-color: #334155;
         }
-
-        .backup-card::before {
-            content: '';
-            position: absolute;
-            top: -50%;
-            right: -10%;
-            width: 300px;
-            height: 300px;
-            background: radial-gradient(circle, rgba(37, 99, 235, 0.1) 0%, transparent 70%);
-            z-index: 0;
-        }
-
-        .table-custom {
-            border-collapse: separate;
-            border-spacing: 0 8px;
-        }
-
-        .table-custom tr {
-            background: var(--glass-bg);
-            border-radius: 12px;
-            transition: transform 0.2s ease;
-        }
-
-        .table-custom tr:hover {
-            transform: scale(1.005);
-            background: var(--active-bg);
-        }
-
-        .table-custom td, .table-custom th {
-            border: none;
-            padding: 16px;
-            vertical-align: middle;
-        }
-
-        .action-badge {
-            padding: 6px 12px;
-            border-radius: 8px;
-            font-size: 0.75rem;
+        .sec-kpi-label {
+            font-size: 11.5px;
             font-weight: 700;
             text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #64748b;
         }
-
-        .badge-create { background: rgba(16, 185, 129, 0.1); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.2); }
-        .badge-update { background: rgba(59, 130, 246, 0.1); color: #3b82f6; border: 1px solid rgba(59, 130, 246, 0.2); }
-        .badge-delete { background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.2); }
-        .badge-status { background: rgba(139, 92, 246, 0.1); color: #8b5cf6; border: 1px solid rgba(139, 92, 246, 0.2); }
-        .badge-stock { background: rgba(245, 158, 11, 0.1); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.2); }
-        .badge-backup { background: rgba(6, 182, 212, 0.1); color: #06b6d4; border: 1px solid rgba(6, 182, 212, 0.2); }
-        .badge-other { background: rgba(107, 114, 128, 0.1); color: #6b7280; border: 1px solid rgba(107, 114, 128, 0.2); }
-
-        .btn-backup {
-            background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
-            border: none;
-            color: white;
+        .sec-kpi-val {
+            font-size: 1.65rem;
+            font-weight: 800;
+            color: #0f172a;
+            line-height: 1.2;
+            margin-top: 4px;
+        }
+        [data-theme="dark"] .sec-kpi-val {
+            color: #f8fafc;
+        }
+        .sec-nav-pills .nav-link {
+            border-radius: 10px;
             font-weight: 700;
-            padding: 12px 24px;
-            border-radius: 12px;
-            box-shadow: 0 4px 15px rgba(239, 68, 68, 0.3);
-            transition: all 0.3s ease;
+            font-size: 13.5px;
+            color: #475569;
+            padding: 9px 15px;
+            border: 1px solid transparent;
         }
-
-        .btn-backup:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.4);
-            color: white;
+        .sec-nav-pills .nav-link.active {
+            background: #2563eb;
+            color: #ffffff;
         }
-
-        .btn-backup:active {
-            transform: translateY(0);
+        .sec-table th {
+            font-size: 11.5px;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: #64748b;
+            font-weight: 700;
+            background: #f8fafc;
         }
-
-        .btn-backup:disabled {
-            background: #9ca3af;
-            box-shadow: none;
+        [data-theme="dark"] .sec-table th {
+            background: #0f172a;
+            color: #94a3b8;
+        }
+        .cat-badge {
+            font-size: 11px;
+            font-weight: 700;
+            padding: 4px 8px;
+            border-radius: 6px;
         }
     </style>
 </head>
@@ -125,119 +105,840 @@
 
     <main class="main-content">
         <div class="container-fluid py-4">
-            
+
             <!-- Header -->
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4">
+            <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
                 <div>
-                    <h3 class="fw-bold text-white mb-1"><i class="bi bi-shield-check text-primary me-2"></i>Pusat Keamanan</h3>
-                    <p class="text-secondary mb-0">Audit Trail dan Pencadangan Sistem MediaTech Digital</p>
+                    <h3 class="fw-bold mb-1">
+                        <i class="bi bi-shield-lock-fill text-primary me-2"></i>Security Management &amp; Anti-Brute Force
+                    </h3>
+                    <p class="text-muted small mb-0">
+                        Perlindungan autentikasi terpusat seluruh Portal &amp; Aplikasi Android, IP Whitelist / Trusted Network (Shared NAT Safe), CAPTCHA Adaptif, dan Security Event Log.
+                    </p>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="badge bg-light text-dark border px-3 py-2 font-monospace">
+                        <i class="bi bi-pc-display me-1 text-primary"></i>IP Anda: <%= currentIpInfo.ip %>
+                        (<%= currentIpInfo.scope %><%= currentIpInfo.isWhitelisted ? ' · WHITELISTED' : '' %>)
+                    </span>
+                    <span class="badge <%= storage.connected ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-primary-subtle text-primary border border-primary-subtle' %> px-3 py-2">
+                        <i class="bi bi-database-check me-1"></i>Counter: <%= storage.connected ? 'Redis Centralized' : 'SQLite + Memory Persistent' %>
+                    </span>
+                    <a href="/admin/setup-2fa" class="btn btn-sm btn-outline-primary fw-bold">
+                        <i class="bi bi-qr-code-scan me-1"></i>Kelola 2FA &amp; Recovery Code
+                    </a>
                 </div>
             </div>
 
-            <!-- Connected Accounts (Google Account Linking for Current Admin) -->
+            <!-- Connected Google Account Widget -->
             <div class="mb-4" data-google-connect-widget data-portal="admin" data-return-to="/admin/security"></div>
 
-            <div class="row g-4">
-                <!-- Backup Card -->
-                <div class="col-12 col-xl-6">
-                    <div class="backup-card p-4 h-100 d-flex flex-column">
-                        <div class="position-relative z-1">
-                            <h5 class="fw-bold text-white mb-3">Database Backup</h5>
-                            <p class="text-secondary small mb-4">Pencadangan otomatis dilakukan setiap hari pukul 23:59. Database akan dikompresi (.zip) dan dikirimkan langsung ke Telegram Cloud demi keamanan data yang permanen.</p>
-                            
-                            <div class="mt-auto">
-                                <button id="btnManualBackup" class="btn btn-backup w-100 d-flex align-items-center justify-content-center gap-2">
-                                    <i class="bi bi-box-seam-fill fs-5"></i>
-                                    <span>Pencadangan & Kirim Telegram Sekarang</span>
-                                </button>
-                                <p id="backupStatus" class="small text-center mt-3 mb-0" style="display:none;"></p>
-                            </div>
-                        </div>
+            <!-- Top KPI Summary Row (24 Hours) -->
+            <div class="row g-3 mb-4">
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">Login Berhasil (24j)</div>
+                        <div class="sec-kpi-val text-success"><%= m.loginSuccess || 0 %></div>
+                        <div class="small text-muted mt-1">Seluruh portal &amp; APK</div>
                     </div>
                 </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">Login Gagal (24j)</div>
+                        <div class="sec-kpi-val text-danger"><%= m.loginFailed || 0 %></div>
+                        <div class="small text-muted mt-1">Kredensial / OTP salah</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">Terkena Rate Limit</div>
+                        <div class="sec-kpi-val text-warning"><%= m.rateLimited || 0 %></div>
+                        <div class="small text-muted mt-1">Ditolak otomatis (429)</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">Aktivitas Mencurigakan</div>
+                        <div class="sec-kpi-val" style="color:#dc2626;"><%= m.suspicious || 0 %></div>
+                        <div class="small text-muted mt-1">Spray / burst / anomali</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">Lockout &amp; Blokir Aktif</div>
+                        <div class="sec-kpi-val"><%= (m.activeAccountLocks || 0) + (m.activeIpBlocks || 0) %></div>
+                        <div class="small text-muted mt-1"><%= m.activeAccountLocks || 0 %> Akun · <%= m.activeIpBlocks || 0 %> IP</div>
+                    </div>
+                </div>
+                <div class="col-6 col-md-4 col-xl-2">
+                    <div class="sec-kpi">
+                        <div class="sec-kpi-label">IP Whitelist Aktif</div>
+                        <div class="sec-kpi-val text-primary"><%= m.activeWhitelists || 0 %></div>
+                        <div class="small text-muted mt-1">Exempted: <%= m.whitelistExemptions || 0 %>x</div>
+                    </div>
+                </div>
+            </div>
 
-                <!-- 2FA Master Toggle Card -->
-                <div class="col-12 col-xl-6">
-                    <div class="security-card p-4 h-100 d-flex flex-column">
-                        <h5 class="fw-bold text-white mb-3">Pengaturan Autentikasi</h5>
-                        <p class="text-secondary small mb-4">Kendali utama untuk fitur keamanan login. Anda dapat mematikan 2FA secara global jika diperlukan (bypass verifikasi Google Auth/WA untuk semua admin).</p>
-                        
-                        <div class="mt-auto">
-                            <div class="d-flex align-items-center justify-content-between p-3 rounded-4" style="background: var(--glass-bg); border: 1px solid var(--glass-border);">
-                                <div class="d-flex align-items-center gap-3">
-                                    <div class="icon-box p-2 rounded-3 bg-primary bg-opacity-10">
-                                        <i class="bi bi-shield-lock-fill text-primary fs-4"></i>
-                                    </div>
+            <!-- Navigation Tabs -->
+            <ul class="nav nav-pills sec-nav-pills gap-2 mb-4" id="secTabs" role="tablist">
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link active" data-bs-toggle="pill" data-bs-target="#tabOverview" type="button" role="tab">
+                        <i class="bi bi-speedometer2 me-1"></i>Monitoring &amp; Lockout
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tabWhitelist" type="button" role="tab">
+                        <i class="bi bi-diagram-3-fill me-1"></i>IP Whitelist &amp; Trusted Network
+                        <span class="badge bg-white text-primary ms-1"><%= whitelists.length %></span>
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tabPolicy" type="button" role="tab">
+                        <i class="bi bi-sliders me-1"></i>Rate Limit, Turnstile &amp; 2FA
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tabEvents" type="button" role="tab">
+                        <i class="bi bi-journal-code me-1"></i>Security Event Log
+                    </button>
+                </li>
+                <li class="nav-item" role="presentation">
+                    <button class="nav-link" data-bs-toggle="pill" data-bs-target="#tabAuditBackup" type="button" role="tab">
+                        <i class="bi bi-clock-history me-1"></i>Audit Admin &amp; Backup
+                    </button>
+                </li>
+            </ul>
+
+            <div class="tab-content">
+                <!-- ========================================================= -->
+                <!-- TAB 1: MONITORING, PORTAL DISTRIBUTION, TOP TARGETS & LOCKS -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade show active" id="tabOverview" role="tabpanel">
+                    <div class="row g-4">
+                        <!-- Active Account Temporary Lockouts & Active IP Blocks -->
+                        <div class="col-12 col-xl-8">
+                            <div class="sec-surface p-4 h-100">
+                                <div class="d-flex justify-content-between align-items-center mb-3">
                                     <div>
-                                        <h6 class="text-white mb-0">Two-Factor Auth (2FA)</h6>
-                                        <small class="text-secondary">Master Global Switch</small>
+                                        <h6 class="fw-bold mb-0"><i class="bi bi-lock-fill text-danger me-1"></i>Akun Terkunci Sementara &amp; IP Dibatasi Aktif</h6>
+                                        <small class="text-muted">Temporary lockout otomatis kedaluwarsa tanpa mengunci akun secara permanen.</small>
                                     </div>
                                 </div>
-                                <div class="form-check form-switch fs-4">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="master2FAToggle" <%= appSettings.is2FAMasterEnabled ? 'checked' : '' %>>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Tipe</th>
+                                                <th>Target (Akun / IP)</th>
+                                                <th>Portal</th>
+                                                <th>Alasan</th>
+                                                <th>Berakhir (WIB)</th>
+                                                <th class="text-end">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (activeLockouts.length === 0) { %>
+                                                <tr>
+                                                    <td colspan="6" class="text-center py-4 text-muted">
+                                                        <i class="bi bi-check-circle text-success me-1"></i>Tidak ada akun atau IP yang sedang terkunci saat ini.
+                                                    </td>
+                                                </tr>
+                                            <% } %>
+                                            <% activeLockouts.forEach(lock => { %>
+                                                <tr>
+                                                    <td>
+                                                        <% if (lock.lock_type === 'ACCOUNT_TEMP') { %>
+                                                            <span class="badge bg-warning text-dark">AKUN LOCKOUT</span>
+                                                        <% } else if (lock.lock_type === 'IP_MANUAL_EMERGENCY') { %>
+                                                            <span class="badge bg-danger">BLOKIR IP DARURAT</span>
+                                                        <% } else { %>
+                                                            <span class="badge bg-danger-subtle text-danger border border-danger-subtle">PEMBATASAN IP</span>
+                                                        <% } %>
+                                                    </td>
+                                                    <td class="font-monospace fw-bold small"><%= lock.target_value %></td>
+                                                    <td class="small text-uppercase"><%= lock.portal || 'all' %></td>
+                                                    <td class="small text-truncate" style="max-width:230px;" title="<%= lock.reason %>"><%= lock.reason %></td>
+                                                    <td class="small font-monospace"><%= lock.expires_at ? (lock.expires_at + ' WIB') : 'Manual (Sampai Dibuka)' %></td>
+                                                    <td class="text-end">
+                                                        <% if (canManage) { %>
+                                                            <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 js-unlock-lockout"
+                                                                    data-id="<%= lock.id %>" data-target="<%= lock.target_value %>">
+                                                                <i class="bi bi-unlock-fill"></i> Buka
+                                                            </button>
+                                                        <% } else { %>
+                                                            <span class="text-muted small">Hanya Super Admin</span>
+                                                        <% } %>
+                                                    </td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
                                 </div>
                             </div>
-                            <div id="2faStatus" class="small text-center mt-3 mb-0" style="display:none;"></div>
+                        </div>
+
+                        <!-- Manual Emergency IP Block -->
+                        <div class="col-12 col-xl-4">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-1"><i class="bi bi-slash-circle-fill text-danger me-1"></i>Pemblokiran IP Manual / Darurat</h6>
+                                <p class="text-muted small mb-3">
+                                    Memblokir IP atau CIDR penyerang secara langsung. Pemblokiran darurat tetap berlaku walaupun IP berada di dalam Whitelist.
+                                </p>
+                                <% if (canManage) { %>
+                                    <form id="manualBlockIpForm">
+                                        <div class="mb-2">
+                                            <label class="form-label small fw-bold mb-1">Alamat IP atau CIDR</label>
+                                            <input type="text" class="form-control form-control-sm font-monospace" id="blockIpInput" placeholder="Contoh: 185.220.101.4 atau 185.220.101.0/24" required>
+                                        </div>
+                                        <div class="mb-2">
+                                            <label class="form-label small fw-bold mb-1">Durasi Blokir (Menit, 0 = Sampai Dibuka Manual)</label>
+                                            <input type="number" class="form-control form-control-sm" id="blockDurationInput" min="0" max="43200" value="60">
+                                        </div>
+                                        <div class="mb-3">
+                                            <label class="form-label small fw-bold mb-1">Alasan Pemblokiran</label>
+                                            <input type="text" class="form-control form-control-sm" id="blockReasonInput" placeholder="Brute force / aktivitas berbahaya" required>
+                                        </div>
+                                        <button type="submit" class="btn btn-sm btn-danger w-100 fw-bold">
+                                            <i class="bi bi-shield-slash me-1"></i>Blokir IP Sekarang
+                                        </button>
+                                    </form>
+                                <% } else { %>
+                                    <div class="alert alert-secondary small mb-0">Akun Anda hanya memiliki akses baca pada modul keamanan.</div>
+                                <% } %>
+                            </div>
+                        </div>
+
+                        <!-- Distribusi Aktivitas per Portal -->
+                        <div class="col-12 col-lg-4">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-pie-chart-fill text-primary me-1"></i>Distribusi Aktivitas per Portal (24j)</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Portal</th>
+                                                <th class="text-end text-success">Sukses</th>
+                                                <th class="text-end text-danger">Gagal</th>
+                                                <th class="text-end">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (portalDist.length === 0) { %>
+                                                <tr><td colspan="4" class="text-center py-3 text-muted small">Belum ada aktivitas 24 jam terakhir.</td></tr>
+                                            <% } %>
+                                            <% portalDist.forEach(p => { %>
+                                                <tr>
+                                                    <td class="fw-bold text-uppercase small"><%= p.portal %></td>
+                                                    <td class="text-end text-success fw-semibold small"><%= p.success_count || 0 %></td>
+                                                    <td class="text-end text-danger fw-semibold small"><%= p.failed_count || 0 %></td>
+                                                    <td class="text-end small font-monospace"><%= p.total_events || 0 %></td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Top IP dengan Percobaan Login Terbanyak -->
+                        <div class="col-12 col-lg-4">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-globe2 text-warning me-1"></i>IP dengan Percobaan Terbanyak (24j)</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>IP Address</th>
+                                                <th class="text-end">Gagal</th>
+                                                <th class="text-end">Total</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (topIps.length === 0) { %>
+                                                <tr><td colspan="3" class="text-center py-3 text-muted small">Belum ada data IP.</td></tr>
+                                            <% } %>
+                                            <% topIps.forEach(ipRow => { %>
+                                                <tr>
+                                                    <td class="font-monospace small">
+                                                        <%= ipRow.ip_address %>
+                                                        <% if (Number(ipRow.is_whitelisted) === 1) { %>
+                                                            <span class="badge bg-success-subtle text-success ms-1">WL</span>
+                                                        <% } %>
+                                                    </td>
+                                                    <td class="text-end text-danger fw-bold small"><%= ipRow.failed_attempts || 0 %></td>
+                                                    <td class="text-end small"><%= ipRow.total_attempts || 0 %></td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Top Username Paling Sering Ditarget -->
+                        <div class="col-12 col-lg-4">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-person-exclamation text-danger me-1"></i>Akun Paling Sering Ditarget (24j)</h6>
+                                <div class="table-responsive">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Username / No. HP</th>
+                                                <th>Portal</th>
+                                                <th class="text-end">Gagal</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (topUsers.length === 0) { %>
+                                                <tr><td colspan="3" class="text-center py-3 text-muted small">Belum ada akun yang ditarget.</td></tr>
+                                            <% } %>
+                                            <% topUsers.forEach(u => { %>
+                                                <tr>
+                                                    <td class="fw-semibold small text-truncate" style="max-width:150px;"><%= u.username %></td>
+                                                    <td class="small text-uppercase text-muted"><%= u.portal %></td>
+                                                    <td class="text-end text-danger fw-bold small"><%= u.failed_attempts || 0 %></td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Riwayat CAPTCHA & Riwayat Pemblokiran IP -->
+                        <div class="col-12 col-lg-6">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-robot text-info me-1"></i>Riwayat Tantangan CAPTCHA Terbaru</h6>
+                                <div class="table-responsive" style="max-height:260px;overflow:auto;">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Waktu (WIB)</th>
+                                                <th>Status</th>
+                                                <th>Portal / Akun</th>
+                                                <th>IP</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (captchaHist.length === 0) { %>
+                                                <tr><td colspan="4" class="text-center py-3 text-muted small">Belum ada aktivitas CAPTCHA tercatat.</td></tr>
+                                            <% } %>
+                                            <% captchaHist.forEach(ch => { %>
+                                                <tr>
+                                                    <td class="small font-monospace text-nowrap"><%= ch.timestamp_wib %></td>
+                                                    <td>
+                                                        <span class="badge <%= ch.event_type === 'CAPTCHA_FAILED' ? 'bg-danger' : 'bg-warning text-dark' %>">
+                                                            <%= ch.event_type %>
+                                                        </span>
+                                                    </td>
+                                                    <td class="small"><%= (ch.portal || '').toUpperCase() %> · <%= ch.username || '-' %></td>
+                                                    <td class="small font-monospace"><%= ch.ip_address %></td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="col-12 col-lg-6">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-3"><i class="bi bi-shield-exclamation text-danger me-1"></i>Riwayat Pemblokiran IP</h6>
+                                <div class="table-responsive" style="max-height:260px;overflow:auto;">
+                                    <table class="table table-sm align-middle sec-table mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th>Waktu</th>
+                                                <th>IP / CIDR</th>
+                                                <th>Tipe</th>
+                                                <th>Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <% if (ipBlocks.length === 0) { %>
+                                                <tr><td colspan="4" class="text-center py-3 text-muted small">Belum ada riwayat pemblokiran IP.</td></tr>
+                                            <% } %>
+                                            <% ipBlocks.forEach(ib => { %>
+                                                <tr>
+                                                    <td class="small font-monospace text-nowrap"><%= ib.locked_at %></td>
+                                                    <td class="small font-monospace fw-bold"><%= ib.target_value %></td>
+                                                    <td class="small"><%= ib.lock_type === 'IP_MANUAL_EMERGENCY' ? 'Manual Darurat' : 'Auto Rate-Limit' %></td>
+                                                    <td>
+                                                        <% if (Number(ib.is_active) === 1) { %>
+                                                            <span class="badge bg-danger">Aktif</span>
+                                                        <% } else { %>
+                                                            <span class="badge bg-secondary-subtle text-secondary">Selesai<%= ib.unlocked_by ? ' (' + ib.unlocked_by + ')' : '' %></span>
+                                                        <% } %>
+                                                    </td>
+                                                </tr>
+                                            <% }) %>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
                         </div>
                     </div>
                 </div>
 
-                <!-- Summary Stats (Optional) -->
-                <div class="col-12 col-xl-12">
-                    <div class="security-card p-4 h-100">
-                        <h5 class="fw-bold text-white mb-4">Audit Trail (Log Aktivitas)</h5>
+                <!-- ========================================================= -->
+                <!-- TAB 2: IP WHITELIST & TRUSTED NETWORK MANAGEMENT          -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="tabWhitelist" role="tabpanel">
+                    <div class="sec-surface p-4 mb-4">
+                        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-3">
+                            <div>
+                                <h5 class="fw-bold mb-1">Daftar IP Whitelist &amp; Trusted Network (ISP / RT-RW Net / Kantor)</h5>
+                                <p class="text-muted small mb-0">
+                                    IP dalam whitelist dikecualikan dari <strong>IP-based temporary lockout biasa</strong> agar pelanggan satu NAT MikroTik tidak saling memblokir.
+                                    <strong>Account-based rate limit, Progressive Delay, CAPTCHA Adaptif, dan Deteksi Anomali TETAP AKTIF.</strong>
+                                </p>
+                            </div>
+                            <% if (canManage) { %>
+                                <button type="button" class="btn btn-primary fw-bold text-nowrap" id="btnOpenAddWhitelist">
+                                    <i class="bi bi-plus-lg me-1"></i>Tambah IP / CIDR / Subnet
+                                </button>
+                            <% } %>
+                        </div>
+
                         <div class="table-responsive">
-                            <table class="table table-custom mb-0" id="auditTable">
+                            <table class="table align-middle sec-table mb-0">
                                 <thead>
                                     <tr>
-                                        <th class="text-secondary small fw-bold">WAKTU</th>
-                                        <th class="text-secondary small fw-bold">ADMIN</th>
-                                        <th class="text-secondary small fw-bold">AKSI</th>
-                                        <th class="text-secondary small fw-bold">MODUL</th>
-                                        <th class="text-secondary small fw-bold">DETAIL</th>
-                                        <th class="text-secondary small fw-bold">IP ADDRESS</th>
+                                        <th>IP / CIDR / Subnet</th>
+                                        <th>Tipe</th>
+                                        <th>Nama Jaringan &amp; Deskripsi</th>
+                                        <th>Kategori</th>
+                                        <th>Masa Berlaku</th>
+                                        <th>Status</th>
+                                        <th class="text-end">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (whitelists.length === 0) { %>
+                                        <tr>
+                                            <td colspan="7" class="text-center py-4 text-muted">
+                                                Belum ada IP Whitelist atau Trusted Network terdaftar. Klik <strong>Tambah IP / CIDR / Subnet</strong> untuk mendaftarkan IP publik NAT MikroTik pelanggan atau IP kantor.
+                                            </td>
+                                        </tr>
+                                    <% } %>
+                                    <% whitelists.forEach(w => { %>
+                                        <tr>
+                                            <td class="font-monospace fw-bold"><%= w.ip_or_cidr %></td>
+                                            <td><span class="badge bg-light text-dark border font-monospace"><%= w.entry_type %></span></td>
+                                            <td>
+                                                <div class="fw-bold small"><%= w.network_name %></div>
+                                                <% if (w.description) { %>
+                                                    <div class="text-muted" style="font-size:12px;"><%= w.description %></div>
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <span class="cat-badge bg-primary-subtle text-primary border border-primary-subtle"><%= w.category %></span>
+                                            </td>
+                                            <td class="small font-monospace">
+                                                <% if (!w.expires_at) { %>
+                                                    <span class="text-success">Permanen</span>
+                                                <% } else if (w.is_expired) { %>
+                                                    <span class="badge bg-danger">Kedaluwarsa (<%= w.expires_at %>)</span>
+                                                <% } else { %>
+                                                    <%= w.expires_at %> WIB
+                                                <% } %>
+                                            </td>
+                                            <td>
+                                                <% if (canManage) { %>
+                                                    <div class="form-check form-switch mb-0">
+                                                        <input class="form-check-input js-toggle-whitelist" type="checkbox"
+                                                               data-id="<%= w.id %>" <%= w.is_active ? 'checked' : '' %>>
+                                                    </div>
+                                                <% } else { %>
+                                                    <span class="badge <%= w.effective_active ? 'bg-success' : 'bg-secondary' %>"><%= w.effective_active ? 'Aktif' : 'Nonaktif' %></span>
+                                                <% } %>
+                                            </td>
+                                            <td class="text-end text-nowrap">
+                                                <% if (canManage) { %>
+                                                    <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 me-1 js-edit-whitelist"
+                                                            data-id="<%= w.id %>"
+                                                            data-ip="<%= w.ip_or_cidr %>"
+                                                            data-name="<%= w.network_name %>"
+                                                            data-category="<%= w.category %>"
+                                                            data-desc="<%= w.description || '' %>"
+                                                            data-expires="<%= w.expires_at || '' %>"
+                                                            data-active="<%= w.is_active ? '1' : '0' %>">
+                                                        <i class="bi bi-pencil"></i>
+                                                    </button>
+                                                    <button type="button" class="btn btn-sm btn-outline-danger py-1 px-2 js-delete-whitelist"
+                                                            data-id="<%= w.id %>" data-ip="<%= w.ip_or_cidr %>">
+                                                        <i class="bi bi-trash"></i>
+                                                    </button>
+                                                <% } %>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Riwayat Perubahan IP Whitelist -->
+                    <div class="sec-surface p-4">
+                        <h6 class="fw-bold mb-3"><i class="bi bi-journal-text text-secondary me-1"></i>Riwayat Perubahan IP Whitelist</h6>
+                        <div class="table-responsive" style="max-height:280px;overflow:auto;">
+                            <table class="table table-sm align-middle sec-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Waktu (WIB)</th>
+                                        <th>Aksi</th>
+                                        <th>IP / CIDR</th>
+                                        <th>Nama Jaringan</th>
+                                        <th>Kategori</th>
+                                        <th>Oleh Admin</th>
+                                        <th>IP Admin</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <% if (wlHistory.length === 0) { %>
+                                        <tr><td colspan="7" class="text-center py-3 text-muted small">Belum ada riwayat perubahan whitelist.</td></tr>
+                                    <% } %>
+                                    <% wlHistory.forEach(h => { %>
+                                        <tr>
+                                            <td class="small font-monospace"><%= h.created_at %> WIB</td>
+                                            <td><span class="badge bg-secondary-subtle text-dark border"><%= h.action %></span></td>
+                                            <td class="small font-monospace fw-bold"><%= h.ip_or_cidr %></td>
+                                            <td class="small"><%= h.network_name || '-' %></td>
+                                            <td class="small"><%= h.category || '-' %></td>
+                                            <td class="small fw-semibold"><%= h.actor_name || '-' %></td>
+                                            <td class="small font-monospace"><%= h.ip_address || '-' %></td>
+                                        </tr>
+                                    <% }) %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- TAB 3: RATE LIMITING, CLOUDFLARE TURNSTILE & 2FA POLICY   -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="tabPolicy" role="tabpanel">
+                    <form id="securityPolicyForm">
+                        <div class="row g-4">
+                            <!-- Global Rate Limiting & NAT Protection -->
+                            <div class="col-12 col-xl-6">
+                                <div class="sec-surface p-4 h-100">
+                                    <h5 class="fw-bold mb-1"><i class="bi bi-shield-shaded text-primary me-2"></i>Kebijakan Global Rate Limiting</h5>
+                                    <p class="text-muted small mb-3">Berlaku konsisten pada seluruh Portal Web &amp; endpoint API Aplikasi Android.</p>
+
+                                    <div class="row g-3">
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Maks Gagal / Akun</label>
+                                            <input type="number" class="form-control" name="accountMaxAttempts" min="2" max="50" value="<%= policy.accountMaxAttempts || 5 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Window Akun (Menit)</label>
+                                            <input type="number" class="form-control" name="accountWindowMinutes" min="1" max="120" value="<%= policy.accountWindowMinutes || 10 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Lockout Akun (Menit)</label>
+                                            <input type="number" class="form-control" name="accountLockoutMinutes" min="1" max="240" value="<%= policy.accountLockoutMinutes || 15 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Maks Gagal / IP</label>
+                                            <input type="number" class="form-control" name="ipMaxAttempts" min="3" max="200" value="<%= policy.ipMaxAttempts || 10 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Window IP (Menit)</label>
+                                            <input type="number" class="form-control" name="ipWindowMinutes" min="1" max="120" value="<%= policy.ipWindowMinutes || 10 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-4">
+                                            <label class="form-label small fw-bold">Restriksi IP (Menit)</label>
+                                            <input type="number" class="form-control" name="ipLockoutMinutes" min="1" max="240" value="<%= policy.ipLockoutMinutes || 15 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+
+                                        <div class="col-sm-3">
+                                            <label class="form-label small fw-bold">Batas Kirim OTP</label>
+                                            <input type="number" class="form-control" name="otpSendMaxPerTarget" min="2" max="20" value="<%= policy.otpSendMaxPerTarget || 4 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <label class="form-label small fw-bold">Batas Registrasi/IP</label>
+                                            <input type="number" class="form-control" name="registrationMaxPerIp" min="2" max="30" value="<%= policy.registrationMaxPerIp || 5 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <label class="form-label small fw-bold">Batas Reset Pass/IP</label>
+                                            <input type="number" class="form-control" name="passwordResetMaxPerIp" min="2" max="30" value="<%= policy.passwordResetMaxPerIp || 5 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-sm-3">
+                                            <label class="form-label small fw-bold">Cooldown Alert (Mnt)</label>
+                                            <input type="number" class="form-control" name="notificationCooldownMinutes" min="1" max="120" value="<%= policy.notificationCooldownMinutes || 10 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                    </div>
+
+                                    <hr class="my-3">
+
+                                    <div class="form-check form-switch mb-2">
+                                        <input class="form-check-input" type="checkbox" id="cfgProgressiveDelay" <%= policy.progressiveDelayEnabled !== false ? 'checked' : '' %> <%= canManage ? '' : 'disabled' %>>
+                                        <label class="form-check-label small fw-semibold" for="cfgProgressiveDelay">
+                                            Aktifkan Progressive Delay pada percobaan gagal berulang (0.5s &rarr; 3.0s)
+                                        </label>
+                                    </div>
+                                    <div class="form-check form-switch mb-2">
+                                        <input class="form-check-input" type="checkbox" id="cfgSharedNat" <%= policy.sharedNatProtectionEnabled !== false ? 'checked' : '' %> <%= canManage ? '' : 'disabled' %>>
+                                        <label class="form-check-label small fw-semibold" for="cfgSharedNat">
+                                            Perlindungan Cerdas Shared Public IP / MikroTik NAT (1 pelanggan salah password tidak memblokir pelanggan lain)
+                                        </label>
+                                    </div>
+                                    <div class="form-check form-switch">
+                                        <input class="form-check-input" type="checkbox" id="cfgNotifications" <%= policy.notificationsEnabled !== false ? 'checked' : '' %> <%= canManage ? '' : 'disabled' %>>
+                                        <label class="form-check-label small fw-semibold" for="cfgNotifications">
+                                            Kirim Notifikasi Keamanan ke Admin (dengan deduplication &amp; cooldown)
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <!-- Cloudflare Turnstile Adaptive CAPTCHA & 2FA -->
+                            <div class="col-12 col-xl-6">
+                                <div class="sec-surface p-4 h-100 d-flex flex-column">
+                                    <div class="d-flex justify-content-between align-items-start mb-2">
+                                        <div>
+                                            <h5 class="fw-bold mb-1"><i class="bi bi-cloud-check-fill text-warning me-2"></i>Cloudflare Turnstile CAPTCHA Adaptif</h5>
+                                            <p class="text-muted small mb-0">Verifikasi token wajib dilakukan di backend dengan proteksi anti-replay. (Tanpa memerlukan Cloudflare Proxy/CDN).</p>
+                                        </div>
+                                        <% if (ts.active) { %>
+                                            <span class="badge bg-success px-3 py-2">AKTIF</span>
+                                        <% } else if (!ts.configured) { %>
+                                            <span class="badge bg-warning text-dark px-3 py-2">BELUM DIKONFIGURASI</span>
+                                        <% } else { %>
+                                            <span class="badge bg-secondary px-3 py-2">NONAKTIF</span>
+                                        <% } %>
+                                    </div>
+
+                                    <% if (!ts.configured) { %>
+                                        <div class="alert alert-warning py-2 px-3 small mb-3">
+                                            <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                                            <strong>Kredensial Turnstile belum diisi.</strong> CAPTCHA belum aktif sampai Administrator mengisi <code>CLOUDFLARE_TURNSTILE_SITE_KEY</code> &amp; <code>CLOUDFLARE_TURNSTILE_SECRET_KEY</code> di <code>.env</code> atau melalui formulir terenkripsi di bawah.
+                                        </div>
+                                    <% } %>
+
+                                    <div class="row g-3 mb-3">
+                                        <div class="col-sm-6">
+                                            <div class="form-check form-switch mt-2">
+                                                <input class="form-check-input" type="checkbox" id="cfgTurnstileEnabled" <%= ts.toggleEnabled ? 'checked' : '' %> <%= canManage ? '' : 'disabled' %>>
+                                                <label class="form-check-label small fw-bold" for="cfgTurnstileEnabled">Aktifkan Turnstile Adaptif</label>
+                                            </div>
+                                        </div>
+                                        <div class="col-sm-6">
+                                            <label class="form-label small fw-bold mb-1">Muncul Setelah Gagal Ke-</label>
+                                            <input type="number" class="form-control form-control-sm" name="turnstileThreshold" min="1" max="10" value="<%= ts.threshold || 3 %>" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label small fw-bold mb-1">Turnstile Site Key <%= ts.source === 'env' ? '(Dikunci oleh .env)' : '' %></label>
+                                            <input type="text" class="form-control form-control-sm font-monospace" name="turnstileSiteKey"
+                                                   value="<%= ts.source === 'env' ? ts.siteKeyPreview : (ts.siteKey || '') %>"
+                                                   placeholder="0x4AAAAAAA..." <%= (canManage && ts.source !== 'env') ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label small fw-bold mb-1">
+                                                Turnstile Secret Key (Disimpan Terenkripsi AES-256-GCM di Backend)
+                                                <% if (ts.hasSecretKey) { %><span class="text-success ms-1">&bull; Sudah Tersimpan</span><% } %>
+                                            </label>
+                                            <input type="password" class="form-control form-control-sm font-monospace" name="turnstileSecretKey"
+                                                   placeholder="<%= ts.hasSecretKey ? 'Kosongkan jika tidak ingin mengubah Secret Key' : '0x4AAAAAAA... (Secret Key)' %>"
+                                                   autocomplete="new-password" <%= (canManage && ts.source !== 'env') ? '' : 'disabled' %>>
+                                        </div>
+                                        <div class="col-12">
+                                            <label class="form-label small fw-bold mb-1">Hostname yang Diizinkan (Opsional, pisahkan koma)</label>
+                                            <input type="text" class="form-control form-control-sm font-monospace" name="turnstileAllowedHostnames"
+                                                   value="<%= Array.isArray(ts.allowedHostnames) ? ts.allowedHostnames.join(', ') : '' %>"
+                                                   placeholder="Kosongkan untuk otomatis mencocokkan Host domain server" <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                    </div>
+
+                                    <!-- Master 2FA Switch -->
+                                    <div class="mt-auto pt-3 border-top d-flex align-items-center justify-content-between">
+                                        <div>
+                                            <div class="fw-bold small"><i class="bi bi-phone-flip text-primary me-1"></i>Master Switch Two-Factor Auth (2FA Admin/NOC)</div>
+                                            <div class="text-muted" style="font-size:12px;">TOTP terenkripsi AES-256-GCM + 8 Recovery Code sekali pakai + WhatsApp fallback.</div>
+                                        </div>
+                                        <div class="form-check form-switch fs-5 mb-0">
+                                            <input class="form-check-input" type="checkbox" role="switch" id="master2FAToggle"
+                                                   <%= appSettings.is2FAMasterEnabled ? 'checked' : '' %> <%= canManage ? '' : 'disabled' %>>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <% if (canManage) { %>
+                                <div class="col-12 text-end">
+                                    <button type="submit" class="btn btn-primary px-4 fw-bold" id="btnSaveSecurityConfig">
+                                        <i class="bi bi-check2-circle me-1"></i>Simpan Seluruh Konfigurasi Keamanan
+                                    </button>
+                                </div>
+                            <% } %>
+                        </div>
+                    </form>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- TAB 4: SECURITY EVENT LOG (15 CANONICAL WIB EVENTS)       -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="tabEvents" role="tabpanel">
+                    <div class="sec-surface p-4">
+                        <h5 class="fw-bold mb-3"><i class="bi bi-shield-check text-primary me-2"></i>Security Event Log (Zona Waktu WIB — Tanpa Data Sensitif)</h5>
+
+                        <form id="eventFilterForm" class="row g-2 align-items-end mb-3">
+                            <div class="col-sm-6 col-md-3">
+                                <label class="form-label small fw-bold mb-1">Event Type</label>
+                                <select class="form-select form-select-sm" id="fltEventType">
+                                    <option value="">Semua Event</option>
+                                    <% canonicalEvents.forEach(evName => { %>
+                                        <option value="<%= evName %>"><%= evName %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-sm-6 col-md-2">
+                                <label class="form-label small fw-bold mb-1">Portal</label>
+                                <select class="form-select form-select-sm" id="fltPortal">
+                                    <option value="">Semua Portal</option>
+                                    <option value="admin">Admin</option>
+                                    <option value="customer">Customer</option>
+                                    <option value="collector">Collector</option>
+                                    <option value="technician">Technician</option>
+                                    <option value="cashier">Cashier</option>
+                                    <option value="agent">Agent</option>
+                                    <option value="noc">NOC</option>
+                                    <option value="oauth">OAuth</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-4 col-md-2">
+                                <label class="form-label small fw-bold mb-1">Severity</label>
+                                <select class="form-select form-select-sm" id="fltSeverity">
+                                    <option value="">Semua</option>
+                                    <option value="INFO">INFO</option>
+                                    <option value="WARNING">WARNING</option>
+                                    <option value="HIGH">HIGH</option>
+                                    <option value="CRITICAL">CRITICAL</option>
+                                </select>
+                            </div>
+                            <div class="col-sm-4 col-md-2">
+                                <label class="form-label small fw-bold mb-1">IP Address</label>
+                                <input type="text" class="form-control form-control-sm font-monospace" id="fltIp" placeholder="Cari IP...">
+                            </div>
+                            <div class="col-sm-4 col-md-3 d-flex gap-2">
+                                <div class="flex-grow-1">
+                                    <label class="form-label small fw-bold mb-1">Username / Akun</label>
+                                    <input type="text" class="form-control form-control-sm" id="fltUsername" placeholder="Cari akun...">
+                                </div>
+                                <button type="submit" class="btn btn-sm btn-primary fw-bold align-self-end">Filter</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary align-self-end" id="btnResetEventFilter">Reset</button>
+                            </div>
+                        </form>
+
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle sec-table mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Timestamp (WIB)</th>
+                                        <th>Event Type</th>
+                                        <th>Severity</th>
+                                        <th>Akun / Identitas</th>
+                                        <th>Portal</th>
+                                        <th>IP Address</th>
+                                        <th>Alasan / Detail</th>
+                                        <th class="text-end">Inspeksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="securityEventsTbody">
+                                    <% if (recentEvents.length === 0) { %>
+                                        <tr><td colspan="8" class="text-center py-4 text-muted">Belum ada security event tercatat.</td></tr>
+                                    <% } %>
+                                    <% recentEvents.forEach(ev => { %>
+                                        <tr>
+                                            <td class="small text-nowrap font-monospace"><%= ev.timestamp_wib %> WIB</td>
+                                            <td><span class="badge bg-dark-subtle text-dark font-monospace"><%= ev.event_type %></span></td>
+                                            <td>
+                                                <% if (ev.severity === 'CRITICAL') { %>
+                                                    <span class="badge bg-danger">CRITICAL</span>
+                                                <% } else if (ev.severity === 'HIGH') { %>
+                                                    <span class="badge bg-warning text-dark">HIGH</span>
+                                                <% } else if (ev.severity === 'WARNING') { %>
+                                                    <span class="badge bg-warning-subtle text-warning-emphasis border">WARNING</span>
+                                                <% } else { %>
+                                                    <span class="badge bg-info-subtle text-info-emphasis border">INFO</span>
+                                                <% } %>
+                                            </td>
+                                            <td class="small fw-semibold"><%= ev.username || '-' %></td>
+                                            <td class="small text-uppercase"><%= ev.portal || '-' %></td>
+                                            <td class="small font-monospace">
+                                                <%= ev.ip_address || '-' %>
+                                                <% if (Number(ev.is_whitelisted) === 1) { %>
+                                                    <span class="badge bg-success-subtle text-success ms-1" title="Whitelisted">WL</span>
+                                                <% } %>
+                                            </td>
+                                            <td class="small text-truncate" style="max-width:240px;" title="<%= ev.reason || '' %>"><%= ev.reason || '-' %></td>
+                                            <td class="text-end">
+                                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 js-inspect-event" data-id="<%= ev.id %>">
+                                                    <i class="bi bi-eye"></i> Detail
+                                                </button>
+                                            </td>
+                                        </tr>
+                                    <% }) %>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- ========================================================= -->
+                <!-- TAB 5: AUDIT ADMIN, INFRASTRUCTURE INFO & TELEGRAM BACKUP -->
+                <!-- ========================================================= -->
+                <div class="tab-pane fade" id="tabAuditBackup" role="tabpanel">
+                    <div class="row g-4 mb-4">
+                        <div class="col-12 col-lg-6">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-2"><i class="bi bi-box-seam-fill text-danger me-1"></i>Database Backup Cepat ke Telegram</h6>
+                                <p class="text-muted small mb-3">Pencadangan otomatis berjalan setiap pukul 23:59 WIB. Klik tombol di bawah untuk mencadangkan database ke Telegram Cloud sekarang.</p>
+                                <button id="btnManualBackup" class="btn btn-danger fw-bold">
+                                    <i class="bi bi-send-check-fill me-1"></i>Pencadangan &amp; Kirim Telegram Sekarang
+                                </button>
+                            </div>
+                        </div>
+                        <div class="col-12 col-lg-6">
+                            <div class="sec-surface p-4 h-100">
+                                <h6 class="fw-bold mb-2"><i class="bi bi-hdd-rack-fill text-primary me-1"></i>Status Infrastruktur &amp; Direct Public IP</h6>
+                                <div class="small">
+                                    <div class="mb-1"><strong>Runtime Server:</strong> <code><%= serverInfo.platform %></code> · Node <code><%= serverInfo.nodeVersion %></code></div>
+                                    <div class="mb-1"><strong>Mode Deteksi IP:</strong> <code><%= serverInfo.trustProxyMode %></code></div>
+                                    <div class="text-muted">Header client tak tepercaya (<code>X-Forwarded-For</code> eksternal &amp; <code>CF-Connecting-IP</code>) ditolak otomatis untuk mencegah spoofing IP.</div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sec-surface p-4">
+                        <h6 class="fw-bold mb-3">Audit Trail Aktivitas Administrator</h6>
+                        <div class="table-responsive">
+                            <table class="table table-sm align-middle sec-table mb-0" id="auditTable">
+                                <thead>
+                                    <tr>
+                                        <th>Waktu (WIB)</th>
+                                        <th>Admin</th>
+                                        <th>Aksi</th>
+                                        <th>Modul</th>
+                                        <th>Detail</th>
+                                        <th>IP Address</th>
                                     </tr>
                                 </thead>
                                 <tbody>
                                     <% logs.forEach(log => { %>
                                         <tr>
-                                            <td>
-                                                <% 
-                                                    const date = new Date(log.created_at.replace(' ', 'T') + '+07:00');
-                                                    const timeStr = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) + ' WIB';
-                                                    const dateStr = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short' });
-                                                %>
-                                                <div class="d-flex flex-column">
-                                                    <span class="text-white fw-medium"><%= timeStr %></span>
-                                                    <small class="text-secondary fs-xs"><%= dateStr %></small>
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <span class="text-light fw-bold">@<%= log.admin_id %></span>
-                                            </td>
-                                            <td>
-                                                <span class="action-badge badge-<%= (log.action || 'other').toLowerCase() %>">
-                                                    <%= log.action %>
-                                                </span>
-                                            </td>
-                                            <td>
-                                                <span class="text-secondary small fw-medium"><%= log.module %></span>
-                                            </td>
-                                            <td>
-                                                <div class="text-light small text-truncate" style="max-width: 250px;" title="<%= log.details %>">
-                                                    <%= log.details %>
-                                                </div>
-                                            </td>
-                                            <td>
-                                                <code class="text-primary small"><%= log.ip_address %></code>
-                                            </td>
+                                            <td class="small font-monospace text-nowrap"><%= log.created_at %> WIB</td>
+                                            <td class="small fw-bold">@<%= log.admin_id %></td>
+                                            <td><span class="badge bg-primary-subtle text-primary border"><%= log.action %></span></td>
+                                            <td class="small text-muted"><%= log.module %></td>
+                                            <td class="small text-truncate" style="max-width:280px;" title="<%= log.details %>"><%= log.details %></td>
+                                            <td class="small font-monospace"><%= log.ip_address %></td>
                                         </tr>
                                     <% }) %>
-                                    <% if (logs.length === 0) { %>
-                                        <tr>
-                                            <td colspan="6" class="text-center py-5 text-secondary">Belum ada aktivitas yang dicatat.</td>
-                                        </tr>
-                                    <% } %>
                                 </tbody>
                             </table>
                         </div>
@@ -248,126 +949,86 @@
         </div>
     </main>
 
-    <!-- Scripts -->
+    <!-- Modal: Add / Edit IP Whitelist -->
+    <div class="modal fade" id="whitelistModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content" style="border-radius:16px;">
+                <form id="whitelistForm">
+                    <div class="modal-header">
+                        <h6 class="modal-title fw-bold" id="wlModalTitle">Tambah IP Whitelist / Trusted Network</h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                    </div>
+                    <div class="modal-body">
+                        <input type="hidden" id="wlId">
+                        <div class="mb-3">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label small fw-bold mb-0">IP Address / CIDR / Subnet <span class="text-danger">*</span></label>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" id="btnFillMyIp" data-ip="<%= currentIpInfo.ip %>">
+                                    + Gunakan IP Saya (<%= currentIpInfo.ip %>)
+                                </button>
+                            </div>
+                            <input type="text" class="form-control font-monospace" id="wlIpOrCidr"
+                                   placeholder="Contoh: 103.150.10.25 atau 103.150.10.0/24 atau 192.168.10.0/255.255.255.0" required>
+                            <div class="form-text small">Mendukung Single IPv4/IPv6, CIDR (/8 s.d /32), maupun Subnet Mask lokal.</div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold mb-1">Nama Jaringan / Lokasi <span class="text-danger">*</span></label>
+                            <input type="text" class="form-control" id="wlName" placeholder="Contoh: NAT MikroTik Pelanggan POP Kebasen" required>
+                        </div>
+                        <div class="row g-3 mb-3">
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-bold mb-1">Kategori Whitelist</label>
+                                <select class="form-select" id="wlCategory">
+                                    <% whitelistCategories.forEach(cat => { %>
+                                        <option value="<%= cat %>"><%= cat %></option>
+                                    <% }) %>
+                                </select>
+                            </div>
+                            <div class="col-sm-6">
+                                <label class="form-label small fw-bold mb-1">Masa Berlaku (Opsional)</label>
+                                <input type="datetime-local" class="form-control" id="wlExpiresAt">
+                            </div>
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-bold mb-1">Deskripsi</label>
+                            <textarea class="form-control" id="wlDescription" rows="2" placeholder="Catatan jaringan / router pelanggan..."></textarea>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="wlActive" checked>
+                            <label class="form-check-label small fw-bold" for="wlActive">Aktifkan Whitelist Ini Sekarang</label>
+                        </div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-light" data-bs-dismiss="modal">Batal</button>
+                        <button type="submit" class="btn btn-primary fw-bold">Simpan Whitelist</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Inspect Security Event Detail -->
+    <div class="modal fade" id="eventDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content" style="border-radius:16px;">
+                <div class="modal-header">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-file-earmark-lock2 text-primary me-1"></i>Detail Security Event</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="eventDetailBody"></div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
     <script src="/js/admin-main.js"></script>
     <script src="/js/google-connected-account.js"></script>
-
-    <script>
-        $(document).ready(function() {
-            // Initialize DataTable
-            $('#auditTable').DataTable({
-                order: [[0, 'desc']],
-                language: {
-                    url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json'
-                },
-                pageLength: 25,
-                dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6'f>>" +
-                     "<'row'<'col-sm-12'tr>>" +
-                     "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
-            });
-
-            // Manual Backup Trigger
-            $('#btnManualBackup').on('click', async function() {
-                const btn = $(this);
-                const statusEl = $('#backupStatus');
-                
-                if (!confirm('Lakukan pencadangan database sekarang dan kirim ke Telegram?')) return;
-
-                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menjalankan Backup...');
-                statusEl.hide().removeClass('text-success text-danger text-warning');
-
-                try {
-                    const response = await fetch('/admin/security/backup/manual', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' }
-                    });
-                    const result = await response.json();
-
-                    if (result.success) {
-                        statusEl.text('✅ ' + result.message).addClass('text-success').fadeIn();
-                        showToast('success', 'Berhasil', 'Database telah dikirim ke Telegram.');
-                        setTimeout(() => location.reload(), 2000);
-                    } else {
-                        statusEl.text('❌ ' + result.message).addClass('text-danger').fadeIn();
-                        showToast('error', 'Gagal', result.message);
-                    }
-                } catch (error) {
-                    statusEl.text('❌ Terjadi kesalahan jaringan.').addClass('text-danger').fadeIn();
-                    showToast('error', 'Error', 'Kesalahan koneksi server.');
-                } finally {
-                    btn.prop('disabled', false).html('<i class="bi bi-box-seam-fill fs-5"></i><span>Pencadangan & Kirim Telegram Sekarang</span>');
-                }
-            });
-
-            // Master 2FA Toggle Logic
-            $('#master2FAToggle').on('change', async function() {
-                const isEnabled = $(this).is(':checked');
-                const statusEl = $('#2faStatus');
-                
-                statusEl.hide().removeClass('text-success text-danger text-warning');
-                
-                try {
-                    const response = await fetch('/admin/security/2fa/toggle', {
-                        method: 'POST',
-                        headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ enabled: isEnabled })
-                    });
-                    const result = await response.json();
-
-                    if (result.success) {
-                        showToast('success', isEnabled ? '2FA Aktif' : '2FA Nonaktif', result.message);
-                    } else {
-                        // Revert toggle if failed
-                        $(this).prop('checked', !isEnabled);
-                        showToast('error', 'Gagal', result.message);
-                    }
-                } catch (error) {
-                    $(this).prop('checked', !isEnabled);
-                    showToast('error', 'Error', 'Gagal menghubungi server.');
-                }
-            });
-
-            // --- Modern Toast Helper ---
-            function showToast(type, title, message) {
-                const id = 'toast-' + Date.now();
-                const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
-                
-                let bg;
-                if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
-                else if (type === 'error') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
-                else { bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
-
-                const icon = type === 'success' ? 'bi-check-circle-fill' : type === 'error' ? 'bi-x-circle-fill' : 'bi-info-circle-fill';
-                
-                const html = `
-                    <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 12px; background: ${bg}; backdrop-filter: blur(10px); z-index: 1060;">
-                        <div class="d-flex p-2">
-                            <div class="toast-body d-flex align-items-center gap-3 py-2">
-                                <i class="bi ${icon} fs-4"></i>
-                                <div>
-                                    <strong class="d-block mb-1 text-uppercase small">${title}</strong>
-                                    <span class="small opacity-75">${message}</span>
-                                </div>
-                            </div>
-                            <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
-                        </div>
-                    </div>`;
-                
-                if (!$('#toast-container').length) {
-                    $('body').append('<div id="toast-container" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1070;"></div>');
-                }
-                $('#toast-container').append(html);
-                const t = new bootstrap.Toast(document.getElementById(id), { delay: 5000 });
-                t.show();
-                document.getElementById(id).addEventListener('hidden.bs.toast', () => {
-                    document.getElementById(id).remove();
-                });
-            }
-        });
-    </script>
+    <script src="/js/admin-security-center.js"></script>
 </body>
 </html>

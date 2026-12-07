@@ -6,7 +6,9 @@ const { getSettingsWithCache, getSetting } = require('../config/settingsManager'
 const logger = require('../config/logger');
 const agentService = require('../services/agentService');
 const { normalizePhone, toWhatsAppJid, validatePhone } = require('../utils/phone');
-const { loginRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { authGate, actionLimiter, loginFailed, loginSucceeded } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const auditService = require('../services/auditService');
 
 // Middleware to prevent caching of agent pages
@@ -74,7 +76,7 @@ router.get('/login', (req, res) => {
 });
 
 // POST: Agent registration
-router.post('/register', loginRateLimit, async (req, res) => {
+router.post('/register', actionLimiter({ actionType: 'REGISTRATION', portal: 'agent', targetField: 'phone', maxPerTarget: 3, policyKeys: { ip: 'registrationMaxPerIp' }, windowMinutes: 30 }), async (req, res) => {
     try {
         const { name, username, phone, email, password, confirmPassword, address } = req.body;
         
@@ -250,8 +252,12 @@ Terima kasih telah bergabung!`;
 const authHistoryService = require('../services/authHistoryService');
 
 // POST: Login process
-router.post('/login', loginRateLimit, async (req, res) => {
-    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/login', authGate('agent', {
+    renderHtml: (res, gate) => res.status(gate.httpStatus || 429).render('agent/login', {
+        error: gate.message, success: null, appSettings: getSettingsWithCache()
+    })
+}), async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
 
     try {
@@ -292,6 +298,7 @@ router.post('/login', loginRateLimit, async (req, res) => {
             });
 
             logger.info(`Agent ${result.agent.username} logged in successfully`);
+            await loginSucceeded(req, { portal: 'agent', rawUsername: username, method: 'password' });
             res.redirect('/agent/dashboard');
         } else {
             // Log failure
@@ -305,8 +312,9 @@ router.post('/login', loginRateLimit, async (req, res) => {
                 message: result.message
             });
 
+            const fl = await loginFailed(req, { portal: 'agent', rawUsername: username, reason: 'Kredensial agen tidak valid' });
             res.render('agent/login', {
-                error: result.message,
+                error: 'Username atau password salah.' + (fl.captchaRequired ? ' Verifikasi CAPTCHA diperlukan pada percobaan berikutnya.' : ''),
                 success: null,
                 appSettings: getSettingsWithCache()
             });

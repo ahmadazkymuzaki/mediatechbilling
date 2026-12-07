@@ -70,9 +70,8 @@ function readCookie(req, name) {
 }
 
 function getClientIp(req) {
-    const xff = req.headers?.['x-forwarded-for'];
-    if (xff) return String(xff).split(',')[0].trim();
-    return req.ip || req.socket?.remoteAddress || 'unknown';
+    const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
+    return resolveTrustedClientIp(req) || 'unknown';
 }
 
 function isPlaceholder(val) {
@@ -232,6 +231,23 @@ class GoogleOAuthService {
                     nowJakartaSql()
                 ]
             );
+            if (action === 'login') {
+                try {
+                    const { authSecurityService } = require('./authSecurityService');
+                    const ok = status === 'success';
+                    authSecurityService.recordSecurityEvent({
+                        req,
+                        eventType: ok ? 'LOGIN_SUCCESS' : 'LOGIN_FAILED',
+                        username,
+                        role: String(role || 'unknown'),
+                        portal: String(role || 'oauth').toLowerCase().replace('super_admin', 'admin'),
+                        severity: ok ? 'INFO' : 'WARNING',
+                        authStatus: ok ? 'SUCCESS' : 'FAILED',
+                        reason: ok ? 'Autentikasi berhasil (Google OIDC)' : `Google OIDC gagal: ${failureReason || 'unknown'}`,
+                        skipIncidentMirror: ok
+                    }).catch(() => {});
+                } catch (_) {}
+            }
         } catch (err) {
             logger.warn(`[OAUTH-LOG] Non-fatal log error: ${err.message}`);
         }

@@ -5,8 +5,11 @@
 const express = require('express');
 const router = express.Router();
 const googleOAuthService = require('../services/googleOAuthService');
+const { actionLimiter } = require('../middleware/authGuard');
 
-router.get('/google', async (req, res) => {
+const oauthLimiter = actionLimiter({ actionType: 'OAUTH', portal: 'customer', targetField: 'none', maxPerTarget: 0, maxPerIp: 80, windowMinutes: 10 });
+
+router.get('/google', oauthLimiter, async (req, res) => {
     const intent = req.query.intent === 'signup' ? 'signup' : 'login';
     const fallback = intent === 'signup' ? '/register' : '/customer/login';
     try {
@@ -21,7 +24,7 @@ router.get('/google', async (req, res) => {
     }
 });
 
-router.get('/google/callback', async (req, res) => {
+router.get('/google/callback', oauthLimiter, async (req, res) => {
     return googleOAuthService.handleCallback(req, res);
 });
 

@@ -143,7 +143,9 @@ router.put('/api/:role/:id', requireInteractiveAdmin, async (req, res) => {
 });
 
 // POST /admin/users/api/:role/:id/reset-password — Separate Reset Password Flow
-router.post('/api/:role/:id/reset-password', requireInteractiveAdmin, async (req, res) => {
+const { actionLimiter } = require('../middleware/authGuard');
+const adminPassResetLimiter = actionLimiter({ actionType: 'PASSWORD_RESET', portal: 'admin', targetField: 'none', maxPerTarget: 0, maxPerIp: 20, windowMinutes: 15 });
+router.post('/api/:role/:id/reset-password', requireInteractiveAdmin, adminPassResetLimiter, async (req, res) => {
     try {
         await userManagementService.resetPassword(req.params.role, req.params.id, req.body || {}, req);
         res.json({

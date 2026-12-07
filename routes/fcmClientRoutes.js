@@ -176,7 +176,11 @@ function setInstallCookie(res, req, installationId) {
     });
 }
 
-router.post('/register', async (req, res) => {
+const { actionLimiter } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
+const fcmApiLimiter = actionLimiter({ actionType: 'SENSITIVE_API', portal: 'fcm', targetField: 'installation_id', maxPerTarget: 15, maxPerIp: 60, windowMinutes: 10 });
+
+router.post('/register', fcmApiLimiter, async (req, res) => {
     try {
         const identity = await resolveAuthenticatedIdentity(req);
         if (!identity) {
@@ -199,7 +203,7 @@ router.post('/register', async (req, res) => {
             notificationPermission: body.notification_permission,
             firebaseProjectId: body.firebase_project_id,
             userAgent: req.headers['user-agent'] || '',
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         });
 
         setInstallCookie(res, req, result.installationId);
@@ -211,7 +215,7 @@ router.post('/register', async (req, res) => {
     }
 });
 
-router.post('/unregister', async (req, res) => {
+router.post('/unregister', fcmApiLimiter, async (req, res) => {
     try {
         const identity = await resolveAuthenticatedIdentity(req);
         if (!identity) {
@@ -224,7 +228,7 @@ router.post('/unregister', async (req, res) => {
             role: identity.role,
             installationId: installId,
             token: body.token || body.fcm_token,
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         });
         return res.json({ success: true, ...out });
     } catch (error) {

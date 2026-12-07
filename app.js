@@ -119,7 +119,12 @@ app.disable('x-powered-by');
 // Import route adminAuth
 const { router: adminAuthRouter, adminAuth } = require('./routes/adminAuth');
 
-app.set('trust proxy', 1);
+// Direct Public IP infrastructure (aaPanel / Nginx on loopback): ONLY trust local loopback (or explicit TRUSTED_PROXY_IPS), NEVER arbitrary client X-Forwarded-For!
+const explicitTrustedProxies = String(process.env.TRUSTED_PROXY_IPS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+app.set('trust proxy', explicitTrustedProxies.length > 0 ? ['loopback', ...explicitTrustedProxies] : 'loopback');
 
 // Security HTTP Headers (Helmet)
 app.use(helmet({
@@ -244,6 +249,12 @@ app.use(async (req, res, next) => {
     res.locals.pendingApprovalCount = 0;
     res.locals.adminUser = req.session?.adminUser || 'Admin';
     res.locals.vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
+    try {
+        const { authSecurityService } = require('./services/authSecurityService');
+        res.locals.securityTurnstile = authSecurityService.getPublicTurnstileConfig();
+    } catch (_) {
+        res.locals.securityTurnstile = { configured: false, active: false, siteKey: '', threshold: 3 };
+    }
 
     if (req.path.startsWith('/admin') && req.session && (req.session.isAdmin || req.session.adminUser)) {
         try {
@@ -762,6 +773,24 @@ app.get('/health', (req, res) => {
     });
 });
 
+// Public adaptive CAPTCHA status check (never exposes secret key)
+app.get('/api/security/captcha-status', noCache, async (req, res) => {
+    try {
+        const { authSecurityService } = require('./services/authSecurityService');
+        const portal = String(req.query.portal || 'customer').toLowerCase().slice(0, 32);
+        const status = await authSecurityService.isCaptchaRequiredForRequest(req, portal, '');
+        res.json({
+            success: true,
+            configured: status.configured,
+            active: status.active,
+            required: status.required,
+            siteKey: status.active ? status.siteKey : ''
+        });
+    } catch (_) {
+        res.json({ success: true, configured: false, active: false, required: false, siteKey: '' });
+    }
+});
+
 // Route untuk mendapatkan status WhatsApp (metadata sensitif hanya untuk admin)
 app.get('/whatsapp/status', (req, res) => {
     const isAdmin = !!(req.session && req.session.isAdmin);
@@ -901,11 +930,9 @@ app.get('/isolir', async (req, res) => {
             } catch (e) { }
         }
 
-        // 1. Deteksi otomatis via IP (Seamless Detection)
-        const clientIp = (req.headers['x-forwarded-for'] ||
-            req.headers['x-real-ip'] ||
-            req.socket.remoteAddress ||
-            req.connection.remoteAddress || '').replace('::ffff:', '').split(',')[0].trim();
+        // 1. Deteksi otomatis via IP tepercaya (Seamless Detection — anti header spoofing)
+        const { resolveTrustedClientIp } = require('./utils/ipSecurityUtils');
+        const clientIp = resolveTrustedClientIp(req) || '';
 
         if (customerId === 0) {
             try {
@@ -1239,6 +1266,11 @@ function startServer(portToUse) {
             require('./migrations/google_oauth_schema').runGoogleOAuthMigration().catch((err) => {
                 logger.warn(`[GOOGLE-OAUTH] Startup migration check warning: ${err.message}`);
             });
+            require('./migrations/security_hardening_schema').runSecurityHardeningMigration()
+                .then(() => require('./services/authSecurityService').authSecurityService.ensureInitialized())
+                .catch((err) => {
+                    logger.warn(`[AUTH-SECURITY] Startup migration check warning: ${err.message}`);
+                });
             const ocrService = require('./services/ocrService');
             ocrService.warmup().catch((err) => {
                 logger.warn(`[OCR] Background warmup skipped: ${err.message}`);

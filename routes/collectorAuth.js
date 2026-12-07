@@ -9,7 +9,9 @@ const { getSetting } = require('../config/settingsManager');
 const collectorService = require('../services/collectorService');
 const dbService = require('../services/dbService');
 const { verifyPortalJwt, revokeJwt } = require('../utils/securityConfig');
-const { loginRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { authGate, actionLimiter, loginFailed, loginSucceeded, captchaInfo } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const auditService = require('../services/auditService');
 
 // Helper to parse cookies from header
@@ -78,8 +80,8 @@ router.get('/login', async (req, res) => {
 const authHistoryService = require('../services/authHistoryService');
 
 // Login process
-router.post('/login', loginRateLimit, async (req, res) => {
-    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/login', authGate('collector', { usernameField: 'phone' }), async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
 
     try {
@@ -98,9 +100,11 @@ router.post('/login', loginRateLimit, async (req, res) => {
                 message: result.message
             });
 
-            return res.json({
+            const fail = await loginFailed(req, { portal: 'collector', rawUsername: phone, reason: 'Kredensial kolektor tidak valid' });
+            return res.status(401).json({
                 success: false,
-                message: result.message
+                message: 'Nomor WhatsApp atau kata sandi tidak sesuai.',
+                ...captchaInfo(fail)
             });
         }
         
@@ -126,6 +130,8 @@ router.post('/login', loginRateLimit, async (req, res) => {
             user_agent,
             status: 'success'
         });
+
+        await loginSucceeded(req, { portal: 'collector', rawUsername: phone, method: 'password' });
 
         res.json({
             success: true,
@@ -153,7 +159,7 @@ router.post('/login', loginRateLimit, async (req, res) => {
 });
 
 // Auto-login from token (localStorage fallback)
-router.post('/verify-token', loginRateLimit, async (req, res) => {
+router.post('/verify-token', actionLimiter({ actionType: 'SENSITIVE_API', portal: 'collector', targetField: 'none', maxPerTarget: 0, maxPerIp: 60 }), async (req, res) => {
     try {
         const { token } = req.body;
         if (!token) return res.json({ success: false });

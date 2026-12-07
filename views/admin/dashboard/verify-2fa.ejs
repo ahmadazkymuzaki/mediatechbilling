@@ -176,13 +176,19 @@
                 <p class="login-subheading" id="verifySub">Masukkan 6 digit kode dari aplikasi <strong>Google Authenticator</strong> Anda.</p>
 
                 <form id="verifyForm">
-                    <div class="otp-input-group">
+                    <div class="otp-input-group" id="sixDigitWrap">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
                         <input type="text" class="otp-field" maxlength="1" pattern="\d*" inputmode="numeric">
+                    </div>
+
+                    <div class="mb-4 d-none" id="recoveryInputWrap">
+                        <input type="text" class="form-control form-control-lg text-center font-monospace fw-bold"
+                               id="recoveryCodeField" placeholder="ABCD-EFGH" maxlength="12"
+                               style="border-radius:14px;height:58px;letter-spacing:2px;text-transform:uppercase;">
                     </div>
                     
                     <input type="hidden" name="code" id="fullCode">
@@ -195,9 +201,14 @@
 
                 <div class="fallback-option" id="fallbackSection">
                     <p class="small text-muted mb-2">Aplikasi Authenticator tidak dapat diakses?</p>
-                    <button type="button" class="btn-whatsapp" id="sendWaOtpBtn">
-                        <i class="bi bi-whatsapp"></i> Kirim OTP via WhatsApp
-                    </button>
+                    <div class="d-flex flex-column gap-2 align-items-center">
+                        <button type="button" class="btn-whatsapp" id="sendWaOtpBtn">
+                            <i class="bi bi-whatsapp"></i> Kirim OTP via WhatsApp
+                        </button>
+                        <button type="button" class="btn btn-sm btn-link text-decoration-none fw-semibold text-secondary" id="toggleRecoveryModeBtn">
+                            <i class="bi bi-key me-1"></i> Gunakan Kode Pemulihan (Recovery Code)
+                        </button>
+                    </div>
                 </div>
 
                 <div class="text-center mt-4">
@@ -264,12 +275,40 @@
                 $("#fullCode").val(code);
             }
 
+            $("#toggleRecoveryModeBtn").on("click", function() {
+                const cur = $("#verifyMethod").val();
+                if (cur !== 'recovery') {
+                    $("#verifyMethod").val('recovery');
+                    $("#sixDigitWrap").addClass('d-none');
+                    $("#recoveryInputWrap").removeClass('d-none');
+                    $("#verifyTitle").text("Kode Pemulihan 2FA");
+                    $("#verifySub").html("Masukkan salah satu dari 8 <strong>Recovery Code</strong> (format ABCD-EFGH).");
+                    $(this).html('<i class="bi bi-phone me-1"></i> Kembali ke Kode 6 Digit Authenticator');
+                    $("#recoveryCodeField").val('').focus();
+                } else {
+                    $("#verifyMethod").val('google');
+                    $("#recoveryInputWrap").addClass('d-none');
+                    $("#sixDigitWrap").removeClass('d-none');
+                    $("#verifyTitle").text("Verifikasi 2FA");
+                    $("#verifySub").html("Masukkan 6 digit kode dari aplikasi <strong>Google Authenticator</strong> Anda.");
+                    $(this).html('<i class="bi bi-key me-1"></i> Gunakan Kode Pemulihan (Recovery Code)');
+                    $(".otp-field").val('').first().focus();
+                }
+            });
+
             $("#verifyForm").on("submit", function(e) {
                 e.preventDefault();
-                const code = $("#fullCode").val();
                 const method = $("#verifyMethod").val();
+                const code = method === 'recovery'
+                    ? ($("#recoveryCodeField").val() || '').trim()
+                    : $("#fullCode").val();
 
-                if (code.length !== 6) {
+                if (method === 'recovery') {
+                    if (code.replace(/[^A-Za-z0-9]/g, '').length < 6) {
+                        showToast('error', 'Error', 'Masukkan kode pemulihan 2FA yang valid.');
+                        return;
+                    }
+                } else if (code.length !== 6) {
                     showToast('error', 'Error', 'Masukkan 6 digit kode OTP');
                     return;
                 }
@@ -283,14 +322,14 @@
                     success: function(response) {
                         if (response.success) {
                             showToast('success', 'Berhasil', 'Verifikasi sukses! Mengalihkan...');
-                            setTimeout(() => { window.location.href = '/admin/dashboard'; }, 1000);
+                            setTimeout(() => { window.location.href = response.redirect || '/admin/dashboard'; }, 800);
                         } else {
                             showToast('error', 'Gagal', response.message);
                             $("#verifyBtn").prop('disabled', false).html('<span class="btn-text">VERIFIKASI <i class="bi bi-arrow-right ms-2"></i></span>');
                         }
                     },
-                    error: function() {
-                        showToast('error', 'Error', 'Terjadi kesalahan sistem.');
+                    error: function(xhr) {
+                        showToast('error', 'Error', xhr.responseJSON?.message || 'Terjadi kesalahan sistem.');
                         $("#verifyBtn").prop('disabled', false).html('<span class="btn-text">VERIFIKASI <i class="bi bi-arrow-right ms-2"></i></span>');
                     }
                 });

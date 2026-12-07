@@ -10,7 +10,9 @@ const { getSetting } = require('../config/settingsManager');
 const authHistoryService = require('../services/authHistoryService');
 const dbService = require('../services/dbService');
 const { signPortalJwt, verifyPortalJwt, revokeJwt } = require('../utils/securityConfig');
-const { loginRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { authGate, loginFailed, loginSucceeded, captchaInfo } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const auditService = require('../services/auditService');
 
 // Helper: parse cookie from header
@@ -98,8 +100,8 @@ router.get('/login', async (req, res) => {
 });
 
 // POST /cashier/login — Authenticate cashier
-router.post('/login', loginRateLimit, async (req, res) => {
-    const ip_address = req.ip || req.headers['x-forwarded-for'] || req.socket.remoteAddress;
+router.post('/login', authGate('cashier'), async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
     const { username, password } = req.body;
 
@@ -118,7 +120,8 @@ router.post('/login', loginRateLimit, async (req, res) => {
                 user_id: username, user_type: 'cashier', username,
                 ip_address, user_agent, status: 'failed', message: 'Username tidak ditemukan atau tidak aktif'
             });
-            return res.json({ success: false, message: 'Username tidak ditemukan atau akun tidak aktif' });
+            const f1 = await loginFailed(req, { portal: 'cashier', rawUsername: username, reason: 'Kredensial kasir tidak valid' });
+            return res.status(401).json({ success: false, message: 'Username atau password salah', ...captchaInfo(f1) });
         }
 
         const validPassword = await bcrypt.compare(password, cashier.password);
@@ -127,7 +130,8 @@ router.post('/login', loginRateLimit, async (req, res) => {
                 user_id: cashier.id, user_type: 'cashier', username: cashier.username,
                 ip_address, user_agent, status: 'failed', message: 'Password salah'
             });
-            return res.json({ success: false, message: 'Password salah' });
+            const f2 = await loginFailed(req, { portal: 'cashier', rawUsername: username, reason: 'Kredensial kasir tidak valid' });
+            return res.status(401).json({ success: false, message: 'Username atau password salah', ...captchaInfo(f2) });
         }
 
         const payload = { id: cashier.id, username: cashier.username, name: cashier.name, role: 'cashier' };
@@ -147,6 +151,8 @@ router.post('/login', loginRateLimit, async (req, res) => {
             user_id: cashier.id, user_type: 'cashier', username: cashier.username,
             ip_address, user_agent, status: 'success'
         });
+
+        await loginSucceeded(req, { portal: 'cashier', rawUsername: username, method: 'password' });
 
         return res.json({ success: true, message: 'Login berhasil', cashier: payload, token });
 

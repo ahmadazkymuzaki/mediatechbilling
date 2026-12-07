@@ -164,6 +164,36 @@
         <div class="setup-body">
             <div class="mb-4 text-start" data-google-connect-widget data-portal="admin" data-return-to="/admin/setup-2fa"></div>
 
+            <% if (is_enabled) { %>
+                <div class="alert alert-success border-0 alert-custom">
+                    <i class="bi bi-shield-fill-check fs-4 text-success"></i>
+                    <div>
+                        <strong>2FA TOTP Aktif &amp; Terenkripsi (AES-256-GCM)</strong>
+                        <div class="small text-muted mt-1">
+                            Sisa Recovery Code aktif: <strong><%= typeof recoveryCount !== 'undefined' ? recoveryCount : 0 %> / 8 kode</strong>.
+                            Secret key disimpan terenkripsi dan tidak pernah ditampilkan kembali.
+                        </div>
+                    </div>
+                </div>
+
+                <form id="regenRecoveryForm" class="mb-3">
+                    <label class="form-label small fw-bold text-muted text-uppercase mb-2">Masukkan 6 Digit Kode Authenticator untuk Generate Ulang Recovery Code</label>
+                    <div class="input-group mb-3">
+                        <span class="input-group-text bg-light"><i class="bi bi-key-fill"></i></span>
+                        <input type="text" class="form-control font-monospace fw-bold" id="regenTotpCode" maxlength="6" pattern="\d{6}" inputmode="numeric" placeholder="000000" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary-custom w-100 btn-setup mb-2">
+                        <i class="bi bi-arrow-repeat me-2"></i> Generate Ulang 8 Recovery Code
+                    </button>
+                </form>
+
+                <a href="/admin/setup-2fa?reconfigure=1" class="btn btn-outline-secondary w-100 btn-setup mb-2">
+                    <i class="bi bi-qr-code me-1"></i> Konfigurasi Ulang Perangkat Authenticator
+                </a>
+                <a href="/admin/security" class="btn btn-light w-100 btn-setup">
+                    Kembali ke Pusat Keamanan
+                </a>
+            <% } else { %>
             <div class="alert alert-info border-0 alert-custom">
                 <i class="bi bi-info-circle-fill fs-4 text-primary"></i>
                 <div>
@@ -174,7 +204,7 @@
             <div class="qr-container">
                 <img src="<%= qrCode %>" alt="QR Code 2FA">
                 <div class="mt-3">
-                    <small class="text-muted d-block mb-1">Jika tidak bisa scan, masukkan kode ini secara manual:</small>
+                    <small class="text-muted d-block mb-1">Jika tidak bisa scan, salin kunci setup sementara ini:</small>
                     <span class="secret-key"><%= secret %></span>
                 </div>
             </div>
@@ -187,13 +217,12 @@
             </div>
 
             <form id="setup2faForm">
-                <input type="hidden" name="secret" value="<%= secret %>">
-                
                 <div class="mb-4">
                     <label class="form-label small fw-bold text-muted text-uppercase mb-2">Nomor WhatsApp (Fallback OTP)</label>
                     <div class="input-group">
                         <span class="input-group-text bg-light border-end-0"><i class="bi bi-whatsapp"></i></span>
-                        <input type="text" class="form-control border-start-0" name="phone_number" id="phone_number" 
+                        <input type="text" class="form-control border-start-0" name="phone_number" id="phone_number"
+                            value="<%= typeof phone_number !== 'undefined' && phone_number ? phone_number : '' %>"
                             placeholder="628123456789" required>
                     </div>
                     <div class="form-text small mt-1">Gunakan format internasional (cth: 62812...).</div>
@@ -219,10 +248,11 @@
                 <button type="submit" class="btn btn-primary-custom w-100 btn-setup mb-3">
                     <i class="bi bi-patch-check-fill me-2"></i> Verifikasi & Aktifkan
                 </button>
-                <a href="/admin/settings?section=umum" class="btn btn-light w-100 btn-setup">
+                <a href="/admin/security" class="btn btn-light w-100 btn-setup">
                     Batal
                 </a>
             </form>
+            <% } %>
         </div>
     </div>
 
@@ -258,6 +288,44 @@
                 $("#fullCode").val(code);
             }
 
+            function showRecoveryCodesModal(codes, redirectUrl) {
+                const listHtml = Array.isArray(codes) && codes.length
+                    ? `<div style="background:#0f172a;color:#f8fafc;padding:14px;border-radius:12px;font-family:monospace;font-size:15px;letter-spacing:1px;display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px;">${codes.map(c => `<div>${c}</div>`).join('')}</div>`
+                    : '';
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Simpan Kode Pemulihan 2FA!',
+                    html: `<p class="small text-muted mb-2">8 kode sekali pakai ini hanya ditampilkan <strong>SATU KALI</strong>. Simpan di tempat aman untuk login darurat bila HP hilang:</p>${listHtml}`,
+                    confirmButtonText: 'Sudah Saya Simpan'
+                }).then(() => {
+                    window.location.href = redirectUrl || '/admin/security';
+                });
+            }
+
+            $("#regenRecoveryForm").on("submit", function(e) {
+                e.preventDefault();
+                const code = ($("#regenTotpCode").val() || '').trim();
+                if (code.length !== 6) {
+                    Swal.fire('Error', 'Masukkan 6 digit kode Google Authenticator.', 'error');
+                    return;
+                }
+                $.ajax({
+                    url: '/admin/regenerate-2fa-recovery',
+                    method: 'POST',
+                    data: { code },
+                    success: function(res) {
+                        if (res.success) {
+                            showRecoveryCodesModal(res.recoveryCodes, '/admin/setup-2fa');
+                        } else {
+                            Swal.fire('Gagal', res.message || 'Kode salah.', 'error');
+                        }
+                    },
+                    error: function(xhr) {
+                        Swal.fire('Gagal', xhr.responseJSON?.message || 'Terjadi kesalahan sistem.', 'error');
+                    }
+                });
+            });
+
             $("#setup2faForm").on("submit", function(e) {
                 e.preventDefault();
                 const code = $("#fullCode").val();
@@ -270,20 +338,12 @@
                     url: '/admin/setup-2fa',
                     method: 'POST',
                     data: {
-                        secret: $("input[name='secret']").val(),
                         code: code,
                         phone_number: $("#phone_number").val()
                     },
                     success: function(response) {
                         if (response.success) {
-                            Swal.fire({
-                                icon: 'success',
-                                title: 'Berhasil!',
-                                text: response.message,
-                                confirmButtonText: 'Lanjut ke Dashboard'
-                            }).then(() => {
-                                window.location.href = '/admin/dashboard';
-                            });
+                            showRecoveryCodesModal(response.recoveryCodes, '/admin/security');
                         } else {
                             Swal.fire('Gagal', response.message, 'error');
                         }

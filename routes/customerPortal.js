@@ -12,13 +12,15 @@ const authHistoryService = require('../services/authHistoryService');
 const userNotificationService = require('../services/userNotificationService');
 const { normalizePhone, generatePhoneVariants, toWhatsAppJid } = require('../utils/phone');
 const { signPortalJwt, verifyPortalJwt, revokeJwt, timingSafeEqualStr } = require('../utils/securityConfig');
-const { otpRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { authGate, actionLimiter, loginFailed, loginSucceeded, captchaInfo } = require('../middleware/authGuard');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const {
     maskIdentifier,
     logCustomerAuthEvent,
     findCustomerForAuth,
     saveSession,
-    customerLoginRateLimit,
+    customerLoginRateLimit: _legacyCustomerLoginRateLimit,
     customerTokenVerifyRateLimit,
     BoundedTtlCache
 } = require('../services/customerAuthService');
@@ -933,10 +935,13 @@ router.get('/', (req, res) => {
 });
 
 // POST: Proses login - Dedicated Customer Auth with CGNAT-safe rate limit, fast DB lookup & diagnostic logging
-router.post('/login', customerLoginRateLimit, async (req, res) => {
+router.post('/login', (req, res, next) => {
+  if (!getBooleanSetting('customerPortalOtp', false)) return next();
+  return actionLimiter({ actionType: 'OTP_SEND', portal: 'customer', targetField: 'phone', policyKeys: { target: 'otpSendMaxPerTarget' }, maxPerIp: 40 })(req, res, next);
+}, authGate('customer', { usernameField: 'phone' }), async (req, res) => {
   const reqStart = Date.now();
   const requestId = req.requestId || crypto.randomUUID();
-  const ip_address = String(req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+  const ip_address = resolveTrustedClientIp(req);
   const user_agent = req.headers['user-agent'];
   let dbDurationMs = null;
   let stage = 'validate_input';
@@ -1051,10 +1056,20 @@ router.post('/login', customerLoginRateLimit, async (req, res) => {
             message: 'Nomor HP tidak terdaftar'
         }).catch(() => {});
 
-        if (wantsJson(req)) {
-            return res.status(401).json({ success: false, code: 'NOT_REGISTERED', message: 'Nomor HP tidak terdaftar di sistem.' });
+        const failNf = await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'Nomor HP tidak terdaftar' });
+
+        // Anti-enumeration: when OTP login is on, behave exactly like a real OTP dispatch
+        if (getBooleanSetting('customerPortalOtp', false)) {
+            if (wantsJson(req)) {
+                return res.json({ success: true, message: 'OTP berhasil dikirim', redirect: `/customer/otp?phone=${normalizedPhone}` });
+            }
+            return res.render('customer/auth/otp', { phone: normalizedPhone, error: null, otp_length: parseInt(settings.otp_length || '6', 10), settings });
         }
-        return res.render('customer/auth/login', { settings, error: 'Nomor HP tidak valid atau belum terdaftar.' });
+
+        if (wantsJson(req)) {
+            return res.status(401).json({ success: false, code: 'LOGIN_FAILED', message: 'Nomor HP tidak dapat diverifikasi. Periksa kembali nomor Anda.', ...captchaInfo(failNf) });
+        }
+        return res.render('customer/auth/login', { settings, error: 'Nomor HP tidak dapat diverifikasi.' });
     }
 
     // Aktifkan OTP hanya jika setting boolean kanonik bernilai true
@@ -1140,6 +1155,7 @@ router.post('/login', customerLoginRateLimit, async (req, res) => {
       const saveRes = await saveSession(req);
 
       // Non-blocking login history so audit DB writes never stall or break customer login
+      loginSucceeded(req, { portal: 'customer', rawUsername: normalizedPhone, method: 'phone_no_otp' }).catch(() => {});
       authHistoryService.logLogin({
           user_id: customerId,
           user_type: 'customer',
@@ -1198,7 +1214,11 @@ router.get('/otp', (req, res) => {
 });
 
 // POST: Verifikasi OTP
-router.post('/otp', otpRateLimit, async (req, res) => {
+router.post('/otp',
+  (req, res, next) => { req.body = req.body || {}; req.body.phone = normalizePhone(req.body.phone || ''); next(); },
+  actionLimiter({ actionType: 'OTP_VERIFY', portal: 'customer', targetField: 'phone', maxPerTarget: 12, maxPerIp: 60 }),
+  authGate('customer', { usernameField: 'phone' }),
+  async (req, res) => {
   const reqStart = Date.now();
   const requestId = req.requestId || crypto.randomUUID();
   const { phone, otp } = req.body || {};
@@ -1206,13 +1226,14 @@ router.post('/otp', otpRateLimit, async (req, res) => {
   const maskedUser = maskIdentifier(normalizedPhone);
   const data = otpStore.get(normalizedPhone);
   const settings = getSettingsWithCache();
-  const ip_address = String(req.ip || req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+  const ip_address = resolveTrustedClientIp(req);
   const user_agent = req.headers['user-agent'];
   const cleanOtp = String(otp || '').trim();
 
   try {
     if (!data || Date.now() > data.expires) {
       if (data) otpStore.delete(normalizedPhone);
+      await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'OTP kadaluarsa/tidak ada' });
       logCustomerAuthEvent({
           requestId, endpoint: 'POST /customer/otp', stage: 'otp_verify', httpStatus: 400,
           totalDurationMs: Date.now() - reqStart, errorCategory: 'OTP_EXPIRED', maskedUser, clientIp: ip_address
@@ -1243,6 +1264,7 @@ router.post('/otp', otpRateLimit, async (req, res) => {
     const verifyDurationMs = Date.now() - verifyStart;
 
     if (!otpValid) {
+      const failOtp = await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'OTP salah' });
       logCustomerAuthEvent({
           requestId, endpoint: 'POST /customer/otp', stage: 'otp_verify', httpStatus: 401,
           verifyDurationMs, totalDurationMs: Date.now() - reqStart, errorCategory: 'OTP_MISMATCH', maskedUser, clientIp: ip_address
@@ -1256,6 +1278,7 @@ router.post('/otp', otpRateLimit, async (req, res) => {
 
     // Sukses login: hapus OTP & regenerate session ID
     otpStore.delete(normalizedPhone);
+    await loginSucceeded(req, { portal: 'customer', rawUsername: normalizedPhone, method: 'whatsapp_otp' });
     await regenerateSession(req);
     req.session.phone = normalizedPhone;
     req.session.customer_phone = normalizedPhone;
@@ -1732,7 +1755,8 @@ router.post('/api/change-ssid', async (req, res) => {
 });
 
 // POST: Ganti Password (Legacy - untuk backward compatibility)
-router.post('/change-password', async (req, res) => {
+const wifiPassChangeLimiter = actionLimiter({ actionType: 'PASSWORD_RESET', portal: 'customer', targetField: 'none', maxPerTarget: 0, policyKeys: { ip: 'passwordResetMaxPerIp' }, windowMinutes: 15 });
+router.post('/change-password', wifiPassChangeLimiter, async (req, res) => {
   const phone = req.session && req.session.phone;
   if (!phone) return res.redirect('/customer/login');
   const { password } = req.body;
@@ -1754,7 +1778,7 @@ router.post('/change-password', async (req, res) => {
 });
 
 // API: Ganti Password (Ajax endpoint - optimized like WhatsApp)
-router.post('/api/change-password', async (req, res) => {
+router.post('/api/change-password', wifiPassChangeLimiter, async (req, res) => {
   const phone = req.session && req.session.phone;
   if (!phone) return res.status(401).json({ success: false, message: 'Session tidak valid' });
   

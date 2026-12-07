@@ -9,7 +9,14 @@ const userNotificationService = require('../services/userNotificationService');
 const db = require('../config/billing').db;
 const { normalizePhone, validatePhone, toE164 } = require('../utils/phone');
 const { timingSafeEqualStr, signPortalJwt } = require('../utils/securityConfig');
-const { otpRateLimit, regenerateSession } = require('../middleware/security');
+const { regenerateSession } = require('../middleware/security');
+const { actionLimiter } = require('../middleware/authGuard');
+
+const regRequestLimiter = [
+    actionLimiter({ actionType: 'REGISTRATION', portal: 'customer', targetField: 'phone', maxPerTarget: 4, policyKeys: { ip: 'registrationMaxPerIp' }, windowMinutes: 30 }),
+    actionLimiter({ actionType: 'OTP_SEND', portal: 'customer-register', targetField: 'phone', policyKeys: { target: 'otpSendMaxPerTarget' }, maxPerIp: 15 })
+];
+const regVerifyLimiter = actionLimiter({ actionType: 'OTP_VERIFY', portal: 'customer-register', targetField: 'phone', maxPerTarget: 10, maxPerIp: 30 });
 const googleOAuthService = require('../services/googleOAuthService');
 
 // Helper: Normalize phone number (imported from utils/phone)
@@ -40,7 +47,7 @@ router.get('/register', async (req, res) => {
 /**
  * POST /api/register/request-otp - Request OTP untuk Registrasi
  */
-router.post('/api/register/request-otp', otpRateLimit, async (req, res) => {
+router.post('/api/register/request-otp', regRequestLimiter, async (req, res) => {
     const { name, email, phone, address, package_id, latitude, longitude } = req.body;
     
     if (!name || !phone || !package_id) {
@@ -135,7 +142,7 @@ router.post('/api/register/request-otp', otpRateLimit, async (req, res) => {
 /**
  * POST /api/register/verify-otp - Verifikasi OTP Registrasi
  */
-router.post('/api/register/verify-otp', otpRateLimit, async (req, res) => {
+router.post('/api/register/verify-otp', regVerifyLimiter, async (req, res) => {
     const { phone, otp } = req.body;
     const phoneCheck = validatePhone(phone, req.body.phone_country_code || 'ID');
     if (!phoneCheck.valid) {

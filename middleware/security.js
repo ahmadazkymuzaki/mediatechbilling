@@ -1,8 +1,9 @@
 const logger = require('../config/logger');
 const auditService = require('../services/auditService');
+const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 
 /**
- * Memory-bounded in-process rate limiter
+ * Memory-bounded in-process rate limiter (uses spoof-proof resolveTrustedClientIp)
  */
 function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, keyPrefix = 'rl', message = 'Terlalu banyak percobaan. Silakan coba lagi nanti.' } = {}) {
     const store = new Map();
@@ -10,7 +11,7 @@ function createRateLimiter({ windowMs = 15 * 60 * 1000, max = 20, keyPrefix = 'r
 
     return (req, res, next) => {
         try {
-            const clientIp = (req.ip || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+            const clientIp = resolveTrustedClientIp(req) || 'unknown';
             const key = `${keyPrefix}:${clientIp}`;
             const now = Date.now();
             const windowStart = now - windowMs;
