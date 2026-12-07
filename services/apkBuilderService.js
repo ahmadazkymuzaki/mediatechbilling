@@ -26,11 +26,7 @@ const {
     PRIVATE_APK_ROOT,
     ensureDir
 } = require('../migrations/apk_builder_schema');
-
-let sharp = null;
-try {
-    sharp = require('sharp');
-} catch (_) {}
+const { resizeImageToPngFile } = require('../utils/apkImageHelper');
 
 const ALLOWED_PORTALS = new Set(['customer', 'admin', 'collector']);
 
@@ -719,26 +715,16 @@ class ApkBuilderService {
             err.statusCode = 400;
             throw err;
         }
-        if (!sharp) {
-            throw new Error('Modul pengolah gambar (Sharp) tidak tersedia di server');
-        }
-
-        const meta = await sharp(fileBuffer).metadata().catch(() => null);
-        if (!meta || !['png', 'jpeg', 'webp'].includes(meta.format)) {
-            const err = new Error('File gambar harus berformat PNG, JPG, atau WEBP yang valid');
-            err.statusCode = 400;
-            throw err;
-        }
-
         const dir = path.join(PRIVATE_APK_ROOT, 'branding', portal);
         ensureDir(dir);
         const outPath = path.join(dir, `${assetType}.png`);
 
         const sizePx = assetType === 'splash' ? 768 : 512;
-        await sharp(fileBuffer)
-            .resize(sizePx, sizePx, { fit: 'contain', background: { r: 255, g: 255, b: 255, alpha: 0 } })
-            .png()
-            .toFile(outPath);
+        const env = this.detectBuildEnvironment();
+        await resizeImageToPngFile(fileBuffer, outPath, sizePx, {
+            fit: 'contain',
+            javaExec: env.javaExec
+        });
 
         const col = assetType === 'icon' ? 'icon_path' : (assetType === 'logo' ? 'logo_path' : 'splash_path');
         await dbRun(
@@ -1125,8 +1111,8 @@ class ApkBuilderService {
             fs.writeFileSync(themesPath, themesContent, 'utf8');
         }
 
-        // 4. Generate Multi-Density Launcher Icons if custom icon_path is configured
-        if (sharp && cfg.icon_path && fs.existsSync(cfg.icon_path)) {
+        // 4. Generate Multi-Density Launcher Icons if custom icon_path is configured (works with OR without Sharp!)
+        if (cfg.icon_path && fs.existsSync(cfg.icon_path)) {
             const resDir = path.join(workspaceDir, 'app', 'src', 'main', 'res');
             // Remove adaptive vector xml overrides in mipmap-anydpi-v26 so custom PNG mipmaps take full precedence
             const anyDpiDir = path.join(resDir, 'mipmap-anydpi-v26');
@@ -1149,14 +1135,15 @@ class ApkBuilderService {
                         try { fs.unlinkSync(path.join(targetFolder, file)); } catch (_) {}
                     }
                 }
-                await sharp(cfg.icon_path)
-                    .resize(px, px, { fit: 'cover' })
-                    .png()
-                    .toFile(path.join(targetFolder, 'ic_launcher.png'));
-                await sharp(cfg.icon_path)
-                    .resize(px, px, { fit: 'cover' })
-                    .png()
-                    .toFile(path.join(targetFolder, 'ic_launcher_round.png'));
+                await resizeImageToPngFile(cfg.icon_path, path.join(targetFolder, 'ic_launcher.png'), px, {
+                    fit: 'cover',
+                    javaExec: env.javaExec
+                });
+                await resizeImageToPngFile(cfg.icon_path, path.join(targetFolder, 'ic_launcher_round.png'), px, {
+                    fit: 'cover',
+                    roundMask: true,
+                    javaExec: env.javaExec
+                });
             }
         }
 
@@ -1475,6 +1462,74 @@ class ApkBuilderService {
         });
 
         return row;
+    }
+
+    /**
+     * Resolve latest Customer APK metadata & artifact strictly for public Customer download on Landing Page.
+     * NEVER exposes Admin or Collector APKs publicly!
+     */
+    async getPublicCustomerApkArtifact() {
+        await this.ensureReady();
+        const rows = await dbAll(
+            `SELECT * FROM apk_build_artifacts WHERE portal_type = 'customer' ORDER BY id DESC LIMIT 10`
+        );
+        for (const r of rows) {
+            if (r.file_path && fs.existsSync(r.file_path)) {
+                return r;
+            }
+        }
+
+        // Optional fallback if an APK was placed manually in public/apk/mediatech-customer.apk
+        const staticFallback = path.resolve(__dirname, '..', 'public', 'apk', 'mediatech-customer.apk');
+        if (fs.existsSync(staticFallback)) {
+            const st = fs.statSync(staticFallback);
+            return {
+                id: 0,
+                portal_type: 'customer',
+                app_name: 'MediaTech Customer',
+                file_name: 'MediaTech-Customer.apk',
+                file_path: staticFallback,
+                file_size: st.size,
+                version_name: '1.0.0',
+                version_code: 1,
+                checksum: null,
+                created_at: st.mtime.toISOString()
+            };
+        }
+
+        return null;
+    }
+
+    async getPublicCustomerApkInfo() {
+        try {
+            const art = await this.getPublicCustomerApkArtifact();
+            if (!art) {
+                return {
+                    available: false,
+                    downloadUrl: '/download/apk/customer',
+                    appName: 'MediaTech Customer',
+                    versionName: null,
+                    fileSizeMb: null
+                };
+            }
+            return {
+                available: true,
+                downloadUrl: '/download/apk/customer',
+                appName: art.app_name || 'MediaTech Customer',
+                fileName: art.file_name,
+                versionName: art.version_name || '1.0.0',
+                fileSizeMb: +(Number(art.file_size || 0) / (1024 * 1024)).toFixed(1),
+                updatedAt: art.created_at || null
+            };
+        } catch (_) {
+            return {
+                available: false,
+                downloadUrl: '/download/apk/customer',
+                appName: 'MediaTech Customer',
+                versionName: null,
+                fileSizeMb: null
+            };
+        }
     }
 }
 

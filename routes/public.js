@@ -5,6 +5,7 @@ const router = express.Router();
 const billingManager = require('../config/billing');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { buildCorporateSiteContext } = require('../config/corporateWebsite');
+const apkBuilderService = require('../services/apkBuilderService');
 const logger = require('../config/logger');
 
 const THEMES_DIR = path.resolve(__dirname, '../views/public/themes');
@@ -34,11 +35,12 @@ async function fetchCoverageAreasSafe() {
 
 async function loadPublicPageBundle(req) {
     const settings = getSettingsWithCache();
-    const [webSettings, packages, products, coverageAreas] = await Promise.all([
+    const [webSettings, packages, products, coverageAreas, customerApk] = await Promise.all([
         billingManager.getWebSettings(),
         billingManager.getPublicPackages(),
         billingManager.getAllProducts(true),
-        fetchCoverageAreasSafe()
+        fetchCoverageAreasSafe(),
+        apkBuilderService.getPublicCustomerApkInfo()
     ]);
 
     const baseUrl = resolveRequestBaseUrl(req, settings);
@@ -57,6 +59,7 @@ async function loadPublicPageBundle(req) {
         products,
         coverageAreas,
         corporateSite,
+        customerApk,
         baseUrl
     };
 }
@@ -72,7 +75,7 @@ function resolveSafeThemeName(rawTheme) {
 router.get('/', async (req, res) => {
     try {
         const bundle = await loadPublicPageBundle(req);
-        const { webSettings, packages, products, corporateSite } = bundle;
+        const { webSettings, packages, products, corporateSite, customerApk } = bundle;
 
         // Gunakan website resmi MediaTech Digital (corporate-official) sebagai tampilan utama korporat.
         // Tetap mendukung override eksplisit apabila admin memilih tema khusus yang bukan nilai bawaan lama ('modern-dark').
@@ -97,6 +100,7 @@ router.get('/', async (req, res) => {
             packages,
             products,
             corporateSite,
+            customerApk,
             coverageAreas: corporateSite.coverageAreas,
             layout: false
         });
@@ -115,7 +119,7 @@ router.get('/preview-theme/:theme', async (req, res) => {
         }
 
         const bundle = await loadPublicPageBundle(req);
-        const { webSettings, packages, products, corporateSite } = bundle;
+        const { webSettings, packages, products, corporateSite, customerApk } = bundle;
 
         res.render(`public/themes/${safeTheme}`, {
             title: safeTheme === 'corporate-official'
@@ -125,6 +129,7 @@ router.get('/preview-theme/:theme', async (req, res) => {
             packages,
             products,
             corporateSite,
+            customerApk,
             coverageAreas: corporateSite.coverageAreas,
             layout: false
         });
@@ -263,6 +268,55 @@ router.get('/verify/registrasi/:code', publicApiRateLimit, async (req, res) => {
         result,
         company: settings.company_header || 'MediaTech Digital'
     });
+});
+
+// Public Download Endpoint: Customer Android APK ONLY (never exposes Admin/Collector APKs)
+router.get(['/download/apk/customer', '/customer/apk'], publicApiRateLimit, async (req, res) => {
+    try {
+        const artifact = await apkBuilderService.getPublicCustomerApkArtifact();
+        if (artifact && artifact.file_path && fs.existsSync(artifact.file_path)) {
+            res.setHeader('Content-Type', 'application/vnd.android.package-archive');
+            res.setHeader('X-Content-Type-Options', 'nosniff');
+            res.setHeader('Cache-Control', 'public, max-age=300');
+            if (artifact.checksum) {
+                res.setHeader('X-APK-Checksum-SHA256', artifact.checksum);
+            }
+            return res.download(artifact.file_path, artifact.file_name || 'MediaTech-Customer.apk');
+        }
+
+        const settings = getSettingsWithCache();
+        const brandName = settings.company_header || 'MediaTech Digital';
+        return res.status(200).send(`<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aplikasi Android Pelanggan — ${brandName}</title>
+  <style>
+    body { margin:0; font-family: system-ui, -apple-system, sans-serif; background:#0b1220; color:#f8fafc; display:flex; align-items:center; justify-content:center; min-height:100vh; padding:24px; }
+    .card { max-width:460px; width:100%; background:#111b2e; border:1px solid #1e293b; border-radius:18px; padding:32px 28px; text-align:center; box-shadow:0 20px 50px rgba(0,0,0,0.35); }
+    h1 { font-size:1.3rem; margin:0 0 10px; }
+    p { font-size:0.92rem; color:#94a3b8; line-height:1.6; margin:0 0 24px; }
+    .btns { display:grid; gap:10px; }
+    a.btn-primary { display:inline-block; padding:12px 20px; border-radius:10px; background:#2563eb; color:#fff; font-weight:700; text-decoration:none; font-size:0.92rem; }
+    a.btn-secondary { display:inline-block; padding:11px 20px; border-radius:10px; border:1px solid #334155; color:#cbd5e1; font-weight:600; text-decoration:none; font-size:0.88rem; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>Aplikasi Android Sedang Disiapkan</h1>
+    <p>File installer APK Pelanggan terbaru sedang dalam proses pembaruan oleh Administrator. Anda tetap dapat langsung mengakses seluruh fitur tagihan, Wi-Fi modem, dan layanan melalui Portal Web Pelanggan.</p>
+    <div class="btns">
+      <a href="/customer/login" class="btn-primary">Buka Portal Pelanggan Sekarang</a>
+      <a href="/" class="btn-secondary">&larr; Kembali ke Halaman Utama</a>
+    </div>
+  </div>
+</body>
+</html>`);
+    } catch (err) {
+        logger.error(`[PUBLIC-APK] Error serving customer APK: ${err.message}`);
+        return res.redirect('/customer/login');
+    }
 });
 
 module.exports = router;
