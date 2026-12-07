@@ -89,9 +89,9 @@
         const rect = countryContainer.getBoundingClientRect();
         const dialEl = countryContainer.querySelector('.iti__selected-dial-code');
         const dialChars = dialEl ? (dialEl.textContent || '+62').trim().length : 3;
-        const fallbackWidth = 56 + dialChars * 9;
-        const measured = rect.width > 24 ? Math.ceil(rect.width) + 12 : fallbackWidth + 12;
-        const padLeft = Math.max(94, Math.min(148, measured));
+        const fallbackWidth = 60 + dialChars * 9;
+        const measured = rect.width > 24 ? Math.ceil(rect.width) + 14 : fallbackWidth + 14;
+        const padLeft = Math.max(98, Math.min(156, measured));
 
         input.style.setProperty('--mtb-iti-pad-left', `${padLeft}px`);
         input.style.setProperty('padding-left', `${padLeft}px`, 'important');
