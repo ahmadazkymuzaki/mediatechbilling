@@ -37,6 +37,9 @@ const {
 } = require('../migrations/backup_dr_schema');
 
 const PROJECT_ROOT = path.resolve(__dirname, '..');
+const RESOLVED_SQLITE_DB_PATH = process.env.DB_PATH
+    ? path.resolve(process.env.DB_PATH)
+    : path.join(PROJECT_ROOT, 'data', 'billing.db');
 const pkgJson = require('../package.json');
 
 /**
@@ -125,6 +128,165 @@ class BackupDrEngine {
 
     async ensureReady() {
         await runBackupDrMigration();
+        await this._reconcileVerifiedManifestJobs().catch(() => {});
+    }
+
+    /**
+     * Self-heal any historical backup_jobs row that finished uploading its DB + all files + verified manifest
+     * to Google Drive & backup_manifests, but hit shared-connection SQLite COMMIT collision at the final line.
+     */
+    async _reconcileVerifiedManifestJobs() {
+        const candidates = await dbAll(
+            `SELECT j.backup_id, m.total_files, m.total_size, m.database_snapshot_id,
+                    m.db_drive_file_id, m.drive_file_id AS manifest_drive_file_id, m.created_at AS manifest_created_at
+             FROM backup_jobs j
+             INNER JOIN backup_manifests m ON m.backup_id = j.backup_id
+             WHERE j.status = 'Failed'
+               AND m.manifest_status = 'verified'
+               AND m.drive_file_id IS NOT NULL`
+        );
+        for (const c of candidates) {
+            await dbRun(
+                `UPDATE backup_jobs
+                 SET status = 'Completed',
+                     total_files = ?,
+                     total_size = ?,
+                     db_snapshot_id = COALESCE(?, db_snapshot_id),
+                     db_drive_file_id = COALESCE(?, db_drive_file_id),
+                     manifest_drive_file_id = ?,
+                     error_message = NULL
+                 WHERE backup_id = ?`,
+                [
+                    Number(c.total_files || 0),
+                    Number(c.total_size || 0),
+                    c.database_snapshot_id || null,
+                    c.db_drive_file_id || null,
+                    c.manifest_drive_file_id,
+                    c.backup_id
+                ]
+            );
+            await this.writeAuditLog({
+                userId: 'backup-worker',
+                actorName: 'Backup Engine',
+                action: 'BACKUP_RECONCILED',
+                backupId: c.backup_id,
+                description: `Status job disinkronkan ke Completed karena manifest & ${c.total_files || 0} file di Google Drive sudah 100% terverifikasi.`
+            }).catch(() => {});
+        }
+    }
+
+    /**
+     * Persist thousands of backup_file_records + backup_manifests inside an ISOLATED SQLite connection
+     * (`BEGIN IMMEDIATE` ... `COMMIT`) using 50-row batched INSERTs.
+     * Prevents shared-connection transaction collisions (`SQLITE_ERROR: cannot commit - no transaction is active`)
+     * when other background services (MikroTik mirror, wallet, monitoring) run concurrent transactions on `services/database.js`.
+     */
+    async _persistManifestAndRecordsIsolated({
+        backupId,
+        allFileRecords,
+        manifestParams
+    }) {
+        const isoDb = await new Promise((resolve, reject) => {
+            const conn = new sqlite3.Database(RESOLVED_SQLITE_DB_PATH, (err) => {
+                if (err) reject(err);
+                else resolve(conn);
+            });
+        });
+
+        const isoRun = (sql, params = []) => new Promise((resolve, reject) => {
+            isoDb.run(sql, params, function (err) {
+                if (err) reject(err);
+                else resolve(this);
+            });
+        });
+
+        try {
+            try { isoDb.configure('busyTimeout', 20000); } catch (_) {}
+            await isoRun('PRAGMA journal_mode = WAL');
+            await isoRun('PRAGMA busy_timeout = 20000');
+
+            await isoRun('BEGIN IMMEDIATE TRANSACTION');
+            try {
+                // Clean any partial records from a retried backup_id just in case
+                await isoRun('DELETE FROM backup_file_records WHERE backup_id = ?', [backupId]);
+                await isoRun('DELETE FROM backup_manifests WHERE backup_id = ?', [backupId]);
+
+                // Batch insert 50 rows at a time (50 * 17 = 850 bound params < SQLite 999 legacy limit)
+                const BATCH_SIZE = 50;
+                const rowPlaceholder = '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)';
+                for (let i = 0; i < allFileRecords.length; i += BATCH_SIZE) {
+                    const chunk = allFileRecords.slice(i, i + BATCH_SIZE);
+                    const placeholders = chunk.map(() => rowPlaceholder).join(', ');
+                    const flatParams = [];
+                    for (const f of chunk) {
+                        flatParams.push(
+                            backupId,
+                            f.category,
+                            f.storage_scope,
+                            f.original_path,
+                            f.file_name,
+                            f.customer_ref || null,
+                            f.drive_file_id || null,
+                            f.drive_folder_id || null,
+                            f.file_size || 0,
+                            f.uploaded_size || 0,
+                            f.checksum,
+                            f.encrypted_checksum || null,
+                            f.is_encrypted ? 1 : 0,
+                            f.last_modified || null,
+                            f.change_type,
+                            f.upload_status,
+                            manifestParams.nowDone
+                        );
+                    }
+                    await isoRun(
+                        `INSERT INTO backup_file_records (
+                            backup_id, category, storage_scope, original_path, file_name,
+                            customer_ref, drive_file_id, drive_folder_id, file_size, uploaded_size,
+                            checksum, encrypted_checksum, is_encrypted, last_modified,
+                            change_type, upload_status, created_at
+                        ) VALUES ${placeholders}`,
+                        flatParams
+                    );
+                }
+
+                await isoRun(
+                    `INSERT INTO backup_manifests (
+                        backup_id, manifest_path, drive_file_id, checksum, backup_timestamp,
+                        backup_type, tier, database_snapshot_id, db_drive_file_id, db_file_name,
+                        db_checksum, db_size, encrypted, total_files, total_size,
+                        schema_version, app_version, manifest_status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?)`,
+                    [
+                        backupId,
+                        manifestParams.localManifestPath,
+                        manifestParams.uploadedManifestId,
+                        manifestParams.manifestChecksum,
+                        manifestParams.backupTimestamp,
+                        manifestParams.backupType,
+                        manifestParams.tier,
+                        manifestParams.dbSnapshotId,
+                        manifestParams.dbDriveFileId,
+                        manifestParams.dbFileName,
+                        manifestParams.dbChecksum,
+                        manifestParams.dbSize,
+                        manifestParams.encryptedFlag,
+                        manifestParams.totalFiles,
+                        manifestParams.totalSize,
+                        manifestParams.schemaVersion,
+                        manifestParams.appVersion,
+                        manifestParams.nowDone
+                    ]
+                );
+
+                await isoRun('COMMIT');
+            } catch (txErr) {
+                await isoRun('ROLLBACK').catch(() => {});
+                throw txErr;
+            }
+        } finally {
+            await new Promise((r) => isoDb.close(() => r()));
+        }
     }
 
     /**
@@ -921,73 +1083,31 @@ class BackupDrEngine {
                 }
             });
 
-            // Persist file records & manifest in local DB transactionally
+            // Persist file records & manifest in an isolated SQLite connection (immune to shared-connection transaction interleaving)
             const nowDone = nowJakartaSql();
-            await dbRun('BEGIN TRANSACTION');
-            try {
-                for (const f of [...manifestFileEntries, ...deletedLocallyEntries]) {
-                    await dbRun(
-                        `INSERT INTO backup_file_records (
-                            backup_id, category, storage_scope, original_path, file_name,
-                            customer_ref, drive_file_id, drive_folder_id, file_size, uploaded_size,
-                            checksum, encrypted_checksum, is_encrypted, last_modified,
-                            change_type, upload_status, created_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-                        [
-                            backupId,
-                            f.category,
-                            f.storage_scope,
-                            f.original_path,
-                            f.file_name,
-                            f.customer_ref || null,
-                            f.drive_file_id || null,
-                            f.drive_folder_id || null,
-                            f.file_size || 0,
-                            f.uploaded_size || 0,
-                            f.checksum,
-                            f.encrypted_checksum || null,
-                            f.is_encrypted ? 1 : 0,
-                            f.last_modified || null,
-                            f.change_type,
-                            f.upload_status,
-                            nowDone
-                        ]
-                    );
+            await this._persistManifestAndRecordsIsolated({
+                backupId,
+                allFileRecords: [...manifestFileEntries, ...deletedLocallyEntries],
+                manifestParams: {
+                    localManifestPath,
+                    uploadedManifestId: uploadedManifest.id,
+                    manifestChecksum,
+                    backupTimestamp: stamp.sqlTs,
+                    backupType: jobRow.backup_type,
+                    tier: jobRow.tier,
+                    dbSnapshotId: dbResult ? dbResult.snapshotId : null,
+                    dbDriveFileId: dbResult ? dbResult.driveFileId : null,
+                    dbFileName: dbResult ? dbResult.fileName : null,
+                    dbChecksum: dbResult ? dbResult.plaintextSha256 : null,
+                    dbSize: dbResult ? dbResult.uploadedSize : 0,
+                    encryptedFlag: (dbResult?.encrypted || (cfg.encryptCustomerFiles && passphrase)) ? 1 : 0,
+                    totalFiles: manifestFileEntries.length,
+                    totalSize: totalCombinedBytes,
+                    schemaVersion,
+                    appVersion: pkgJson.version,
+                    nowDone
                 }
-
-                await dbRun(
-                    `INSERT INTO backup_manifests (
-                        backup_id, manifest_path, drive_file_id, checksum, backup_timestamp,
-                        backup_type, tier, database_snapshot_id, db_drive_file_id, db_file_name,
-                        db_checksum, db_size, encrypted, total_files, total_size,
-                        schema_version, app_version, manifest_status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'verified', ?)`,
-                    [
-                        backupId,
-                        localManifestPath,
-                        uploadedManifest.id,
-                        manifestChecksum,
-                        stamp.sqlTs,
-                        jobRow.backup_type,
-                        jobRow.tier,
-                        dbResult ? dbResult.snapshotId : null,
-                        dbResult ? dbResult.driveFileId : null,
-                        dbResult ? dbResult.fileName : null,
-                        dbResult ? dbResult.plaintextSha256 : null,
-                        dbResult ? dbResult.uploadedSize : 0,
-                        (dbResult?.encrypted || (cfg.encryptCustomerFiles && passphrase)) ? 1 : 0,
-                        manifestFileEntries.length,
-                        totalCombinedBytes,
-                        schemaVersion,
-                        pkgJson.version,
-                        nowDone
-                    ]
-                );
-                await dbRun('COMMIT');
-            } catch (txErr) {
-                await dbRun('ROLLBACK').catch(() => {});
-                throw txErr;
-            }
+            });
 
             const durationSec = Math.max(1, Math.round((Date.now() - startedMs) / 1000));
             await this._setJobStatus(backupId, 'Completed', {
