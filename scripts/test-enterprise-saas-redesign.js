@@ -293,7 +293,6 @@ function createQaApp() {
                 '/admin/cache': 'cache',
                 '/admin/update': 'update',
                 '/admin/apk-builder': 'apk_builder',
-                '/admin/github-integration': 'github_integration',
                 '/admin/backup-restore': 'backup_restore',
                 '/admin/oauth-management': 'oauth_management'
             };
@@ -321,7 +320,6 @@ function createQaApp() {
     app.use('/admin/bot-replies', noCache, blockTechnicianAccess, adminAuth, require('../routes/admin/botReplies'));
     app.use('/admin/update', blockTechnicianAccess, adminAuth, require('../routes/adminUpdate'));
     app.use('/admin/apk-builder', noCache, blockTechnicianAccess, require('../routes/adminApkBuilder'));
-    app.use('/admin/github-integration', noCache, blockTechnicianAccess, require('../routes/adminGithubIntegration'));
     app.use('/admin/backup-restore', noCache, blockTechnicianAccess, require('../routes/adminBackupRestore'));
     app.use('/admin/oauth-management', noCache, blockTechnicianAccess, require('../routes/adminOAuthManagement'));
     app.use('/admin/config', noCache, blockTechnicianAccess, require('../routes/configValidation'));

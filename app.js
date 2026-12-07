@@ -275,36 +275,32 @@ app.use(async (req, res, next) => {
             const sRole = String(req.session?.adminRole || '').toLowerCase();
             if (['super_admin', 'superadmin', 'owner'].includes(sRole) || aId === 1) {
                 res.locals.canAccessApkBuilder = true;
-                res.locals.canAccessGithubIntegration = true;
                 res.locals.canAccessBackupRestore = true;
                 res.locals.canAccessOAuthManagement = true;
             } else if (aId) {
                 const admFlags = await new Promise((r) => {
                     billingManager.db.get('SELECT role, permissions FROM admins WHERE id = ?', [aId], (e, row) => {
-                        if (e || !row) return r({ apk: false, gh: false, bkp: false, oauth: false });
+                        if (e || !row) return r({ apk: false, bkp: false, oauth: false });
                         if (['super_admin', 'superadmin', 'owner'].includes(String(row.role || '').toLowerCase())) {
-                            return r({ apk: true, gh: true, bkp: true, oauth: true });
+                            return r({ apk: true, bkp: true, oauth: true });
                         }
                         try {
                             const p = JSON.parse(row.permissions || '[]');
                             return r({
                                 apk: Array.isArray(p) && p.includes('apk_builder_manage'),
-                                gh: Array.isArray(p) && p.includes('github_manage'),
                                 bkp: Array.isArray(p) && (p.includes('backup_manage') || p.includes('backup_restore')),
                                 oauth: Array.isArray(p) && p.includes('oauth_manage')
                             });
                         } catch (_) {
-                            return r({ apk: false, gh: false, bkp: false, oauth: false });
+                            return r({ apk: false, bkp: false, oauth: false });
                         }
                     });
                 });
                 res.locals.canAccessApkBuilder = admFlags.apk;
-                res.locals.canAccessGithubIntegration = admFlags.gh;
                 res.locals.canAccessBackupRestore = admFlags.bkp;
                 res.locals.canAccessOAuthManagement = admFlags.oauth;
             } else {
                 res.locals.canAccessApkBuilder = false;
-                res.locals.canAccessGithubIntegration = false;
                 res.locals.canAccessBackupRestore = false;
                 res.locals.canAccessOAuthManagement = false;
             }
@@ -405,7 +401,6 @@ app.use((req, res, next) => {
             '/admin/cache': 'cache',
             '/admin/update': 'update',
             '/admin/apk-builder': 'apk_builder',
-            '/admin/github-integration': 'github_integration',
             '/admin/backup-restore': 'backup_restore',
             '/admin/oauth-management': 'oauth_management'
         };
@@ -499,15 +494,13 @@ app.use('/admin/bot-replies', noCache, blockTechnicianAccess, adminAuth, botRepl
 const mikrotikBackupReceiver = require('./routes/mikrotikBackupReceiver');
 app.use('/api', mikrotikBackupReceiver);
 
-// Import dan gunakan route adminUpdate, MediaTech APK Builder, GitHub Integration, Backup/DR & OAuth Management
+// Import dan gunakan route adminUpdate, MediaTech APK Builder, Backup/DR & OAuth Management
 const adminUpdateRouter = require('./routes/adminUpdate');
 const adminApkBuilderRouter = require('./routes/adminApkBuilder');
-const adminGithubIntegrationRouter = require('./routes/adminGithubIntegration');
 const adminBackupRestoreRouter = require('./routes/adminBackupRestore');
 const adminOAuthManagementRouter = require('./routes/adminOAuthManagement');
 app.use('/admin/update', blockTechnicianAccess, adminAuth, adminUpdateRouter);
 app.use('/admin/apk-builder', noCache, blockTechnicianAccess, adminApkBuilderRouter);
-app.use('/admin/github-integration', noCache, blockTechnicianAccess, adminGithubIntegrationRouter);
 app.use('/admin/backup-restore', noCache, blockTechnicianAccess, adminBackupRestoreRouter);
 app.use('/admin/oauth-management', noCache, blockTechnicianAccess, adminOAuthManagementRouter);
 

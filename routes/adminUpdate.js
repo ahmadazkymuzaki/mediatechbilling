@@ -11,6 +11,9 @@ const { adminAuth } = require('./adminAuth');
 
 router.use(adminAuth);
 
+const OFFICIAL_GITHUB_REPO_URL =
+    process.env.GITHUB_UPDATE_REPO_URL || 'https://github.com/ahmadazkymuzaki/mediatechbilling.git';
+
 // Konfigurasi Multer untuk upload ZIP update
 const upload = multer({
     dest: os.tmpdir(),
@@ -30,9 +33,13 @@ function runCommand(command, cwd) {
         let bin = parts[0];
         const args = parts.slice(1);
         if (process.platform === 'win32' && bin === 'npm') bin = 'npm.cmd';
-        execFile(bin, args, { cwd, windowsHide: true }, (error, stdout, stderr) => {
+        execFile(bin, args, {
+            cwd,
+            windowsHide: true,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }
+        }, (error, stdout, stderr) => {
             if (error) {
-                reject({ error, stderr, stdout });
+                reject({ error, stderr: String(stderr || ''), stdout: String(stdout || '') });
             } else {
                 resolve(String(stdout || ''));
             }
@@ -40,13 +47,101 @@ function runCommand(command, cwd) {
     });
 }
 
-function runExecArgs(bin, args, cwd) {
+function runExecArgs(bin, args, cwd, extraEnv = {}) {
     return new Promise((resolve, reject) => {
-        execFile(bin, args, { cwd, windowsHide: true }, (error, stdout, stderr) => {
-            if (error) reject({ error, stderr, stdout });
-            else resolve(String(stdout || ''));
+        const actualBin = (process.platform === 'win32' && bin === 'npm') ? 'npm.cmd' : bin;
+        execFile(actualBin, args, {
+            cwd,
+            windowsHide: true,
+            maxBuffer: 10 * 1024 * 1024,
+            env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...extraEnv }
+        }, (error, stdout, stderr) => {
+            if (error) {
+                reject({ error, stderr: String(stderr || ''), stdout: String(stdout || '') });
+            } else {
+                resolve(String(stdout || ''));
+            }
         });
     });
+}
+
+/**
+ * Jalankan perintah Git dengan auto-recovery untuk `dubious ownership` (Linux VPS),
+ * SSL backend Windows, dan fallback anonymous public HTTPS tanpa perlu login GitHub.
+ */
+async function runGitSafe(args, cwd) {
+    try {
+        return await runExecArgs('git', args, cwd);
+    } catch (err) {
+        const msg = `${err.stderr || ''} ${err.stdout || ''} ${err.error?.message || ''}`;
+
+        // Auto-fix Linux VPS dubious ownership pada direktori aplikasi
+        if (/dubious ownership/i.test(msg)) {
+            await runExecArgs('git', ['config', '--global', '--add', 'safe.directory', cwd.replace(/\\/g, '/')], cwd).catch(() => {});
+            return runExecArgs('git', args, cwd);
+        }
+
+        // Fallback anonymous public HTTPS (abaikan credential helper usang jika ada) + OpenSSL fallback di Windows
+        const isNetworkOp = args[0] === 'fetch' || args[0] === 'pull' || args[0] === 'ls-remote';
+        if (isNetworkOp) {
+            const retryFlags = ['-c', 'credential.helper='];
+            if (process.platform === 'win32' && /schannel|SEC_E_UNTRUSTED_ROOT|SSL certificate/i.test(msg)) {
+                retryFlags.push('-c', 'http.sslBackend=openssl');
+            }
+            return runExecArgs('git', [...retryFlags, ...args], cwd);
+        }
+
+        throw err;
+    }
+}
+
+async function isGitBinaryInstalled(cwd) {
+    try {
+        await runExecArgs('git', ['--version'], cwd);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+async function hasGitHeadCommit(cwd) {
+    try {
+        await runGitSafe(['rev-parse', '--verify', 'HEAD'], cwd);
+        return true;
+    } catch (_) {
+        return false;
+    }
+}
+
+/**
+ * Otomatis menginisialisasi `.git` dan menyambungkan `origin` ke repository resmi GitHub
+ * apabila folder server sebelumnya diinstal dari file ZIP (tanpa perlu buka terminal!).
+ */
+async function ensureGitConnectedToOfficialRepo(cwd) {
+    const gitDir = path.join(cwd, '.git');
+    let bootstrapped = false;
+
+    if (!fs.existsSync(gitDir)) {
+        await runGitSafe(['init'], cwd);
+        await runGitSafe(['remote', 'add', 'origin', OFFICIAL_GITHUB_REPO_URL], cwd);
+        bootstrapped = true;
+    } else {
+        let currentRemote = '';
+        try {
+            currentRemote = (await runGitSafe(['remote', 'get-url', 'origin'], cwd)).trim();
+        } catch (_) {
+            currentRemote = '';
+        }
+
+        if (!currentRemote) {
+            await runGitSafe(['remote', 'add', 'origin', OFFICIAL_GITHUB_REPO_URL], cwd);
+            bootstrapped = true;
+        } else if (currentRemote !== OFFICIAL_GITHUB_REPO_URL) {
+            await runGitSafe(['remote', 'set-url', 'origin', OFFICIAL_GITHUB_REPO_URL], cwd);
+        }
+    }
+
+    return { bootstrapped, repoUrl: OFFICIAL_GITHUB_REPO_URL };
 }
 
 async function validateZipArchiveEntries(zipFilePath) {
@@ -79,20 +174,23 @@ async function validateZipArchiveEntries(zipFilePath) {
 // GET: Halaman Update
 router.get('/', async (req, res) => {
     try {
+        const cwd = process.cwd();
         const settings = getSettingsWithCache();
-        const gitPath = path.join(process.cwd(), '.git');
-        const gitAvailable = fs.existsSync(gitPath);
+        const gitInitialized = fs.existsSync(path.join(cwd, '.git'));
+        const gitBinaryReady = await isGitBinaryInstalled(cwd);
+        const gitAvailable = gitBinaryReady; // Selalu aktif selama binary `git` terpasang di server!
 
-        // Cek versi git saat ini jika tersedia
         let currentVersion = 'v' + getVersionInfo().version;
-        let latestCommitMsg = 'Git not available';
+        let latestCommitMsg = gitInitialized
+            ? 'Belum ada riwayat commit lokal'
+            : 'Siap dihubungkan otomatis ke GitHub dalam 1 klik (tanpa buka terminal)';
         let lastUpdate = '-';
 
-        if (gitAvailable) {
+        if (gitInitialized && await hasGitHeadCommit(cwd)) {
             try {
-                const hash = await runCommand('git rev-parse --short HEAD', process.cwd());
-                const msg = await runCommand('git log -1 --pretty=%B', process.cwd());
-                const date = await runCommand('git log -1 --format=%cd', process.cwd());
+                const hash = await runGitSafe(['rev-parse', '--short', 'HEAD'], cwd);
+                const msg = await runGitSafe(['log', '-1', '--pretty=%B'], cwd);
+                const date = await runGitSafe(['log', '-1', '--format=%cd'], cwd);
 
                 currentVersion = hash.trim();
                 latestCommitMsg = msg.trim();
@@ -109,6 +207,8 @@ router.get('/', async (req, res) => {
             latestCommitMsg,
             lastUpdate,
             gitAvailable,
+            gitInitialized,
+            repoUrl: OFFICIAL_GITHUB_REPO_URL,
             user: req.session.user || { name: 'Admin', role: 'admin' },
             page: 'update',
             versionInfo: getVersionInfo(),
@@ -120,99 +220,124 @@ router.get('/', async (req, res) => {
     }
 });
 
-// POST: Cek Update
+// POST: Cek Update (Otomatis `git init` + `remote add origin` jika belum tersambung!)
 router.post('/check', async (req, res) => {
+    const cwd = process.cwd();
     try {
-        // Fetch origin
-        await runCommand('git fetch origin', process.cwd());
+        const { bootstrapped, repoUrl } = await ensureGitConnectedToOfficialRepo(cwd);
+        await runGitSafe(['fetch', 'origin', 'main'], cwd);
 
-        // Cek status local vs remote
-        const status = await runCommand('git status -uno', process.cwd());
-        const log = await runCommand('git log HEAD..origin/main --oneline', process.cwd());
-
+        const headExists = await hasGitHeadCommit(cwd);
         let updateAvailable = false;
-        if (status.includes('behind') || log.trim().length > 0) {
+        let log = '';
+
+        if (!headExists) {
+            // Folder awalnya dari ZIP dan baru saja di-`git init` -> siap diselaraskan ke origin/main
             updateAvailable = true;
+            log = (await runGitSafe(['log', 'origin/main', '-n', '8', '--oneline'], cwd)).trim();
+        } else {
+            const diffLog = (await runGitSafe(['log', 'HEAD..origin/main', '--oneline'], cwd)).trim();
+            const localHash = (await runGitSafe(['rev-parse', 'HEAD'], cwd)).trim();
+            const remoteHash = (await runGitSafe(['rev-parse', 'origin/main'], cwd)).trim();
+            log = diffLog;
+            updateAvailable = diffLog.length > 0 || localHash !== remoteHash;
         }
 
         res.json({
             success: true,
+            bootstrapped,
+            repoUrl,
             updateAvailable,
-            log: log.trim(),
-            message: updateAvailable ? 'Update tersedia!' : 'Sistem sudah versi terbaru.'
+            log,
+            message: !headExists
+                ? 'Repository GitHub berhasil dihubungkan! Klik "Update Sekarang" untuk menyelaraskan file terbaru.'
+                : (updateAvailable ? 'Update terbaru tersedia dari GitHub!' : 'Sistem sudah berada pada versi terbaru.')
         });
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: 'Gagal mengecek update: ' + (error.stderr || error.error.message)
+            message: 'Gagal mengecek update dari GitHub: ' + (error.stderr || error.error?.message || error.message || 'Unknown error')
         });
     }
 });
 
-// POST: Lakukan Update
+// POST: Lakukan Update 1-Klik dari GitHub (Auto-Init + Fetch + Reset/Checkout Aman + NPM + Migrate)
 router.post('/perform', async (req, res) => {
-    // Set timeout lebih lama
+    const cwd = process.cwd();
     req.setTimeout(300000); // 5 menit
+    if (req.socket) req.socket.setTimeout(300000);
 
-    // Backup settings.json
-    const settingsPath = path.join(process.cwd(), 'settings.json');
-    const backupPath = path.join(process.cwd(), 'settings.json.pre-update-backup');
+    // 1. Backup proteksi file konfigurasi lokal (settings.json & .env)
+    const backupStampDir = path.join(cwd, 'backups', 'pre-git-update-' + Date.now());
+    const protectedFiles = ['settings.json', '.env'];
     let settingsRestored = false;
 
     try {
-        if (fs.existsSync(settingsPath)) {
-            fs.copyFileSync(settingsPath, backupPath);
-            console.log('Backed up settings.json configuration');
+        fs.mkdirSync(backupStampDir, { recursive: true });
+        for (const rel of protectedFiles) {
+            const src = path.join(cwd, rel);
+            if (fs.existsSync(src)) {
+                fs.copyFileSync(src, path.join(backupStampDir, path.basename(rel)));
+            }
         }
     } catch (e) {
-        console.error('Failed to backup settings:', e);
-        return res.status(500).json({ success: false, message: 'Gagal backup settings.json, update dibatalkan.' });
+        console.error('Failed to backup protected configs:', e);
+        return res.status(500).json({ success: false, message: 'Gagal mengamankan backup settings.json/.env, update dibatalkan.' });
     }
 
     try {
-        // 1. Git Pull
-        // Menggunakan strategy 'ours' untuk settings.json jika ada konflik, meskipun harusnya di-ignore
-        // Tapi git pull biasa sudah cukup jika file di-ignore
-        const pullOutput = await runCommand('git pull origin main', process.cwd());
+        // 2. Pastikan `.git` dan `origin` terhubung ke repo resmi tanpa perlu terminal/login
+        const { bootstrapped, repoUrl } = await ensureGitConnectedToOfficialRepo(cwd);
 
-        // 2. Restore settings.json jika hilang atau tertimpa (safety net)
-        // Kita bandingkan jika file berubah drastis atau hilang
-        if (!fs.existsSync(settingsPath) && fs.existsSync(backupPath)) {
-            fs.copyFileSync(backupPath, settingsPath);
-            settingsRestored = true;
-            console.log('Restored settings.json from backup (file was missing)');
+        // 3. Tarik commit terbaru dari origin/main & selaraskan file kode aplikasi
+        //    (File yang di-ignore seperti data/billing.db, settings.json, .env, private_uploads, whatsapp-session TIDAK tersentuh)
+        await runGitSafe(['fetch', 'origin', 'main'], cwd);
+        await runGitSafe(['reset', '--mixed', 'origin/main'], cwd);
+        await runGitSafe(['branch', '-M', 'main'], cwd).catch(() => {});
+        await runGitSafe(['branch', '--set-upstream-to=origin/main', 'main'], cwd).catch(() => {});
+        await runGitSafe(['checkout', '-f', '--', '.'], cwd);
+
+        const latestCommit = (await runGitSafe(['log', '-1', '--oneline'], cwd)).trim();
+        const pullOutput = `${bootstrapped ? '[Auto-Init GitHub Connected] ' : ''}Synced to ${repoUrl} -> ${latestCommit}`;
+
+        // 4. Pastikan file konfigurasi lokal tetap utuh (safety net ganda)
+        for (const rel of protectedFiles) {
+            const targetPath = path.join(cwd, rel);
+            const savedPath = path.join(backupStampDir, path.basename(rel));
+            if (fs.existsSync(savedPath)) {
+                fs.copyFileSync(savedPath, targetPath);
+                settingsRestored = true;
+            }
         }
 
-        // 3. NPM Install
-        const npmOutput = await runCommand('npm install --production', process.cwd());
+        // 5. NPM Install
+        const npmOutput = await runCommand('npm install --production', cwd);
 
-        // 4. Database Migrations
-        const migrateOutput = await runCommand('npm run migrate', process.cwd());
+        // 6. Database Migrations
+        const migrateOutput = await runCommand('npm run migrate', cwd);
 
         res.json({
             success: true,
+            bootstrapped,
             pullOutput,
             npmOutput,
             migrateOutput,
             settingsRestored,
-            message: 'Update berhasil! Silakan restart aplikasi (manual atau via button).'
+            message: 'Update otomatis dari GitHub berhasil! Aplikasi sedang memuat ulang perubahan.'
         });
-
     } catch (error) {
-        // Coba restore settings jika update gagal total
-        if (fs.existsSync(backupPath)) {
-            try {
-                fs.copyFileSync(backupPath, settingsPath);
-                console.log('Restored settings.json after failed update');
-            } catch (restoreErr) {
-                console.error('Failed to restore settings after error:', restoreErr);
+        // Kembalikan settings.json & .env jika terjadi kendala di tengah jalan
+        for (const rel of protectedFiles) {
+            const targetPath = path.join(cwd, rel);
+            const savedPath = path.join(backupStampDir, path.basename(rel));
+            if (fs.existsSync(savedPath)) {
+                try { fs.copyFileSync(savedPath, targetPath); } catch (_) {}
             }
         }
 
         res.status(500).json({
             success: false,
-            message: 'Update gagal: ' + (error.stderr || error.message),
-            details: error
+            message: 'Update gagal: ' + (error.stderr || error.error?.message || error.message || 'Unknown error')
         });
     }
 });
@@ -226,17 +351,14 @@ router.post('/upload', upload.single('updateZip'), async (req, res) => {
     const zipPath = req.file.path;
     const extractPath = process.cwd();
     const backupDir = path.join(process.cwd(), 'backups', 'pre-update-' + Date.now());
-    
-    // Set timeout lebih lama
+
     req.setTimeout(600000); // 10 menit
     if (req.socket) req.socket.setTimeout(600000);
 
     try {
-        // 1. Buat direktori backup
         if (!fs.existsSync(path.dirname(backupDir))) fs.mkdirSync(path.dirname(backupDir), { recursive: true });
         fs.mkdirSync(backupDir, { recursive: true });
 
-        // Backup file-file penting
         const importantFiles = ['settings.json', 'data/billing.db', '.env'];
         for (const file of importantFiles) {
             const src = path.join(process.cwd(), file);
@@ -247,7 +369,6 @@ router.post('/upload', upload.single('updateZip'), async (req, res) => {
             }
         }
 
-        // 2. Validasi dan Ekstrak ZIP (mencegah Zip Slip / shell injection)
         const zipPathWithExt = zipPath + '.zip';
         fs.renameSync(zipPath, zipPathWithExt);
 
@@ -270,11 +391,9 @@ router.post('/upload', upload.single('updateZip'), async (req, res) => {
                 await runExecArgs('unzip', ['-o', zipPathWithExt, '-d', extractPath], process.cwd());
             }
         } finally {
-            // Bersihkan file temp segera setelah ekstraksi (sukses atau gagal)
             if (fs.existsSync(zipPathWithExt)) fs.unlinkSync(zipPathWithExt);
         }
 
-        // 3. Restore file-file penting (Jangan biarkan ZIP menimpa config)
         for (const file of importantFiles) {
             const backupFile = path.join(backupDir, path.basename(file));
             const targetFile = path.join(process.cwd(), file);
@@ -283,20 +402,15 @@ router.post('/upload', upload.single('updateZip'), async (req, res) => {
             }
         }
 
-        // 4. NPM Install
         let npmOutput = 'NPM install skipped (no package.json)';
         if (fs.existsSync(path.join(process.cwd(), 'package.json'))) {
             npmOutput = await runCommand('npm install --production', process.cwd());
         }
 
-        // 5. Database Migrations
         let migrateOutput = 'Migration skipped';
         if (fs.existsSync(path.join(process.cwd(), 'database', 'migrate.js')) || fs.existsSync(path.join(process.cwd(), 'scripts', 'run-all-migrations.js'))) {
             migrateOutput = await runCommand('npm run migrate', process.cwd());
         }
-
-        // 6. Bersihkan file temp (sudah dibersihkan di block try/finally di atas)
-        // fs.unlinkSync(zipPath);
 
         res.json({
             success: true,
@@ -304,12 +418,10 @@ router.post('/upload', upload.single('updateZip'), async (req, res) => {
             npmOutput,
             migrateOutput
         });
-
     } catch (error) {
         console.error('ZIP Update Error:', error);
-        // Note: zipPathWithExt cleanup is handled in the try/finally block above
         if (fs.existsSync(zipPath)) fs.unlinkSync(zipPath);
-        
+
         res.status(500).json({
             success: false,
             message: 'Update ZIP gagal: ' + (error.stderr || error.message || 'Unknown error')
@@ -336,11 +448,10 @@ router.post('/migrate', async (req, res) => {
     }
 });
 
-// POST: Restart Aplikasi (Dummy, biasanya butuh PM2 atau wrapper)
+// POST: Restart Aplikasi (PM2 / systemd auto-respawn)
 router.post('/restart', async (req, res) => {
     res.json({ success: true, message: 'Perintah restart dikirim. Aplikasi akan mati sebentar.' });
-    
-    // Tunggu 2 detik baru exit
+
     setTimeout(() => {
         process.exit(0);
     }, 2000);

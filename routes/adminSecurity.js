@@ -101,7 +101,6 @@ const ALLOWED_MONITORING_PERMISSIONS = [
     'fcm_view',
     'fcm_manage',
     'apk_builder_manage',
-    'github_manage',
     'backup_manage',
     'backup_restore',
     'oauth_manage'
