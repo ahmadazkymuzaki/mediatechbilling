@@ -72,7 +72,7 @@ def load_engine():
         nthreads = max(1, min(4, (os.cpu_count() or 2)))
         kw.update(intra_op_num_threads=int(os.environ.get('OCR_THREADS', nthreads)), inter_op_num_threads=1)
         try:
-            engine = RapidOCR(**kw)
+            engine = RapidOCR(det_limit_side_len=int(os.environ.get('OCR_MAX_SIDE', '640')), det_limit_type='max', **kw)
         except TypeError:
             kw.pop('intra_op_num_threads', None); kw.pop('inter_op_num_threads', None)
             engine = RapidOCR(**kw)
@@ -88,8 +88,18 @@ def detect(path):
         res = engine.ocr(path, cls=False)
         lines = (res[0] if res else None) or []
         return [{"text": t[0], "mean": float(t[1]), "box": [[float(x), float(y)] for x, y in b]} for b, t in lines]
-    res, _ = engine(path, use_cls=False)
-    return [{"text": t, "mean": float(s), "box": [[float(x), float(y)] for x, y in b]} for b, t, s in (res or [])]
+    import cv2
+    img = cv2.imread(path)
+    scale = 1.0
+    max_side = int(os.environ.get('OCR_MAX_SIDE', '640'))
+    if img is not None:
+        h, w = img.shape[:2]
+        if max(h, w) > max_side:
+            scale = max_side / float(max(h, w))
+            img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    res, _ = engine(img if img is not None else path, use_cls=False)
+    inv = 1.0 / scale
+    return [{"text": t, "mean": float(s), "box": [[float(x) * inv, float(y) * inv] for x, y in b]} for b, t, s in (res or [])]
 
 
 def warmup():
@@ -115,6 +125,16 @@ def stop(*_):
 
 signal.signal(signal.SIGTERM, stop)
 signal.signal(signal.SIGINT, stop)
+
+if len(sys.argv) > 2 and sys.argv[1] == '--bench':
+    # usage: python scripts/paddle_ocr_worker.py --bench image.jpg  -> timing per threads/size
+    for th in (1, 2, 4):
+        for side in (480, 640, 960):
+            os.environ['OCR_THREADS'] = str(th); os.environ['OCR_MAX_SIDE'] = str(side)
+            engine = None; load_engine(); detect(sys.argv[2])
+            t0 = time.time(); r = detect(sys.argv[2])
+            print('threads=%d side=%d -> %dms, %d boxes' % (th, side, int((time.time() - t0) * 1000), len(r)), file=_real_stdout, flush=True)
+    sys.exit(0)
 
 log("STARTING (python %s, models %s)" % (sys.version.split()[0], MODEL_DIR))
 for line in sys.stdin:
