@@ -1355,32 +1355,8 @@
         $('#ocrProgressWrap').addClass('d-none');
     }
 
-    function renderEngineBadge(res) {
-        const eng = String(res.engine || '');
-        const label = res.engineLabel || (eng.includes('paddle') ? 'PaddleOCR Mobile (Lokal)' : eng.includes('tesseract') ? 'Tesseract 5 Persistent (Lokal)' : 'OCR Lokal');
-        const isLocalOnly = !res.fallbackUsed;
-        const badgeClass = isLocalOnly ? 'bg-success' : 'bg-info text-dark';
-        const cacheTag = res.fromCache ? ' · Instan (Cache)' : '';
-        $('#ocrEngine').html(`<span class="badge ${badgeClass}"><i class="bi ${isLocalOnly ? 'bi-hdd-network' : 'bi-stars'} me-1"></i>${escapeHtml(label)}${cacheTag}</span>`);
-
-        if (res.timings && typeof res.timings.totalMs === 'number') {
-            const sec = (res.timings.totalMs / 1000).toFixed(2);
-            $('#ocrTimingBadge').text(`${sec} dtk`).removeClass('d-none');
-        } else {
-            $('#ocrTimingBadge').addClass('d-none');
-        }
-
-        const conf = res.validation && typeof res.validation.overallConfidence === 'number'
-            ? Math.round(res.validation.overallConfidence * 100)
-            : null;
-        if (conf !== null && conf > 0) {
-            const confCls = conf >= 80 ? 'bg-success-subtle text-success border border-success-subtle'
-                : conf >= 55 ? 'bg-warning-subtle text-warning-emphasis border border-warning-subtle'
-                : 'bg-danger-subtle text-danger border border-danger-subtle';
-            $('#ocrConfidenceBadge').attr('class', `badge ${confCls}`).text(`Akurasi ~${conf}%`);
-        } else {
-            $('#ocrConfidenceBadge').addClass('d-none');
-        }
+    function renderEngineBadge() {
+        // Technical engine, duration, and confidence badges intentionally hidden for cleaner UI
     }
 
     function renderExtractedKtpSummary(res) {
