@@ -573,10 +573,62 @@ async function resizeImageToPngFile(inputBufferOrPath, outputPath, sizePx, { fit
     return { engine: 'pure-node-png', format: fmt };
 }
 
+/**
+ * Decode ANY supported image Buffer (PNG natively in pure Node.js; JPEG/WEBP via Java/ffmpeg/Pillow fallback)
+ * into `{ width, height, rgba }` optionally downscaled to `maxWidth` (preserving aspect ratio).
+ * Used by KTP OCRService when `sharp` native binary is unavailable on Linux VPS CPUs without AVX2.
+ */
+async function decodeImageBufferToRgba(inputBuffer, { maxWidth = 0 } = {}) {
+    const fmt = detectImageFormat(inputBuffer);
+    if (!fmt) {
+        throw new Error('Format gambar KTP tidak dikenali (gunakan JPG, PNG, atau WEBP).');
+    }
+
+    let pngBuffer = inputBuffer;
+    let decoded = null;
+    if (fmt === 'png') {
+        try {
+            decoded = decodePngToRgba(pngBuffer);
+        } catch (pngErr) {
+            if (pngErr.message === 'INTERLACED_PNG') {
+                pngBuffer = await convertNonPngBufferToPngBuffer(inputBuffer);
+                decoded = decodePngToRgba(pngBuffer);
+            } else {
+                throw pngErr;
+            }
+        }
+    } else {
+        pngBuffer = await convertNonPngBufferToPngBuffer(inputBuffer);
+        decoded = decodePngToRgba(pngBuffer);
+    }
+
+    if (maxWidth > 0 && decoded.width > maxWidth) {
+        const targetW = maxWidth;
+        const targetH = Math.max(1, Math.round((decoded.height * maxWidth) / decoded.width));
+        const downscaled = resizeRgba(decoded.rgba, decoded.width, decoded.height, targetW, targetH, { fit: 'cover' });
+        return {
+            width: targetW,
+            height: targetH,
+            origWidth: decoded.width,
+            origHeight: decoded.height,
+            rgba: downscaled
+        };
+    }
+
+    return {
+        width: decoded.width,
+        height: decoded.height,
+        origWidth: decoded.width,
+        origHeight: decoded.height,
+        rgba: decoded.rgba
+    };
+}
+
 module.exports = {
     detectImageFormat,
     decodePngToRgba,
     resizeRgba,
     encodeRgbaToPng,
-    resizeImageToPngFile
+    resizeImageToPngFile,
+    decodeImageBufferToRgba
 };

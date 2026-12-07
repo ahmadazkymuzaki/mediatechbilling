@@ -1,8 +1,14 @@
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
+const { fork } = require('child_process');
 const Tesseract = require('tesseract.js');
 const logger = require('../config/logger');
+const {
+    decodeImageBufferToRgba,
+    resizeRgba,
+    encodeRgbaToPng
+} = require('../utils/apkImageHelper');
 
 let sharp = null;
 let sharpLoadError = null;
@@ -10,24 +16,18 @@ try {
     sharp = require('sharp');
 } catch (err) {
     sharpLoadError = err;
-    console.error('[OCR-SERVICE] Sharp native module failed to load:', err.message);
+    console.warn('[OCR-SERVICE] Sharp native module unavailable, using pure-Node RGBA KTP preprocessor:', err.message);
 }
 
-let PaddleOcrModule = null;
-let paddleLoadError = null;
-try {
-    const mod = require('@gutenye/ocr-node');
-    PaddleOcrModule = mod.default || mod;
-} catch (err) {
-    paddleLoadError = err;
-}
+const PROJECT_ROOT = path.resolve(__dirname, '..');
+const PADDLE_WORKER_SCRIPT = path.join(__dirname, 'paddleOcrWorker.js');
+const HAS_PADDLE_PACKAGE = fs.existsSync(path.join(PROJECT_ROOT, 'node_modules', '@gutenye', 'ocr-node', 'package.json'));
 
 let vision = null;
 try {
     vision = require('@google-cloud/vision');
 } catch (_) {}
 
-const PROJECT_ROOT = path.resolve(__dirname, '..');
 const PRIVATE_TEMP_DIR = path.join(PROJECT_ROOT, 'private_uploads', 'ktp_temp');
 
 // Official Indonesian Kemendagri 2-digit province prefixes (11..96)
@@ -104,6 +104,73 @@ function flattenIllumination(grayBuf, width, height, windowFraction = 0.06, gain
     return out;
 }
 
+/**
+ * Fast 3x3 median filter on a 1-channel grayscale buffer (used when `sharp` is unavailable).
+ */
+function median3x3Gray(gray, width, height) {
+    const out = Buffer.allocUnsafe(width * height);
+    const win = new Uint8Array(9);
+    for (let y = 0; y < height; y++) {
+        const y0 = Math.max(0, y - 1);
+        const y2 = Math.min(height - 1, y + 1);
+        for (let x = 0; x < width; x++) {
+            const x0 = Math.max(0, x - 1);
+            const x2 = Math.min(width - 1, x + 1);
+            win[0] = gray[y0 * width + x0];
+            win[1] = gray[y0 * width + x];
+            win[2] = gray[y0 * width + x2];
+            win[3] = gray[y * width + x0];
+            win[4] = gray[y * width + x];
+            win[5] = gray[y * width + x2];
+            win[6] = gray[y2 * width + x0];
+            win[7] = gray[y2 * width + x];
+            win[8] = gray[y2 * width + x2];
+            // Insertion sort 9 elements -> median at index 4
+            for (let i = 1; i < 9; i++) {
+                const v = win[i];
+                let j = i - 1;
+                while (j >= 0 && win[j] > v) {
+                    win[j + 1] = win[j];
+                    j--;
+                }
+                win[j + 1] = v;
+            }
+            out[y * width + x] = win[4];
+        }
+    }
+    return out;
+}
+
+function grayBufferToPng(grayBuf, width, height) {
+    const rgba = new Uint8Array(width * height * 4);
+    for (let i = 0; i < width * height; i++) {
+        const v = grayBuf[i];
+        const o = i * 4;
+        rgba[o] = v;
+        rgba[o + 1] = v;
+        rgba[o + 2] = v;
+        rgba[o + 3] = 255;
+    }
+    return encodeRgbaToPng(rgba, width, height);
+}
+
+function cropRgbaRect(rgba, srcW, srcH, left, top, cropW, cropH) {
+    const safeL = Math.max(0, Math.min(srcW - 1, Math.floor(left)));
+    const safeT = Math.max(0, Math.min(srcH - 1, Math.floor(top)));
+    const safeW = Math.max(1, Math.min(srcW - safeL, Math.floor(cropW)));
+    const safeH = Math.max(1, Math.min(srcH - safeT, Math.floor(cropH)));
+    if (safeL === 0 && safeT === 0 && safeW === srcW && safeH === srcH) {
+        return { width: srcW, height: srcH, rgba };
+    }
+    const out = new Uint8Array(safeW * safeH * 4);
+    const rowBytes = safeW * 4;
+    for (let y = 0; y < safeH; y++) {
+        const srcStart = ((safeT + y) * srcW + safeL) * 4;
+        out.set(rgba.subarray(srcStart, srcStart + rowBytes), y * rowBytes);
+    }
+    return { width: safeW, height: safeH, rgba: out };
+}
+
 class OCRService {
     constructor() {
         // Persistent Tesseract 5 Worker singleton (initialized once, reused across scans)
@@ -112,11 +179,14 @@ class OCRService {
         this.tesseractQueue = Promise.resolve();
         this.tesseractInitMs = null;
 
-        // Persistent PaddleOCR v4 Mobile ONNX singleton (initialized once, reused across scans)
-        this.paddleEngine = null;
+        // Isolated PaddleOCR v4 Mobile child worker (prevents SIGILL/SIGSEGV on non-AVX2 Linux VPS CPUs!)
+        this.paddleChild = null;
         this.paddleInitPromise = null;
         this.paddleQueue = Promise.resolve();
         this.paddleInitMs = null;
+        this.paddleDisabledReason = HAS_PADDLE_PACKAGE ? null : 'Paket @gutenye/ocr-node tidak terpasang';
+        this.paddlePendingCallbacks = new Map();
+        this.paddleReqSeq = 0;
 
         // Optional Google Vision fallback client
         this.visionClient = null;
@@ -159,12 +229,14 @@ class OCRService {
      */
     getEngineStatus() {
         return {
-            paddleAvailable: Boolean(PaddleOcrModule),
-            paddleReady: Boolean(this.paddleEngine),
+            paddleAvailable: Boolean(HAS_PADDLE_PACKAGE && !this.paddleDisabledReason),
+            paddleReady: Boolean(this.paddleChild && this.paddleChild.connected && !this.paddleDisabledReason),
+            paddleDisabledReason: this.paddleDisabledReason,
             paddleInitMs: this.paddleInitMs,
             tesseractReady: Boolean(this.tesseractWorker),
             tesseractInitMs: this.tesseractInitMs,
             sharpAvailable: Boolean(sharp),
+            pureNodePreprocessorReady: true,
             trainedDataLocal: fs.existsSync(path.join(PROJECT_ROOT, 'ind.traineddata')),
             cacheSize: this.resultCache.size,
             geminiRateLimited: Date.now() < this.geminiCooldownUntil,
@@ -174,11 +246,12 @@ class OCRService {
 
     /**
      * Warm up persistent local OCR engines once in background so the first scan has zero cold-start.
+     * PaddleOCR runs in an isolated child process so non-AVX2 VPS CPUs NEVER crash Express!
      */
     async warmup() {
         const tasks = [this.getPersistentTesseractWorker().catch(() => null)];
-        if (PaddleOcrModule) {
-            tasks.push(this.getPersistentPaddleEngine().catch(() => null));
+        if (HAS_PADDLE_PACKAGE && !this.paddleDisabledReason) {
+            tasks.push(this._ensurePaddleChildReady().catch(() => null));
         }
         await Promise.all(tasks);
         return this.getEngineStatus();
@@ -232,28 +305,122 @@ class OCRService {
     }
 
     /**
-     * Get or initialize the persistent PaddleOCR v4 Mobile engine (loads local ONNX models once).
+     * Spawn & initialize the isolated PaddleOCR child process (`services/paddleOcrWorker.js`).
+     * If the VPS CPU lacks AVX2/SSE4.2 and Linux kills the child with SIGILL/SIGSEGV,
+     * Express stays 100% alive and permanently switches to Persistent Tesseract 5!
      */
-    async getPersistentPaddleEngine() {
-        if (!PaddleOcrModule) return null;
-        if (this.paddleEngine) return this.paddleEngine;
-        if (this.paddleInitPromise) return this.paddleInitPromise;
+    async _ensurePaddleChildReady() {
+        if (this.paddleDisabledReason || !HAS_PADDLE_PACKAGE || !fs.existsSync(PADDLE_WORKER_SCRIPT)) {
+            return false;
+        }
+        if (this.paddleChild && this.paddleChild.connected) {
+            return true;
+        }
+        if (this.paddleInitPromise) {
+            return this.paddleInitPromise;
+        }
 
-        this.paddleInitPromise = (async () => {
+        this.paddleInitPromise = new Promise((resolve) => {
             const t0 = performance.now();
-            const engine = await PaddleOcrModule.create();
-            this.paddleEngine = engine;
-            this.paddleInitMs = Math.round(performance.now() - t0);
-            logger.info(`[OCR] Persistent PaddleOCR Mobile ONNX engine initialized once in ${this.paddleInitMs}ms`);
-            return engine;
-        })().catch((err) => {
-            this.paddleInitPromise = null;
-            this.paddleEngine = null;
-            logger.warn(`[OCR] PaddleOCR Mobile unavailable, using Persistent Tesseract 5: ${err.message}`);
-            return null;
+            let settled = false;
+            const child = fork(PADDLE_WORKER_SCRIPT, [], {
+                stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+                windowsHide: true
+            });
+            this.paddleChild = child;
+
+            let stderrTail = '';
+            if (child.stderr) {
+                child.stderr.on('data', (chunk) => {
+                    stderrTail = (stderrTail + chunk.toString()).slice(-400);
+                });
+            }
+
+            const failAllPending = (reason) => {
+                for (const [, pending] of this.paddlePendingCallbacks.entries()) {
+                    clearTimeout(pending.timer);
+                    pending.reject(new Error(reason));
+                }
+                this.paddlePendingCallbacks.clear();
+            };
+
+            child.on('message', (msg) => {
+                if (!msg || typeof msg !== 'object') return;
+                const pending = this.paddlePendingCallbacks.get(msg.id);
+                if (!pending) return;
+                clearTimeout(pending.timer);
+                this.paddlePendingCallbacks.delete(msg.id);
+                if (msg.ok) pending.resolve(msg);
+                else pending.reject(new Error(msg.error || 'PaddleOCR worker error'));
+            });
+
+            child.on('exit', (code, signal) => {
+                this.paddleChild = null;
+                this.paddleInitPromise = null;
+                const crashReason = `PaddleOCR child exited (code=${code}, signal=${signal || 'none'})${stderrTail ? ': ' + stderrTail.trim() : ''}`;
+                if (signal === 'SIGILL' || signal === 'SIGSEGV' || signal === 'SIGABRT' || code === 132 || code === 139 || !settled) {
+                    this.paddleDisabledReason = `CPU server tidak mendukung binary ONNX/AVX2 (${signal || 'code ' + code}); menggunakan Persistent Tesseract 5.`;
+                    logger.warn(`[OCR] ${this.paddleDisabledReason}`);
+                }
+                failAllPending(crashReason);
+                if (!settled) {
+                    settled = true;
+                    resolve(false);
+                }
+            });
+
+            child.on('error', (err) => {
+                this.paddleChild = null;
+                this.paddleInitPromise = null;
+                this.paddleDisabledReason = err.message;
+                failAllPending(err.message);
+                if (!settled) {
+                    settled = true;
+                    resolve(false);
+                }
+            });
+
+            this._sendPaddleWorkerRequest({ type: 'init' }, 20000)
+                .then((res) => {
+                    this.paddleInitMs = res.initMs || Math.round(performance.now() - t0);
+                    logger.info(`[OCR] Isolated PaddleOCR Mobile child worker ready in ${this.paddleInitMs}ms`);
+                    if (!settled) {
+                        settled = true;
+                        resolve(true);
+                    }
+                })
+                .catch((err) => {
+                    this.paddleDisabledReason = err.message;
+                    logger.warn(`[OCR] Isolated PaddleOCR unavailable, using Persistent Tesseract 5: ${err.message}`);
+                    try { child.kill(); } catch (_) {}
+                    this.paddleChild = null;
+                    this.paddleInitPromise = null;
+                    if (!settled) {
+                        settled = true;
+                        resolve(false);
+                    }
+                });
         });
 
         return this.paddleInitPromise;
+    }
+
+    _sendPaddleWorkerRequest(payload, timeoutMs = 20000) {
+        return new Promise((resolve, reject) => {
+            if (!this.paddleChild || !this.paddleChild.connected) {
+                return reject(new Error('PaddleOCR worker not connected'));
+            }
+            const id = ++this.paddleReqSeq;
+            const timer = setTimeout(() => {
+                this.paddlePendingCallbacks.delete(id);
+                try { this.paddleChild?.kill(); } catch (_) {}
+                this.paddleChild = null;
+                reject(new Error('PaddleOCR worker timeout'));
+            }, timeoutMs);
+
+            this.paddlePendingCallbacks.set(id, { resolve, reject, timer });
+            this.paddleChild.send({ ...payload, id });
+        });
     }
 
     /**
@@ -294,26 +461,43 @@ class OCRService {
      * Ensures generous padding so leftmost labels ("Nama", "Alamat") are NEVER clipped.
      */
     async detectKtpRegion(inputBuffer) {
-        if (!sharp) {
-            return { cropped: false, skewDeg: 0 };
-        }
-        const meta = await sharp(inputBuffer).rotate().metadata();
-        const origW = meta.width || 0;
-        const origH = meta.height || 0;
-        if (!origW || !origH) {
-            return { left: 0, top: 0, width: origW, height: origH, origW, origH, cropped: false, skewDeg: 0 };
-        }
+        let origW = 0;
+        let origH = 0;
+        let data = null;
+        let w = 0;
+        let h = 0;
+        let ch = 4;
 
-        const sampleW = 200;
-        const { data, info } = await sharp(inputBuffer)
-            .rotate()
-            .resize(sampleW, null, { fit: 'inside', withoutEnlargement: true })
-            .raw()
-            .toBuffer({ resolveWithObject: true });
-
-        const w = info.width;
-        const h = info.height;
-        const ch = info.channels;
+        if (sharp) {
+            const meta = await sharp(inputBuffer).rotate().metadata();
+            origW = meta.width || 0;
+            origH = meta.height || 0;
+            if (!origW || !origH) {
+                return { left: 0, top: 0, width: origW, height: origH, origW, origH, cropped: false, skewDeg: 0 };
+            }
+            const sampleW = 200;
+            const rawRes = await sharp(inputBuffer)
+                .rotate()
+                .resize(sampleW, null, { fit: 'inside', withoutEnlargement: true })
+                .raw()
+                .toBuffer({ resolveWithObject: true });
+            data = rawRes.data;
+            w = rawRes.info.width;
+            h = rawRes.info.height;
+            ch = rawRes.info.channels;
+        } else {
+            try {
+                const dec = await decodeImageBufferToRgba(inputBuffer, { maxWidth: 200 });
+                origW = dec.origWidth || dec.width;
+                origH = dec.origHeight || dec.height;
+                w = dec.width;
+                h = dec.height;
+                ch = 4;
+                data = dec.rgba;
+            } catch (_) {
+                return { cropped: false, skewDeg: 0 };
+            }
+        }
 
         const rowCounts = new Int32Array(h);
         const colCounts = new Int32Array(w);
@@ -416,7 +600,44 @@ class OCRService {
      * Orientation fix -> KTP region crop -> Deskew -> Blue channel extraction -> Median denoise -> Illumination flattening -> 300 DPI PNG.
      */
     async buildTesseractPreprocessedBuffer(inputBuffer, region, options = {}) {
-        if (!sharp) return inputBuffer;
+        const targetWidth = options.targetWidth || 1300;
+
+        if (!sharp) {
+            try {
+                const dec = await decodeImageBufferToRgba(inputBuffer);
+                let workW = dec.width;
+                let workH = dec.height;
+                let workRgba = dec.rgba;
+
+                if (region && region.cropped && region.width > 0 && region.height > 0) {
+                    const textWidth = options.leftTextOnly
+                        ? Math.max(200, Math.round(region.width * 0.78))
+                        : region.width;
+                    const cropped = cropRgbaRect(workRgba, workW, workH, region.left, region.top, textWidth, region.height);
+                    workW = cropped.width;
+                    workH = cropped.height;
+                    workRgba = cropped.rgba;
+                }
+
+                if (workW > targetWidth) {
+                    const nextH = Math.max(1, Math.round((workH * targetWidth) / workW));
+                    workRgba = resizeRgba(workRgba, workW, workH, targetWidth, nextH, { fit: 'cover' });
+                    workW = targetWidth;
+                    workH = nextH;
+                }
+
+                // Extract Blue channel -> 3x3 Median -> Illumination flattening -> PNG
+                const blueGray = Buffer.allocUnsafe(workW * workH);
+                for (let i = 0; i < workW * workH; i++) {
+                    blueGray[i] = workRgba[i * 4 + 2];
+                }
+                const denoised = median3x3Gray(blueGray, workW, workH);
+                const flattened = flattenIllumination(denoised, workW, workH, 0.06, 1.4);
+                return grayBufferToPng(flattened, workW, workH);
+            } catch (_) {
+                return inputBuffer;
+            }
+        }
 
         let pipe = sharp(inputBuffer).rotate();
         if (region && region.cropped) {
@@ -434,7 +655,6 @@ class OCRService {
             pipe = pipe.rotate(region.skewDeg, { background: '#ffffff' });
         }
 
-        const targetWidth = options.targetWidth || 1300;
         const { data, info } = await pipe
             .resize(targetWidth, null, { withoutEnlargement: true })
             .extractChannel('blue')
@@ -591,36 +811,63 @@ class OCRService {
      * Focused ~200ms NIK strip check using Persistent Tesseract 5 when NIK digits are slightly blurred.
      */
     async verifyNikStripWithTesseract(inputBuffer, region) {
-        if (!sharp) return null;
         try {
-            let pipe = sharp(inputBuffer).rotate();
-            const baseW = region.cropped ? region.width : region.origW;
-            const baseH = region.cropped ? region.height : region.origH;
-            const baseL = region.cropped ? region.left : 0;
-            const baseT = region.cropped ? region.top : 0;
+            let pngBuf = null;
+            if (sharp) {
+                let pipe = sharp(inputBuffer).rotate();
+                const baseW = region.cropped ? region.width : region.origW;
+                const baseH = region.cropped ? region.height : region.origH;
+                const baseL = region.cropped ? region.left : 0;
+                const baseT = region.cropped ? region.top : 0;
 
-            const stripTop = baseT + Math.round(baseH * 0.11);
-            const stripH = Math.max(40, Math.round(baseH * 0.22));
-            const stripW = Math.max(120, Math.round(baseW * 0.78));
+                const stripTop = baseT + Math.round(baseH * 0.11);
+                const stripH = Math.max(40, Math.round(baseH * 0.22));
+                const stripW = Math.max(120, Math.round(baseW * 0.78));
 
-            const { data, info } = await pipe
-                .extract({
-                    left: baseL,
-                    top: Math.min(region.origH - 40, stripTop),
-                    width: Math.min(region.origW - baseL, stripW),
-                    height: Math.min(region.origH - Math.min(region.origH - 40, stripTop), stripH)
-                })
-                .resize(1100, null, { withoutEnlargement: true })
-                .extractChannel('blue')
-                .median(3)
-                .raw()
-                .toBuffer({ resolveWithObject: true });
+                const { data, info } = await pipe
+                    .extract({
+                        left: baseL,
+                        top: Math.min(region.origH - 40, stripTop),
+                        width: Math.min(region.origW - baseL, stripW),
+                        height: Math.min(region.origH - Math.min(region.origH - 40, stripTop), stripH)
+                    })
+                    .resize(1100, null, { withoutEnlargement: true })
+                    .extractChannel('blue')
+                    .median(3)
+                    .raw()
+                    .toBuffer({ resolveWithObject: true });
 
-            const flat = flattenIllumination(data, info.width, info.height, 0.08, 1.45);
-            const pngBuf = await sharp(flat, { raw: { width: info.width, height: info.height, channels: 1 } })
-                .withMetadata({ density: 300 })
-                .png({ compressionLevel: 1 })
-                .toBuffer();
+                const flat = flattenIllumination(data, info.width, info.height, 0.08, 1.45);
+                pngBuf = await sharp(flat, { raw: { width: info.width, height: info.height, channels: 1 } })
+                    .withMetadata({ density: 300 })
+                    .png({ compressionLevel: 1 })
+                    .toBuffer();
+            } else {
+                const dec = await decodeImageBufferToRgba(inputBuffer);
+                const baseW = region?.cropped ? region.width : dec.width;
+                const baseH = region?.cropped ? region.height : dec.height;
+                const baseL = region?.cropped ? region.left : 0;
+                const baseT = region?.cropped ? region.top : 0;
+                const stripTop = baseT + Math.round(baseH * 0.11);
+                const stripH = Math.max(40, Math.round(baseH * 0.22));
+                const stripW = Math.max(120, Math.round(baseW * 0.78));
+
+                const cropped = cropRgbaRect(dec.rgba, dec.width, dec.height, baseL, stripTop, stripW, stripH);
+                let w = cropped.width;
+                let h = cropped.height;
+                let rgba = cropped.rgba;
+                if (w > 1100) {
+                    const nextH = Math.max(1, Math.round((h * 1100) / w));
+                    rgba = resizeRgba(rgba, w, h, 1100, nextH, { fit: 'cover' });
+                    w = 1100;
+                    h = nextH;
+                }
+                const blueGray = Buffer.allocUnsafe(w * h);
+                for (let i = 0; i < w * h; i++) blueGray[i] = rgba[i * 4 + 2];
+                const denoised = median3x3Gray(blueGray, w, h);
+                const flat = flattenIllumination(denoised, w, h, 0.08, 1.45);
+                pngBuf = grayBufferToPng(flat, w, h);
+            }
 
             const worker = await this.getPersistentTesseractWorker();
             const res = await this._runOnTesseract(async () => {
@@ -640,8 +887,8 @@ class OCRService {
      * Run Persistent PaddleOCR v4 Mobile (ONNX Runtime Node) on an input buffer + detected KTP region.
      */
     async scanWithPaddleMobile(inputBuffer, region) {
-        const engine = await this.getPersistentPaddleEngine();
-        if (!engine) return null;
+        const ready = await this._ensurePaddleChildReady();
+        if (!ready) return null;
 
         let tmpPath = null;
         try {
@@ -650,10 +897,12 @@ class OCRService {
             const preprocessMs = Math.round(performance.now() - tPre0);
 
             const tOcr0 = performance.now();
-            const rawRes = await this._runOnPaddle(() => engine.detect(tmpPath));
+            const workerRes = await this._runOnPaddle(() =>
+                this._sendPaddleWorkerRequest({ type: 'detect', imagePath: tmpPath }, 18000)
+            );
             const ocrMs = Math.round(performance.now() - tOcr0);
 
-            const boxes = Array.isArray(rawRes) ? rawRes : (rawRes?.texts || []);
+            const boxes = Array.isArray(workerRes?.boxes) ? workerRes.boxes : [];
             const tParse0 = performance.now();
             const parsed = this.parseIndonesianKTP({ boxes });
             const parseMs = +(performance.now() - tParse0).toFixed(2);
@@ -1540,7 +1789,9 @@ CRITICAL RULES:
             //    Tier B: Persistent PaddleOCR v4 Mobile ONNX (auto-escalates locally if Tesseract confidence < 70% or incomplete)
             let result = null;
 
-            if (preferredLocal === 'paddle' && PaddleOcrModule) {
+            const canUsePaddle = Boolean(HAS_PADDLE_PACKAGE && !this.paddleDisabledReason);
+
+            if (preferredLocal === 'paddle' && canUsePaddle) {
                 result = await this.scanWithPaddleMobile(inputBuffer, region);
                 if (result && !result.validation.nikValid) {
                     const nikStrip = await this.verifyNikStripWithTesseract(inputBuffer, region);
@@ -1562,7 +1813,7 @@ CRITICAL RULES:
                         result.engineLabel = 'PaddleOCR Mobile + Tesseract 5 (Lokal)';
                     }
                 }
-            } else if (preferredLocal === 'tesseract' || !PaddleOcrModule) {
+            } else if (preferredLocal === 'tesseract' || !canUsePaddle) {
                 result = await this.scanWithPersistentTesseract(inputBuffer, region);
             } else if (region && region.cropped) {
                 // Handheld camera photo detected (card cropped from background):

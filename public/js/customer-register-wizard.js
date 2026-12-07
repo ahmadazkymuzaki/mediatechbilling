@@ -404,6 +404,89 @@
     }
 
     // -------------------------------------------------------------------------
+    // Client-Side Image Normalization & Safe JSON Proxy Response Parser
+    // (Prevents Nginx 413 Request Entity Too Large, EXIF orientation bugs, and HTML 502/504 JSON parse crashes!)
+    // -------------------------------------------------------------------------
+    async function parseApiJsonSafe(resp, contextLabel = 'Server') {
+        const rawText = await resp.text();
+        if (resp.status === 413) {
+            throw new Error('Ukuran foto terlalu besar untuk batas proxy server (HTTP 413). Sistem akan mengompresi foto otomatis, silakan coba sekali lagi.');
+        }
+        if (resp.status === 502 || resp.status === 503) {
+            const err = new Error(`${contextLabel} sedang memulai ulang worker pemrosesan (HTTP ${resp.status}). Silakan klik Scan Ulang.`);
+            err.retryable = true;
+            throw err;
+        }
+        if (resp.status === 504) {
+            const err = new Error(`Waktu pemrosesan ${contextLabel} melewati batas proxy server (HTTP 504). Gunakan foto KTP yang lebih fokus/dekat.`);
+            err.retryable = true;
+            throw err;
+        }
+        if (resp.status === 401 || resp.status === 403) {
+            throw new Error('Sesi login Admin telah berakhir. Silakan muat ulang halaman dan login kembali.');
+        }
+        try {
+            return JSON.parse(rawText);
+        } catch (_) {
+            if (rawText && rawText.trim().startsWith('<')) {
+                const titleMatch = rawText.match(/<title[^>]*>([^<]+)<\/title>/i);
+                const hint = titleMatch ? titleMatch[1].trim() : `HTTP ${resp.status}`;
+                const err = new Error(`Respons proxy server bukan JSON (${hint}). Silakan klik Scan Ulang.`);
+                err.retryable = resp.status >= 500;
+                throw err;
+            }
+            throw new Error(`Respons ${contextLabel} tidak valid (HTTP ${resp.status}).`);
+        }
+    }
+
+    async function normalizeImageViaCanvas(fileOrBlob, { maxDim = 1500, mimeType = 'image/jpeg', quality = 0.86 } = {}) {
+        if (!fileOrBlob || typeof document === 'undefined') return null;
+        try {
+            let source = null;
+            let srcW = 0;
+            let srcH = 0;
+
+            if (typeof createImageBitmap === 'function') {
+                source = await createImageBitmap(fileOrBlob);
+                srcW = source.width;
+                srcH = source.height;
+            } else {
+                source = await new Promise((resolve, reject) => {
+                    const img = new Image();
+                    const url = URL.createObjectURL(fileOrBlob);
+                    img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+                    img.onerror = (e) => { URL.revokeObjectURL(url); reject(e); };
+                    img.src = url;
+                });
+                srcW = source.naturalWidth || source.width;
+                srcH = source.naturalHeight || source.height;
+            }
+
+            if (!srcW || !srcH) return null;
+            const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+            const dstW = Math.max(1, Math.round(srcW * scale));
+            const dstH = Math.max(1, Math.round(srcH * scale));
+
+            const canvas = document.createElement('canvas');
+            canvas.width = dstW;
+            canvas.height = dstH;
+            const ctx = canvas.getContext('2d');
+            ctx.drawImage(source, 0, 0, dstW, dstH);
+            if (source && typeof source.close === 'function') {
+                try { source.close(); } catch (_) {}
+            }
+
+            const blob = await new Promise((resolve) => canvas.toBlob(resolve, mimeType, quality));
+            if (!blob) return null;
+            const ext = mimeType === 'image/png' ? '.png' : '.jpg';
+            const baseName = String(fileOrBlob.name || 'ktp').replace(/\.[^.]+$/, '');
+            return new File([blob], `${baseName}${ext}`, { type: mimeType });
+        } catch (_) {
+            return null;
+        }
+    }
+
+    // -------------------------------------------------------------------------
     // Temporary Private File Upload & Preview Management
     // -------------------------------------------------------------------------
     async function uploadFileToDraft(field, file) {
@@ -414,10 +497,19 @@
             return null;
         }
 
+        // Auto-compress oversized camera images (> 850 KB) so default Nginx 1MB client_max_body_size NEVER rejects upload!
+        let uploadCandidate = file;
+        if (file.type && file.type.startsWith('image/') && !file.type.includes('pdf') && file.size > 850 * 1024) {
+            const compressed = await normalizeImageViaCanvas(file, { maxDim: 1600, mimeType: 'image/jpeg', quality: 0.85 });
+            if (compressed && compressed.size < file.size) {
+                uploadCandidate = compressed;
+            }
+        }
+
         setAutosaveStatus('saving', 'Mengunggah file...');
         const fd = new FormData();
         fd.append('field', field);
-        fd.append('file', file);
+        fd.append('file', uploadCandidate);
 
         try {
             const resp = await fetch(`/admin/billing/customers/register/drafts/${encodeURIComponent(token)}/upload`, {
@@ -426,7 +518,7 @@
                 credentials: 'same-origin',
                 body: fd
             });
-            const json = await resp.json();
+            const json = await parseApiJsonSafe(resp, 'Server Draft');
             if (!resp.ok || !json.success) {
                 throw new Error(json.message || 'Gagal mengunggah file');
             }
@@ -1444,36 +1536,86 @@
                 await uploadFileToDraft('ktp_file', file);
             }
 
-            // 3. Trigger fast server-side local OCR using draft_token (0 bytes re-uploaded!)
+            // 3. Prepare crisp <= 1250px PNG frame on client <canvas> (so Linux VPS without Sharp decodes natively in 8ms!)
             setOcrStage('Optimasi area KTP & ekstraksi OCR Lokal...', 60);
 
+            let ocrFrameFile = null;
+            if (file) {
+                ocrFrameFile = await normalizeImageViaCanvas(file, { maxDim: 1250, mimeType: 'image/png' });
+                // If PNG exceeds 850 KB (strict Nginx 1MB default proxy limit), use high-clarity JPEG instead
+                if (ocrFrameFile && ocrFrameFile.size > 850 * 1024) {
+                    const jpgFallback = await normalizeImageViaCanvas(file, { maxDim: 1250, mimeType: 'image/jpeg', quality: 0.9 });
+                    if (jpgFallback) ocrFrameFile = jpgFallback;
+                }
+            } else if (state.draftFiles.ktp_file && state.draftFiles.ktp_file.previewUrl) {
+                try {
+                    const prevResp = await fetch(state.draftFiles.ktp_file.previewUrl, { credentials: 'same-origin' });
+                    if (prevResp.ok) {
+                        const prevBlob = await prevResp.blob();
+                        ocrFrameFile = await normalizeImageViaCanvas(prevBlob, { maxDim: 1250, mimeType: 'image/png' });
+                        if (ocrFrameFile && ocrFrameFile.size > 850 * 1024) {
+                            ocrFrameFile = null; // Let server read saved draft file directly from disk (0 upload bytes)
+                        }
+                    }
+                } catch (_) {}
+            }
+
+            const sendOcrRequestOnce = async () => {
+                if (ocrFrameFile) {
+                    const fd = new FormData();
+                    fd.append('ktp_file', ocrFrameFile);
+                    if (state.draftToken) fd.append('draft_token', state.draftToken);
+                    fd.append('force_rescan', forceRescan ? 'true' : 'false');
+                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                        body: fd
+                    });
+                    return parseApiJsonSafe(resp, 'OCR Server');
+                }
+                if (state.draftToken && state.draftFiles.ktp_file) {
+                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Accept': 'application/json',
+                            'X-Requested-With': 'XMLHttpRequest'
+                        },
+                        credentials: 'same-origin',
+                        body: JSON.stringify({
+                            draft_token: state.draftToken,
+                            force_rescan: forceRescan
+                        })
+                    });
+                    return parseApiJsonSafe(resp, 'OCR Server');
+                }
+                if (file) {
+                    const fd = new FormData();
+                    fd.append('ktp_file', file);
+                    fd.append('force_rescan', forceRescan ? 'true' : 'false');
+                    const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
+                        method: 'POST',
+                        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                        credentials: 'same-origin',
+                        body: fd
+                    });
+                    return parseApiJsonSafe(resp, 'OCR Server');
+                }
+                return null;
+            };
+
             let responseJson = null;
-            if (state.draftToken && state.draftFiles.ktp_file) {
-                const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Accept': 'application/json',
-                        'X-Requested-With': 'XMLHttpRequest'
-                    },
-                    credentials: 'same-origin',
-                    body: JSON.stringify({
-                        draft_token: state.draftToken,
-                        force_rescan: forceRescan
-                    })
-                });
-                responseJson = await resp.json();
-            } else if (file) {
-                const fd = new FormData();
-                fd.append('ktp_file', file);
-                fd.append('force_rescan', forceRescan ? 'true' : 'false');
-                const resp = await fetch('/admin/billing/api/ocr/scan-ktp', {
-                    method: 'POST',
-                    headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
-                    credentials: 'same-origin',
-                    body: fd
-                });
-                responseJson = await resp.json();
+            try {
+                responseJson = await sendOcrRequestOnce();
+            } catch (firstErr) {
+                if (firstErr && firstErr.retryable) {
+                    setOcrStage('Menyambungkan ulang ke engine OCR lokal...', 75);
+                    await new Promise((r) => setTimeout(r, 1200));
+                    responseJson = await sendOcrRequestOnce();
+                } else {
+                    throw firstErr;
+                }
             }
 
             setOcrStage('Memvalidasi field identitas & mengisi formulir...', 92);

@@ -8298,21 +8298,19 @@ async function handleAdminKtpOcrRequest(req, res) {
 
         let targetFilePath = null;
 
-        // 1. Prefer reading already-saved private draft KTP file (0 bytes re-uploaded, zero duplicate files!)
-        if (draftToken && owner) {
+        // 1. If browser sent a pre-normalized PNG/JPEG OCR frame (`req.file`), scan that crisp frame directly
+        //    (guarantees fast pure-Node PNG decode even on Linux VPS without Sharp/FFmpeg) and clean up temp copy after!
+        if (req.file && req.file.path && fs.existsSync(req.file.path)) {
+            targetFilePath = req.file.path;
+            cleanupUploadedPath = req.file.path;
+        }
+
+        // 2. Otherwise read already-saved private draft KTP file (0 bytes re-uploaded!)
+        if (!targetFilePath && draftToken && owner) {
             const draftFile = await registrationDraftService.getDraftFilePath(draftToken, owner, 'ktp_file');
             if (draftFile && draftFile.fullPath && fs.existsSync(draftFile.fullPath)) {
                 targetFilePath = draftFile.fullPath;
-                if (req.file && req.file.path && fs.existsSync(req.file.path)) {
-                    cleanupUploadedPath = req.file.path;
-                }
             }
-        }
-
-        // 2. Fallback to direct multipart upload (backward compatible)
-        if (!targetFilePath && req.file && req.file.path) {
-            targetFilePath = req.file.path;
-            cleanupUploadedPath = req.file.path;
         }
 
         if (!targetFilePath) {
