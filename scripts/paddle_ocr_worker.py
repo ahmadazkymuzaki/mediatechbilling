@@ -54,11 +54,30 @@ def load_engine():
     if os.environ.get("OCR_PY_ENGINE") != "rapidocr" and cpu_has_avx():
         try:
             from paddleocr import PaddleOCR
-            engine = PaddleOCR(use_angle_cls=False, lang="en", show_log=False, use_gpu=False,
-                               enable_mkldnn=False,
-                               det_model_dir=os.path.join(MODEL_DIR, "det"),
-                               rec_model_dir=os.path.join(MODEL_DIR, "rec"))
+            nth = int(os.environ.get('OCR_THREADS', max(1, min(4, os.cpu_count() or 2))))
+            os.environ["OMP_NUM_THREADS"] = str(nth)
+            os.environ["MKL_NUM_THREADS"] = str(nth)
+            side = int(os.environ.get('OCR_MAX_SIDE', '640'))
+            use_mkldnn = os.environ.get('OCR_MKLDNN', '1') != '0'
+            base = dict(use_angle_cls=False, lang='en', show_log=False, use_gpu=False,
+                        det_limit_side_len=side, det_limit_type='max', rec_batch_num=8,
+                        det_model_dir=os.path.join(MODEL_DIR, 'det'),
+                        rec_model_dir=os.path.join(MODEL_DIR, 'rec'),
+                        cls_model_dir=os.path.join(MODEL_DIR, 'cls'))
+            if use_mkldnn:
+                try:
+                    engine = PaddleOCR(enable_mkldnn=True, cpu_threads=nth, **base)
+                    engine_name = "paddleocr-2.x"
+                    # Verify MKLDNN works on actual inference (some CPUs fail only on first ocr() call)
+                    import numpy as np
+                    engine.ocr(np.full((64, 160, 3), 255, dtype=np.uint8), cls=False)
+                    log("PaddleOCR 2.x loaded (mkldnn=True, threads=%d, side=%d)" % (nth, side))
+                    return
+                except Exception as e1:
+                    log('mkldnn failed, falling back to enable_mkldnn=False:', e1)
+            engine = PaddleOCR(enable_mkldnn=False, cpu_threads=nth, **base)
             engine_name = "paddleocr-2.x"
+            log("PaddleOCR 2.x loaded (mkldnn=False, threads=%d, side=%d)" % (nth, side))
             return
         except Exception as e:
             errors.append("paddleocr: %s" % e)
@@ -84,19 +103,20 @@ def load_engine():
 
 
 def detect(path):
-    if engine_name == "paddleocr-2.x":
-        res = engine.ocr(path, cls=False)
-        lines = (res[0] if res else None) or []
-        return [{"text": t[0], "mean": float(t[1]), "box": [[float(x), float(y)] for x, y in b]} for b, t in lines]
     import cv2
     img = cv2.imread(path)
     scale = 1.0
-    max_side = int(os.environ.get('OCR_MAX_SIDE', '720'))
+    max_side = int(os.environ.get('OCR_MAX_SIDE', '640'))
     if img is not None:
         h, w = img.shape[:2]
         if max(h, w) > max_side:
             scale = max_side / float(max(h, w))
             img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    if engine_name == "paddleocr-2.x":
+        res = engine.ocr(img if img is not None else path, cls=False)
+        lines = (res[0] if res else None) or []
+        inv = 1.0 / scale
+        return [{"text": t[0], "mean": float(t[1]), "box": [[float(x) * inv, float(y) * inv] for x, y in b]} for b, t in lines]
     res, _ = engine(img if img is not None else path, use_cls=False)
     inv = 1.0 / scale
     return [{"text": t, "mean": float(s), "box": [[float(x) * inv, float(y) * inv] for x, y in b]} for b, t, s in (res or [])]
@@ -133,7 +153,7 @@ if len(sys.argv) > 2 and sys.argv[1] == '--bench':
             os.environ['OCR_THREADS'] = str(th); os.environ['OCR_MAX_SIDE'] = str(side)
             engine = None; load_engine(); detect(sys.argv[2])
             t0 = time.time(); r = detect(sys.argv[2])
-            print('threads=%d side=%d -> %dms, %d boxes' % (th, side, int((time.time() - t0) * 1000), len(r)), file=_real_stdout, flush=True)
+            print('[%s] threads=%d side=%d -> %dms, %d boxes' % (engine_name, th, side, int((time.time() - t0) * 1000), len(r)), file=_real_stdout, flush=True)
     sys.exit(0)
 
 log("STARTING (python %s, models %s)" % (sys.version.split()[0], MODEL_DIR))
