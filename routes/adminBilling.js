@@ -4532,11 +4532,24 @@ router.post('/whatsapp-settings/broadcast', async (req, res) => {
 // GET: Customer Registration Approval Queue
 router.get('/customers/approval', adminAuth, getAppSettings, async (req, res) => {
     try {
+        const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
+        await ensureTechnicianPsbSchema(billingManager.db);
+
         const customers = await new Promise((resolve, reject) => {
             const query = `
-                SELECT c.*, o.name as olt_name 
+                SELECT c.*, o.name as olt_name,
+                       t.name as technician_name,
+                       p.name as package_name,
+                       ca.name as area_name,
+                       od.name as odp_name,
+                       s.submission_number
                 FROM customers c 
-                LEFT JOIN olts o ON c.olt_id = o.id 
+                LEFT JOIN olts o ON c.olt_id = o.id
+                LEFT JOIN technicians t ON c.created_by_technician_id = t.id
+                LEFT JOIN packages p ON c.package_id = p.id
+                LEFT JOIN coverage_areas ca ON c.coverage_area_id = ca.id
+                LEFT JOIN odps od ON c.odp_id = od.id
+                LEFT JOIN technician_psb_submissions s ON s.customer_id = c.id
                 WHERE c.status = 'pending_approval' 
                 ORDER BY c.join_date DESC
             `;
@@ -4560,17 +4573,57 @@ router.get('/customers/approval', adminAuth, getAppSettings, async (req, res) =>
     }
 });
 
-// DELETE: Reject Pending Registration
+// DELETE: Reject Pending Registration (records rejection reason for Technician PSB history)
 router.delete('/customers/approval/:id', adminAuth, async (req, res) => {
     try {
         const { id } = req.params;
+        const reason = String((req.body && req.body.reason) || (req.query && req.query.reason) || '').trim() || 'Ditolak oleh Administrator';
+        const reviewerName = (req.session && (req.session.adminUsername || req.session.username)) || 'Admin';
+
+        const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
+        await ensureTechnicianPsbSchema(billingManager.db);
+
+        const pendingRow = await new Promise((resolve) => {
+            billingManager.db.get("SELECT * FROM customers WHERE id = ? AND status = 'pending_approval'", [id], (err, row) => {
+                resolve(err ? null : row);
+            });
+        });
+
+        if (pendingRow) {
+            await new Promise((resolve) => {
+                billingManager.db.run(
+                    `UPDATE technician_psb_submissions
+                     SET status = 'REJECTED',
+                         rejection_reason = ?,
+                         reviewed_by = ?,
+                         reviewed_at = datetime('now', '+7 hours')
+                     WHERE customer_id = ?`,
+                    [reason, reviewerName, id],
+                    () => resolve()
+                );
+            });
+
+            if (pendingRow.created_by_technician_id) {
+                try {
+                    const userNotificationService = require('../services/userNotificationService');
+                    await userNotificationService.createNotification({
+                        userId: pendingRow.created_by_technician_id,
+                        userType: 'Technician',
+                        title: `Pengajuan PSB Ditolak: ${pendingRow.name}`,
+                        message: `Alasan Admin: ${reason}`,
+                        type: 'warning'
+                    });
+                } catch (_) {}
+            }
+        }
+
         await new Promise((resolve, reject) => {
             billingManager.db.run("DELETE FROM customers WHERE id = ? AND status = 'pending_approval'", [id], function (err) {
                 if (err) reject(err);
                 else resolve();
             });
         });
-        res.json({ success: true, message: 'Pendaftaran ditolak/dihapus' });
+        res.json({ success: true, message: 'Pengajuan pendaftaran berhasil ditolak dan catatan dikirim ke riwayat teknisi.' });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
@@ -5217,6 +5270,20 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
                     await billingManager.updateCustomerById(parseInt(pending_id, 10), customerData);
                     savedCust = { id: parseInt(pending_id, 10), ...customerData };
                     regLog(3, 7, `Pelanggan pending (ID=${pending_id}) berhasil disetujui oleh admin ID=${resolvedAdminId}`);
+
+                    try {
+                        const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
+                        await ensureTechnicianPsbSchema(billingManager.db);
+                        const reviewerName = (req.session && (req.session.adminUsername || req.session.username)) || 'Admin';
+                        billingManager.db.run(
+                            `UPDATE technician_psb_submissions
+                             SET status = 'APPROVED',
+                                 reviewed_by = ?,
+                                 reviewed_at = ?
+                             WHERE customer_id = ?`,
+                            [reviewerName, customerData.approval_date, parseInt(pending_id, 10)]
+                        );
+                    } catch (_) {}
                 } else {
                     customerData.approved_by_admin_id = resolvedAdminId;
                     customerData.approval_date = getJakartaDateTimeString();

@@ -101,37 +101,92 @@ const uploadRegistration = multer({
 });
 
 /**
+ * Helper: Real operational counts for Technician Dashboard (never fake/simulated numbers).
+ */
+async function getTechnicianOperationalSummary(technicianId) {
+    const summary = {
+        pendingInstallations: null,
+        openTroubles: null,
+        pendingPsb: null,
+        activeCustomers: null
+    };
+    try {
+        const dbConn = getDb();
+        const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
+        await ensureTechnicianPsbSchema(dbConn);
+
+        const [instRow, custRow, psbRow] = await Promise.all([
+            new Promise((resolve) => {
+                dbConn.get(
+                    `SELECT COUNT(*) AS cnt FROM installation_jobs
+                     WHERE LOWER(COALESCE(status, 'pending')) NOT IN ('completed', 'cancelled', 'done')
+                       AND (assigned_technician_id IS NULL OR assigned_technician_id = ?)`,
+                    [technicianId],
+                    (err, row) => resolve(err ? null : (row ? row.cnt : 0))
+                );
+            }),
+            new Promise((resolve) => {
+                dbConn.get(
+                    `SELECT COUNT(*) AS cnt FROM customers
+                     WHERE COALESCE(status, 'active') NOT IN ('pending_approval', 'pending_verification', 'rejected')`,
+                    [],
+                    (err, row) => resolve(err ? null : (row ? row.cnt : 0))
+                );
+            }),
+            new Promise((resolve) => {
+                dbConn.get(
+                    `SELECT COUNT(*) AS cnt FROM technician_psb_submissions
+                     WHERE technician_id = ? AND status = 'PENDING_APPROVAL'`,
+                    [technicianId],
+                    (err, row) => resolve(err ? null : (row ? row.cnt : 0))
+                );
+            })
+        ]);
+
+        summary.pendingInstallations = instRow;
+        summary.activeCustomers = custRow;
+        summary.pendingPsb = psbRow;
+    } catch (_) {}
+
+    try {
+        const troubleReport = require('../config/troubleReport');
+        if (troubleReport && typeof troubleReport.getAllTroubleReports === 'function') {
+            const reports = troubleReport.getAllTroubleReports() || [];
+            summary.openTroubles = reports.filter((r) => {
+                const st = String(r.status || 'open').toLowerCase();
+                return st !== 'resolved' && st !== 'closed' && st !== 'completed';
+            }).length;
+        }
+    } catch (_) {}
+
+    return summary;
+}
+
+/**
  * Dashboard Teknisi - Halaman utama terpisah dari admin
  */
 router.get('/dashboard', technicianAuth, async (req, res) => {
     try {
-        // Get the same data as admin dashboard but with technician context
         let genieacsTotal = 0, genieacsOnline = 0, genieacsOffline = 0;
         let mikrotikTotal = 0, mikrotikAktif = 0, mikrotikOffline = 0;
         let settings = {};
 
         try {
-            // Import functions for dashboard data
-            const { getDevices } = require('../config/genieacs');
-            const { getActivePPPoEConnections, getInactivePPPoEUsers } = require('../config/mikrotik');
             const { getSettingsWithCache } = require('../config/settingsManager');
-            const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
-
-            // Baca settings.json
             settings = getSettingsWithCache();
-
         } catch (e) {
             console.error('Error getting dashboard data for technician:', e);
-            // Use default values if error
         }
+
+        const opSummary = await getTechnicianOperationalSummary(req.technician.id);
 
         // Log activity
         await authManager.logActivity(req.technician.id, 'dashboard_access', 'Mengakses dashboard');
 
-        // Render using technician dashboard template
         res.render('technician/dashboard/dashboard', {
             title: 'Dashboard Teknisi',
             technician: req.technician,
+            opSummary,
             genieacsTotal,
             genieacsOnline,
             genieacsOffline,
@@ -625,46 +680,7 @@ router.post('/customers/add', technicianAuth, async (req, res) => {
  * Registration History - Riwayat pendaftaran oleh teknisi
  */
 router.get('/registration-history', technicianAuth, async (req, res) => {
-    try {
-        const technicianId = req.technician.id;
-        
-        // Ambil data pelanggan yang didaftarkan oleh teknisi ini
-        const customers = await new Promise((resolve, reject) => {
-            const sql = `
-                SELECT c.*, p.name as package_name, o.name as odp_name
-                FROM customers c
-                LEFT JOIN packages p ON c.package_id = p.id
-                LEFT JOIN odps o ON c.odp_id = o.id
-                WHERE c.created_by_technician_id = ?
-                ORDER BY c.join_date DESC
-            `;
-            const db = require('../services/database');
-            db.all(sql, [technicianId], (err, rows) => {
-                if (err) reject(err);
-                else resolve(rows || []);
-            });
-        });
-
-        // Log activity
-        await authManager.logActivity(req.technician.id, 'registration_history_access', 'Mengakses riwayat registrasi');
-
-        res.render('technician/tickets/registration_history', {
-            title: 'Riwayat Registrasi - Portal Teknisi',
-            page: 'registration-history',
-            customers,
-            technician: req.technician,
-            settings: {
-                company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
-                footer_info: getSetting('footer_info', 'Portal Teknisi'),
-                logo_filename: getSetting('logo_filename', 'logo.png')
-            },
-            versionInfo: getVersionInfo(),
-            versionBadge: getVersionBadge()
-        });
-    } catch (error) {
-        logger.error('Error loading registration history:', error);
-        res.status(500).send('Internal Server Error: ' + error.message);
-    }
+    return res.redirect('/technician/registrations');
 });
 
 // API: ambil daftar PPPoE Profiles dari Mikrotik
@@ -3110,10 +3126,13 @@ router.get('/mobile/dashboard', technicianAuth, async (req, res) => {
         // Log activity
         await authManager.logActivity(req.technician.id, 'mobile_dashboard_access', 'Mengakses mobile dashboard');
 
+        const opSummary = await getTechnicianOperationalSummary(req.technician.id);
+
         // Render mobile dashboard
         res.render('technician/dashboard/dashboard', {
             title: 'Dashboard Teknisi',
             page: 'dashboard',
+            opSummary,
             genieacsTotal,
             genieacsOnline,
             genieacsOffline,
@@ -3627,30 +3646,41 @@ router.get('/registration', technicianAuth, async (req, res) => {
     try {
         const packages = await billingManager.getPackages();
         const coverageAreas = await coverageAreaService.getAll();
-        
-        // Show all active coverage areas for registration
         const myAreas = coverageAreas;
 
-        // Get ODPs (Filter type = 'ODP' only, skip ODC)
         const odps = await new Promise((resolve, reject) => {
-            db.all("SELECT id, name, code FROM odps WHERE status = 'active' AND type = 'ODP' ORDER BY name ASC", (err, rows) => {
+            db.all(`
+                SELECT o.id, o.name, o.code, o.capacity, o.used_ports, o.status, o.parent_odp_id,
+                       p.name as parent_name, p.code as parent_code
+                FROM odps o
+                LEFT JOIN odps p ON o.parent_odp_id = p.id
+                WHERE o.status = 'active' AND (o.type = 'ODP' OR o.type IS NULL)
+                ORDER BY p.name, o.name ASC
+            `, (err, rows) => {
                 if (err) reject(err);
                 else resolve(rows || []);
             });
         });
 
-        // Get OLTs for technician (to select ZTE for scanning)
+        const routers = await new Promise((resolve) => {
+            db.all("SELECT id, name, ip_address FROM routers WHERE is_active = 1 ORDER BY name ASC", (err, rows) => {
+                resolve(err ? [] : (rows || []));
+            });
+        });
+
         const oltService = require('../services/oltService');
         const olts = await oltService.getAllOlts();
 
         res.render('technician/registration/register', {
-            title: 'Registrasi Pelanggan Baru',
+            title: 'Registrasi Pelanggan Baru (PSB)',
             activePage: 'registration',
             technician: req.technician,
             packages,
             coverageAreas: myAreas,
             odps,
-            olts
+            routers,
+            olts,
+            unreadNotifCount: await userNotificationService.countUnread(req.technician.id, 'Technician')
         });
     } catch (error) {
         logger.error('Error loading technician registration page:', error);
@@ -3659,12 +3689,12 @@ router.get('/registration', technicianAuth, async (req, res) => {
 });
 
 /**
- * POST /technician/api/registration - Submit Registrasi Pelanggan Baru
+ * POST /technician/api/registration - Submit Registrasi Pelanggan Baru (Admin-aligned schema, PENDING_APPROVAL workflow)
  */
 router.post('/api/registration', technicianAuth, (req, res, next) => {
-    // [A] Tangani error Multer (file terlalu besar, tipe salah) sebelum masuk handler utama
     uploadRegistration.fields([
         { name: 'ktp_photo', maxCount: 1 },
+        { name: 'ktp_file', maxCount: 1 },
         { name: 'foto_rumah', maxCount: 1 },
         { name: 'foto_modem', maxCount: 1 }
     ])(req, res, (err) => {
@@ -3681,50 +3711,58 @@ router.post('/api/registration', technicianAuth, (req, res, next) => {
     });
 }, async (req, res) => {
     try {
-        const { 
-            name, phone, email, address, latitude, longitude, package_id, 
-            coverage_area_id, odp_id, port_number, ktp_temp_filename, nik, 
-            olt_id, onu_sn, olt_rack, olt_shelf, olt_slot, olt_pon, onu_index 
+        const { ensureTechnicianPsbSchema, generateSubmissionNumber } = require('../migrations/technician_psb_schema');
+        await ensureTechnicianPsbSchema(getDb());
+
+        const {
+            name, phone, username: requestedUsername, email, address, latitude, longitude, package_id,
+            coverage_area_id, router_id, odp_id, port_number, ktp_temp_filename, nik,
+            cable_type, cable_length, billing_day, pppoe_username, pppoe_password, static_ip,
+            olt_id, onu_sn, onu_type, onu_type_custom, pon_port, olt_rack, olt_shelf, olt_slot, olt_pon, onu_index,
+            cable_notes, installation_notes
         } = req.body;
-        
-        // Extract filenames from req.files
-        const ktp_filename = (req.files && req.files['ktp_photo']) ? req.files['ktp_photo'][0].filename : null;
+
+        const uploadedKtp = (req.files && req.files['ktp_photo'] && req.files['ktp_photo'][0])
+            || (req.files && req.files['ktp_file'] && req.files['ktp_file'][0])
+            || null;
+        const ktp_filename = uploadedKtp ? uploadedKtp.filename : null;
         const foto_rumah = (req.files && req.files['foto_rumah']) ? req.files['foto_rumah'][0].filename : null;
         const foto_modem = (req.files && req.files['foto_modem']) ? req.files['foto_modem'][0].filename : null;
 
-        // [B] Validasi field wajib dasar dengan pesan spesifik per field
         if (!name || !String(name).trim()) {
             return res.status(400).json({ success: false, message: 'Nama lengkap pelanggan wajib diisi.' });
         }
         if (!phone || !String(phone).trim()) {
             return res.status(400).json({ success: false, message: 'Nomor WhatsApp pelanggan wajib diisi.' });
         }
-        if (!package_id) {
+        if (nik && !/^\d{16}$/.test(String(nik).trim())) {
+            return res.status(400).json({ success: false, message: 'NIK KTP harus terdiri dari 16 digit angka.' });
+        }
+        if (!package_id || isNaN(parseInt(package_id, 10))) {
             return res.status(400).json({ success: false, message: 'Paket layanan wajib dipilih.' });
         }
-        if (!coverage_area_id) {
-            return res.status(400).json({ success: false, message: 'Area layanan wajib dipilih.' });
-        }
-        if (isNaN(parseInt(package_id))) {
-            return res.status(400).json({ success: false, message: 'Paket yang dipilih tidak valid. Silakan pilih ulang.' });
+        if (!coverage_area_id || isNaN(parseInt(coverage_area_id, 10))) {
+            return res.status(400).json({ success: false, message: 'Wilayah / Coverage Area wajib dipilih.' });
         }
 
-        // Normalize phone number
-        let normalizedPhone = String(phone).replace(/[^0-9]/g, '');
-        if (normalizedPhone.startsWith('0')) normalizedPhone = '62' + normalizedPhone.slice(1);
-        if (!normalizedPhone.startsWith('62')) normalizedPhone = '62' + normalizedPhone;
-
-        // [B] Validasi panjang nomor setelah normalisasi
-        if (normalizedPhone.length < 10 || normalizedPhone.length > 16) {
-            return res.status(400).json({ success: false, message: `Format nomor WhatsApp tidak valid (${normalizedPhone.length} digit terdeteksi). Pastikan nomor antara 10–15 digit, contoh: 08123456789.` });
+        // Preserve international E.164 phone numbers cleanly while normalizing Indonesian 08xx -> 628xx
+        const rawPhoneTrimmed = String(phone).trim();
+        let normalizedPhone = rawPhoneTrimmed.replace(/[^0-9]/g, '');
+        if (rawPhoneTrimmed.startsWith('+')) {
+            normalizedPhone = rawPhoneTrimmed.slice(1).replace(/[^0-9]/g, '');
+        } else if (normalizedPhone.startsWith('0')) {
+            normalizedPhone = '62' + normalizedPhone.slice(1);
+        } else if (normalizedPhone.startsWith('8')) {
+            normalizedPhone = '62' + normalizedPhone;
         }
 
-        // [C] Cek duplikasi nomor HP langsung ke database (menggantikan billingManager.getCustomerByPhone)
-        // Cek dengan variasi format (62xxx, 08xxx, +62xxx) untuk mencakup semua kemungkinan
-        const phoneVariants = [normalizedPhone];
+        if (normalizedPhone.length < 8 || normalizedPhone.length > 16) {
+            return res.status(400).json({ success: false, message: `Format nomor WhatsApp tidak valid (${normalizedPhone.length} digit terdeteksi). Pastikan nomor antara 8–15 digit.` });
+        }
+
+        const phoneVariants = [normalizedPhone, '+' + normalizedPhone];
         if (normalizedPhone.startsWith('62')) {
-            phoneVariants.push('0' + normalizedPhone.slice(2));  // format 08xx
-            phoneVariants.push('+' + normalizedPhone);           // format +62xx
+            phoneVariants.push('0' + normalizedPhone.slice(2));
         }
         const phonePlaceholders = phoneVariants.map(() => '?').join(', ');
         const existingByPhone = await dbService.dbGet(
@@ -3737,19 +3775,46 @@ router.post('/api/registration', technicianAuth, (req, res, next) => {
                 : existingByPhone.status === 'active'
                 ? ' (sudah aktif sebagai pelanggan)'
                 : ` (status: ${existingByPhone.status})`;
-            return res.status(400).json({ 
-                success: false, 
-                message: `Nomor WhatsApp ini sudah terdaftar atas nama "${existingByPhone.name}"${statusLabel}. Gunakan nomor lain atau hubungi admin jika ada kesalahan.` 
+            return res.status(400).json({
+                success: false,
+                message: `Nomor WhatsApp ini sudah terdaftar atas nama "${existingByPhone.name}"${statusLabel}.`
             });
         }
 
-        // Generate temporary username
-        const username = `psb_${normalizedPhone.slice(-8)}_${Math.floor(Math.random() * 1000)}`;
+        let cleanUsername = String(requestedUsername || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+        if (cleanUsername) {
+            const existingUser = await dbService.dbGet('SELECT id FROM customers WHERE LOWER(username) = LOWER(?) LIMIT 1', [cleanUsername]);
+            if (existingUser) {
+                cleanUsername = `${cleanUsername}_${Math.floor(100 + Math.random() * 900)}`;
+            }
+        } else {
+            cleanUsername = `psb_${normalizedPhone.slice(-8)}_${Math.floor(100 + Math.random() * 900)}`;
+        }
+
+        // Parse PON port string (e.g. "1/1/2/3" or "1/2/3") if provided
+        let finalRack = olt_rack || null;
+        let finalShelf = olt_shelf || null;
+        let finalSlot = olt_slot || null;
+        let finalPon = olt_pon || null;
+        if (pon_port && String(pon_port).includes('/')) {
+            const parts = String(pon_port).trim().split('/').map(s => s.trim()).filter(Boolean);
+            if (parts.length === 4) {
+                [finalRack, finalShelf, finalSlot, finalPon] = parts;
+            } else if (parts.length === 3) {
+                finalRack = finalRack || 1;
+                [finalShelf, finalSlot, finalPon] = parts;
+            }
+        }
+
+        const resolvedOnuType = (onu_type === 'custom' && onu_type_custom)
+            ? String(onu_type_custom).trim()
+            : (onu_type || null);
+        const resolvedNotes = String(installation_notes || cable_notes || '').trim() || null;
+        const resolvedBillingDay = billing_day ? Math.min(28, Math.max(1, parseInt(billing_day, 10) || 1)) : null;
 
         let finalKtpFilename = ktp_filename;
         let ktpPhotoPath = ktp_filename ? '/uploads/ktp/' + ktp_filename : null;
 
-        // Handle OCR Scanned File Persistence (safe path resolution)
         if (!ktp_filename && ktp_temp_filename) {
             const { safePathResolve } = require('../utils/securityConfig');
             const cleanTempName = path.basename(String(ktp_temp_filename)).replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -3773,31 +3838,77 @@ router.post('/api/registration', technicianAuth, (req, res, next) => {
             }
         }
 
-        const result = await dbService.dbTransaction(async (db) => {
+        const pkgRow = await dbService.dbGet('SELECT name FROM packages WHERE id = ?', [parseInt(package_id, 10)]).catch(() => null);
+        const areaRow = await dbService.dbGet('SELECT name FROM coverage_areas WHERE id = ?', [parseInt(coverage_area_id, 10)]).catch(() => null);
+        const odpRow = odp_id ? await dbService.dbGet('SELECT name FROM odps WHERE id = ?', [odp_id]).catch(() => null) : null;
+
+        let submissionNumber = null;
+        const result = await dbService.dbTransaction(async (dbTx) => {
             const insertSql = `
                 INSERT INTO customers (
-                    name, phone, username, email, address, 
-                    latitude, longitude, package_id, coverage_area_id, odp_id, port_number,
+                    name, phone, username, email, address,
+                    latitude, longitude, package_id, coverage_area_id, router_id, odp_id, port_number,
+                    cable_type, cable_length, billing_day, pppoe_username, pppoe_password, static_ip, cable_notes,
                     ktp_filename, foto_rumah, foto_modem, ktp_photo_path, status, registration_source, join_date, nik, created_by_technician_id,
-                    olt_id, onu_sn, olt_rack, olt_shelf, olt_slot, olt_pon, onu_index
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', 'technician', datetime('now', '+7 hours'), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    olt_id, onu_sn, onu_type, olt_rack, olt_shelf, olt_slot, olt_pon, onu_index
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending_approval', 'technician', datetime('now', '+7 hours'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `;
-            
-            const resInsert = await db.run(insertSql, [
-                String(name).trim(), normalizedPhone, username, email || null, address,
-                latitude || 0, longitude || 0, parseInt(package_id), parseInt(coverage_area_id), odp_id || null, port_number || null,
-                finalKtpFilename, foto_rumah, foto_modem, ktpPhotoPath, nik || null,
-                req.technician.id, olt_id || null, onu_sn || null,
-                olt_rack || null, olt_shelf || null, olt_slot || null, olt_pon || null, onu_index || null
+
+            const resInsert = await dbTx.run(insertSql, [
+                String(name).trim(), normalizedPhone, cleanUsername, email || null, address || '',
+                latitude || 0, longitude || 0, parseInt(package_id, 10), parseInt(coverage_area_id, 10),
+                router_id ? parseInt(router_id, 10) : null,
+                odp_id || null, port_number ? parseInt(port_number, 10) : null,
+                cable_type || 'Fiber Optic', cable_length ? parseInt(cable_length, 10) : null, resolvedBillingDay,
+                pppoe_username ? String(pppoe_username).trim() : null,
+                pppoe_password ? String(pppoe_password).trim() : null,
+                static_ip ? String(static_ip).trim() : null,
+                resolvedNotes,
+                finalKtpFilename, foto_rumah, foto_modem, ktpPhotoPath, nik ? String(nik).trim() : null,
+                req.technician.id, olt_id || null, onu_sn ? String(onu_sn).trim().toUpperCase() : null, resolvedOnuType,
+                finalRack, finalShelf, finalSlot, finalPon, onu_index || null
             ]);
+
+            if (resInsert && resInsert.lastID) {
+                submissionNumber = generateSubmissionNumber(resInsert.lastID);
+                await dbTx.run(
+                    `INSERT INTO technician_psb_submissions (
+                        submission_number, customer_id, technician_id, technician_name,
+                        customer_name, customer_phone, customer_nik, customer_username,
+                        customer_email, customer_address, latitude, longitude,
+                        package_id, package_name, coverage_area_id, area_name,
+                        router_id, odp_id, odp_name, port_number, olt_id, onu_sn, onu_type,
+                        pon_port, onu_index, cable_type, cable_length, billing_day,
+                        pppoe_username, static_ip, ktp_filename, foto_rumah, foto_modem,
+                        installation_notes, status
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_APPROVAL')`,
+                    [
+                        submissionNumber, resInsert.lastID, req.technician.id, req.technician.name || 'Teknisi',
+                        String(name).trim(), normalizedPhone, nik ? String(nik).trim() : null, cleanUsername,
+                        email || null, address || '', String(latitude || ''), String(longitude || ''),
+                        parseInt(package_id, 10), pkgRow ? pkgRow.name : null,
+                        parseInt(coverage_area_id, 10), areaRow ? areaRow.name : null,
+                        router_id ? parseInt(router_id, 10) : null,
+                        odp_id || null, odpRow ? odpRow.name : null, port_number ? parseInt(port_number, 10) : null,
+                        olt_id || null, onu_sn ? String(onu_sn).trim().toUpperCase() : null, resolvedOnuType,
+                        pon_port || (finalShelf !== null ? `${finalRack || 1}/${finalShelf}/${finalSlot}/${finalPon}` : null),
+                        onu_index || null, cable_type || 'Fiber Optic', cable_length ? parseInt(cable_length, 10) : null,
+                        resolvedBillingDay, pppoe_username || null, static_ip || null,
+                        finalKtpFilename, foto_rumah, foto_modem, resolvedNotes
+                    ]
+                );
+            }
 
             return resInsert;
         });
 
         if (result && result.lastID) {
-            // === KIRIM RESPONSE DULU ke client agar tidak loading lama ===
-            // Data sudah tersimpan di DB, langsung beri tahu teknisi berhasil.
-            res.json({ success: true, message: 'Registrasi berhasil diajukan.', customerId: result.lastID });
+            res.json({
+                success: true,
+                message: 'Pengajuan registrasi PSB berhasil dikirim dan menunggu persetujuan Admin.',
+                customerId: result.lastID,
+                submissionNumber
+            });
 
             // === NOTIFIKASI BACKGROUND (fire-and-forget) ===
             // Dijalankan SETELAH response dikirim, sehingga tidak menahan client.
@@ -4007,23 +4118,66 @@ router.get('/api/odp/:id/ports', technicianAuth, async (req, res) => {
  */
 router.get('/registrations', technicianAuth, async (req, res) => {
     try {
-        const { getSettingsWithCache } = require('../config/settingsManager');
+        const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
+        await ensureTechnicianPsbSchema(getDb());
+
+        const isSupervisor = req.technician && (req.technician.role === 'supervisor' || req.technician.role === 'admin');
+        const params = [];
+        let whereSql = '';
+        if (!isSupervisor) {
+            whereSql = 'WHERE s.technician_id = ?';
+            params.push(req.technician.id);
+        }
+
         const sql = `
-            SELECT c.*, p.name as package_name, ca.name as area_name,
-                   t.name as technician_name
-            FROM customers c
-            LEFT JOIN packages p ON c.package_id = p.id
-            LEFT JOIN coverage_areas ca ON c.coverage_area_id = ca.id
-            LEFT JOIN technicians t ON c.created_by_technician_id = t.id
-            WHERE c.created_by_technician_id IS NOT NULL OR c.registration_source = 'technician'
-            ORDER BY c.id DESC
+            SELECT
+                s.id AS submission_id,
+                s.submission_number,
+                s.customer_id,
+                s.technician_id,
+                COALESCE(t.name, s.technician_name, 'Teknisi') AS technician_name,
+                COALESCE(c.name, s.customer_name) AS name,
+                COALESCE(c.phone, s.customer_phone) AS phone,
+                COALESCE(c.nik, s.customer_nik) AS nik,
+                COALESCE(c.username, s.customer_username) AS username,
+                COALESCE(c.email, s.customer_email) AS email,
+                COALESCE(c.address, s.customer_address) AS address,
+                COALESCE(p.name, s.package_name) AS package_name,
+                COALESCE(ca.name, s.area_name) AS area_name,
+                COALESCE(od.name, s.odp_name) AS odp_name,
+                COALESCE(c.port_number, s.port_number) AS port_number,
+                COALESCE(c.onu_sn, s.onu_sn) AS onu_sn,
+                c.pppoe_username,
+                c.pppoe_password,
+                c.password AS portal_password,
+                s.status AS approval_status,
+                CASE
+                    WHEN s.status = 'REJECTED' THEN 'rejected'
+                    WHEN s.status = 'APPROVED' OR (c.id IS NOT NULL AND c.status NOT IN ('pending_approval', 'pending_verification', 'rejected')) THEN 'active'
+                    ELSE 'pending_approval'
+                END AS status,
+                s.rejection_reason,
+                s.reviewed_by,
+                COALESCE(s.reviewed_at, c.approval_date) AS reviewed_at,
+                s.created_at AS join_date
+            FROM technician_psb_submissions s
+            LEFT JOIN customers c ON s.customer_id = c.id
+            LEFT JOIN packages p ON COALESCE(c.package_id, s.package_id) = p.id
+            LEFT JOIN coverage_areas ca ON COALESCE(c.coverage_area_id, s.coverage_area_id) = ca.id
+            LEFT JOIN odps od ON COALESCE(c.odp_id, s.odp_id) = od.id
+            LEFT JOIN technicians t ON s.technician_id = t.id
+            ${whereSql}
+            ORDER BY s.id DESC
         `;
-        
-        const registrations = await dbService.dbAll(sql, []);
-        
+
+        const registrations = await dbService.dbAll(sql, params);
+
         res.render('technician/registration/history', {
+            title: 'Riwayat Registrasi PSB',
             registrations,
+            technician: req.technician,
             activePage: 'registration-history',
+            unreadNotifCount: await userNotificationService.countUnread(req.technician.id, 'Technician'),
             versionInfo: getVersionInfo(),
             versionBadge: getVersionBadge(),
             settings: {

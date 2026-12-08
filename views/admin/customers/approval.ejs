@@ -78,7 +78,7 @@
                                     </span>
                                     <% if (customer.registration_source === 'technician') { %>
                                         <span class="status-badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">
-                                            <i class="bi bi-tools me-1"></i> Teknisi
+                                            <i class="bi bi-tools me-1"></i> Teknisi<%= customer.technician_name ? ': ' + customer.technician_name : '' %>
                                         </span>
                                     <% } else { %>
                                         <span class="status-badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25">
@@ -92,6 +92,12 @@
                             <p class="text-secondary small mb-3"><i class="bi bi-whatsapp me-2"></i><%= customer.phone %></p>
                             
                             <div class="mb-3 p-3 rounded-4 bg-light">
+                                <% if (customer.submission_number) { %>
+                                <div class="d-flex justify-content-between mb-2">
+                                    <span class="text-muted small">No. Pengajuan</span>
+                                    <span class="text-primary small fw-bold font-monospace"><%= customer.submission_number %></span>
+                                </div>
+                                <% } %>
                                 <div class="d-flex justify-content-between mb-2">
                                     <span class="text-muted small">Username</span>
                                     <span class="text-main small fw-bold">@<%= customer.username %></span>
@@ -195,13 +201,18 @@
         function rejectRegistration(id, name) {
             const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
             Swal.fire({
-                title: 'Hapus Pendaftaran?',
-                text: "Pendaftaran " + name + " akan dihapus secara permanen.",
+                title: 'Tolak Pengajuan PSB?',
+                text: 'Masukkan alasan penolakan untuk ' + name + ' (akan ditampilkan pada Riwayat Registrasi Teknisi):',
                 icon: 'warning',
+                input: 'textarea',
+                inputPlaceholder: 'Contoh: Foto KTP buram / titik ODP penuh / alamat belum tercakup...',
+                inputValidator: (val) => {
+                    if (!val || !val.trim()) return 'Mohon isi alasan penolakan agar teknisi mengetahui perbaikan yang diperlukan.';
+                },
                 showCancelButton: true,
-                confirmButtonColor: '#ef4444',
+                confirmButtonColor: '#dc2626',
                 cancelButtonColor: '#6b7280',
-                confirmButtonText: 'Ya, Tolak & Hapus',
+                confirmButtonText: 'Tolak Pengajuan',
                 cancelButtonText: 'Batal',
                 background: isDark ? '#1e1e2e' : '#ffffff',
                 color: isDark ? '#ffffff' : '#1e293b'
@@ -210,6 +221,8 @@
                     $.ajax({
                         url: '/admin/billing/customers/approval/' + id,
                         type: 'DELETE',
+                        contentType: 'application/json',
+                        data: JSON.stringify({ reason: result.value }),
                         success: function(res) {
                             if (res.success) {
                                 Swal.fire({
