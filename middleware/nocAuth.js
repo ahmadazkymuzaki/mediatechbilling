@@ -6,6 +6,7 @@
  * - Akun NOC yang mengakses `/admin/*` ditolak dengan 403 Forbidden.
  */
 const billingManager = require('../config/billing');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const { verifyPortalJwt } = require('../utils/securityConfig');
 const {
     resolveExplicitIdentity,
@@ -111,7 +112,7 @@ async function requireNocAuth(req, res, next) {
             const now = Date.now();
             if (!req.session._lastNocTouch || now - req.session._lastNocTouch > 60000) {
                 req.session._lastNocTouch = now;
-                dbRun('UPDATE noc_accounts SET last_active_at = CURRENT_TIMESTAMP, last_ip = ? WHERE id = ?', [req.ip || null, acct.id]).catch(() => {});
+                dbRun('UPDATE noc_accounts SET last_active_at = CURRENT_TIMESTAMP, last_ip = ? WHERE id = ?', [getClientIp(req) || null, acct.id]).catch(() => {});
             }
         }
 
@@ -146,7 +147,7 @@ function requireNocPermission(permissionCode) {
                     params: { method: req.method, url: req.originalUrl },
                     resultStatus: 'denied',
                     resultMessage: `Missing permission ${permissionCode}`,
-                    sourceIp: req.ip
+                    sourceIp: getClientIp(req)
                 });
             } catch (_) {}
 

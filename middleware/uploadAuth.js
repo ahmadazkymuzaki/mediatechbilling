@@ -1,4 +1,5 @@
 const path = require('path');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const db = require('../services/database');
 const auditService = require('../services/auditService');
 
@@ -108,7 +109,7 @@ function protectSensitiveFiles(req, res, next) {
     }
 
     // Log unauthorized access attempt
-    console.warn(`[SECURITY] Unauthorized access attempt to sensitive file: ${filePath} from IP: ${req.ip}`);
+    console.warn(`[SECURITY] Unauthorized access attempt to sensitive file: ${filePath} from IP: ${getClientIp(req)}`);
     auditService.logSecurityIncident({
         req,
         eventType: 'UNAUTHORIZED_ACCESS',

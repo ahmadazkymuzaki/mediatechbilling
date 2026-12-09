@@ -1,4 +1,5 @@
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const crypto = require('crypto');
 const os = require('os');
@@ -13,14 +14,8 @@ const RANDOM_BUFFER = crypto.randomBytes(CHUNK_SIZE);
  * Get Client IP & Server Info
  */
 router.get('/ip', async (req, res) => {
-    let clientIp = req.headers['x-forwarded-for'] ||
-                   req.headers['x-real-ip'] ||
-                   req.socket.remoteAddress ||
-                   req.connection?.remoteAddress || '127.0.0.1';
-    
-    if (clientIp.includes(',')) {
-        clientIp = clientIp.split(',')[0].trim();
-    }
+    // IP dari resolver terpusat (header IP dari klien tidak dipercaya)
+    let clientIp = getClientIp(req) || '127.0.0.1';
     clientIp = clientIp.replace('::ffff:', '');
 
     let settings = {};

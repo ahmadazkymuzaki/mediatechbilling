@@ -1,4 +1,5 @@
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
@@ -25,7 +26,7 @@ router.post('/mikrotik/upload-backup', upload.single('file'), async (req, res) =
         const providedToken = req.headers['x-backup-token'] || req.query.token || req.body?.token;
         const expectedToken = getMikrotikBackupToken();
         if (!providedToken || !timingSafeEqualStr(String(providedToken), expectedToken)) {
-            logger.warn(`[MIKROTIK-BACKUP] Unauthorized upload attempt from ${req.ip}`);
+            logger.warn(`[MIKROTIK-BACKUP] Unauthorized upload attempt from ${getClientIp(req)}`);
             return res.status(401).send('Unauthorized');
         }
 

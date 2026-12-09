@@ -5,6 +5,7 @@
  *   /admin/fcm-management         (Direct alias supporting explicit NOC FCM permissions)
  */
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const db = require('../services/database');
 const fcmService = require('../services/fcmService');
@@ -264,7 +265,7 @@ router.post('/api/devices/:id/action', requireFcmPermission('manage'), async (re
             deviceId: req.params.id,
             action,
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json(out);
     } catch (err) {
@@ -365,7 +366,7 @@ router.post('/api/test-notification', requireFcmPermission('manage'), async (req
             title: body.title || '',
             body: body.body || '',
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json({ success: true, dispatch: out });
     } catch (err) {
@@ -390,7 +391,7 @@ router.post('/api/maintenance/retention', requireFcmPermission('manage'), async 
         const out = await fcmDeviceService.updateRetentionPolicy({
             retentionDays: req.body?.retention_days,
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json(out);
     } catch (err) {
@@ -403,7 +404,7 @@ router.post('/api/maintenance/cleanup-logs', requireFcmPermission('manage'), asy
         const out = await fcmDeviceService.cleanupOldLogs({
             retentionDays: req.body?.retention_days ?? null,
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json(out);
     } catch (err) {
@@ -415,7 +416,7 @@ router.post('/api/maintenance/purge-invalid', requireFcmPermission('manage'), as
     try {
         const out = await fcmDeviceService.purgeInvalidTokens({
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json(out);
     } catch (err) {
@@ -437,7 +438,7 @@ router.get('/api/export/:dataset', requireFcmPermission('manage'), async (req, r
                 status: req.query.status || ''
             },
             actor: req.fcmActor,
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
 
         const filename = `mediatech-fcm-${dataset}-${new Date().toISOString().slice(0, 10)}.csv`;

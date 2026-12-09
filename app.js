@@ -126,6 +126,10 @@ const explicitTrustedProxies = String(process.env.TRUSTED_PROXY_IPS || '')
     .filter(Boolean);
 app.set('trust proxy', explicitTrustedProxies.length > 0 ? ['loopback', ...explicitTrustedProxies] : 'loopback');
 
+// IP client terpusat: seluruh modul memakai req.clientIp / getClientIp(req) (utils/ipSecurityUtils.js),
+// bukan req.ip / X-Forwarded-For langsung. Lihat docs/CLIENT_IP_DETECTION_FIX.md
+app.use(require('./utils/ipSecurityUtils').clientIpMiddleware);
+
 // Security HTTP Headers (Helmet)
 app.use(helmet({
     contentSecurityPolicy: false,

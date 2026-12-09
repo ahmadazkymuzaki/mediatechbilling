@@ -1,4 +1,5 @@
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const AgentManager = require('../config/agentManager');
 const { getSettingsWithCache } = require('../config/settingsManager');
@@ -628,7 +629,7 @@ router.post('/api/fcm-token', requireAgentAuth, async (req, res) => {
             notificationPermission: body.notification_permission,
             firebaseProjectId: body.firebase_project_id,
             userAgent: req.headers['user-agent'] || '',
-            ipAddress: req.ip
+            ipAddress: getClientIp(req)
         });
         res.json({ success: true, message: 'FCM Token agent berhasil diperbarui', ...out });
     } catch (error) {

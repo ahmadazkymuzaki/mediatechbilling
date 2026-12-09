@@ -9,6 +9,7 @@
  *  - Core Principle: 1 PORTAL = 1 BUILD = 1 FILE APK.
  */
 const express = require('express');
+const { getClientIp: resolveClientIp } = require('../utils/ipSecurityUtils');
 const multer = require('multer');
 const router = express.Router();
 const db = require('../services/database');
@@ -46,9 +47,7 @@ function dbGet(sql, params = []) {
 }
 
 function getClientIp(req) {
-    const xff = req.headers['x-forwarded-for'];
-    if (xff) return String(xff).split(',')[0].trim();
-    return req.ip || req.socket?.remoteAddress || null;
+    return resolveClientIp(req); // resolver terpusat (tidak mempercayai X-Forwarded-For dari klien)
 }
 
 function jsonSafe(data) {

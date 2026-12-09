@@ -3,6 +3,7 @@
  * Mounted under `/noc` — seluruh endpoint dilindungi autentikasi & permission granular di backend.
  */
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const bcrypt = require('bcrypt');
 const router = express.Router();
 
@@ -305,7 +306,7 @@ router.post('/api/upstreams', requireNocAdminOrSuperAdmin, async (req, res) => {
             actionType: 'UPSTREAM_CREATE',
             params: { name, provider: b.provider, target_count: rawIps.length },
             resultStatus: 'success',
-            sourceIp: req.ip
+            sourceIp: getClientIp(req)
         });
         const row = await dbGet('SELECT * FROM noc_network_targets WHERE id = ?', [ins.lastID]);
         res.json({ success: true, target: row });
@@ -356,7 +357,7 @@ router.post('/api/commands/execute', async (req, res) => {
             commandKey: String(b.command_key || '').trim(),
             params: b.params || {},
             reason: b.reason || '',
-            sourceIp: req.ip
+            sourceIp: getClientIp(req)
         });
         res.json({ success: true, command: cmd });
     } catch (err) {
@@ -367,7 +368,7 @@ router.post('/api/commands/execute', async (req, res) => {
 router.post('/api/commands/:id/decide', requireNocAdminOrSuperAdmin, async (req, res) => {
     try {
         const decision = req.body && req.body.decision === 'reject' ? 'reject' : 'approve';
-        const cmd = await commandService.decideApproval(Number(req.params.id), decision, (req.body && req.body.note) || '', req.nocActor, req.ip);
+        const cmd = await commandService.decideApproval(Number(req.params.id), decision, (req.body && req.body.note) || '', req.nocActor, getClientIp(req));
         res.json({ success: true, command: cmd });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -412,7 +413,7 @@ router.get('/api/incidents/:id', requireNocPermission('noc.incident.view'), asyn
 
 router.post('/api/incidents', requireNocPermission('noc.incident.manage'), async (req, res) => {
     try {
-        const resObj = await alertIncident.createIncident(req.body || {}, req.nocActor, req.ip);
+        const resObj = await alertIncident.createIncident(req.body || {}, req.nocActor, getClientIp(req));
         res.json({ success: true, ...resObj });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -421,7 +422,7 @@ router.post('/api/incidents', requireNocPermission('noc.incident.manage'), async
 
 router.put('/api/incidents/:id', requireNocPermission('noc.incident.manage'), async (req, res) => {
     try {
-        const updated = await alertIncident.updateIncident(Number(req.params.id), req.body || {}, req.nocActor, req.ip);
+        const updated = await alertIncident.updateIncident(Number(req.params.id), req.body || {}, req.nocActor, getClientIp(req));
         res.json({ success: true, incident: updated });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -701,7 +702,7 @@ router.get('/api/permissions', requireNocAdminOrSuperAdmin, async (req, res) => 
 
 router.put('/api/permissions/role/noc', requireNocAdminOrSuperAdmin, async (req, res) => {
     try {
-        await nocAccountService.updateNocRoleDefaults((req.body && req.body.permissions) || {}, req.nocActor, req.ip);
+        await nocAccountService.updateNocRoleDefaults((req.body && req.body.permissions) || {}, req.nocActor, getClientIp(req));
         res.json({ success: true, message: 'Default permission role NOC berhasil diperbarui.' });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -714,7 +715,7 @@ router.put('/api/permissions/user/:nocAccountId', requireNocAdminOrSuperAdmin, a
             Number(req.params.nocAccountId),
             { permissions: (req.body && req.body.permissions) || {} },
             req.nocActor,
-            req.ip
+            getClientIp(req)
         );
         res.json({ success: true, message: 'Permission akun NOC berhasil diperbarui.', account: updated });
     } catch (err) {
@@ -724,7 +725,7 @@ router.put('/api/permissions/user/:nocAccountId', requireNocAdminOrSuperAdmin, a
 
 router.post('/api/accounts', requireNocAdminOrSuperAdmin, async (req, res) => {
     try {
-        const account = await nocAccountService.createAccount(req.body || {}, req.nocActor, req.ip);
+        const account = await nocAccountService.createAccount(req.body || {}, req.nocActor, getClientIp(req));
         res.json({ success: true, account });
     } catch (err) {
         res.status(err.statusCode || 400).json({ success: false, message: err.message });
@@ -766,7 +767,7 @@ router.post('/api/devices/:id/credentials', requireNocAdminOrSuperAdmin, async (
             actionType: 'DEVICE_CREDENTIAL_UPDATE',
             params: { has_username: Boolean(b.username), has_password: Boolean(b.password) },
             resultStatus: 'success',
-            sourceIp: req.ip
+            sourceIp: getClientIp(req)
         });
         res.json({ success: true, message: 'Credential perangkat berhasil disimpan terenkripsi (AES-256-GCM).' });
     } catch (err) {

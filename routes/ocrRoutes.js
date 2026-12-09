@@ -1,4 +1,5 @@
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const crypto = require('crypto');
 const router = express.Router();
 const multer = require('multer');
@@ -51,7 +52,7 @@ const isAuth = async (req, res, next) => {
         } catch (_) {}
     }
     
-    logger.warn(`Unauthorized OCR attempt from IP: ${req.ip}`);
+    logger.warn(`Unauthorized OCR attempt from IP: ${getClientIp(req)}`);
     res.status(401).json({ success: false, message: 'Unauthorized: Sesi tidak valid' });
 };
 

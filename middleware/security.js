@@ -105,7 +105,7 @@ function csrfOriginGuard(req, res, next) {
     // 1. Check Sec-Fetch-Site header sent by all modern browsers
     const fetchSite = (req.headers['sec-fetch-site'] || '').toLowerCase();
     if (fetchSite === 'cross-site') {
-        logger.warn(`[SECURITY][CSRF] Blocked cross-site ${method} to ${req.originalUrl} from IP ${req.ip}`);
+        logger.warn(`[SECURITY][CSRF] Blocked cross-site ${method} to ${req.originalUrl} from IP ${resolveTrustedClientIp(req)}`);
         auditService.logSecurityIncident({
             req,
             eventType: 'CSRF_VIOLATION',

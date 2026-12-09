@@ -216,7 +216,7 @@ router.post('/api/fcm-token', collectorAuth, async (req, res) => {
             notificationPermission: body.notification_permission,
             firebaseProjectId: body.firebase_project_id,
             userAgent: req.headers['user-agent'] || '',
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         });
         res.cookie('fcm_install_id', out.installationId, {
             maxAge: 365 * 24 * 60 * 60 * 1000,
@@ -257,7 +257,7 @@ router.post('/logout', (req, res) => {
             userId: Number(decodedActor.actorId),
             role: 'collector',
             installationId: fcmInstallPost,
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         }).catch(() => {});
     }
     if (token) revokeJwt(token);
@@ -293,7 +293,7 @@ router.get('/logout', (req, res) => {
             userId: Number(decodedActor.actorId),
             role: 'collector',
             installationId: fcmInstallPost,
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         }).catch(() => {});
     }
     if (token) revokeJwt(token);

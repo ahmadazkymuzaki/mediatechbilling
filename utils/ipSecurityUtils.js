@@ -308,6 +308,10 @@ function isTrustedProxyPeer(socketIp) {
  *    - Otherwise takes the RIGHTMOST non-trusted hop from `X-Forwarded-For` (never `[0]`, which a client can forge!).
  *    - Never accepts an invalid IP string.
  */
+function isCfHeaderEnabled() {
+    return /^(1|true|yes|on)$/i.test(String(process.env.TRUSTED_CF_CONNECTING_IP || '').trim());
+}
+
 function resolveTrustedClientIp(req) {
     if (!req) return '0.0.0.0';
     const rawSocket = req.socket?.remoteAddress || req.connection?.remoteAddress || '';
@@ -323,7 +327,14 @@ function resolveTrustedClientIp(req) {
         return socketIp;
     }
 
-    // Connection came from local loopback reverse proxy (e.g. aaPanel Nginx on 127.0.0.1):
+    // Connection came from a trusted reverse proxy (loopback aaPanel Nginx or TRUSTED_PROXY_IPS):
+    // Opsional (default NONAKTIF): Cloudflare Tunnel / proxy tepercaya yang menyetel CF-Connecting-IP.
+    // Hanya dibaca karena peer TCP sudah terverifikasi tepercaya di atas.
+    if (isCfHeaderEnabled()) {
+        const cfIp = normalizeIpAddress(req.headers?.['cf-connecting-ip']);
+        if (cfIp && !isTrustedProxyPeer(cfIp)) return cfIp;
+    }
+
     const xRealIp = normalizeIpAddress(req.headers?.['x-real-ip']);
     if (xRealIp && !isTrustedProxyPeer(xRealIp)) {
         return xRealIp;
@@ -346,7 +357,23 @@ function resolveTrustedClientIp(req) {
     return socketIp;
 }
 
+/**
+ * Satu-satunya pintu masuk untuk mendapatkan IP client di seluruh aplikasi.
+ * Jangan membaca req.ip / req.socket.remoteAddress / X-Forwarded-For langsung di modul lain.
+ */
+function getClientIp(req) {
+    return resolveTrustedClientIp(req);
+}
+
+/** Middleware ringan: menempelkan req.clientIp (hasil resolver terpusat) pada setiap request. */
+function clientIpMiddleware(req, res, next) {
+    try { req.clientIp = resolveTrustedClientIp(req); } catch (_) { req.clientIp = '0.0.0.0'; }
+    next();
+}
+
 module.exports = {
+    getClientIp,
+    clientIpMiddleware,
     normalizeIpAddress,
     parseAndNormalizeIpOrCidr,
     ipMatchesCidrOrSingle,

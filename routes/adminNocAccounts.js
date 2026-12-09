@@ -3,6 +3,7 @@
  * Terpisah penuh dari halaman User Management administrasi (/admin/users).
  */
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const nocAccountService = require('../services/noc/nocAccountService');
 const { getSettingsWithCache } = require('../config/settingsManager');
@@ -79,7 +80,7 @@ router.get('/api/accounts/:id', async (req, res) => {
 
 router.post('/api/accounts', async (req, res) => {
     try {
-        const account = await nocAccountService.createAccount(req.body || {}, getAdminActor(req), req.ip);
+        const account = await nocAccountService.createAccount(req.body || {}, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: 'Akun NOC berhasil dibuat.', account });
     } catch (err) {
         res.status(err.statusCode || 400).json({ success: false, message: err.message });
@@ -88,7 +89,7 @@ router.post('/api/accounts', async (req, res) => {
 
 router.put('/api/accounts/:id', async (req, res) => {
     try {
-        const account = await nocAccountService.updateAccount(req.params.id, req.body || {}, getAdminActor(req), req.ip);
+        const account = await nocAccountService.updateAccount(req.params.id, req.body || {}, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: 'Akun NOC berhasil diperbarui.', account });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -98,7 +99,7 @@ router.put('/api/accounts/:id', async (req, res) => {
 router.post('/api/accounts/:id/status', async (req, res) => {
     try {
         const isActive = Boolean(req.body && (req.body.is_active === true || req.body.is_active === 1 || req.body.status === 'active'));
-        const account = await nocAccountService.setAccountStatus(req.params.id, isActive, getAdminActor(req), req.ip);
+        const account = await nocAccountService.setAccountStatus(req.params.id, isActive, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: `Akun NOC ${isActive ? 'diaktifkan' : 'dinonaktifkan'}.`, account });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -109,7 +110,7 @@ const { actionLimiter } = require('../middleware/authGuard');
 const nocPassResetLimiter = actionLimiter({ actionType: 'PASSWORD_RESET', portal: 'noc', targetField: 'none', maxPerTarget: 0, maxPerIp: 20, windowMinutes: 15 });
 router.post('/api/accounts/:id/reset-password', nocPassResetLimiter, async (req, res) => {
     try {
-        const resObj = await nocAccountService.resetAccountPassword(req.params.id, req.body && req.body.password, getAdminActor(req), req.ip);
+        const resObj = await nocAccountService.resetAccountPassword(req.params.id, req.body && req.body.password, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: `Password akun @${resObj.username} berhasil direset.` });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -127,7 +128,7 @@ router.get('/api/permissions-matrix', async (req, res) => {
 
 router.put('/api/permissions/role-noc', async (req, res) => {
     try {
-        await nocAccountService.updateNocRoleDefaults((req.body && req.body.permissions) || {}, getAdminActor(req), req.ip);
+        await nocAccountService.updateNocRoleDefaults((req.body && req.body.permissions) || {}, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: 'Default permission role NOC berhasil disimpan.' });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -136,7 +137,7 @@ router.put('/api/permissions/role-noc', async (req, res) => {
 
 router.put('/api/permissions/admin/:adminId', requireSuperAdminForAdminDelegation, async (req, res) => {
     try {
-        await nocAccountService.updateAdminExplicitNocAccess(req.params.adminId, (req.body && req.body.permissions) || {}, getAdminActor(req), req.ip);
+        await nocAccountService.updateAdminExplicitNocAccess(req.params.adminId, (req.body && req.body.permissions) || {}, getAdminActor(req), getClientIp(req));
         res.json({ success: true, message: 'Hak akses NOC khusus untuk akun Admin berhasil diperbarui.' });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });

@@ -4,6 +4,7 @@
  */
 
 const logger = require('../config/logger');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const auditService = require('../services/auditService');
 
 /**
@@ -131,7 +132,7 @@ function logTechnicianActivity(activityType, description) {
                     {
                         route: req.originalUrl,
                         method: req.method,
-                        ip: req.ip,
+                        ip: getClientIp(req),
                         userAgent: req.get('User-Agent')
                     }
                 );

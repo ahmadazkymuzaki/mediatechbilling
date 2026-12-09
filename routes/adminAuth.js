@@ -573,7 +573,7 @@ router.post('/verify-2fa', (req, res, next) => { req.body = req.body || {}; req.
         req.session.nocId = user.id;
         req.session.nocUser = user.username;
         req.session.nocName = user.name || user.username;
-        db.run('UPDATE noc_accounts SET last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP, last_ip = ? WHERE id = ?', [req.ip || null, user.id]);
+        db.run('UPDATE noc_accounts SET last_login_at = CURRENT_TIMESTAMP, last_active_at = CURRENT_TIMESTAMP, last_ip = ? WHERE id = ?', [resolveTrustedClientIp(req) || null, user.id]);
         const token = signPortalJwt({ nocId: user.id, nocUser: user.username, role: 'noc' }, 'noc', { expiresIn: '14d' });
         res.clearCookie('admin_token');
         res.cookie('noc_token', token, {
@@ -695,7 +695,7 @@ router.post('/api/fcm-token', adminAuth, async (req, res) => {
       notificationPermission: body.notification_permission,
       firebaseProjectId: body.firebase_project_id,
       userAgent: req.headers['user-agent'] || '',
-      ipAddress: req.ip
+      ipAddress: resolveTrustedClientIp(req)
     });
 
     res.cookie('fcm_install_id', out.installationId, {
@@ -750,7 +750,7 @@ router.get('/logout', (req, res) => {
       userId: req.session.adminId,
       role: 'admin',
       installationId: fcmInstallId,
-      ipAddress: req.ip
+      ipAddress: resolveTrustedClientIp(req)
     }).catch(() => {});
   }
   const nocToken = (req.cookies && req.cookies.noc_token) || getCookie(req, 'noc_token');

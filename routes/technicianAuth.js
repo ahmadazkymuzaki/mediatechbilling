@@ -137,7 +137,7 @@ class TechnicianAuthManager {
     async createTechnicianSession(technician, req) {
         const sessionId = crypto.randomBytes(32).toString('hex');
         const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 jam
-        const ipAddress = req.ip || req.connection?.remoteAddress || 'unknown';
+        const ipAddress = resolveTrustedClientIp(req) || 'unknown';
         const userAgent = req.get('User-Agent') || 'unknown';
 
         try {
@@ -498,7 +498,7 @@ router.post('/verify-otp',
 
         // Log aktivitas login
         await authManager.logActivity(technician.id, 'login', 'Login ke portal teknisi', {
-            ip: req.ip,
+            ip: resolveTrustedClientIp(req),
             userAgent: req.get('User-Agent')
         });
 
@@ -542,7 +542,7 @@ router.post('/api/fcm-token', technicianAuth, async (req, res) => {
             notificationPermission: body.notification_permission,
             firebaseProjectId: body.firebase_project_id,
             userAgent: req.headers['user-agent'] || '',
-            ipAddress: req.ip
+            ipAddress: resolveTrustedClientIp(req)
         });
         res.cookie('fcm_install_id', out.installationId, {
             maxAge: 365 * 24 * 60 * 60 * 1000,

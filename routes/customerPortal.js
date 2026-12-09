@@ -65,7 +65,7 @@ const getCookie = (req, name) => {
 const customerAuth = async (req, res, next) => {
     const startTime = Date.now();
     const requestId = req.requestId || crypto.randomUUID();
-    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+    const clientIp = (resolveTrustedClientIp(req) || 'unknown');
 
     try {
         // 1. Check session first
@@ -1341,7 +1341,7 @@ router.post('/otp',
 router.post('/verify-token', customerTokenVerifyRateLimit, async (req, res) => {
     const reqStart = Date.now();
     const requestId = req.requestId || crypto.randomUUID();
-    const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+    const clientIp = (resolveTrustedClientIp(req) || 'unknown');
     try {
         const { token } = req.body || {};
         if (!token) return res.json({ success: false, message: 'Token kosong' });
@@ -1959,7 +1959,7 @@ router.get('/logout', (req, res) => {
       userId: req.session.customer.id,
       role: 'customer',
       installationId: fcmInstallGet,
-      ipAddress: req.ip
+      ipAddress: resolveTrustedClientIp(req)
     }).catch(() => {});
   }
   if (token) revokeJwt(token);
@@ -1990,7 +1990,7 @@ router.post('/logout', (req, res) => {
       userId: req.session.customer.id,
       role: 'customer',
       installationId: fcmInstallPost,
-      ipAddress: req.ip
+      ipAddress: resolveTrustedClientIp(req)
     }).catch(() => {});
   }
   if (token) revokeJwt(token);
@@ -2138,7 +2138,7 @@ router.post('/api/fcm-token', async (req, res) => {
       notificationPermission: body.notification_permission,
       firebaseProjectId: body.firebase_project_id,
       userAgent: req.headers['user-agent'] || '',
-      ipAddress: req.ip
+      ipAddress: resolveTrustedClientIp(req)
     });
 
     res.cookie('fcm_install_id', out.installationId, {

@@ -9,6 +9,7 @@
  *  - Audit log mencatat aktivitas export TANPA password PPPoE / data sensitif.
  */
 const express = require('express');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const megadataService = require('../services/megadataMigrationService');
 const auditService = require('../services/auditService');
@@ -62,7 +63,7 @@ router.post('/config', async (req, res) => {
                 'megadata_migration_config',
                 '1',
                 { kode_mitra: saved.kode_mitra, mapped_packages: Object.keys(saved.package_mappings || {}).length },
-                req.ip
+                getClientIp(req)
             );
         } catch (_) { /* non-fatal */ }
         return res.json({ success: true, message: 'Konfigurasi migrasi Megadata berhasil disimpan.', config: saved });
@@ -137,7 +138,7 @@ router.post('/export', async (req, res) => {
                     status: result.status,
                     kode_mitra: (config && config.kode_mitra) || ''
                 },
-                req.ip
+                getClientIp(req)
             );
         } catch (_) { /* non-fatal */ }
 
@@ -193,7 +194,7 @@ router.get('/history/:id/download', async (req, res) => {
                 'megadata_migration_history',
                 String(file.id),
                 { filename: file.filename },
-                req.ip
+                getClientIp(req)
             );
         } catch (_) { /* non-fatal */ }
 

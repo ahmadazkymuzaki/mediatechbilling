@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const { getClientIp } = require('../utils/ipSecurityUtils');
 const logger = require('../config/logger');
 const { dbGet } = require('./dbService');
 const { generatePhoneVariants, normalizePhone } = require('../utils/phone');
@@ -200,7 +201,7 @@ function createCustomerRateLimiter({
         try {
             const now = Date.now();
             const windowStart = now - windowMs;
-            const clientIp = String(req.ip || req.socket?.remoteAddress || 'unknown').replace('::ffff:', '');
+            const clientIp = (getClientIp(req) || 'unknown');
             const rawPhone = req.body?.phone ? normalizePhone(String(req.body.phone)) : '';
 
             pruneIfNeeded(ipStore, windowStart);
