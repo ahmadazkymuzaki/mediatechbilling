@@ -30,7 +30,29 @@ Menggantikan pendekatan "warna per kategori" di `ADMIN_SIDEBAR_VISUAL_ENHANCEMEN
 - Dark mode: warna ikon/teks beralih ke token dark.
 - Render semua `views/admin/**`: 138 OK, 4 gagal (pre-existing, include hilang).
 
-## Belum dikerjakan / belum diverifikasi
+## Mode collapsed (ditambahkan)
 
-- **Mode sidebar collapsed (ikon + tooltip) tidak ada di implementasi existing.** Menambahkannya menyentuh layout konten & JS global, jadi tidak dikerjakan tanpa persetujuan. Bisa dijadikan tugas terpisah.
-- Belum diuji di aplikasi nyata dengan login/permission sungguhan; dark mode baru dicek nilai warnanya.
+- Tombol bulat kecil di tepi kanan atas sidebar (`#sbToggle`) mengciutkan sidebar dari 264px menjadi 64px (ikon saja); klik lagi untuk melebarkan.
+- Preferensi disimpan di `localStorage` (`mtbSidebarCollapsed`) dan diterapkan sebelum sidebar dirender (tanpa kedip).
+- Lebar konten dan topbar otomatis menyesuaikan karena semuanya memakai `--sidebar-w` (di-override oleh `html.sb-collapsed`).
+- Heading seksi menjadi garis pemisah tipis; badge hitungan menjadi titik merah kecil; submenu disembunyikan.
+- Tooltip (nama menu) muncul saat hover/fokus pada setiap ikon, termasuk Keluar. Posisi dikompensasi terhadap `body{zoom:.75}`.
+- Klik menu induk yang punya submenu saat collapsed akan melebarkan sidebar dan membuka submenu itu; link langsung tetap langsung berpindah halaman.
+- Hanya aktif di layar ≥768px; mobile (offcanvas) tidak berubah dan tombol disembunyikan.
+- Logika tambahan: blok `<script>` kecil di `sidebar.ejs` (tanpa dependensi baru). Pencarian menu disembunyikan saat collapsed (palet perintah Ctrl+K tetap ada).
+
+![collapsed](assets/sidebar-collapsed.png)
+
+(Screenshot diambil saat transisi lebar masih berjalan di pane pratinjau.)
+
+## Verifikasi mode collapsed (harness offline)
+
+- Toggle mengubah `--sidebar-w` menjadi 64px pada sidebar, main, dan topbar; preferensi tersimpan dan terbaca saat muat ulang.
+- Tooltip tampil dengan jarak 10px dari ikon dan sejajar vertikal.
+- Klik parent saat collapsed melebarkan sidebar dan membuka submenu.
+- Tidak ada overflow horizontal pada scroller maupun dokumen.
+
+## Belum diverifikasi
+
+- Belum diuji di aplikasi nyata (PJAX/navigasi antarhalaman dengan sesi login nyata).
+- Dark mode baru dicek nilai warnanya.

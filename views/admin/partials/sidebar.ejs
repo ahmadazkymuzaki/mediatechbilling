@@ -263,6 +263,57 @@
     @media (max-width: 767.98px) {
         .sidebar { display: none !important; }
     }
+
+    /* ===== Mode collapsed (desktop): ikon saja + tooltip ===== */
+    #mtbDesktopSidebar.sidebar { overflow: visible; } /* agar tombol toggle di tepi tidak terpotong */
+    .sb-toggle {
+        position: absolute; top: 14px; right: -11px; z-index: 2;
+        width: 22px; height: 22px; padding: 0;
+        display: flex; align-items: center; justify-content: center;
+        border-radius: 50%;
+        border: 1px solid var(--sidebar-border);
+        background: var(--sidebar-bg);
+        color: var(--nav-icon);
+        font-size: 0.62rem;
+        cursor: pointer;
+        transition: color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease;
+    }
+    .sb-toggle:hover { color: var(--nav-brand); border-color: var(--nav-brand); }
+    .sb-toggle i { transition: transform 0.2s ease; }
+    .sb-tip {
+        position: fixed; z-index: 2100; pointer-events: none;
+        padding: 0.3rem 0.6rem; border-radius: 6px;
+        background: #0f172a; color: #f8fafc;
+        font-size: 0.75rem; font-weight: 500; white-space: nowrap;
+        opacity: 0; transition: opacity 0.12s ease;
+    }
+    .sb-tip.show { opacity: 1; }
+    @media (min-width: 768px) {
+        html.sb-collapsed { --sidebar-w: 64px; }
+        html.sb-collapsed .sb-toggle i { transform: rotate(180deg); }
+        html.sb-collapsed .sidebar { transition: width 0.2s ease; }
+        html.sb-collapsed .sidebar-brand { padding: 0; justify-content: center; }
+        html.sb-collapsed .sidebar-brand > div:not(.brand-icon-box),
+        html.sb-collapsed .sidebar-filter-wrap { display: none; }
+        html.sb-collapsed .sidebar-scroller { padding: 0.4rem 0.5rem 1rem; }
+        html.sb-collapsed .nav-heading {
+            font-size: 0; padding: 0; margin: 0.5rem 0.4rem; height: 1px;
+            background: var(--sidebar-border);
+        }
+        html.sb-collapsed .nav-list > li > .collapse { display: none !important; }
+        html.sb-collapsed .nav-link-premium { justify-content: center; padding: 0; gap: 0; }
+        html.sb-collapsed .nav-link-premium > span:not(.nav-count-pill),
+        html.sb-collapsed .nav-link-premium .chevron-icon { display: none; }
+        html.sb-collapsed .nav-link-premium .nav-count-pill {
+            position: absolute; top: 6px; right: 8px;
+            width: 8px; height: 8px; padding: 0; font-size: 0; margin: 0 !important;
+        }
+        html.sb-collapsed .nav-link-premium.active:not([data-bs-toggle])::before { left: -0.5rem; }
+        html.sb-collapsed .btn-logout-premium { padding: 0.45rem 0; }
+        html.sb-collapsed .btn-logout-premium span { display: none; }
+        html.sb-collapsed .sidebar-footer { padding: 0.6rem 0.5rem; }
+    }
+    @media (max-width: 767.98px) { .sb-toggle, .sb-tip { display: none !important; } }
 </style>
 
 <%
@@ -460,7 +511,9 @@
 %>
 
 <!-- DESKTOP PERSISTENT SIDEBAR -->
+<script>try { if (localStorage.getItem('mtbSidebarCollapsed') === '1') document.documentElement.classList.add('sb-collapsed'); } catch (e) {}</script>
 <aside class="sidebar d-none d-md-flex" id="mtbDesktopSidebar">
+    <button type="button" class="sb-toggle" id="sbToggle" aria-label="Ciutkan / lebarkan sidebar" title="Ciutkan / lebarkan sidebar"><i class="bi bi-chevron-left"></i></button>
     <div class="sidebar-brand">
         <div class="brand-icon-box"><i class="bi bi-hdd-network-fill"></i></div>
         <div class="overflow-hidden">
@@ -484,6 +537,59 @@
         </a>
     </div>
 </aside>
+
+<script>
+(function () {
+    if (window.__mtbSbInit) return; window.__mtbSbInit = true;
+    var root = document.documentElement, KEY = 'mtbSidebarCollapsed', tip = null;
+    function isDesktop() { return window.matchMedia('(min-width: 768px)').matches; }
+    function setCollapsed(on) {
+        root.classList.toggle('sb-collapsed', on);
+        try { localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) {}
+        hideTip();
+    }
+    function hideTip() { if (tip) tip.classList.remove('show'); }
+    function showTip(link) {
+        if (!root.classList.contains('sb-collapsed') || !isDesktop()) return;
+        var span = link.querySelector('span:not(.nav-count-pill)');
+        var text = (span ? span.textContent : link.textContent).trim();
+        if (!text) return;
+        if (!tip) { tip = document.createElement('div'); tip.className = 'sb-tip'; tip.setAttribute('role', 'tooltip'); document.body.appendChild(tip); }
+        tip.textContent = text;
+        var r = link.getBoundingClientRect();
+        var z = link.offsetWidth ? (r.width / link.offsetWidth) : 1; /* kompensasi body zoom */
+        tip.style.left = ((r.right + 10) / z) + 'px';
+        tip.style.top = ((r.top + r.height / 2) / z) + 'px';
+        tip.style.transform = 'translateY(-50%)';
+        tip.classList.add('show');
+    }
+    document.addEventListener('click', function (e) {
+        var t = e.target.closest && e.target.closest('#sbToggle');
+        if (t) { setCollapsed(!root.classList.contains('sb-collapsed')); return; }
+        /* Parent bersubmenu saat collapsed: lebarkan dulu agar submenu bisa dipilih */
+        var p = e.target.closest && e.target.closest('#mtbDesktopSidebar a[data-bs-toggle="collapse"]');
+        if (p && root.classList.contains('sb-collapsed') && isDesktop()) {
+            e.preventDefault(); e.stopPropagation();
+            setCollapsed(false);
+            var tgt = document.querySelector(p.getAttribute('href'));
+            if (tgt && window.bootstrap) bootstrap.Collapse.getOrCreateInstance(tgt, { toggle: false }).show();
+        }
+    }, true);
+    document.addEventListener('mouseover', function (e) {
+        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium');
+        if (a) showTip(a);
+    });
+    document.addEventListener('mouseout', function (e) {
+        if (e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium')) hideTip();
+    });
+    document.addEventListener('focusin', function (e) {
+        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium');
+        if (a) showTip(a);
+    });
+    document.addEventListener('focusout', hideTip);
+    document.addEventListener('scroll', hideTip, true);
+})();
+</script>
 
 <!-- DESKTOP PERSISTENT TOP HEADER BAR -->
 <header class="saas-topbar d-none d-md-flex" id="saasTopbar">
