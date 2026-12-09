@@ -306,6 +306,27 @@ router.get('/monitoring/pppoe', technicianAuth, async (req, res) => {
 });
 
 /**
+ * API (baca saja): status ACS untuk pelanggan dalam wilayah teknisi. Tanpa aksi tulis, tanpa password.
+ */
+router.get('/api/acs/customer/:id', technicianAuth, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id)) return res.status(400).json({ success: false, message: 'ID tidak valid' });
+        const customer = await billingManager.getCustomerById(id);
+        if (!customer || !isCustomerInTechnicianScope(req, customer)) return res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan' });
+        const { isConfigured } = require('../services/acs/acsConfig');
+        if (!isConfigured()) return res.json({ success: true, configured: false });
+        const l = await require('../services/acs/acsMappingService').deviceForCustomer(id);
+        if (!l) return res.json({ success: true, configured: true, linked: false });
+        const params = require('../services/acs/acsParams');
+        const online = params.isOnline(l.last_inform, require('../services/acs/acsConfig').getConfig().onlineThresholdMs);
+        res.json({ success: true, configured: true, linked: true, data: { serial_number: l.serial_number, model: l.model, rx_power: l.rx_power, ssid: l.ssid, ip_address: l.ip_address, last_inform: l.last_inform, online } });
+    } catch (e) {
+        res.status(500).json({ success: false, message: 'Gagal memuat status ACS' });
+    }
+});
+
+/**
  * API: Fetch Dashboard GenieACS & Mikrotik Stats Asynchronously
  */
 router.get('/api/genieacs-stats', technicianAuth, async (req, res) => {

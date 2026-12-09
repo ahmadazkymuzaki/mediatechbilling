@@ -562,6 +562,15 @@
                     </div>
                     <% } %>
 
+                    <!-- ACS (GenieACS baru) STATUS - dua arah dengan /admin/acs -->
+                    <div class="card border-0 shadow-sm mb-4" id="acsCard" data-customer-id="<%= customer.id %>">
+                        <div class="card-header bg-transparent pt-3 pb-2 px-4 border-0 d-flex justify-content-between align-items-center">
+                            <h5 class="fw-bold mb-0"><i class="bi bi-router me-2 text-primary"></i> Status ACS (ONU)</h5>
+                            <a href="/admin/acs/onus" class="small text-decoration-none">Buka ACS</a>
+                        </div>
+                        <div class="card-body px-4 pb-4" id="acsCardBody"><span class="text-muted small">Memuat…</span></div>
+                    </div>
+
                     <!-- GENIEACS DEVICE INFO -->
                     <div class="card border-0 shadow-sm mb-4" style="background: linear-gradient(145deg, var(--card-bg), rgba(16,185,129,0.03)); border: 1px solid rgba(16,185,129,0.1) !important;">
                         <div class="card-header bg-transparent pt-4 pb-2 px-4 border-0 d-flex justify-content-between align-items-center">
@@ -1840,6 +1849,45 @@
         }
     </script>
 
+    <script>
+    (function () {
+        const card = document.getElementById('acsCard'); if (!card) return;
+        const cid = card.dataset.customerId, body = document.getElementById('acsCardBody');
+        const el = (t, txt, cls) => { const e = document.createElement(t); if (txt !== undefined) e.textContent = txt; if (cls) e.className = cls; return e; };
+        async function j(url, opt) { const r = await fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' } }, opt || {})); const d = await r.json().catch(() => ({})); if (!r.ok || d.success === false) throw new Error(d.message || ('HTTP ' + r.status)); return d; }
+        async function load() {
+            body.textContent = '';
+            try {
+                const r = await j('/admin/acs/api/customers/' + encodeURIComponent(cid));
+                if (!r.linked) { body.appendChild(el('div', 'ONU belum ditautkan ke pelanggan ini. Tautkan dari detail ONU di ACS (atau Auto-mapping).', 'text-muted small')); return; }
+                const d = r.data, on = r.data.online;
+                const top = el('div', undefined, 'd-flex align-items-center gap-2 mb-2');
+                top.appendChild(el('span', on === true ? 'ONLINE' : (on === false ? 'OFFLINE' : 'TIDAK DIKETAHUI'), 'badge text-bg-' + (on === true ? 'success' : (on === false ? 'danger' : 'secondary'))));
+                const lnk = el('a', 'Detail ONU', 'small'); lnk.href = '/admin/acs/onus/' + encodeURIComponent(d.device_id); top.appendChild(lnk); body.appendChild(top);
+                [['Serial', d.serial_number], ['Model', d.model], ['RX (dBm)', d.rx_power], ['SSID', d.ssid], ['IP', d.ip_address], ['Inform terakhir', d.last_inform]].forEach((x) => { const row = el('div', undefined, 'small'); row.appendChild(el('strong', x[0] + ': ')); row.appendChild(document.createTextNode(x[1] === null || x[1] === undefined || x[1] === '' ? '-' : String(x[1]))); body.appendChild(row); });
+                const wbtn = el('button', 'Ubah WiFi', 'btn btn-sm btn-outline-primary mt-2'); wbtn.onclick = () => wifi(wbtn); body.appendChild(wbtn);
+            } catch (e) { body.appendChild(el('div', e.message, 'text-danger small')); }
+        }
+        async function wifi(btn) {
+            btn.disabled = true;
+            try {
+                const r = await j('/admin/acs/api/customers/' + encodeURIComponent(cid) + '/wifi');
+                const wrap = el('div', undefined, 'mt-3');
+                r.data.forEach((w) => {
+                    const f = el('form', undefined, 'border rounded p-2 mb-2'); f.appendChild(el('div', 'WLAN ' + w.index + (w.band ? ' · ' + w.band : '') + ' — SSID saat ini: ' + (w.ssid || '-'), 'small fw-bold mb-1'));
+                    const s = el('input', undefined, 'form-control form-control-sm mb-1'); s.placeholder = 'SSID baru'; s.maxLength = 32; f.appendChild(s);
+                    let p = null; if (w.passwordWritable) { p = el('input', undefined, 'form-control form-control-sm mb-1'); p.type = 'password'; p.placeholder = 'Password baru (8-63)'; p.autocomplete = 'new-password'; f.appendChild(p); }
+                    const sub = el('button', 'Terapkan', 'btn btn-sm btn-primary'); sub.type = 'submit'; f.appendChild(sub);
+                    f.onsubmit = async (ev) => { ev.preventDefault(); const b = {}; if (s.value) b.ssid = s.value; if (p && p.value) b.password = p.value; if (!Object.keys(b).length) return; if (!confirm('Kirim perubahan WiFi ke ONU pelanggan?')) return; try { const x = await j('/admin/acs/api/customers/' + encodeURIComponent(cid) + '/wifi/' + w.index, { method: 'POST', body: JSON.stringify(b) }); alert('Task WiFi: ' + x.data.status); s.value = ''; if (p) p.value = ''; } catch (er) { alert(er.message); } };
+                    wrap.appendChild(f);
+                });
+                if (!r.data.length) wrap.appendChild(el('div', 'Perangkat tidak melaporkan interface WiFi', 'text-muted small'));
+                btn.replaceWith(wrap);
+            } catch (e) { alert(e.message); btn.disabled = false; }
+        }
+        load();
+    })();
+    </script>
     <script src="/js/admin-main.js"></script>
 </body>
 </html>

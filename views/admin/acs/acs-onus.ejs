@@ -1,0 +1,58 @@
+<%- include('_head') %>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <h4 class="mb-0 fw-bold">ONU Management</h4>
+    <% if (perms.link) { %><button class="btn btn-outline-primary btn-sm" id="btnAuto"><i class="bi bi-link-45deg"></i> Auto-mapping pelanggan</button><% } %>
+</div>
+<div class="acs-card mb-3"><div class="b">
+    <div class="row g-2">
+        <div class="col-md-4"><input id="fq" class="form-control form-control-sm" placeholder="Cari serial, device ID, PPPoE, SSID, IP, nama/telepon pelanggan"></div>
+        <div class="col-6 col-md-2"><select id="fstatus" class="form-select form-select-sm"><option value="">Semua status</option><option value="online">Online</option><option value="offline">Offline</option></select></div>
+        <div class="col-6 col-md-2"><select id="fmodel" class="form-select form-select-sm"><option value="">Semua model</option></select></div>
+        <div class="col-6 col-md-2"><select id="flinked" class="form-select form-select-sm"><option value="">Semua mapping</option><option value="yes">Tertaut</option><option value="no">Belum tertaut</option></select></div>
+        <div class="col-6 col-md-2"><select id="fsize" class="form-select form-select-sm"><option>25</option><option>50</option><option>100</option></select></div>
+    </div>
+</div></div>
+<div class="acs-card"><div class="b p-0" id="tbl"><div class="acs-loading">Memuat…</div></div>
+    <div class="d-flex justify-content-between align-items-center p-2 border-top"><small id="pinfo" class="text-muted"></small><div class="btn-group btn-group-sm"><button class="btn btn-outline-secondary" id="prev">‹</button><button class="btn btn-outline-secondary" id="next">›</button></div></div>
+</div>
+<div class="modal fade" id="autoModal" tabindex="-1"><div class="modal-dialog modal-lg"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Auto-mapping ONU ↔ pelanggan</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" id="autoBody"></div><div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button><button class="btn btn-primary" id="autoApply" disabled>Terapkan yang cocok</button></div></div></div></div>
+<%- include('_foot') %>
+<script>
+(function () {
+    const { api, esc, dash, table, ago, dot, toast } = ACS;
+    let page = 1, sort = 'last_inform', dir = 'desc', total = 0, timer;
+    const $ = (id) => document.getElementById(id);
+    async function load() {
+        const p = new URLSearchParams({ q: $('fq').value.trim(), status: $('fstatus').value, model: $('fmodel').value, linked: $('flinked').value, page, pageSize: $('fsize').value, sort, dir });
+        $('tbl').innerHTML = '<div class="acs-loading">Memuat…</div>';
+        try {
+            const r = await api('/devices?' + p.toString()); total = r.total;
+            if (!$('fmodel').dataset.f) { $('fmodel').dataset.f = 1; r.models.forEach((m) => $('fmodel').insertAdjacentHTML('beforeend', '<option>' + esc(m) + '</option>')); }
+            $('tbl').innerHTML = table([
+                ['Status', (d) => dot(d.online), 1], ['Serial', (d) => '<a class="acs-mono" href="/admin/acs/onus/' + encodeURIComponent(d.device_id) + '">' + esc(d.serial_number || d.device_id) + '</a>', 1],
+                ['Model', (d) => d.model], ['Pelanggan', (d) => d.customer_name ? '<a href="/admin/billing/customers/' + d.customer_id + '">' + esc(d.customer_name) + '</a>' : '', 1],
+                ['PPPoE', (d) => d.pppoe_username], ['IP', (d) => d.ip_address], ['SSID', (d) => d.ssid],
+                ['RX (dBm)', (d) => d.rx_power === null ? '' : (d.rx_power < -27 ? '<b class="text-danger">' + d.rx_power + '</b>' : d.rx_power), 1], ['Inform terakhir', (d) => ago(d.last_inform)]
+            ], r.items, 'Tidak ada ONU. Jalankan sinkron dari Dashboard bila belum pernah.');
+            const size = r.pageSize; $('pinfo').textContent = total ? ((page - 1) * size + 1) + '–' + Math.min(page * size, total) + ' dari ' + total : '0 data';
+            $('prev').disabled = page <= 1; $('next').disabled = page * size >= total;
+        } catch (e) { $('tbl').innerHTML = '<div class="acs-error">' + esc(e.message) + '</div>'; }
+    }
+    ['fstatus', 'fmodel', 'flinked', 'fsize'].forEach((i) => $(i).onchange = () => { page = 1; load(); });
+    $('fq').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { page = 1; load(); }, 350); };
+    $('prev').onclick = () => { page--; load(); }; $('next').onclick = () => { page++; load(); };
+    const ab = $('btnAuto');
+    if (ab) ab.onclick = async () => {
+        const m = new bootstrap.Modal($('autoModal')); m.show(); $('autoBody').innerHTML = '<div class="acs-loading">Menghitung usulan…</div>'; $('autoApply').disabled = true;
+        try {
+            const r = (await api('/mapping/auto', { method: 'POST', body: { apply: false } })).data;
+            $('autoBody').innerHTML = '<p>Cocok eksak &amp; unik: <b>' + r.matched.length + '</b> · Ambigu (dilewati): <b>' + r.ambiguous.length + '</b> · Tidak ada kecocokan: <b>' + r.unmatched + '</b></p>' +
+                table([['Device', (x) => x.device_id], ['Pelanggan ID', (x) => x.customer_id], ['Dasar', (x) => x.source]], r.matched.slice(0, 100), 'Tidak ada usulan');
+            $('autoApply').disabled = !r.matched.length;
+            $('autoApply').onclick = async () => { if (!confirm('Simpan ' + r.matched.length + ' tautan?')) return; try { await api('/mapping/auto', { method: 'POST', body: { apply: true } }); toast('Tautan disimpan', 'success'); m.hide(); load(); } catch (e) { toast(e.message, 'danger'); } };
+        } catch (e) { $('autoBody').innerHTML = '<div class="acs-error">' + esc(e.message) + '</div>'; }
+    };
+    load();
+})();
+</script>
+</body></html>

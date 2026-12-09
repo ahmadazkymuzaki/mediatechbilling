@@ -378,6 +378,7 @@ app.use((req, res, next) => {
             '/admin/network/olt/all-onus': 'olt_all_onus',
             '/admin/network/unconfigured': 'olt_discovery',
             '/admin/genieacs': 'genieacs',
+            '/admin/acs': 'acs',
             '/admin/hris/attendances': 'hris_attendances',
             '/admin/hris/schedules': 'hris_schedules',
             '/admin/hris/payrolls': 'hris_payrolls',
@@ -481,6 +482,11 @@ app.use('/admin/finance', noCache, blockTechnicianAccess, adminFinanceRouter);
 // Import dan gunakan route adminGenieacs
 const adminGenieacsRouter = require('./routes/adminGenieacs');
 app.use('/admin', blockTechnicianAccess, adminGenieacsRouter);
+
+// ACS Dashboard (GenieACS via NBI) — modul baru, tidak mengubah route GenieACS existing
+const adminAcsRouter = require('./routes/adminAcs');
+app.use('/admin', blockTechnicianAccess, adminAcsRouter);
+require('./services/acs/acsSyncJob').start(); // no-op kecuali ACS_SYNC_ENABLED=true
 
 // Import dan gunakan route adminMappingNew
 const adminMappingNewRouter = require('./routes/adminMappingNew');
