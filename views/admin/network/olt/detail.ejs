@@ -17,6 +17,7 @@
     <!-- Custom Styles -->
     <link href="/css/admin-style.css" rel="stylesheet">
     <script src="/js/admin-main.js"></script>
+    <script src="/js/olt-onu-status.js"></script>
     <style>
         .filter-input-premium {
             width: 100%;
@@ -307,6 +308,39 @@
             </div>
         </div>
 
+        <!-- Status PON & Riwayat Offline -->
+        <div class="onu-table-premium-card animate-fade mb-4" id="ponStatusCard">
+            <div class="p-3 px-4 d-flex flex-wrap justify-content-between align-items-center gap-2 border-bottom border-secondary border-opacity-10">
+                <div>
+                    <div class="fw-bold text-uppercase ls-1 small">Status PON Port</div>
+                    <div class="small text-muted" id="pollInfo">Memuat status polling...</div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="btnToggleEvents" onclick="toggleOfflineHistory()">
+                    <i class="bi bi-clock-history me-1"></i> Riwayat Offline
+                </button>
+            </div>
+            <div id="ponIncidentAlert" class="px-4 pt-3" style="display:none"></div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0" id="ponStatusTable">
+                    <thead><tr class="text-uppercase small text-muted">
+                        <th class="ps-4">PON</th><th class="text-end">ONU</th><th class="text-end">Online</th><th class="text-end">Offline</th>
+                        <th class="text-end">Power Down</th><th class="text-end">LOS</th><th class="text-end">Indikasi FO Cut</th><th class="pe-4">Event terakhir</th>
+                    </tr></thead>
+                    <tbody><tr><td colspan="8" class="text-center text-muted py-3">Memuat...</td></tr></tbody>
+                </table>
+            </div>
+            <div id="offlineHistoryPanel" class="border-top border-secondary border-opacity-10" style="display:none">
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0" id="offlineHistoryTable">
+                        <thead><tr class="text-uppercase small text-muted">
+                            <th class="ps-4">Waktu</th><th>PON / ONU</th><th>Pelanggan</th><th>Event</th><th>Penyebab</th><th>Durasi</th><th class="pe-4">Evidence</th>
+                        </tr></thead>
+                        <tbody><tr><td colspan="7" class="text-center text-muted py-3">Memuat...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
         <!-- Premium ONU Table -->
         <div class="onu-table-premium-card animate-fade">
             <div class="table-responsive">
@@ -319,6 +353,9 @@
                             <th>Customer Data</th>
                             <th>Status</th>
                             <th>Power (Rx)</th>
+                            <th>Last Disconnect</th>
+                            <th>Durasi Offline</th>
+                            <th>Penyebab</th>
                             <th class="text-end pe-4">Manage</th>
                         </tr>
                         <tr class="filter-row">
@@ -346,6 +383,17 @@
                                 </select>
                             </th>
                             <th><input type="text" class="filter-input-premium" id="filter-rx" placeholder="Rx power (misal: > -20)..."></th>
+                            <th></th>
+                            <th></th>
+                            <th>
+                                <select class="filter-input-premium" id="filter-reason">
+                                    <option value="">Semua</option>
+                                    <option value="power_down">Power Down</option>
+                                    <option value="los">LOS</option>
+                                    <option value="fo_cut_indicated">Indikasi FO Cut</option>
+                                    <option value="unknown">Unknown</option>
+                                </select>
+                            </th>
                             <th></th>
                         </tr>
                     </thead>
@@ -603,6 +651,70 @@
             }
         }
 
+        // ===== Status PON & Riwayat Offline (read-only; data dari olt_onu_state / olt_onu_events) =====
+        function escHtml(v) { return OltOnuStatus.esc(v); }
+        async function loadPonStatus() {
+            try {
+                const res = await fetch('/admin/network/olt/api/pon-status/' + encodeURIComponent(oltId));
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'gagal');
+                const poll = json.poll;
+                const info = document.getElementById('pollInfo');
+                if (!poll || !poll.last_poll_at) {
+                    info.textContent = 'Belum ada data polling. Histori mulai terkumpul sejak sinkronisasi berikutnya.';
+                } else {
+                    let t = 'Polling terakhir: ' + OltOnuStatus.fmtDateTime(poll.last_poll_at);
+                    if (poll.last_error) t += ' • GAGAL: ' + poll.last_error + ' — status ONU di bawah adalah data terakhir (stale), bukan hasil terbaru.';
+                    info.innerHTML = escHtml(t);
+                    info.className = 'small ' + (poll.last_error ? 'text-danger fw-semibold' : 'text-muted');
+                }
+                const alertBox = document.getElementById('ponIncidentAlert');
+                if (json.incidents && json.incidents.length) {
+                    alertBox.style.display = '';
+                    alertBox.innerHTML = json.incidents.map(i =>
+                        '<div class="alert alert-warning border-0 py-2 mb-2"><i class="bi bi-exclamation-triangle-fill me-2"></i>' +
+                        '<strong>Possible Fiber Optic Disruption</strong> — PON ' + escHtml(i.pon_port) + ': ' + i.onus_affected + ' dari ' + i.onus_total +
+                        ' ONU terdampak sejak ' + escHtml(OltOnuStatus.fmtDateTime(i.started_at)) +
+                        ' <span class="text-muted small">(indikasi dari pola, bukan bukti alarm pasti)</span></div>').join('');
+                } else { alertBox.style.display = 'none'; alertBox.innerHTML = ''; }
+                const tb = document.querySelector('#ponStatusTable tbody');
+                tb.innerHTML = (json.data || []).length ? json.data.map(p =>
+                    '<tr><td class="ps-4 fw-bold font-monospace">' + escHtml(p.pon_port) + (p.incident ? ' <i class="bi bi-exclamation-triangle-fill text-warning" title="Possible Fiber Optic Disruption"></i>' : '') + '</td>' +
+                    '<td class="text-end">' + p.total + '</td><td class="text-end text-success fw-semibold">' + p.online + '</td>' +
+                    '<td class="text-end ' + (p.offline ? 'text-danger fw-semibold' : 'text-muted') + '">' + p.offline + '</td>' +
+                    '<td class="text-end">' + p.power_down + '</td><td class="text-end">' + p.los + '</td><td class="text-end">' + p.fo_cut_indicated + '</td>' +
+                    '<td class="pe-4 small text-muted">' + (p.last_event_at ? escHtml(OltOnuStatus.fmtDateTime(p.last_event_at)) : '—') + '</td></tr>').join('')
+                    : '<tr><td colspan="8" class="text-center text-muted py-3">Belum ada data ONU.</td></tr>';
+            } catch (e) {
+                document.getElementById('pollInfo').textContent = 'Gagal memuat status PON.';
+            }
+        }
+        async function toggleOfflineHistory() {
+            const panel = document.getElementById('offlineHistoryPanel');
+            const open = panel.style.display === 'none';
+            panel.style.display = open ? '' : 'none';
+            if (!open) return;
+            const tb = document.querySelector('#offlineHistoryTable tbody');
+            try {
+                const res = await fetch('/admin/network/olt/api/events?limit=100&olt_id=' + encodeURIComponent(oltId));
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'gagal');
+                tb.innerHTML = json.data.length ? json.data.map(e => {
+                    const isOff = e.event_type === 'onu_offline';
+                    const rsn = isOff ? OltOnuStatus.reasonBadge({ status: 'down', down_reason: e.reason, down_evidence: '' }) : '<span class="text-muted">—</span>';
+                    return '<tr><td class="ps-4 small">' + escHtml(OltOnuStatus.fmtDateTime(e.occurred_at)) + '</td>' +
+                        '<td class="font-monospace small">' + escHtml(e.onu_index) + '</td>' +
+                        '<td class="small">' + escHtml(e.customer_name || '—') + '</td>' +
+                        '<td>' + (isOff ? '<span class="badge bg-danger-subtle text-danger">Offline</span>' : '<span class="badge bg-success-subtle text-success">Recovered</span>') + '</td>' +
+                        '<td>' + rsn + '</td><td class="small">' + (e.duration_seconds != null ? escHtml(OltOnuStatus.fmtDuration(e.duration_seconds)) : '—') + '</td>' +
+                        '<td class="pe-4 small text-muted">' + escHtml(e.evidence || '') + '</td></tr>';
+                }).join('') : '<tr><td colspan="7" class="text-center text-muted py-3">Belum ada kejadian tercatat. Riwayat dimulai sejak fitur ini aktif (tidak ada data historis sebelumnya).</td></tr>';
+            } catch (e) {
+                tb.innerHTML = '<tr><td colspan="7" class="text-center text-danger py-3">Gagal memuat riwayat.</td></tr>';
+            }
+        }
+        document.addEventListener('DOMContentLoaded', loadPonStatus);
+
         let dataTable;
         $(document).ready(function() {
             dataTable = $('#onu-table').DataTable({
@@ -620,6 +732,7 @@
                         d.customerFilter = $('#filter-customer').val() || '';
                         d.statusFilter = $('#filter-status').val() || '';
                         d.rxFilter = $('#filter-rx').val() || '';
+                        d.reasonFilter = $('#filter-reason').val() || '';
                         d.customSearch = $('#onu-search').val() || '';
                     }
                 },
@@ -712,6 +825,21 @@
                     {
                         data: null,
                         orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.lastDisconnect(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.offlineDuration(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.reasonBadge(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
                         className: 'text-end pe-4',
                         render: function(data, type, row) {
                             const isZte = '<%= olt.brand ? olt.brand.toLowerCase() : "" %>' === 'zte';
@@ -777,7 +905,7 @@
             });
 
             // Column filters
-            $('#filter-pon, #filter-status').on('change', function() {
+            $('#filter-pon, #filter-status, #filter-reason').on('change', function() {
                 dataTable.draw();
             });
 

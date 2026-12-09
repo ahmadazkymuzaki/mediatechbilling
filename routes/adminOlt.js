@@ -81,6 +81,7 @@ router.get('/olt/api/view/:oltId', async (req, res) => {
         const customerFilter = req.query.customerFilter || '';
         const statusFilter = req.query.statusFilter || '';
         const rxFilter = req.query.rxFilter || '';
+        const reasonFilter = req.query.reasonFilter || '';
 
         // Detect sorting column
         let orderColumn = '';
@@ -115,8 +116,8 @@ router.get('/olt/api/view/:oltId', async (req, res) => {
         const dbService = require('../services/dbService');
         const [recordsTotal, recordsFiltered, onus, onlineCount] = await Promise.all([
             oltService.countAllOnusByOlt(oltId),
-            oltService.countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }),
-            oltService.getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, orderColumn, orderDir }),
+            oltService.countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter }),
+            oltService.getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter, orderColumn, orderDir }),
             dbService.dbGet("SELECT COUNT(*) as count FROM olt_onus WHERE olt_id = ? AND LOWER(status) IN ('up', 'online')", [oltId]).then(r => r.count || 0)
         ]);
 
@@ -187,6 +188,7 @@ router.get('/olt/api/all-onus', async (req, res) => {
         // Filter tambahan custom
         const statusFilter = req.query.statusFilter || '';
         const signalFilter = req.query.signalFilter || '';
+        const reasonFilter = req.query.reasonFilter || '';
 
         // Deteksi kolom sorting
         let orderColumn = '';
@@ -200,8 +202,8 @@ router.get('/olt/api/all-onus', async (req, res) => {
 
         const [recordsTotal, recordsFiltered, onus] = await Promise.all([
             oltService.countAllOnusGlobal(),
-            oltService.countFilteredOnusGlobal({ search, statusFilter, signalFilter }),
-            oltService.getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, orderColumn, orderDir })
+            oltService.countFilteredOnusGlobal({ search, statusFilter, signalFilter, reasonFilter }),
+            oltService.getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, reasonFilter, orderColumn, orderDir })
         ]);
 
         res.json({
@@ -212,6 +214,70 @@ router.get('/olt/api/all-onus', async (req, res) => {
         });
     } catch (error) {
         logger.error('[OLT] API Error fetching global ONU list:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET: Riwayat event ONU/PON (offline, online, indikasi FO cut) — read-only
+router.get('/olt/api/events', async (req, res) => {
+    try {
+        await require('../services/oltOnuStateService').ensureTables();
+        const dbService = require('../services/dbService');
+        const limit = Math.min(Math.max(parseInt(req.query.limit) || 50, 1), 200);
+        const offset = Math.max(parseInt(req.query.offset) || 0, 0);
+        const where = [];
+        const params = [];
+        if (req.query.olt_id) { where.push('e.olt_id = ?'); params.push(parseInt(req.query.olt_id)); }
+        const allowedTypes = ['onu_offline', 'onu_online'];
+        if (req.query.type && allowedTypes.includes(req.query.type)) { where.push('e.event_type = ?'); params.push(req.query.type); }
+        const allowedReasons = ['power_down', 'los', 'fo_cut_indicated', 'unknown'];
+        if (req.query.reason && allowedReasons.includes(req.query.reason)) { where.push('e.reason = ?'); params.push(req.query.reason); }
+        const whereSql = where.length ? 'WHERE ' + where.join(' AND ') : '';
+        const rows = await dbService.dbAll(`
+            SELECT e.*, lt.name AS olt_name, c.name AS customer_name, c.username AS customer_username
+            FROM olt_onu_events e
+            LEFT JOIN olts lt ON lt.id = e.olt_id
+            LEFT JOIN customers c ON c.id = e.customer_id
+            ${whereSql}
+            ORDER BY e.occurred_at DESC, e.id DESC
+            LIMIT ? OFFSET ?`, [...params, limit, offset]);
+        const total = await dbService.dbGet(`SELECT COUNT(*) AS n FROM olt_onu_events e ${whereSql}`, params);
+        res.json({ success: true, data: rows, total: total ? total.n : 0 });
+    } catch (error) {
+        logger.error('[OLT] API Error fetching ONU events:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// GET: Ringkasan per PON port + status polling OLT (read-only)
+router.get('/olt/api/pon-status/:oltId', async (req, res) => {
+    try {
+        await require('../services/oltOnuStateService').ensureTables();
+        const dbService = require('../services/dbService');
+        const oltId = parseInt(req.params.oltId);
+        if (!oltId) return res.status(400).json({ success: false, message: 'OLT tidak valid' });
+        const ports = await dbService.dbAll(`
+            SELECT COALESCE(s.pon_port, 'N/A') AS pon_port,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN LOWER(o.status) IN ('up','online') THEN 1 ELSE 0 END) AS online,
+                   SUM(CASE WHEN LOWER(o.status) NOT IN ('up','online') THEN 1 ELSE 0 END) AS offline,
+                   SUM(CASE WHEN LOWER(o.status) NOT IN ('up','online') AND s.down_reason = 'los' THEN 1 ELSE 0 END) AS los,
+                   SUM(CASE WHEN LOWER(o.status) NOT IN ('up','online') AND s.down_reason = 'power_down' THEN 1 ELSE 0 END) AS power_down,
+                   SUM(CASE WHEN LOWER(o.status) NOT IN ('up','online') AND s.down_reason = 'fo_cut_indicated' THEN 1 ELSE 0 END) AS fo_cut_indicated,
+                   MAX(s.last_disconnect_at) AS last_event_at
+            FROM olt_onus o
+            LEFT JOIN olt_onu_state s ON s.olt_id = o.olt_id AND s.onu_index = o.onu_index
+            WHERE o.olt_id = ?
+            GROUP BY COALESCE(s.pon_port, 'N/A')
+            ORDER BY pon_port`, [oltId]);
+        const incidents = await dbService.dbAll('SELECT * FROM olt_pon_events WHERE olt_id = ? AND resolved_at IS NULL', [oltId]);
+        const incMap = {};
+        incidents.forEach(i => { incMap[i.pon_port] = i; });
+        const data = ports.map(p => ({ ...p, incident: incMap[p.pon_port] || null }));
+        const poll = await dbService.dbGet('SELECT * FROM olt_poll_status WHERE olt_id = ?', [oltId]);
+        res.json({ success: true, data, poll: poll || null, incidents });
+    } catch (error) {
+        logger.error('[OLT] API Error fetching PON status:', error);
         res.status(500).json({ success: false, message: error.message });
     }
 });

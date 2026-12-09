@@ -21,6 +21,28 @@ function compareOnuIndex(a, b) {
     return partsA.length - partsB.length;
 }
 
+const STATE_COLUMNS = `
+                    s.last_disconnect_at, s.status_since AS state_since, s.down_since_exact, s.last_online_at,
+                    s.last_downtime_seconds, s.down_reason, s.down_evidence, s.last_valid_rx, s.rx_before_disconnect,
+                    s.first_seen_at AS state_first_seen_at`;
+
+function ensureStateTables() {
+    return require('./oltOnuStateService').ensureTables();
+}
+
+/** Filter penyebab offline: power_down | los | fo_cut_indicated | unknown (hanya ONU yang sedang offline) */
+function reasonFilterSql(reasonFilter, params) {
+    const r = String(reasonFilter || '').trim().toLowerCase();
+    if (!r) return '';
+    const offline = " AND LOWER(o.status) NOT IN ('up','online')";
+    if (r === 'unknown') return offline + " AND COALESCE(s.down_reason, 'unknown') = 'unknown'";
+    if (['power_down', 'los', 'fo_cut_indicated'].includes(r)) {
+        params.push(r);
+        return offline + ' AND s.down_reason = ?';
+    }
+    return '';
+}
+
 class OltService {
     async getAllOlts() {
         const sql = 'SELECT * FROM olts ORDER BY name ASC';
@@ -434,7 +456,7 @@ class OltService {
     /**
      * Build WHERE clause filters helper for global ONUs
      */
-    _buildGlobalOnuFilters(search, statusFilter, signalFilter) {
+    _buildGlobalOnuFilters(search, statusFilter, signalFilter, reasonFilter) {
         let sqlFilters = ' WHERE 1=1';
         const params = [];
 
@@ -469,6 +491,8 @@ class OltService {
             }
         }
 
+        sqlFilters += reasonFilterSql(reasonFilter, params);
+
         // Signal filter
         if (signalFilter) {
             const level = signalFilter.toLowerCase();
@@ -489,14 +513,16 @@ class OltService {
     /**
      * Count filtered global ONUs
      */
-    async countFilteredOnusGlobal({ search, statusFilter, signalFilter }) {
+    async countFilteredOnusGlobal({ search, statusFilter, signalFilter, reasonFilter }) {
+        await ensureStateTables();
         try {
-            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter);
+            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter, reasonFilter);
             const sql = `
                 SELECT COUNT(*) as count 
                 FROM olt_onus o
                 JOIN olts lt ON o.olt_id = lt.id
                 LEFT JOIN customers c ON o.customer_id = c.id
+                LEFT JOIN olt_onu_state s ON s.olt_id = o.olt_id AND s.onu_index = o.onu_index
                 ${sqlFilters}
             `;
             const row = await dbService.dbGet(sql, params);
@@ -510,9 +536,10 @@ class OltService {
     /**
      * Fetch all global ONUs with pagination, search, filters and ordering
      */
-    async getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, orderColumn, orderDir }) {
+    async getOnusGlobalPaginated({ start, length, search, statusFilter, signalFilter, reasonFilter, orderColumn, orderDir }) {
+        await ensureStateTables();
         try {
-            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter);
+            const { sqlFilters, params } = this._buildGlobalOnuFilters(search, statusFilter, signalFilter, reasonFilter);
             
             // Map column index/name to actual database column
             let orderSql = ' ORDER BY lt.name ASC, o.onu_index ASC'; // fallback default
@@ -538,10 +565,12 @@ class OltService {
                     lt.name as olt_name, 
                     lt.brand as olt_brand,
                     c.name as customer_name, 
-                    c.username as customer_username
+                    c.username as customer_username,
+                    ${STATE_COLUMNS}
                 FROM olt_onus o
                 JOIN olts lt ON o.olt_id = lt.id
                 LEFT JOIN customers c ON o.customer_id = c.id
+                LEFT JOIN olt_onu_state s ON s.olt_id = o.olt_id AND s.onu_index = o.onu_index
                 ${sqlFilters}
                 ${orderSql}
                 LIMIT ? OFFSET ?
@@ -572,7 +601,7 @@ class OltService {
     /**
      * Build WHERE clause filters helper for single OLT ONUs
      */
-    _buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }) {
+    _buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter }) {
         let sqlFilters = ' WHERE o.olt_id = ?';
         const params = [oltId];
 
@@ -636,6 +665,8 @@ class OltService {
             params.push(statusFilter.trim().toLowerCase());
         }
 
+        sqlFilters += reasonFilterSql(reasonFilter, params);
+
         // Rx filter
         if (rxFilter && rxFilter.trim() !== '') {
             const rxTrim = rxFilter.trim();
@@ -675,13 +706,15 @@ class OltService {
     /**
      * Count filtered ONUs on a specific OLT
      */
-    async countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter }) {
+    async countFilteredOnusByOlt(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter }) {
+        await ensureStateTables();
         try {
-            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter });
+            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter });
             const sql = `
                 SELECT COUNT(*) as count 
                 FROM olt_onus o
                 LEFT JOIN customers c ON o.customer_id = c.id
+                LEFT JOIN olt_onu_state s ON s.olt_id = o.olt_id AND s.onu_index = o.onu_index
                 ${sqlFilters}
             `;
             const row = await dbService.dbGet(sql, params);
@@ -695,9 +728,10 @@ class OltService {
     /**
      * Fetch ONUs by OLT with pagination, search, filters and ordering
      */
-    async getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, orderColumn, orderDir }) {
+    async getOnusByOltPaginated(oltId, { start, length, search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter, orderColumn, orderDir }) {
+        await ensureStateTables();
         try {
-            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter });
+            const { sqlFilters, params } = this._buildOltOnuFilters(oltId, { search, ponFilter, snFilter, nameFilter, customerFilter, statusFilter, rxFilter, reasonFilter });
             
             // Map column index/name to actual database column
             let orderSql = ' ORDER BY o.onu_index ASC'; // default fallback
@@ -728,9 +762,11 @@ class OltService {
                 SELECT 
                     o.*, 
                     c.name as customer_name, 
-                    c.username as customer_username
+                    c.username as customer_username,
+                    ${STATE_COLUMNS}
                 FROM olt_onus o
                 LEFT JOIN customers c ON o.customer_id = c.id
+                LEFT JOIN olt_onu_state s ON s.olt_id = o.olt_id AND s.onu_index = o.onu_index
                 ${sqlFilters}
                 ${orderSql}
                 LIMIT ? OFFSET ?

@@ -259,6 +259,13 @@
         <div class="table-premium-container animate-fade" style="animation-delay: 0.6s;">
             <div class="p-4 d-flex justify-content-between align-items-center border-bottom border-secondary border-opacity-10">
                 <h5 class="fw-bold text-white mb-0">Indeks ONU Global</h5>
+                <select class="form-select form-select-sm ms-auto me-3" id="reasonFilterSel" style="width:auto;min-width:170px" aria-label="Filter penyebab offline" onchange="filterByReason(this.value)">
+                    <option value="">Semua penyebab offline</option>
+                    <option value="power_down">Power Down</option>
+                    <option value="los">LOS</option>
+                    <option value="fo_cut_indicated">Indikasi FO Cut</option>
+                    <option value="unknown">Unknown</option>
+                </select>
                 <div id="activeFilterInfo" class="d-none animate-fade">
                     <span id="filterText" class="badge bg-primary bg-opacity-10 text-primary px-3 py-2 rounded-pill small fw-bold"></span>
                     <button class="btn btn-link btn-sm text-danger text-decoration-none fw-bold ms-2" onclick="resetAllFilters()">Clear</button>
@@ -273,6 +280,9 @@
                             <th>Status Jaringan</th>
                             <th>Sinyal (Rx)</th>
                             <th>PON Port</th>
+                            <th>Last Disconnect</th>
+                            <th>Durasi Offline</th>
+                            <th>Penyebab</th>
                             <th class="text-end pe-4">Manajemen</th>
                         </tr>
                     </thead>
@@ -292,9 +302,11 @@
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
     <script src="/js/admin-main.js"></script>
+    <script src="/js/olt-onu-status.js"></script>
 
     <script>
         let dataTable;
+        let currentReasonFilter = '';
         let currentStatusFilter = '';
         let currentSignalFilter = '';
 
@@ -308,6 +320,7 @@
                     data: function(d) {
                         d.statusFilter = currentStatusFilter;
                         d.signalFilter = currentSignalFilter;
+                        d.reasonFilter = currentReasonFilter;
                     }
                 },
                 columns: [
@@ -403,6 +416,21 @@
                     { 
                         data: null,
                         orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.lastDisconnect(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.offlineDuration(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
+                        render: function(data, type, row) { return OltOnuStatus.reasonBadge(row); }
+                    },
+                    {
+                        data: null,
+                        orderable: false,
                         className: 'text-end pe-4',
                         render: function(data, type, row) {
                             return `
@@ -464,9 +492,16 @@
             dataTable.ajax.reload();
         }
 
+        function filterByReason(reason) {
+            currentReasonFilter = reason || '';
+            dataTable.ajax.reload();
+        }
+
         function resetAllFilters(shouldReload = true) {
             currentStatusFilter = '';
             currentSignalFilter = '';
+            currentReasonFilter = '';
+            const rs = document.getElementById('reasonFilterSel'); if (rs) rs.value = '';
             $('#activeFilterInfo').removeClass('d-flex').addClass('d-none');
             if (shouldReload) dataTable.ajax.reload();
         }
