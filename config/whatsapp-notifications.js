@@ -1508,10 +1508,10 @@ Terima kasih atas pembayaran Anda.`,
     }
 
     // Send welcome message notification
-    async sendWelcomeMessage(customer) {
+    async sendWelcomeMessage(customer, options = {}) {
         try {
-            // Check if template is enabled
-            if (!this.isTemplateEnabled('welcome_message')) {
+            // Check if template is enabled (pengiriman manual oleh admin boleh mengabaikan status template)
+            if (!options.force && !this.isTemplateEnabled('welcome_message')) {
                 logger.info('Welcome message notification is disabled, skipping...');
                 return { success: true, skipped: true, reason: 'Template disabled' };
             }

@@ -1154,30 +1154,57 @@
                 state.dirty = false;
                 try { sessionStorage.removeItem('mtb_reg_draft_token'); } catch (_) {}
 
-                if (res.warnings && res.warnings.length > 0) {
-                    const warningHtml = res.warnings.map(w => `<li class="text-start small">${escapeHtml(w)}</li>`).join('');
-                    await Swal.fire({
-                        icon: 'success',
-                        title: 'Registrasi Berhasil!',
-                        html: `
-                            <p>${escapeHtml(res.message)}</p>
-                            <div class="alert alert-warning text-start mt-3 mb-0 py-2 px-3" style="font-size:0.85rem;">
-                                <strong><i class="bi bi-exclamation-triangle-fill me-1"></i>Peringatan Integrasi:</strong>
-                                <ul class="mb-0 mt-1 ps-3">${warningHtml}</ul>
-                            </div>
-                        `,
-                        confirmButtonText: 'Lihat Data Pelanggan',
-                        confirmButtonColor: '#6366f1'
-                    });
-                } else {
-                    await Swal.fire({
-                        icon: 'success',
-                        title: 'Registrasi Berhasil!',
-                        text: res.message,
-                        timer: 2000,
-                        showConfirmButton: false
-                    });
-                }
+                const newCustomerId = res.customer && res.customer.id;
+                const warningHtml = (res.warnings && res.warnings.length > 0)
+                    ? `<div class="alert alert-warning text-start mt-3 mb-0 py-2 px-3" style="font-size:0.85rem;">
+                            <strong><i class="bi bi-exclamation-triangle-fill me-1"></i>Peringatan Integrasi:</strong>
+                            <ul class="mb-0 mt-1 ps-3">${res.warnings.map(w => `<li class="text-start small">${escapeHtml(w)}</li>`).join('')}</ul>
+                        </div>`
+                    : '';
+
+                await Swal.fire({
+                    icon: 'success',
+                    title: 'Registrasi Berhasil!',
+                    html: `<p class="mb-2">${escapeHtml(res.message)}</p>
+                           <div id="regWaResult" class="small mt-2"></div>${warningHtml}`,
+                    showDenyButton: !!newCustomerId,
+                    denyButtonText: '<i class="bi bi-whatsapp me-1"></i>Kirim WhatsApp',
+                    denyButtonColor: '#16a34a',
+                    confirmButtonText: 'Lihat Data Pelanggan',
+                    confirmButtonColor: '#6366f1',
+                    allowOutsideClick: false,
+                    // Tombol kirim WhatsApp: jalankan pengiriman tanpa menutup dialog (bisa diklik ulang)
+                    preDeny: async () => {
+                        const resultEl = document.getElementById('regWaResult');
+                        const denyBtn = Swal.getDenyButton();
+                        if (denyBtn) denyBtn.disabled = true;
+                        if (resultEl) resultEl.innerHTML = '<span class="text-muted"><span class="spinner-border spinner-border-sm me-1"></span>Mengirim pesan WhatsApp...</span>';
+                        try {
+                            const waResp = await fetch(`/admin/billing/customers/${newCustomerId}/send-welcome-wa`, {
+                                method: 'POST',
+                                headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                                credentials: 'same-origin',
+                                body: JSON.stringify({})
+                            });
+                            const waJson = await waResp.json().catch(() => ({}));
+                            if (waResp.ok && waJson.success) {
+                                if (resultEl) resultEl.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>${escapeHtml(waJson.message)}</span>`;
+                            } else {
+                                const link = waJson.manual_link
+                                    ? ` <a href="${escapeHtml(waJson.manual_link)}" target="_blank" rel="noopener" class="fw-semibold">Buka chat WhatsApp manual</a>`
+                                    : '';
+                                if (resultEl) resultEl.innerHTML = `<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>${escapeHtml(waJson.message || 'Gagal mengirim WhatsApp.')}</span>${link}`;
+                            }
+                        } catch (e) {
+                            if (resultEl) resultEl.innerHTML = '<span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>Gagal menghubungi server.</span>';
+                        }
+                        if (denyBtn) {
+                            denyBtn.disabled = false;
+                            denyBtn.innerHTML = '<i class="bi bi-whatsapp me-1"></i>Kirim Ulang WhatsApp';
+                        }
+                        return false; // jaga dialog tetap terbuka
+                    }
+                });
                 window.location.href = '/admin/billing/customers';
                 return;
             }

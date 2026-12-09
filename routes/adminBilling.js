@@ -5529,6 +5529,58 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
     }
 });
 
+// POST: Kirim ulang / kirim manual WhatsApp registrasi (pesan selamat datang) setelah pendaftaran
+router.post('/customers/:id/send-welcome-wa', adminAuth, async (req, res) => {
+    try {
+        const customerId = parseInt(req.params.id, 10);
+        if (!customerId) {
+            return res.status(400).json({ success: false, message: 'ID pelanggan tidak valid' });
+        }
+
+        const customer = await billingManager.getCustomerById(customerId);
+        if (!customer) {
+            return res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan' });
+        }
+        if (!customer.phone) {
+            return res.status(400).json({ success: false, message: 'Pelanggan tidak memiliki nomor WhatsApp' });
+        }
+
+        const whatsappNotifications = require('../config/whatsapp-notifications');
+        const waDigits = String(customer.phone).replace(/[^0-9]/g, '');
+        const manualLink = `https://wa.me/${waDigits}`;
+
+        if (whatsappNotifications.sock === null || whatsappNotifications.sock === undefined) {
+            return res.status(503).json({
+                success: false,
+                message: 'WhatsApp server belum terhubung. Hubungkan WhatsApp terlebih dahulu atau kirim manual lewat tautan.',
+                manual_link: manualLink
+            });
+        }
+
+        const pkgInfo = customer.package_id ? await billingManager.getPackageById(customer.package_id) : null;
+        const result = await whatsappNotifications.sendWelcomeMessage({
+            ...customer,
+            package_name: pkgInfo?.name || customer.package_name || '-',
+            package_speed: pkgInfo?.speed || '-',
+            wifi_password: req.body?.wifi_password || customer.pppoe_password || '123456'
+        }, { force: true });
+
+        if (result && result.success) {
+            logger.info(`[REG] Admin mengirim manual WhatsApp registrasi ke ${customer.name} (ID=${customerId})`);
+            return res.json({ success: true, message: `Pesan WhatsApp registrasi berhasil dikirim ke ${customer.name}.` });
+        }
+
+        return res.status(502).json({
+            success: false,
+            message: 'Gagal mengirim WhatsApp: ' + ((result && result.error) || 'tidak diketahui'),
+            manual_link: manualLink
+        });
+    } catch (error) {
+        logger.error('[REG] Error kirim manual WhatsApp registrasi:', error);
+        res.status(500).json({ success: false, message: 'Terjadi kesalahan: ' + error.message });
+    }
+});
+
 // GET: Customer Stats for dynamic updates
 router.get('/customers/stats', adminAuth, async (req, res) => {
     try {
