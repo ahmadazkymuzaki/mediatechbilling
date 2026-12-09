@@ -413,7 +413,6 @@
                                     <th>Jatuh Tempo</th>
                                     <th>Terakhir Broadcast</th>
                                     <th>Konfirmasi Pembayaran</th>
-                                    <th>Dikonfirmasi Oleh</th>
                                     <th class="text-center">Status</th>
                                     <th class="text-end pe-4">Aksi</th>
                                 </tr>
@@ -650,7 +649,7 @@
                         render: function(data, type, row) {
                             const date = new Date(row.created_at).toLocaleDateString('id-ID');
                             return `
-                                <div class="fw-bold text-primary">#${data}</div>
+                                <div class="fw-bold text-primary text-nowrap">#${data}</div>
                                 <small class="text-secondary"><i class="bi bi-calendar3 me-1"></i>${date}</small>
                             `;
                         }
@@ -718,16 +717,8 @@
                                     <div class="small text-white fw-semibold"><i class="bi bi-check2-all text-success me-1"></i>${new Date(data).toLocaleDateString('id-ID')}</div>
                                     <div class="small text-secondary">${row.payment_method || ''}</div>
                                     ${row.collector_name ? `<div class="small text-primary"><i class="bi bi-person-badge me-1"></i>${row.collector_name}</div>` : ''}
+                                    ${row.confirmed_admin_name ? `<div class="small text-secondary"><i class="bi bi-person-check me-1 text-primary"></i>${row.confirmed_admin_name}</div>` : ''}
                                 `;
-                            }
-                            return '<span class="text-muted small">-</span>';
-                        }
-                    },
-                    { 
-                        data: 'confirmed_admin_name',
-                        render: function(data) {
-                            if (data) {
-                                return `<span class="small text-secondary"><i class="bi bi-person-check me-1 text-primary"></i>${data}</span>`;
                             }
                             return '<span class="text-muted small">-</span>';
                         }
@@ -775,14 +766,20 @@
                             }
 
                             return `
-                                <div class="btn-group shadow-sm">
+                                <div class="d-inline-flex align-items-center gap-1 text-nowrap">
                                     <a href="/admin/billing/invoices/${row.id}" class="btn btn-sm btn-light border text-primary" title="Detail"><i class="bi bi-eye"></i></a>
                                     ${payBtn}
-                                    ${isolirBtn}
-                                    <button class="btn btn-sm btn-light border" style="color: #6366f1;" onclick="printThermal('${row.id}')" title="Cetak Thermal"><i class="bi bi-printer-fill"></i></button>
-                                    <button class="btn btn-sm btn-light border" style="color: #25D366;" onclick="sendWA(event, '${row.id}')" title="WhatsApp"><i class="bi bi-whatsapp"></i></button>
-                                    <a href="/admin/billing/invoices/${row.id}/print" target="_blank" class="btn btn-sm btn-light border text-info" title="Cetak A4"><i class="bi bi-printer"></i></a>
-                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteInvoice('${row.id}')" title="Hapus"><i class="bi bi-trash"></i></button>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-light border adm-row-menu" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Aksi lainnya"><i class="bi bi-three-dots-vertical"></i></button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li><button type="button" class="dropdown-item" onclick="sendWA(event, '${row.id}')"><i class="bi bi-whatsapp me-2" style="color:#25D366"></i>Kirim WhatsApp</button></li>
+                                            <li><button type="button" class="dropdown-item" onclick="printThermal('${row.id}')"><i class="bi bi-printer-fill me-2" style="color:#6366f1"></i>Cetak Thermal</button></li>
+                                            <li><a class="dropdown-item" href="/admin/billing/invoices/${row.id}/print" target="_blank"><i class="bi bi-printer me-2 text-info"></i>Cetak A4</a></li>
+                                            ${status !== 'paid' ? `<li><button type="button" class="dropdown-item" onclick="toggleIsolir('${row.id}', ${!isSuspended})"><i class="bi ${isSuspended ? 'bi-unlock-fill text-success' : 'bi-snow2 text-warning'} me-2"></i>${isSuspended ? 'Buka Isolir' : 'Isolir Pelanggan'}</button></li>` : ''}
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li><button type="button" class="dropdown-item text-danger" onclick="deleteInvoice('${row.id}')"><i class="bi bi-trash me-2"></i>Hapus</button></li>
+                                        </ul>
+                                    </div>
                                 </div>`;
                         }
                     }
@@ -795,6 +792,12 @@
                 pageLength: 25,
                 lengthMenu: [[10, 25, 50, 100], [10, 25, 50, 100]],
                 order: [[1, 'desc']],
+                drawCallback: function () {
+                    // Menu aksi di dalam .table-responsive: pakai posisi fixed agar tidak terpotong
+                    document.querySelectorAll('#invoicesTable .adm-row-menu').forEach(function (b) {
+                        if (!bootstrap.Dropdown.getInstance(b)) new bootstrap.Dropdown(b, { popperConfig: { strategy: 'fixed' } });
+                    });
+                },
                 dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
                      "<'row'<'col-sm-12'tr>>" +
                      "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
