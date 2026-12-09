@@ -297,17 +297,28 @@
                     <span class="badge bg-primary-subtle text-primary border px-2 py-1 rounded-pill small">Harian / Rentang Waktu</span>
                 </div>
                 <div class="card-body p-4">
-                    <div class="chart-container" style="position: relative; height: 260px;">
+                    <div class="chart-container" style="position: relative; height: 170px;">
                         <canvas id="expenseChart"></canvas>
                     </div>
                 </div>
             </div>
 
-            <!-- Filter & Quick Select Card -->
-            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.25s;">
-                <div class="card-body p-4">
-                    <!-- Quick Date Shortcuts -->
-                    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3 pb-3 border-bottom">
+            <!-- Panel data: toolbar + filter collapsible + tabel -->
+            <div class="adm-panel animate-fade" data-adm-filter>
+                <div class="adm-toolbar">
+                    <div class="adm-search"><i class="bi bi-search"></i><input type="search" class="form-control bg-input border-0" id="expenseSearch" placeholder="Cari pengeluaran..." aria-label="Cari" autocomplete="off"></div>
+                    <button type="button" class="btn btn-outline-secondary adm-filter-toggle" data-adm-filter-toggle aria-expanded="false" aria-controls="expenseFilterPanel"><i class="bi bi-funnel"></i><span data-adm-filter-label>Tampilkan Filter</span><span class="adm-filter-count" data-adm-filter-count hidden>0</span></button>
+                    <button type="button" class="btn btn-light border" data-adm-filter-reset onclick="resetFilters()"><i class="bi bi-arrow-counterclockwise me-1"></i> Reset</button>
+                    <div class="adm-toolbar-spacer"></div>
+                    <div id="bulkActions" style="display: none;">
+                        <button class="btn btn-sm btn-danger fw-bold rounded-pill px-3 shadow-sm" onclick="bulkDeleteExpenses()">
+                            <i class="bi bi-trash-fill me-1"></i> Hapus Terpilih (<span id="selectedCount">0</span>)
+                        </button>
+                    </div>
+                </div>
+                <div class="adm-chips" data-adm-filter-chips hidden></div>
+                <div class="adm-filter-panel" id="expenseFilterPanel" data-adm-filter-panel>
+                    <div class="adm-quick">
                         <div class="fw-bold text-main small"><i class="bi bi-calendar-range text-primary me-2"></i>Pilihan Periode Cepat:</div>
                         <div class="btn-group btn-group-sm flex-wrap gap-1" role="group" id="quickPeriodBtns">
                             <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('this_month')">Bulan Ini</button>
@@ -316,18 +327,18 @@
                             <button type="button" class="btn btn-outline-secondary rounded-pill px-3" onclick="setQuickPeriod('this_year')">Tahun Ini</button>
                         </div>
                     </div>
-
-                    <form id="filterForm" class="row g-3 align-items-end" onsubmit="applyFilter(event)">
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Dari Tanggal</label>
+                    <form id="filterForm" onsubmit="applyFilter(event)">
+                        <div class="adm-filter-grid">
+                        <div class="adm-field">
+                            <label>Dari Tanggal</label>
                             <input type="date" class="form-control form-control-sm" id="filter_start_date" name="start_date" value="<%= safeFilters.start_date %>" onchange="applyFilter()">
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Sampai Tanggal</label>
+                        <div class="adm-field">
+                            <label>Sampai Tanggal</label>
                             <input type="date" class="form-control form-control-sm" id="filter_end_date" name="end_date" value="<%= safeFilters.end_date %>" onchange="applyFilter()">
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Kategori</label>
+                        <div class="adm-field">
+                            <label>Kategori</label>
                             <select class="form-select form-select-sm" id="filter_category" name="category" onchange="applyFilter()">
                                 <option value="">Semua Kategori</option>
                                 <option value="Bandwidth" <%= safeFilters.category === 'Bandwidth' ? 'selected' : '' %>>Bandwidth / Internet</option>
@@ -339,8 +350,8 @@
                                 <option value="Lainnya" <%= safeFilters.category === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Komisi Kolektor</label>
+                        <div class="adm-field">
+                            <label>Komisi Kolektor</label>
                             <select class="form-select form-select-sm" id="filter_collector_commission" name="collector_commission" onchange="applyFilter()">
                                 <option value="">Semua Transaksi</option>
                                 <option value="exclude" <%= safeFilters.collector_commission === 'exclude' ? 'selected' : '' %>>🚫 Kecualikan Komisi Kolektor</option>
@@ -355,8 +366,8 @@
                                 <% } %>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Sumber</label>
+                        <div class="adm-field">
+                            <label>Sumber</label>
                             <select class="form-select form-select-sm" id="filter_purchase_source" name="purchase_source" onchange="applyFilter()">
                                 <option value="">Semua Sumber</option>
                                 <option value="Manual / Offline" <%= safeFilters.purchase_source === 'Manual / Offline' ? 'selected' : '' %>>Manual / Offline</option>
@@ -368,8 +379,8 @@
                                 <option value="Lainnya" <%= safeFilters.purchase_source === 'Lainnya' ? 'selected' : '' %>>Lainnya</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Metode Bayar</label>
+                        <div class="adm-field">
+                            <label>Metode Bayar</label>
                             <select class="form-select form-select-sm" id="filter_payment_method" name="payment_method" onchange="applyFilter()">
                                 <option value="">Semua Metode</option>
                                 <option value="Cash" <%= safeFilters.payment_method === 'Cash' ? 'selected' : '' %>>Cash / Tunai</option>
@@ -377,34 +388,21 @@
                                 <option value="E-Wallet" <%= safeFilters.payment_method === 'E-Wallet' ? 'selected' : '' %>>E-Wallet</option>
                             </select>
                         </div>
-                        <div class="col-6 col-md-3 col-lg-2">
-                            <label class="form-label small fw-bold">Status Bukti Nota</label>
+                        <div class="adm-field">
+                            <label>Status Bukti Nota</label>
                             <select class="form-select form-select-sm" id="filter_has_proof" name="has_proof" onchange="applyFilter()">
                                 <option value="">Semua Status</option>
                                 <option value="yes" <%= safeFilters.has_proof === 'yes' ? 'selected' : '' %>>Ada Bukti Nota</option>
                                 <option value="no" <%= safeFilters.has_proof === 'no' ? 'selected' : '' %>>Tanpa Bukti Nota</option>
                             </select>
                         </div>
-                        <div class="col-12 d-flex gap-2 justify-content-end mt-3">
-                            <button type="button" class="btn btn-sm btn-outline-secondary px-3 fw-bold" onclick="resetFilters()"><i class="bi bi-arrow-counterclockwise me-1"></i>Reset</button>
+                        <div class="adm-filter-actions">
                             <button type="submit" class="btn btn-sm btn-primary px-4 fw-bold shadow-sm"><i class="bi bi-filter me-1"></i>Terapkan Filter</button>
+                        </div>
                         </div>
                     </form>
                 </div>
-            </div>
-
-            <!-- Data Table -->
-            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
-                <div class="card-header bg-transparent border-0 px-4 pt-4 d-flex justify-content-between align-items-center">
-                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-list-task text-primary me-2"></i>Daftar Pengeluaran</h6>
-                    <div id="bulkActions" style="display: none;">
-                        <button class="btn btn-sm btn-danger fw-bold rounded-pill px-3 shadow-sm" onclick="bulkDeleteExpenses()">
-                            <i class="bi bi-trash-fill me-1"></i> Hapus Terpilih (<span id="selectedCount">0</span>)
-                        </button>
-                    </div>
-                </div>
-                <div class="card-body p-0 pb-3">
-                    <div class="table-responsive p-4 pt-0">
+                <div class="table-responsive">
                         <table class="table table-custom w-100 mb-0" id="expensesTable">
                             <thead>
                                 <tr>
@@ -428,7 +426,6 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
             </div>
         </div>
     </main>
@@ -1364,6 +1361,13 @@
                 Swal.fire('Error', 'Gagal membuat laporan PDF: ' + err.message, 'error');
             }
         }
+    </script>
+    <script src="/js/admin-filter-panel.js"></script>
+    <script>
+        $(function () {
+            var t, $q = $("#expenseSearch");
+            $q.on("input", function () { clearTimeout(t); t = setTimeout(function () { $("#expensesTable").DataTable().search($q.val()).draw(); }, 350); });
+        });
     </script>
 </body>
 </html>

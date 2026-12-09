@@ -260,67 +260,53 @@
                 </div>
             </div>
 
-            <!-- Summary Cards -->
-            <div class="row g-4 mb-4 animate-fade" style="animation-delay: 0.15s;">
-                <div class="col-md-4">
-                    <div class="stat-card">
-                        <div class="stat-icon bg-primary-subtle text-primary mb-3">
-                            <i class="bi bi-receipt"></i>
-                        </div>
-                        <div>
-                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Tagihan Beredar</div>
-                            <% 
+            <!-- Ringkasan -->
+            <div class="adm-kpis animate-fade">
+                <div class="adm-kpi"><div class="adm-kpi-icon bg-primary-subtle text-primary"><i class="bi bi-receipt"></i></div><div class="adm-kpi-body"><div class="adm-kpi-label">Total Tagihan Beredar</div>
+<% 
                                 const initialTotal = (parseFloat(stats.paid_amount || 0) + parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0));
                             %>
-                            <div class="h3 fw-bold text-main mb-0" id="statTotalAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(initialTotal).toLocaleString('id-ID') %></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="stat-card">
-                        <div class="stat-icon bg-success-subtle text-success mb-3">
-                            <i class="bi bi-check-circle-fill"></i>
-                        </div>
-                        <div>
-                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Lunas</div>
-                            <div class="h3 fw-bold text-success mb-0" id="statPaidAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(stats.paid_amount || 0).toLocaleString('id-ID') %></div>
-                        </div>
-                    </div>
-                </div>
-                <div class="col-md-4">
-                    <div class="stat-card">
-                        <div class="stat-icon bg-danger-subtle text-danger mb-3">
-                            <i class="bi bi-clock-history"></i>
-                        </div>
-                        <div>
-                            <div class="text-secondary small text-uppercase fw-bold mb-1">Total Belum Lunas</div>
-                            <% 
+<div class="adm-kpi-value text-main" id="statTotalAmount">Rp <%= Math.round(initialTotal).toLocaleString('id-ID') %></div></div></div>
+                <div class="adm-kpi"><div class="adm-kpi-icon bg-success-subtle text-success"><i class="bi bi-check-circle-fill"></i></div><div class="adm-kpi-body"><div class="adm-kpi-label">Total Lunas</div><div class="adm-kpi-value text-success" id="statPaidAmount">Rp <%= Math.round(stats.paid_amount || 0).toLocaleString('id-ID') %></div></div></div>
+                <div class="adm-kpi"><div class="adm-kpi-icon bg-danger-subtle text-danger"><i class="bi bi-clock-history"></i></div><div class="adm-kpi-body"><div class="adm-kpi-label">Total Belum Lunas</div>
+<% 
                                 const initialUnpaid = (parseFloat(stats.unpaid_amount || 0) + parseFloat(stats.overdue_amount || 0));
                             %>
-                            <div class="h3 fw-bold text-danger mb-0" id="statUnpaidAmount" style="letter-spacing: -0.5px;">Rp <%= Math.round(initialUnpaid).toLocaleString('id-ID') %></div>
-                        </div>
-                    </div>
-                </div>
+<div class="adm-kpi-value text-danger" id="statUnpaidAmount">Rp <%= Math.round(initialUnpaid).toLocaleString('id-ID') %></div></div></div>
+                <div class="adm-kpi adm-kpi--chart" title="Rasio Status Pembayaran"><div class="adm-chart"><canvas id="invoiceStatusChart"></canvas></div></div>
             </div>
 
-            <!-- Chart Section -->
-            <div class="card border-0 shadow-sm mb-4 animate-fade" style="animation-delay: 0.2s;">
-                <div class="card-header bg-transparent border-0 pt-4 pb-0 px-4">
-                    <h6 class="fw-bold mb-0 text-main"><i class="bi bi-pie-chart-fill text-primary me-2"></i>Rasio Status Pembayaran</h6>
+<!-- Panel data: toolbar + filter collapsible + tabel -->
+            <div class="adm-panel animate-fade" data-adm-filter>
+                <div class="adm-toolbar">
+                    <div class="adm-search"><i class="bi bi-search"></i><input type="search" class="form-control bg-input border-0" id="invoiceSearch" placeholder="Cari no. invoice / pelanggan..." aria-label="Cari" autocomplete="off"></div>
+                    <button type="button" class="btn btn-outline-secondary adm-filter-toggle" data-adm-filter-toggle aria-expanded="false" aria-controls="invoiceFilterPanel"><i class="bi bi-funnel"></i><span data-adm-filter-label>Tampilkan Filter</span><span class="adm-filter-count" data-adm-filter-count hidden>0</span></button>
+                    <button type="button" class="btn btn-light border" data-adm-filter-reset id="btnResetAllFilters"><i class="bi bi-arrow-counterclockwise me-1"></i> Reset</button>
+                    <div class="adm-toolbar-spacer"></div>
+                    <div class="adm-actions d-flex flex-wrap gap-2"><button class="btn btn-primary btn-sm fw-bold px-3" id="btnBulkPrint" style="display:none;" onclick="bulkPrintInvoices()">
+                            <i class="bi bi-printer me-1"></i> Cetak Gabungan
+                        </button>
+                        <button class="btn btn-success btn-sm fw-bold px-3" onclick="bulkMarkAsPaid()" id="btnBulkPay" style="display:none;">
+                            <i class="bi bi-check-all me-1"></i> Konfirmasi Lunas Terpilih
+                        </button>
+                        <button class="btn btn-info btn-sm fw-bold px-3 text-white" onclick="bulkBroadcast()" id="btnBulkBroadcast" style="display:none; background-color: #25D366; border-color: #25D366;">
+                            <i class="bi bi-whatsapp me-1"></i> Kirim WA Terpilih
+                        </button>
+                        <button class="btn btn-outline-success btn-sm fw-bold px-3" onclick="exportExcel()">
+                            <i class="bi bi-file-earmark-excel me-1"></i> Excel
+                        </button>
+                        <button class="btn btn-outline-primary btn-sm fw-bold px-3" onclick="exportCustomExcel()">
+                            <i class="bi bi-file-spreadsheet-fill me-1"></i> Excel Rekap (3-Bulan)
+                        </button>
+                        <button class="btn btn-outline-danger btn-sm fw-bold px-3" onclick="exportPDF()">
+                            <i class="bi bi-file-earmark-pdf me-1"></i> PDF
+                        </button></div>
                 </div>
-                <div class="card-body p-4">
-                    <div class="chart-container" style="height: 250px;">
-                        <canvas id="invoiceStatusChart"></canvas>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Filter Card Section (Standardized with Finance) -->
-            <div class="card border-0 shadow-sm mb-4 animate-fade filter-card" style="animation-delay: 0.25s;">
-                <div class="card-body p-4">
-                    <div class="row g-3 align-items-end">
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Status</label>
+                <div class="adm-chips" data-adm-filter-chips hidden></div>
+                <div class="adm-filter-panel" id="invoiceFilterPanel" data-adm-filter-panel>
+                    <div class="adm-filter-grid">
+                        <div class="adm-field">
+                            <label>Status</label>
                             <select class="form-select bg-input border-0" id="statusFilter">
                                 <option value="" <%= !filters.status ? 'selected' : '' %>>Semua Status</option>
                                 <option value="Paid" <%= filters.status === 'Paid' ? 'selected' : '' %>>Lunas</option>
@@ -328,16 +314,16 @@
                                 <option value="Void" <%= filters.status === 'Void' ? 'selected' : '' %>>Dibatalkan (Void)</option>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Bulan & Tahun</label>
+                        <div class="adm-field">
+                            <label>Bulan & Tahun</label>
                             <div class="input-group">
-                                <select class="form-select bg-input border-0" id="monthFilter">
+                                <select class="form-select bg-input border-0" id="monthFilter" data-label="Bulan">
                                     <option value="">Semua Bulan</option>
                                     <% ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].forEach((m, idx) => { %>
                                         <option value="<%= idx %>" <%= (filters.month !== "" && filters.month !== undefined && filters.month == idx) ? 'selected' : '' %>><%= m %></option>
                                     <% }); %>
                                 </select>
-                                <select class="form-select bg-input border-0" id="yearFilter">
+                                <select class="form-select bg-input border-0" id="yearFilter" data-label="Tahun">
                                     <% const currentYear = new Date().getFullYear(); %>
                                     <% for(let y = currentYear - 1; y <= currentYear + 1; y++) { %>
                                         <option value="<%= y %>" <%= filters.year == y || (!filters.year && y === currentYear) ? 'selected' : '' %>><%= y %></option>
@@ -345,16 +331,16 @@
                                 </select>
                             </div>
                         </div>
-                        <div class="col-12 col-md-3 position-relative">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Area</label>
+                        <div class="adm-field position-relative">
+                            <label>Area</label>
                             <select class="form-select bg-input border-0" id="areaFilter" multiple="multiple">
                                 <% (typeof coverageAreas !== 'undefined' ? coverageAreas : []).forEach(function(area) { %>
                                     <option value="<%= area.name %>"><%= area.name %></option>
                                 <% }); %>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Kolektor</label>
+                        <div class="adm-field">
+                            <label>Kolektor</label>
                             <select class="form-select bg-input border-0" id="collectorFilter">
                                 <option value="">Semua</option>
                                 <option value="none">Tanpa Kolektor (Admin)</option>
@@ -363,8 +349,8 @@
                                 <% }) } %>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Dikonfirmasi Oleh</label>
+                        <div class="adm-field">
+                            <label>Dikonfirmasi Oleh</label>
                             <select class="form-select bg-input border-0" id="adminFilter">
                                 <option value="">Semua Admin</option>
                                 <% if (typeof admins !== 'undefined') { admins.forEach(a => { %>
@@ -372,81 +358,48 @@
                                 <% }) } %>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Dari Tanggal</label>
+                        <div class="adm-field">
+                            <label>Dari Tanggal</label>
                             <input type="date" class="form-control bg-input border-0" id="startDateFilter" value="<%= filters.startDate %>">
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Sampai Tanggal</label>
+                        <div class="adm-field">
+                            <label>Sampai Tanggal</label>
                             <input type="date" class="form-control bg-input border-0" id="endDateFilter" value="<%= filters.endDate %>">
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Konfirmasi Dari</label>
+                        <div class="adm-field">
+                            <label>Konfirmasi Dari</label>
                             <input type="date" class="form-control bg-input border-0" id="confirmStartDateFilter">
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Konfirmasi Sampai</label>
+                        <div class="adm-field">
+                            <label>Konfirmasi Sampai</label>
                             <input type="date" class="form-control bg-input border-0" id="confirmEndDateFilter">
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Status Pelanggan</label>
+                        <div class="adm-field">
+                            <label>Status Pelanggan</label>
                             <select class="form-select bg-input border-0" id="customerStatusFilter">
                                 <option value="">Semua Status</option>
                                 <option value="aktif">Aktif</option>
                                 <option value="isolir">Isolir / Nonaktif</option>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Tunggakan</label>
+                        <div class="adm-field">
+                            <label>Tunggakan</label>
                             <select class="form-select bg-input border-0" id="hasArrearsFilter">
                                 <option value="">Semua</option>
                                 <option value="yes">Tunggakan > 1 Invoice</option>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <label class="form-label small fw-bold text-secondary text-uppercase">Filter Broadcast</label>
+                        <div class="adm-field">
+                            <label>Broadcast</label>
                             <select class="form-select bg-input border-0" id="broadcastFilter">
                                 <option value="">Semua Broadcast</option>
                                 <option value="sent">Sudah Broadcast</option>
                                 <option value="unsent">Belum Broadcast</option>
                             </select>
                         </div>
-                        <div class="col-12 col-md-3">
-                            <button class="btn btn-light border w-100 fw-bold" id="btnResetAllFilters" style="height: 45px;">
-                                <i class="bi bi-arrow-counterclockwise me-1"></i> Reset Filter
-                            </button>
-                        </div>
                     </div>
                 </div>
-            </div>
-
-            <!-- Data Table Section -->
-            <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.3s;">
-                <div class="card-header bg-transparent pt-4 pb-2 px-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center">
-                    <h6 class="mb-3 mb-md-0 fw-bold text-main"><i class="bi bi-receipt me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i> Data Tabel Tagihan</h6>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-primary btn-sm fw-bold px-3 shadow-sm" id="btnBulkPrint" style="display:none;" onclick="bulkPrintInvoices()">
-                            <i class="bi bi-printer me-1"></i> Cetak Gabungan
-                        </button>
-                        <button class="btn btn-success btn-sm fw-bold px-3 shadow-sm" onclick="bulkMarkAsPaid()" id="btnBulkPay" style="display:none;">
-                            <i class="bi bi-check-all me-1"></i> Konfirmasi Lunas Terpilih
-                        </button>
-                        <button class="btn btn-info btn-sm fw-bold px-3 shadow-sm text-white" onclick="bulkBroadcast()" id="btnBulkBroadcast" style="display:none; background-color: #25D366; border-color: #25D366;">
-                            <i class="bi bi-whatsapp me-1"></i> Kirim WA Terpilih
-                        </button>
-                        <button class="btn btn-outline-success btn-sm fw-bold px-3 shadow-sm" onclick="exportExcel()">
-                            <i class="bi bi-file-earmark-excel me-1"></i> Excel
-                        </button>
-                        <button class="btn btn-outline-primary btn-sm fw-bold px-3 shadow-sm" onclick="exportCustomExcel()">
-                            <i class="bi bi-file-spreadsheet-fill me-1"></i> Excel Rekap (3-Bulan)
-                        </button>
-                        <button class="btn btn-outline-danger btn-sm fw-bold px-3 shadow-sm" onclick="exportPDF()">
-                            <i class="bi bi-file-earmark-pdf me-1"></i> PDF
-                        </button>
-                    </div>
-                </div>
-                <div class="card-body p-0 pb-3">
-                    <div class="table-responsive p-4">
+                <div class="table-responsive">
                         <table id="invoicesTable" class="table table-custom w-100 mb-0">
                             <thead>
                                 <tr>
@@ -470,8 +423,7 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
-                </div>
+            </div>
             </div>
         </div>
     </main>
@@ -647,7 +599,7 @@
                         maintainAspectRatio: false,
                         cutout: '75%',
                         plugins: {
-                            legend: { position: 'bottom', labels: { usePointStyle: true, padding: 20, color: '#94a3b8' } }
+                            legend: { position: 'right', labels: { usePointStyle: true, boxWidth: 8, padding: 10, font: { size: 11 }, color: '#94a3b8' } }
                         }
                     }
                 });
@@ -1687,5 +1639,14 @@
         }
     </script>
     <script src="/js/admin-main.js"></script>
+    <script src="/js/admin-filter-panel.js"></script>
+    <script>
+        $(function () {
+            var t, $q = $("#invoiceSearch");
+            setTimeout(function () { if (typeof dt !== "undefined" && dt) $q.val(dt.search()); }, 400);
+            $q.on("input", function () { clearTimeout(t); t = setTimeout(function () { if (typeof dt !== "undefined" && dt) dt.search($q.val()).draw(); }, 350); });
+            $("#btnResetAllFilters").on("click", function () { $q.val(""); });
+        });
+    </script>
 </body>
 </html>

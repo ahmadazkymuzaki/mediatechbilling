@@ -492,30 +492,123 @@ body.modal-open .sidebar {
     transition: filter 0.3s;
 }
 
-/* --- MAIN LAYOUT --- */
+/* --- MAIN LAYOUT (ADMIN LAYOUT SYSTEM) ---
+   Satu sumber untuk padding halaman, lebar maksimum, dan jarak antar komponen.
+   Catatan: body memakai zoom 0.75, jadi nilai "px nyata" dibagi --adm-zoom agar
+   hasil di layar tepat (mis. 16px nyata = 21.33px CSS).  */
+:root {
+    --adm-zoom: 0.75;
+    --adm-pad-x: calc(16px / var(--adm-zoom));        /* mobile: 16px nyata */
+    --adm-pad-top: calc(16px / var(--adm-zoom));
+    --adm-pad-bottom: calc(28px / var(--adm-zoom));
+    --adm-gap: 1rem;                                  /* jarak antar-card */
+    --adm-section-gap: 1.25rem;                       /* jarak antar-section */
+    --adm-card-pad: 1.25rem;                          /* padding dalam card */
+    --adm-max: 1760px;                                /* ≈1320px nyata */
+    --adm-mobile-header: 60px;
+}
+@media (min-width: 768px) {
+    :root {
+        --adm-pad-x: calc(24px / var(--adm-zoom));    /* tablet: 24px nyata */
+        --adm-pad-top: calc(24px / var(--adm-zoom));
+        --adm-gap: 1.1rem;
+        --adm-section-gap: 1.5rem;
+        --adm-card-pad: 1.5rem;
+    }
+}
+@media (min-width: 1200px) {
+    :root {
+        --adm-pad-x: calc(28px / var(--adm-zoom));    /* desktop: 28px nyata */
+        --adm-pad-top: calc(28px / var(--adm-zoom));
+        --adm-gap: 1.25rem;
+        --adm-section-gap: 1.75rem;
+        --adm-card-pad: 1.75rem;
+    }
+}
+
 .main-content {
-    padding: 30px 20px;
+    box-sizing: border-box;
+    min-width: 0;
     min-height: 100vh;
-    transition: margin-left 0.3s ease;
     margin-left: 0;
+    margin-top: var(--adm-mobile-header);
+    padding: var(--adm-pad-top)
+             max(var(--adm-pad-x), env(safe-area-inset-right))
+             max(var(--adm-pad-bottom), env(safe-area-inset-bottom))
+             max(var(--adm-pad-x), env(safe-area-inset-left));
+    transition: margin-left 0.3s ease;
 }
 
 @media (min-width: 768px) {
     .main-content {
-        margin-left: 280px;
-        padding: 2.5rem;
+        margin-top: 0;
+        min-height: calc(100vh - var(--topbar-h, 60px));
+        max-width: var(--adm-max);
+        /* sejajar dengan sidebar, lalu dipusatkan di sisa ruang pada monitor lebar */
+        margin-left: max(var(--sidebar-w, 272px), calc((100% + var(--sidebar-w, 272px) - var(--adm-max)) / 2));
+        margin-right: auto;
+    }
+    /* Halaman kerja layar penuh (peta, file manager, modem viewer) tidak dibatasi */
+    .main-content.fm-full-main,
+    .main-content.mv-workspace-main {
+        max-width: none;
+        margin-left: var(--sidebar-w, 272px);
     }
 }
 
-@media (max-width: 767.98px) {
-    .main-content {
-        margin-top: 60px !important;
-        padding: 20px 15px 30px 15px;
-    }
+/* Wrapper .container/.container-fluid di dalam .main-content hanya pembungkus lama:
+   padding horizontal/vertikalnya dinetralkan agar tidak berlipat dengan padding halaman.
+   (!important diperlukan hanya karena utilitas Bootstrap px dan py memakai !important.) */
+.main-content > .container,
+.main-content > .container-fluid {
+    max-width: none;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
+    padding-top: 0 !important;
+}
 
+@media (max-width: 767.98px) {
     .sidebar {
         display: none;
     }
+}
+
+/* --- Ritme komponen & heading halaman (semua halaman Admin) --- */
+.saas-page-header {
+    margin-bottom: var(--adm-section-gap);
+}
+.main-content img,
+.main-content canvas,
+.main-content video {
+    max-width: 100%;
+}
+
+@media (max-width: 767.98px) {
+    /* Judul & tombol aksi tidak bertabrakan di smartphone */
+    .saas-page-title { font-size: 1.3rem; }
+    .saas-page-header { gap: 0.75rem; }
+    .saas-page-actions { width: 100%; }
+    .saas-page-actions > .btn,
+    .saas-page-actions > a.btn,
+    .saas-page-actions > form { flex: 1 1 auto; }
+    .main-content h1,
+    .main-content .h1,
+    .main-content h2.h2,
+    .main-content .h2 { font-size: 1.3rem; }
+    .main-content .d-flex.justify-content-between.align-items-center.border-bottom {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+
+    /* Modal selalu berjarak dari tepi viewport */
+    .modal-dialog:not(.modal-fullscreen) { margin: 0.75rem; max-width: none; }
+
+    /* Toolbar DataTables / pagination tidak memaksa lebar */
+    div.dataTables_wrapper div.dataTables_filter,
+    div.dataTables_wrapper div.dataTables_length { text-align: left; }
+    div.dataTables_wrapper div.dataTables_filter input { max-width: 100%; }
+    div.dataTables_wrapper div.dataTables_paginate { overflow-x: auto; }
+    .pagination { flex-wrap: wrap; }
 }
 
 /* --- Search Box --- */
@@ -557,17 +650,19 @@ body.modal-open .sidebar {
     border: 1px solid var(--card-border);
     border-radius: var(--card-radius);
     background: var(--card-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
-    margin-bottom: 24px;
-    transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    margin-bottom: var(--adm-gap);
+    transition: border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .card-header {
     background-color: transparent;
     border-bottom: 1px solid var(--card-border);
-    padding: 1.5rem;
-    transition: border-color 0.4s;
+    padding: 1rem var(--adm-card-pad);
+    transition: border-color 0.18s ease;
+}
+
+.card-body {
+    padding: var(--adm-card-pad);
 }
 
 .collector-card {
@@ -1643,3 +1738,62 @@ table input[type="checkbox"]:checked {
     z-index: 1;
 }
 
+
+/* ==========================================================================
+   ADMIN DATA COMPONENTS — KPI ringkas, toolbar data, filter collapsible, chip
+   Dipakai bersama oleh halaman Admin (lihat docs/ADMIN_FILTER_REDESIGN.md)
+   ========================================================================== */
+.adm-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--adm-gap);margin-bottom:var(--adm-section-gap)}
+.adm-kpi{display:flex;align-items:center;gap:.8rem;min-width:0;padding:.85rem 1rem;background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px}
+.adm-kpi-icon{flex:0 0 auto;width:2.4rem;height:2.4rem;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:1.15rem}
+.adm-kpi-label{font-size:.7rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted,#64748b);line-height:1.2}
+.adm-kpi-value{font-size:1.3rem;font-weight:800;letter-spacing:-.02em;line-height:1.25;overflow-wrap:anywhere}
+.adm-kpi-body{min-width:0}
+.adm-kpi--chart{align-items:stretch}
+.adm-kpi--chart .adm-chart{position:relative;flex:1 1 auto;min-width:0;height:5.6rem}
+
+.adm-panel{background:var(--card-bg);border:1px solid var(--card-border);border-radius:12px;margin-bottom:var(--adm-section-gap)}
+.adm-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;padding:.8rem 1rem}
+.adm-search{position:relative;flex:1 1 16rem;min-width:0;max-width:30rem}
+.adm-search > i{position:absolute;left:.8rem;top:50%;transform:translateY(-50%);color:var(--text-muted,#64748b);pointer-events:none}
+.adm-search input{width:100%;padding-left:2.2rem}
+.adm-toolbar-spacer{flex:1 1 0}
+.adm-filter-toggle{display:inline-flex;align-items:center;gap:.45rem;white-space:nowrap}
+.adm-filter-toggle[aria-expanded="true"]{background:var(--bs-primary-bg-subtle,#e7f1ff);border-color:var(--bs-primary,#0d6efd);color:var(--bs-primary,#0d6efd)}
+.adm-filter-count{display:inline-flex;align-items:center;justify-content:center;min-width:1.3rem;height:1.3rem;padding:0 .35rem;border-radius:999px;background:var(--bs-primary,#0d6efd);color:#fff;font-size:.7rem;font-weight:700}
+.adm-filter-count[hidden],.adm-chips[hidden]{display:none!important}
+.adm-chips{display:flex;flex-wrap:wrap;gap:.4rem;padding:0 1rem .8rem}
+.adm-chip{display:inline-flex;align-items:center;gap:.3rem;max-width:100%;padding:.2rem .3rem .2rem .6rem;border:1px solid var(--card-border);border-radius:999px;background:var(--bs-secondary-bg,#f1f5f9);font-size:.78rem}
+.adm-chip-k{color:var(--text-muted,#64748b);font-weight:600}
+.adm-chip-x{display:inline-flex;align-items:center;justify-content:center;width:1.3rem;height:1.3rem;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;line-height:1}
+.adm-chip-x:hover{background:rgba(0,0,0,.08)}
+.adm-filter-panel{display:none;padding:.9rem 1rem 1rem;border-top:1px solid var(--card-border)}
+.adm-filter-panel.is-open{display:block}
+.adm-filter-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem}
+@media (min-width:992px){.adm-filter-grid{grid-template-columns:repeat(auto-fill,minmax(13rem,1fr))}}
+.adm-field label{display:block;margin-bottom:.25rem;font-size:.7rem;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted,#64748b)}
+.adm-field .input-group{flex-wrap:nowrap}
+.adm-field--wide{grid-column:span 2}
+@media (max-width:575.98px){.adm-search{max-width:none;flex-basis:100%}}
+.adm-panel > .table-responsive{border:0;border-top:1px solid var(--card-border);border-radius:0 0 12px 12px;padding:0!important}
+.adm-panel .dataTables_filter{display:none}
+.adm-panel .dataTables_length,.adm-panel .dataTables_info,.adm-panel .dataTables_paginate{padding:.6rem 1rem}
+.adm-panel .dataTables_wrapper .row{margin:0}
+.adm-filter-actions{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.5rem}
+.adm-quick{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .6rem;margin-bottom:.8rem;padding-bottom:.8rem;border-bottom:1px solid var(--card-border)}
+
+/* Tabel mobile: baris lebih ringkas (bukan kartu besar per record) */
+@media screen and (max-width: 767.98px) {
+    .table-custom tbody tr { margin-bottom: .6rem; border-radius: 12px; box-shadow: none; backdrop-filter: none; }
+    .table-custom tbody td { padding: .5rem .85rem; align-items: center; }
+    .table-custom tbody td::before { font-size: .68rem; margin-right: .8rem; }
+    .table-custom tbody td[data-label="Aksi"] { padding: .6rem .85rem; }
+}
+
+/* KPI / stat-card: standar ringkas untuk semua halaman Admin.
+   Spesifisitas .main-content .stat-card mengalahkan definisi inline per-halaman tanpa !important. */
+.main-content .stat-card { padding: .85rem 1rem; border-radius: 12px; backdrop-filter: none; box-shadow: none; transition: border-color .15s ease, background-color .15s ease; }
+.main-content .stat-card:hover { transform: none; box-shadow: none; }
+.main-content .stat-card:has(> .stat-icon, > .icon-square) { flex-direction: row; align-items: center; justify-content: flex-start; gap: .8rem; }
+.main-content .stat-card .stat-icon,
+.main-content .stat-card .icon-square { width: 2.4rem; height: 2.4rem; margin: 0; border-radius: 10px; font-size: 1.15rem; flex: 0 0 auto; }
