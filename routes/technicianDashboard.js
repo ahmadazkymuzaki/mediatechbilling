@@ -108,7 +108,11 @@ async function getTechnicianOperationalSummary(technicianId) {
         pendingInstallations: null,
         openTroubles: null,
         pendingPsb: null,
-        activeCustomers: null
+        activeCustomers: null,
+        jobsWaiting: null,
+        jobsInProgress: null,
+        jobsDone: null,
+        recentJobs: []
     };
     try {
         const dbConn = getDb();
@@ -146,6 +150,35 @@ async function getTechnicianOperationalSummary(technicianId) {
         summary.pendingInstallations = instRow;
         summary.activeCustomers = custRow;
         summary.pendingPsb = psbRow;
+
+        // Rincian status pekerjaan + daftar terbaru (read-only, untuk dashboard)
+        const jobRows = await new Promise((resolve) => {
+            dbConn.all(
+                `SELECT id, job_number, customer_name, customer_address, status, priority, installation_date, installation_time
+                 FROM installation_jobs
+                 WHERE assigned_technician_id IS NULL OR assigned_technician_id = ?
+                 ORDER BY CASE WHEN LOWER(COALESCE(status,'pending')) IN ('completed','cancelled','done') THEN 1 ELSE 0 END,
+                          CASE LOWER(COALESCE(priority,'normal')) WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
+                          COALESCE(installation_date, created_at) ASC
+                 LIMIT 5`,
+                [technicianId],
+                (err, rows) => resolve(err ? [] : (rows || []))
+            );
+        });
+        const statusRows = await new Promise((resolve) => {
+            dbConn.all(
+                `SELECT LOWER(COALESCE(status,'pending')) AS st, COUNT(*) AS cnt FROM installation_jobs
+                 WHERE assigned_technician_id IS NULL OR assigned_technician_id = ? GROUP BY st`,
+                [technicianId],
+                (err, rows) => resolve(err ? [] : (rows || []))
+            );
+        });
+        const by = {};
+        statusRows.forEach((r) => { by[r.st] = r.cnt; });
+        summary.jobsWaiting = (by.pending || 0) + (by.scheduled || 0) + (by.assigned || 0);
+        summary.jobsInProgress = (by.in_progress || 0) + (by.on_progress || 0);
+        summary.jobsDone = (by.completed || 0) + (by.done || 0);
+        summary.recentJobs = jobRows;
     } catch (_) {}
 
     try {

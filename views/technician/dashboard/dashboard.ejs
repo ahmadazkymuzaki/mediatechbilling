@@ -112,7 +112,7 @@
                     <span class="tp-stat-card__icon" style="background:var(--tp-primary-soft);color:var(--tp-primary);"><i class="bi bi-tools"></i></span>
                 </div>
                 <div class="tp-stat-card__value">
-                    <%= ops.pendingInstallations !== null && ops.pendingInstallations !== undefined ? ops.pendingInstallations : 'Belum tersedia' %>
+                    <%= ops.pendingInstallations !== null && ops.pendingInstallations !== undefined ? ops.pendingInstallations : '–' %>
                 </div>
                 <div class="tp-stat-card__sub">Tugas belum selesai</div>
             </a>
@@ -123,7 +123,7 @@
                     <span class="tp-stat-card__icon" style="background:var(--tp-warning-soft);color:var(--tp-warning);"><i class="bi bi-exclamation-octagon"></i></span>
                 </div>
                 <div class="tp-stat-card__value">
-                    <%= ops.openTroubles !== null && ops.openTroubles !== undefined ? ops.openTroubles : 'Belum tersedia' %>
+                    <%= ops.openTroubles !== null && ops.openTroubles !== undefined ? ops.openTroubles : '–' %>
                 </div>
                 <div class="tp-stat-card__sub">Tiket gangguan aktif</div>
             </a>
@@ -171,6 +171,49 @@
 
         <!-- Kelompok 1: Operasional Lapangan -->
         <section class="tp-menu-section">
+        <!-- Status Pekerjaan & Pekerjaan Terbaru (data nyata dari installation_jobs) -->
+        <div class="tp-section-label">Pekerjaan Saya</div>
+        <section class="tp-jobs">
+            <div class="tp-job-counts">
+                <a href="/technician/installations?status=scheduled" class="tp-job-count tp-job-count--wait">
+                    <span class="tp-job-count__num"><%= ops.jobsWaiting != null ? ops.jobsWaiting : '-' %></span>
+                    <span class="tp-job-count__label">Menunggu</span>
+                </a>
+                <a href="/technician/installations?status=in_progress" class="tp-job-count tp-job-count--run">
+                    <span class="tp-job-count__num"><%= ops.jobsInProgress != null ? ops.jobsInProgress : '-' %></span>
+                    <span class="tp-job-count__label">Dikerjakan</span>
+                </a>
+                <a href="/technician/installations?status=completed" class="tp-job-count tp-job-count--done">
+                    <span class="tp-job-count__num"><%= ops.jobsDone != null ? ops.jobsDone : '-' %></span>
+                    <span class="tp-job-count__label">Selesai</span>
+                </a>
+            </div>
+            <div class="tp-job-list">
+                <% const recentJobs = Array.isArray(ops.recentJobs) ? ops.recentJobs : []; %>
+                <% if (recentJobs.length === 0) { %>
+                    <div class="tp-job-empty"><i class="bi bi-clipboard-check"></i><span>Belum ada pekerjaan yang ditugaskan.</span></div>
+                <% } else { recentJobs.forEach(function(j) {
+                    const st = String(j.status || 'pending').toLowerCase();
+                    const stMap = { pending: ['Menunggu','neutral'], scheduled: ['Terjadwal','info'], assigned: ['Ditugaskan','info'], in_progress: ['Dikerjakan','primary'], completed: ['Selesai','success'], done: ['Selesai','success'], cancelled: ['Batal','danger'] };
+                    const stv = stMap[st] || [st, 'neutral'];
+                    const pr = String(j.priority || 'normal').toLowerCase();
+                    const prMap = { urgent: ['Mendesak','danger'], high: ['Tinggi','warning'], normal: ['Normal','neutral'], low: ['Rendah','neutral'] };
+                    const prv = prMap[pr] || ['Normal','neutral'];
+                %>
+                    <a href="/technician/installations?search=<%= encodeURIComponent(j.job_number || '') %>" class="tp-job-row">
+                        <div class="tp-job-row__main">
+                            <div class="tp-job-row__title"><%= j.customer_name || 'Pelanggan' %></div>
+                            <div class="tp-job-row__sub"><%= j.job_number || '' %><%= j.customer_address ? ' · ' + j.customer_address : '' %></div>
+                        </div>
+                        <div class="tp-job-row__tags">
+                            <span class="tp-badge tp-badge--<%= stv[1] %>"><%= stv[0] %></span>
+                            <span class="tp-badge tp-badge--<%= prv[1] %>"><%= prv[0] %></span>
+                        </div>
+                    </a>
+                <% }); } %>
+            </div>
+        </section>
+
             <div class="tp-section-label">Operasional Lapangan</div>
             <div class="tp-menu-grid">
                 <a href="/employee/attendance" class="tp-menu-tile">
@@ -431,13 +474,13 @@
                         document.getElementById('offlineDevices').textContent = typeof g.offline === 'number' ? g.offline : 0;
                         document.getElementById('genieacsStatusSub').textContent = 'Data aktual perangkat';
                     } else {
-                        document.getElementById('onlineDevices').textContent = 'Belum tersedia';
-                        document.getElementById('offlineDevices').textContent = 'Belum tersedia';
+                        document.getElementById('onlineDevices').textContent = '–';
+                        document.getElementById('offlineDevices').textContent = '–';
                         document.getElementById('genieacsStatusSub').textContent = 'GenieACS belum aktif';
                     }
                 } else {
-                    document.getElementById('onlineDevices').textContent = 'Belum tersedia';
-                    document.getElementById('offlineDevices').textContent = 'Belum tersedia';
+                    document.getElementById('onlineDevices').textContent = '–';
+                    document.getElementById('offlineDevices').textContent = '–';
                     document.getElementById('genieacsStatusSub').textContent = 'GenieACS belum terhubung';
                 }
 
@@ -448,8 +491,8 @@
                     }
                 }
             } catch (error) {
-                document.getElementById('onlineDevices').textContent = 'Belum tersedia';
-                document.getElementById('offlineDevices').textContent = 'Belum tersedia';
+                document.getElementById('onlineDevices').textContent = '–';
+                document.getElementById('offlineDevices').textContent = '–';
                 document.getElementById('genieacsStatusSub').textContent = 'Data belum dapat dimuat';
             }
         }
