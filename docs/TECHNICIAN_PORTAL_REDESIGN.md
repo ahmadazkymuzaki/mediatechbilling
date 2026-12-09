@@ -59,3 +59,29 @@ Metode: view dirender **offline** dengan EJS memakai data contoh (tanpa menjalan
 4. File yatim (tidak dirender route mana pun, tidak dihapus tanpa persetujuan): `views/technician/tickets/registration_history.ejs` (berisi "Invalid Date" bila dirender), partial `mobile-navbar`, `technician-bottom-nav`, `technician-responsive-sidebar`.
 5. `routes/technicianDashboard.js` mendefinisikan route yang sama dua kali (`/api/genieacs-stats`, `/api/customer-stats`, `/api/packages`, `/mobile/monitoring`, `/mobile/customers`); yang kedua tidak pernah tercapai. Bug/utang teknis backend — hanya dicatat.
 6. Marker peta di `odp.ejs` masih memakai gradient (dinamis per status); dibiarkan karena bagian dari visual peta.
+
+---
+
+## 6. Putaran 2 — penyelesaian halaman yang tertinggal
+
+Inventaris lengkap (route → view → status) ada di [TECHNICIAN_REDESIGN_TRACKER.md](TECHNICIAN_REDESIGN_TRACKER.md): 20 halaman aktif.
+
+### Ditemukan dan diperbaiki
+1. **Laporan Gangguan (daftar)** — `GET /technician/troubletickets` merender `views/admin/customers/troubleTechnician.ejs`, view bergaya lama (top bar sendiri, radius 20px, 297 baris CSS inline, tanpa `technician-portal.css`). Ditulis ulang dengan partial portal dan komponen `tp-*`. Pencarian, filter status/kategori, reset, tautan detail dan WhatsApp dipertahankan; ditambah state "tidak ada tiket yang cocok". Logika filter diuji di harness: filter status → 1 baris, pencarian tanpa hasil → pesan kosong tampil, reset → 4 baris. Skrip `jquery` dan `admin-main.js` yang tidak dipakai halaman ini dilepas.
+2. **Topbar tidak seragam** — 9 halaman (`installations`, `customers`, `trouble-detail`, `settings`, `monitoring`, `odp`, `mapping`, `pppoe_active`, `all-onus`) memakai markup `<header class="top-bar">` sendiri. Semuanya diganti dengan partial `technician/partials/topbar` (judul halaman, tombol kembali di detail tiket/pengaturan, lonceng notifikasi dan avatar). Tidak ada JS yang mereferensikan header lama.
+3. **Komponen reusable baru** di `technician-portal.css`: `.tp-stats-grid--4`, `.tp-filter` (bar pencarian + filter), selain `.tp-table-stack` dan `.tp-job-*` dari putaran 1.
+
+### File yang dimodifikasi (putaran 2)
+`views/admin/customers/troubleTechnician.ejs`, `public/css/technician-portal.css`, dan 9 view teknisi di atas (hanya penggantian blok header).
+
+### Hasil verifikasi (harness offline, 20 halaman)
+- Dirender tanpa error EJS.
+- Pemeriksaan ketat elemen di luar viewport (selain wadah scroll yang sah) pada **375, 430, 768, 1280, dan 1440 px**: tidak ada overflow pada 18 halaman utama. Presensi dan Riwayat Presensi dicek visual pada 375 px.
+- Screenshot diperiksa untuk halaman berstatus VERIFIED di tracker.
+
+### Yang BELUM selesai / belum terverifikasi — jadi redesign ini belum 100%
+- Sekitar 2.000 baris `<style>` inline masih tersisa di ±14 view, termasuk aturan `.top-bar` lama yang kini tidak terpakai di 9 halaman. Halaman tampil konsisten karena ditimpa `technician-portal.css`, tetapi sumber CSS belum dibersihkan.
+- Halaman `customers`, `monitoring`, `odp`, `collectors`, `trouble-claim` berstatus REDESIGNED (belum diperiksa screenshot satu per satu).
+- Interaksi yang butuh backend/perangkat belum diuji: submit form, upload dokumentasi/KTP, modal pemuat data, DataTables, kamera dan GPS presensi, konsol browser pada aplikasi hidup.
+- Tampilan kartu stat di Tiket Instalasi masih memakai warna latar pastel bawaan view.
+- Lint/build: tidak tersedia (tidak ada konfigurasi ESLint, tidak ada proses build).
