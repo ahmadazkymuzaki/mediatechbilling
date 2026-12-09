@@ -24,3 +24,11 @@ Tanggal: 2026-12-09. Status keseluruhan: **IN PROGRESS** — belum seluruh halam
 ## File berubah pada tahap ini
 `public/js/admin-filter-panel.js` (baru), `public/css/admin-style.css`, views: `finance/collector-verifications`, `monitoring-center/fcm-management`, `finance/invoices`, `billing/invoices`, `billing/invoice-list`, `finance/expenses`, `customers/customers`, `layanan/packages/index`, 3 dokumen di `docs/`.
 Tidak ada perubahan database, route, API, permission, maupun logika bisnis.
+
+## Addendum — Kartu statistik mobile (standar ringkas)
+
+Masalah: banyak halaman punya override inline `@media` untuk `.stat-card` (min-height 130–140px, kolom, rata tengah, padding besar, sebagian `!important`), sehingga kartu KPI di mobile tinggi dan ikon/teks terpisah jauh (mis. Database Pelanggan, Overview Billing).
+
+Perbaikan: satu blok `@media (max-width: 767.98px)` di `public/css/admin-style.css` (spesifisitas `.main-content .stat-card`) — kartu horizontal (ikon 2.1rem kiri, label+nilai kanan), rata kiri, padding `.7rem .8rem`, label 10px, nilai 17.6px; varian dengan pembungkus `.card-body` ikut dirapikan; kartu ganjil terakhir di grid 2 kolom dibuat selebar penuh.
+
+Hasil ukur (harness, 375px, 41 halaman ber-stat-card): tinggi kartu dari ~105–145px menjadi ~44–70px (kartu dengan subteks/ikon samping 51–93px), tanpa overflow horizontal. Desktop tidak berubah. Belum diuji dengan data nyata di aplikasi.
