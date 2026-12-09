@@ -16,7 +16,7 @@ const pick = (o, keys) => Object.fromEntries(keys.filter((k) => o[k] !== undefin
 
 async function overview() {
     return cache.remember('prov:overview', async () => {
-        const [presets, provisions, virtuals, files] = await Promise.all(['presets', 'provisions', 'virtual-parameters', 'files'].map((n) => client.listCollection(n).catch((e) => ({ error: e.message }))));
+        const [presets, provisions, virtuals, files] = await Promise.all(['presets', 'provisions', 'virtual_parameters', 'files'].map((n) => client.listCollection(n).catch((e) => ({ error: e.message }))));
         const arr = (x) => (Array.isArray(x) ? x : []);
         return {
             presets: arr(presets).map((p) => pick(p, ['_id', 'weight', 'channel', 'events', 'precondition', 'provision', 'provisionArgs'])),

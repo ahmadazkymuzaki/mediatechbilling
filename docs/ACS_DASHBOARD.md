@@ -83,3 +83,8 @@ Benchmark mock (mesin dev, NBI lokal): sync 1.500 ONU ≈ 2,5 dtk (8 halaman × 
 ### Dampak pada rencana
 - Anggaran memori ACS baru disesuaikan: worker dibatasi (cwmp 2, lainnya 1), WiredTiger cache 0,25 GB, `MemoryMax` mongod 700 MB. Perkiraan tambahan ≈ 0,8–1 GB. **Tetap sempit** di RAM 3,7 GB; server/VM terpisah lebih aman untuk ACS baru. Ukur `free -m` sebelum/sesudah dan hentikan bila `available` < 800 MB.
 - NBI/UI lama terbuka di semua interface tanpa firewall host: batasi (ufw/ bind 127.0.0.1 / firewall jaringan) — pekerjaan terpisah, perlu persetujuan karena mengubah produksi.
+
+## 12. Uji terhadap NBI GenieACS 1.2.13 asli (lokal, 2026-12-10)
+GenieACS 1.2.13 + MongoDB 7.0.20 dijalankan di PC dev (loopback, `D:\acs-local`, di luar repo; Node 24 berjalan normal). Perangkat = **CPE tiruan** (Inform SOAP buatan, bukan ONU nyata). Terverifikasi pada NBI asli: ping, list dengan projection, header jumlah total, koleksi presets/provisions/virtual_parameters/files, sync → ringkasan lokal, tab Overview (TR-098), antrean task, task `pending` → `timeout` + penghapusan dari antrean NBI.
+Dua bug yang **hanya ketahuan oleh NBI asli** dan sudah diperbaiki: header total bernama `total` (bukan `X-Total-Count`), dan koleksi bernama `virtual_parameters` (bukan `virtual-parameters`, 404).
+Belum teruji: connection request ke CPE sungguhan, task sukses pada perangkat, WiFi/WAN pada ONU nyata, preset yang mengisi parameter.

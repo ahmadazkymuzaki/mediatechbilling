@@ -56,7 +56,8 @@ const acsClient = {
                 query, projection: Array.isArray(projection) ? projection.join(',') : projection,
                 skip, limit: Math.min(limit, 1000), sort
             })}`);
-            const total = Number(r.headers['x-total-count']);
+            // NBI GenieACS 1.2.x memakai header `total` (terverifikasi pada NBI asli); x-total-count sebagai cadangan
+            const total = Number(r.headers.total !== undefined ? r.headers.total : r.headers['x-total-count']);
             return { items: Array.isArray(r.data) ? r.data : [], total: Number.isFinite(total) ? total : null };
         });
     },
@@ -91,11 +92,11 @@ const acsClient = {
         return call(async (h) => { await h.delete(`/devices/${encodeURIComponent(deviceId)}/tags/${encodeURIComponent(tag)}`); return true; });
     },
     listCollection(name) {
-        if (!['presets', 'provisions', 'virtual-parameters', 'files'].includes(name)) throw new Error('Koleksi tidak diizinkan');
+        if (!['presets', 'provisions', 'virtual_parameters', 'files'].includes(name)) throw new Error('Koleksi tidak diizinkan');
         return call(async (h) => (await h.get(`/${name}/`)).data || []);
     },
     ping() {
-        return call(async (h) => { const r = await h.get('/devices/?limit=1&projection=_id'); return { ok: true, total: Number(r.headers['x-total-count']) || null }; });
+        return call(async (h) => { const r = await h.get('/devices/?limit=1&projection=_id'); return { ok: true, total: Number(r.headers.total !== undefined ? r.headers.total : r.headers['x-total-count']) || 0 }; });
     }
 };
 

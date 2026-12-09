@@ -42,7 +42,7 @@ const server = http.createServer((req, res) => {
             const q = u.searchParams.get('query') ? JSON.parse(u.searchParams.get('query')) : null;
             let list = q && q._id ? devices.filter((d) => d._id === q._id) : devices;
             const skip = Number(u.searchParams.get('skip') || 0), limit = Number(u.searchParams.get('limit') || 1000);
-            return json(200, list.slice(skip, skip + limit), { 'X-Total-Count': String(list.length) });
+            return json(200, list.slice(skip, skip + limit), { total: String(list.length) });
         }
         const m = /^\/devices\/([^/]+)\/tasks$/.exec(u.pathname);
         if (m && req.method === 'POST') {
@@ -56,7 +56,7 @@ const server = http.createServer((req, res) => {
         if (u.pathname.startsWith('/faults')) return json(200, faults);
         if (u.pathname.startsWith('/presets')) return json(200, [{ _id: 'inform', weight: 0, channel: 'default', provision: 'default', events: { '1 BOOT': true } }]);
         if (u.pathname.startsWith('/provisions')) return json(200, [{ _id: 'default', script: 'SECRET-SCRIPT-BODY' }]);
-        if (u.pathname.startsWith('/virtual-parameters')) return json(200, []);
+        if (u.pathname.startsWith('/virtual_parameters')) return json(200, []);
         if (u.pathname.startsWith('/files')) return json(200, []);
         json(404, {});
     });
