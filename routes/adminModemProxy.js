@@ -620,6 +620,33 @@ router.post('/ping', adminAuth, pingRateLimit, async (req, res) => {
     });
 });
 
+// GET /admin/modem-proxy/pppoe-lookup?q= — Cari sesi PPPoE aktif (username / IP) untuk mengisi IP modem otomatis
+router.get('/pppoe-lookup', adminAuth, pingRateLimit, async (req, res) => {
+    try {
+        const q = String(req.query.q || '').trim().toLowerCase().slice(0, 64);
+        if (q.length < 2) return sendRawJson(res, 200, { success: true, data: [] });
+
+        const { getActivePPPoEConnections } = require('../config/mikrotik');
+        const result = await getActivePPPoEConnections();
+        const rows = (result && result.success && Array.isArray(result.data)) ? result.data : [];
+
+        const data = rows
+            .filter(c => c && c.name && c.address && c.address !== '-' &&
+                (String(c.name).toLowerCase().includes(q) || String(c.address).includes(q)))
+            .slice(0, 15)
+            .map(c => ({
+                name: String(c.name),
+                address: String(c.address),
+                uptime: c.uptime ? String(c.uptime) : '',
+                router_name: c.router_name ? String(c.router_name) : ''
+            }));
+        return sendRawJson(res, 200, { success: true, data });
+    } catch (err) {
+        logger.error('[ModemProxy] pppoe-lookup gagal: ' + err.message);
+        return sendRawJson(res, 500, { success: false, message: 'Gagal mencari sesi PPPoE.', data: [] });
+    }
+});
+
 // GET /admin/modem-proxy/session/:sessionId/info — Check session status & remaining TTL
 router.get('/session/:sessionId/info', adminAuth, (req, res) => {
     const check = getAuthorizedSession(req.params.sessionId, req, { touch: false });

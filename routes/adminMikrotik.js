@@ -104,7 +104,8 @@ router.get('/mikrotik/api/users', adminAuth, async (req, res) => {
             (u.name && u.name.toLowerCase().includes(searchVal)) || 
             (u.service && u.service.toLowerCase().includes(searchVal)) ||
             (u.profile && u.profile.toLowerCase().includes(searchVal)) ||
-            (u.comment && u.comment.toLowerCase().includes(searchVal))
+            (u.comment && u.comment.toLowerCase().includes(searchVal)) ||
+            (u.address && String(u.address).toLowerCase().includes(searchVal))
         );
     }
 
@@ -121,7 +122,7 @@ router.get('/mikrotik/api/users', adminAuth, async (req, res) => {
     }
 
     if (orderColumnIdx !== null && !isNaN(orderColumnIdx)) {
-        const sortColumns = [null, 'name', 'password', 'profile', 'comment', 'active'];
+        const sortColumns = [null, 'name', 'address', 'password', 'profile', 'comment', 'active'];
         const colName = sortColumns[orderColumnIdx];
         if (colName) {
             filtered.sort((a, b) => {

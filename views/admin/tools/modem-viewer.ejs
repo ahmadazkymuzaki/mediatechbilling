@@ -220,6 +220,13 @@
             background: #ffffff;
             box-shadow: 0 0 0 3px rgba(11, 94, 215, 0.11);
         }
+        .mv-pppoe-suggest { position: fixed; z-index: 2000; display: none; max-height: 280px; overflow-y: auto; background: var(--card-bg, #fff); border: 1px solid var(--card-border, #cbd5e1); border-radius: 10px; box-shadow: 0 10px 30px rgba(15,23,42,.18); padding: 4px; }
+        .mv-pppoe-suggest.show { display: block; }
+        .mv-pppoe-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; border: 0; background: transparent; text-align: left; padding: 7px 10px; border-radius: 8px; color: var(--text-main, #0f172a); font-size: .8rem; cursor: pointer; }
+        .mv-pppoe-item:hover, .mv-pppoe-item.active { background: rgba(11, 94, 215, .1); }
+        .mv-pppoe-item .u { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .mv-pppoe-item .a { font-family: Consolas, 'Courier New', monospace; color: #0b5ed7; font-weight: 700; flex: 0 0 auto; }
+        .mv-pppoe-empty { padding: 10px; font-size: .78rem; color: var(--text-muted, #64748b); }
         .mv-ip-group.shake { animation: shake 0.4s ease; border-color: #e11d48 !important; }
         @keyframes shake { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
 
@@ -578,10 +585,10 @@
                 <div class="mv-ip-group" id="ipInputGroup">
                     <i class="bi bi-hdd-network text-primary" style="font-size:0.82rem;"></i>
                     <input type="text" id="ipInput" class="mv-ip-input"
-                           placeholder="IP Modem (cth: 192.168.1.1 / 10.20.20.134)"
+                           placeholder="IP Modem, atau ketik username PPPoE untuk mencari"
                            value="<%= prefillIp %>"
                            autocomplete="off" spellcheck="false"
-                           onkeydown="if(event.key==='Enter') connectModem()">
+                           onkeydown="ipInputKeydown(event)">
                 </div>
 
                 <div class="mv-port-wrap" title="Port Web Modem">
@@ -953,6 +960,88 @@
         setBtnLoading(false);
         document.getElementById('sbSessionInfo').textContent = '· Sesi berakhir';
     }
+
+    // ===== PENCARIAN PPPoE -> ISI IP OTOMATIS =====
+    (function () {
+        let box = null, items = [], activeIdx = -1, timer = null, seq = 0;
+        const ipEl = () => document.getElementById('ipInput');
+        function ensureBox() {
+            if (box) return box;
+            box = document.createElement('div');
+            box.className = 'mv-pppoe-suggest';
+            box.id = 'pppoeSuggest';
+            document.body.appendChild(box);
+            document.addEventListener('mousedown', (e) => {
+                if (box && !box.contains(e.target) && e.target !== ipEl()) hide();
+            });
+            window.addEventListener('resize', hide);
+            return box;
+        }
+        function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+        function place() {
+            const r = document.getElementById('ipInputGroup').getBoundingClientRect();
+            box.style.left = r.left + 'px';
+            box.style.top = (r.bottom + 4) + 'px';
+            box.style.width = Math.max(r.width, 300) + 'px';
+        }
+        function hide() { if (box) box.classList.remove('show'); activeIdx = -1; }
+        function pick(i) {
+            const it = items[i];
+            if (!it) return;
+            ipEl().value = it.address;
+            const nm = document.getElementById('nameInput');
+            if (nm && !nm.value.trim()) nm.value = it.name;
+            hide();
+            ipEl().focus();
+        }
+        function render(list, q) {
+            ensureBox();
+            items = list;
+            activeIdx = list.length ? 0 : -1;
+            box.innerHTML = list.length
+                ? list.map((it, i) => '<button type="button" class="mv-pppoe-item' + (i === 0 ? ' active' : '') + '" data-i="' + i + '"><span class="u"><i class="bi bi-person-badge me-1"></i>' + esc(it.name) + '</span><span class="a">' + esc(it.address) + '</span></button>').join('')
+                : '<div class="mv-pppoe-empty">Tidak ada sesi PPPoE aktif yang cocok dengan "' + esc(q) + '".</div>';
+            box.querySelectorAll('.mv-pppoe-item').forEach(b => b.addEventListener('mousedown', (e) => { e.preventDefault(); pick(parseInt(b.dataset.i, 10)); }));
+            place();
+            box.classList.add('show');
+        }
+        function mark() {
+            if (!box) return;
+            box.querySelectorAll('.mv-pppoe-item').forEach((b, i) => b.classList.toggle('active', i === activeIdx));
+        }
+        async function search(q) {
+            const my = ++seq;
+            try {
+                const res = await fetch('/admin/modem-proxy/pppoe-lookup?q=' + encodeURIComponent(q), { credentials: 'same-origin' });
+                const json = await res.json();
+                if (my !== seq) return;
+                render(json && json.success ? json.data : [], q);
+            } catch (e) { if (my === seq) hide(); }
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            const el = ipEl();
+            if (!el) return;
+            el.addEventListener('input', () => {
+                clearTimeout(timer);
+                const q = el.value.trim();
+                // Alamat IPv4 lengkap -> tidak perlu mencari
+                if (q.length < 2 || /^\d{1,3}(\.\d{1,3}){3}$/.test(q)) { hide(); return; }
+                timer = setTimeout(() => search(q), 250);
+            });
+            el.addEventListener('blur', () => setTimeout(hide, 150));
+        });
+        // Dipanggil oleh onkeydown pada input IP
+        window.ipInputKeydown = function (ev) {
+            const open = box && box.classList.contains('show') && items.length;
+            if (open && ev.key === 'ArrowDown') { ev.preventDefault(); activeIdx = (activeIdx + 1) % items.length; mark(); return; }
+            if (open && ev.key === 'ArrowUp') { ev.preventDefault(); activeIdx = (activeIdx - 1 + items.length) % items.length; mark(); return; }
+            if (ev.key === 'Escape') { hide(); return; }
+            if (ev.key === 'Enter') {
+                if (open) { ev.preventDefault(); pick(Math.max(activeIdx, 0)); return; }
+                connectModem();
+            }
+        };
+    })();
 
     // ===== CONNECT FLOW (Server-Side Handshake + Isolated Session) =====
     async function connectModem() {

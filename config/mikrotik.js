@@ -840,6 +840,11 @@ async function getPPPoEUsers(routerConfig = null) {
                 ? activeConnections.data.map(c => c.name) 
                 : []);
 
+            // Alamat IP sesi PPPoE aktif (name -> address)
+            const activeAddresses = new Map((activeConnections && activeConnections.success && Array.isArray(activeConnections.data))
+                ? activeConnections.data.filter(c => c.name && c.address).map(c => [c.name, c.address])
+                : []);
+
             for (const router of activeRouters) {
                 try {
                     const conn = await getMikrotikConnection(router);
@@ -856,7 +861,8 @@ async function getPPPoEUsers(routerConfig = null) {
                             profile: s.profile,
                             router_name: router.name,
                             router_id: router.id,
-                            active: activeNames.has(s.name)
+                            active: activeNames.has(s.name),
+                            address: activeAddresses.get(s.name) || ''
                         })));
                     }
                 } catch (err) {
