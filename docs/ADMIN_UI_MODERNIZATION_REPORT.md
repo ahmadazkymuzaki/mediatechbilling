@@ -32,3 +32,8 @@ Masalah: banyak halaman punya override inline `@media` untuk `.stat-card` (min-h
 Perbaikan: satu blok `@media (max-width: 767.98px)` di `public/css/admin-style.css` (spesifisitas `.main-content .stat-card`) — kartu horizontal (ikon 2.1rem kiri, label+nilai kanan), rata kiri, padding `.7rem .8rem`, label 10px, nilai 17.6px; varian dengan pembungkus `.card-body` ikut dirapikan; kartu ganjil terakhir di grid 2 kolom dibuat selebar penuh.
 
 Hasil ukur (harness, 375px, 41 halaman ber-stat-card): tinggi kartu dari ~105–145px menjadi ~44–70px (kartu dengan subteks/ikon samping 51–93px), tanpa overflow horizontal. Desktop tidak berubah. Belum diuji dengan data nyata di aplikasi.
+
+## Addendum 2 — KPI `.adm-kpi` mobile & tombol export DataTables
+
+- **Angka KPI pecah baris** (Daftar Tagihan / Finance Invoices): `.adm-kpi-value` memakai `overflow-wrap:anywhere` sehingga "Rp 283.435.000" terpotong per karakter. Di mobile kini grid 2 kolom, nilai 15.7px `nowrap`, label satu baris. Diuji dengan nilai `Rp 1.283.435.000` di 10+ halaman ber-KPI: tidak ada yang meluap atau pecah baris.
+- **Tombol Excel/Migrasi/PDF/Print abu-abu** (Database Pelanggan dan halaman lain): `buttons.bootstrap5` menambahkan `.btn-secondary` bersama `.btn-outline-*` sehingga latar abu-abu menimpa varian outline. `admin-style.css` mengembalikan gaya outline semantik (hijau/kuning/merah/cyan) dan di mobile menatanya sebagai grid 2×2 seragam.
