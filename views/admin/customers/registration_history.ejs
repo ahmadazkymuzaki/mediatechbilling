@@ -432,7 +432,11 @@
                         orderable: false,
                         className: 'text-end pe-4',
                         render: function(data, type, row) {
+                            const waName = String(row.name || '').replace(/[&<>"']/g, '');
                             return `
+                                <button type="button" class="btn btn-sm btn-light border text-success btn-send-wa" data-id="${data}" data-name="${waName}" data-phone="${row.phone ? 1 : 0}" title="Kirim WhatsApp Registrasi">
+                                    <i class="bi bi-whatsapp"></i>
+                                </button>
                                 <a href="/admin/billing/customers/${data}" class="btn btn-sm btn-light border text-primary" title="Detail">
                                     <i class="bi bi-eye"></i>
                                 </a>
@@ -478,6 +482,49 @@
             });
 
             initCharts();
+        });
+
+        // Kirim ulang WhatsApp registrasi (memakai endpoint existing send-welcome-wa)
+        function admToast(html, type) {
+            let c = document.getElementById('admToastBox');
+            if (!c) { c = document.createElement('div'); c.id = 'admToastBox'; c.className = 'toast-container position-fixed top-0 end-0 p-3'; c.style.zIndex = 2000; document.body.appendChild(c); }
+            const el = document.createElement('div');
+            el.className = 'toast align-items-center text-bg-' + (type === 'ok' ? 'success' : 'danger') + ' border-0';
+            el.setAttribute('role', 'alert');
+            el.innerHTML = '<div class="d-flex"><div class="toast-body">' + html + '</div><button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="Tutup"></button></div>';
+            c.appendChild(el);
+            const t = new bootstrap.Toast(el, { delay: type === 'ok' ? 4000 : 9000 });
+            el.addEventListener('hidden.bs.toast', function () { el.remove(); });
+            t.show();
+        }
+        function admEsc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (ch) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]; }); }
+        $(document).on('click', '.btn-send-wa', async function () {
+            const btn = this, id = btn.getAttribute('data-id'), name = btn.getAttribute('data-name') || 'pelanggan';
+            if (btn.getAttribute('data-phone') !== '1') { admToast('Pelanggan ' + admEsc(name) + ' tidak memiliki nomor WhatsApp.', 'err'); return; }
+            if (!confirm('Kirim ulang WhatsApp registrasi ke ' + name + '?')) return;
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span>';
+            try {
+                const r = await fetch('/admin/billing/customers/' + encodeURIComponent(id) + '/send-welcome-wa', {
+                    method: 'POST',
+                    headers: { 'Accept': 'application/json', 'Content-Type': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({})
+                });
+                const j = await r.json().catch(function () { return {}; });
+                if (r.ok && j.success) {
+                    admToast('<i class="bi bi-check-circle-fill me-1"></i>' + admEsc(j.message || 'WhatsApp registrasi terkirim.'), 'ok');
+                } else {
+                    const link = j.manual_link && /^https:\/\/wa\.me\/\d+$/.test(j.manual_link) ? ' <a class="text-white fw-bold" target="_blank" rel="noopener" href="' + j.manual_link + '">Buka chat WhatsApp</a>' : '';
+                    admToast('<i class="bi bi-x-circle-fill me-1"></i>' + admEsc(j.message || 'Gagal mengirim WhatsApp.') + link, 'err');
+                }
+            } catch (e) {
+                admToast('Gagal menghubungi server.', 'err');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
         });
 
         function initCharts() {
