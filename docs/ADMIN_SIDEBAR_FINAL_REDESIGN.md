@@ -56,3 +56,58 @@ Menggantikan pendekatan "warna per kategori" di `ADMIN_SIDEBAR_VISUAL_ENHANCEMEN
 
 - Belum diuji di aplikasi nyata (PJAX/navigasi antarhalaman dengan sesi login nyata).
 - Dark mode baru dicek nilai warnanya.
+
+---
+
+# Iterasi 3 — Accordion tunggal & refinement hierarki
+
+## Audit (sebelum perubahan)
+
+- Sidebar tunggal di `views/admin/partials/sidebar.ejs` (desktop + offcanvas mobile dari satu `menuContent`), navigasi PJAX di `public/js/persistent-nav.js`.
+- `updateSidebarActiveState()` sudah mendeteksi route aktif (Direct URL, refresh, Back/Forward via `popstate`), tetapi hanya **menambah** `show` pada parent aktif dan tidak pernah menutup parent lain, sehingga beberapa parent bisa terbuka bersamaan.
+- Server juga bisa merender lebih dari satu parent `show` jika satu `page` muncul di beberapa parent.
+
+## Sebelum / Sesudah (viewport 800×640, kondisi yang sama: Layanan aktif)
+
+| Sebelum (Customer & Layanan terbuka bersamaan) | Sesudah (hanya Layanan) |
+|---|---|
+| ![sebelum](assets/sidebar-accordion-before.png) | ![sesudah](assets/sidebar-accordion-after.png) |
+
+## Arsitektur accordion (satu sumber kebenaran)
+
+1. **Interaksi pengguna** (`sidebar.ejs`, script kecil yang sudah ada): listener global `show.bs.collapse` mencatat parent yang diminta terakhir (`data-opening`) dan langsung menutup parent lain; `shown.bs.collapse` memastikan konvergensi saat ada klik beruntun (yang terakhir diminta menang). Berlaku untuk **semua** kategori, desktop dan mobile. Tidak ada state per kategori.
+2. **Navigasi / URL** (`persistent-nav.js`): `syncSidebarAccordion(root, parentAktif)` membuka parent dari link aktif dan menutup semua yang lain; link langsung tanpa parent menutup semua. Dipakai oleh klik link, Back/Forward, Direct URL, refresh. Item aktif di-scroll ke area terlihat bila berada di luar viewport (`keepActiveVisible`).
+3. **Render server**: hanya satu parent yang diberi `show` awal.
+4. **Pencarian menu**: saat mengetik, hasil cocok boleh terbuka bersamaan (perlu untuk hasil pencarian); saat dikosongkan, sidebar kembali ke parent halaman aktif (`mtbSyncSidebarAccordion`).
+5. Klik parent tertutup = buka; klik parent terbuka = tutup; klik submenu = navigasi PJAX seperti sebelumnya.
+
+## Hierarki visual aktif
+
+- **Parent berisi halaman aktif:** background sangat tipis (`rgba(66,99,216,.045)`), teks/ikon lebih tegas (semibold, ikon biru), chevron muted.
+- **Submenu aktif:** soft blue `#eaf0fd`, teks biru, semibold, indikator vertikal 2px, radius 6px.
+- **Link langsung aktif:** soft blue penuh + indikator 3px.
+- Ukuran: menu utama 40px / 13.4px, submenu 32px / 12.6px, label seksi 10.2px.
+- **Footer:** profil (avatar inisial, nama admin, "Administrator") + tombol logout ikon; tetap menempel di bawah (`flex-shrink:0`, scroller `min-height:0`). Saat collapsed: avatar di atas, logout di bawah, tooltip tetap.
+- **Scrollbar:** tipis 4px, hanya terlihat saat hover.
+
+## Hasil uji (harness offline, PJAX dengan fetch distub)
+
+| # | Skenario | Hasil |
+|---|---|---|
+| 1 | Klik Customer Center | hanya Customer terbuka |
+| 2–3 | Klik Layanan | Customer tertutup |
+| 4–5 | Klik Invoice Center | Layanan tertutup |
+| 6–7 | Klik "Halaman Invoices" | Invoice tetap terbuka, item aktif benar |
+| 8–9 | Direct URL / refresh | memakai logika yang sama (render server satu parent + `updateSidebarActiveState` saat DOMContentLoaded); diuji lewat navigasi PJAX ke URL yang sama, **bukan reload browser nyata** |
+| 10–11 | Klik Financial Center / Arus Kas | Invoice tertutup |
+| 12 | Back / Forward | parent & item aktif mengikuti URL |
+| 13 | Collapsed | klik parent melebarkan sidebar dan hanya parent itu terbuka |
+| + | Klik beruntun cepat (3 parent dalam <200ms) | satu parent terbuka |
+| + | Link tanpa parent (Kasir Kantor) | semua parent tertutup |
+| + | Mobile offcanvas 375px | satu parent terbuka, tanpa overflow, footer terlihat |
+
+## Belum diverifikasi / catatan
+
+- Belum diuji di aplikasi nyata (reload browser sesungguhnya, sesi login, permission berbeda).
+- Setelah pencarian dikosongkan, parent yang dibuka manual sebelum pencarian tidak diingat; sidebar kembali ke parent halaman aktif.
+- Dark mode baru dicek nilai warnanya.

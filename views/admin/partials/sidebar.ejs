@@ -109,13 +109,16 @@
     }
 
     .sidebar-scroller {
-        flex: 1;
+        flex: 1; min-height: 0;
+        scrollbar-width: thin; scrollbar-color: transparent transparent;
         overflow-y: auto; overflow-x: hidden;
         padding: 0.15rem 0.6rem 1rem;
         scroll-behavior: smooth;
     }
-    .sidebar-scroller::-webkit-scrollbar { width: 5px; }
-    .sidebar-scroller::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.28); border-radius: 10px; }
+    .sidebar-scroller:hover { scrollbar-color: rgba(148, 163, 184, 0.45) transparent; }
+    .sidebar-scroller::-webkit-scrollbar { width: 4px; }
+    .sidebar-scroller::-webkit-scrollbar-thumb { background: transparent; border-radius: 10px; }
+    .sidebar-scroller:hover::-webkit-scrollbar-thumb { background: rgba(148, 163, 184, 0.45); }
 
     /* LEVEL 1 — label seksi */
     .nav-heading {
@@ -132,12 +135,12 @@
     /* LEVEL 2 — menu utama */
     .nav-link-premium {
         display: flex; align-items: center; gap: 10px;
-        min-height: 36px;
+        min-height: 40px;
         padding: 0 0.6rem;
         color: var(--nav-text);
         text-decoration: none !important;
         border-radius: 8px;
-        font-size: 0.82rem; font-weight: 500;
+        font-size: 0.84rem; font-weight: 500;
         transition: background-color 0.15s ease, color 0.15s ease;
         margin-bottom: 1px;
         position: relative;
@@ -152,7 +155,15 @@
     }
     .nav-link-premium:hover { background: var(--nav-bg-hover); color: var(--nav-text-active); }
     .nav-link-premium:hover i.main-icon { color: var(--nav-brand) !important; }
-    .nav-link-premium.active {
+    /* Parent berisi halaman aktif: sangat subtle, lebih lemah dari submenu aktif */
+    .nav-link-premium.active[data-bs-toggle] {
+        background: rgba(66, 99, 216, 0.045);
+        color: var(--nav-text-active);
+        font-weight: 600;
+    }
+    .nav-link-premium.active[data-bs-toggle] .chevron-icon { color: var(--nav-icon); }
+    /* Link langsung aktif: soft blue penuh */
+    .nav-link-premium.active:not([data-bs-toggle]) {
         background: var(--nav-bg-active);
         color: var(--nav-text-active);
         font-weight: 600;
@@ -183,10 +194,10 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        min-height: 30px;
+        min-height: 32px;
         padding: 0 0.6rem;
         color: var(--nav-text-sub);
-        font-size: 0.78rem;
+        font-size: 0.79rem;
         font-weight: 400;
         text-decoration: none !important;
         transition: background-color 0.15s ease, color 0.15s ease;
@@ -264,6 +275,25 @@
         .sidebar { display: none !important; }
     }
 
+    /* Footer: profil + logout */
+    .sb-profile { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .sb-avatar {
+        width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        background: var(--nav-bg-active); color: var(--nav-brand);
+        font-size: 0.8rem; font-weight: 700;
+    }
+    .sb-profile-text { flex: 1; min-width: 0; line-height: 1.2; }
+    .sb-profile-name { font-size: 0.8rem; font-weight: 600; color: var(--nav-text-active); }
+    .sb-profile-role { font-size: 0.66rem; color: var(--heading-text); }
+    .sb-logout {
+        width: 30px; height: 30px; flex-shrink: 0; border-radius: 8px;
+        display: flex; align-items: center; justify-content: center;
+        color: var(--nav-icon); text-decoration: none !important; font-size: 0.95rem;
+        transition: background-color 0.15s ease, color 0.15s ease;
+    }
+    .sb-logout:hover { background: rgba(225, 29, 72, 0.1); color: #e11d48; }
+
     /* ===== Mode collapsed (desktop): ikon saja + tooltip ===== */
     #mtbDesktopSidebar.sidebar { overflow: visible; } /* agar tombol toggle di tepi tidak terpotong */
     .sb-toggle {
@@ -309,9 +339,9 @@
             width: 8px; height: 8px; padding: 0; font-size: 0; margin: 0 !important;
         }
         html.sb-collapsed .nav-link-premium.active:not([data-bs-toggle])::before { left: -0.5rem; }
-        html.sb-collapsed .btn-logout-premium { padding: 0.45rem 0; }
-        html.sb-collapsed .btn-logout-premium span { display: none; }
         html.sb-collapsed .sidebar-footer { padding: 0.6rem 0.5rem; }
+        html.sb-collapsed .sb-profile { flex-direction: column; gap: 6px; }
+        html.sb-collapsed .sb-profile-text { display: none; }
     }
     @media (max-width: 767.98px) { .sb-toggle, .sb-tip { display: none !important; } }
 </style>
@@ -484,13 +514,15 @@
     ];
 
     const _pill = (n, cls) => n > 0 ? `<span class="nav-count-pill ${cls || ''}">${n}</span>` : '';
+    let _openDone = false;
     const _renderEntry = (e, sectionLabel) => {
         if (e.link) {
             return `<li><a href="${e.href}" data-group="${sectionLabel || e.label}" class="nav-link-premium ${_pg === e.page ? 'active' : ''}"><i class="bi ${e.icon} main-icon"></i><span>${e.label}</span></a></li>`;
         }
         const items = e.items.filter(i => i.show);
         if (!items.length) return '';
-        const on = items.map(i => i.page).concat(e.extra || []).includes(_pg);
+        let on = items.map(i => i.page).concat(e.extra || []).includes(_pg);
+        if (on) { if (_openDone) on = false; else _openDone = true; } /* hanya satu parent terbuka */
         return `<li>
             <a href="#${e.id}ID" data-bs-toggle="collapse" class="nav-link-premium ${on ? 'active' : ''}" aria-expanded="${on}">
                 <i class="bi ${e.icon} main-icon"></i>
@@ -527,14 +559,19 @@
         <input type="search" id="sidebarQuickFilter" class="sidebar-filter-input" placeholder="Filter menu..." autocomplete="off">
     </div>
 
-    <div class="sidebar-scroller">
+    <div class="sidebar-scroller" id="mtbDesktopNav">
         <%- menuContent.replace(/(sub[A-Za-z]+)ID(?=")/g, '$1') %>
     </div>
 
     <div class="sidebar-footer">
-        <a href="/admin/logout" class="btn-logout-premium" data-no-pjax>
-            <i class="bi bi-box-arrow-right"></i> <span><%= __('admin_sidebar.logout_server') %></span>
-        </a>
+        <div class="sb-profile">
+            <span class="sb-avatar"><%= _adminInitial %></span>
+            <div class="sb-profile-text">
+                <div class="sb-profile-name text-truncate"><%= _adminUser %></div>
+                <div class="sb-profile-role">Administrator</div>
+            </div>
+            <a href="/admin/logout" class="sb-logout" data-no-pjax title="<%= __('admin_sidebar.logout_server') %>" aria-label="<%= __('admin_sidebar.logout_server') %>"><i class="bi bi-box-arrow-right"></i></a>
+        </div>
     </div>
 </aside>
 
@@ -576,18 +613,40 @@
         }
     }, true);
     document.addEventListener('mouseover', function (e) {
-        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium');
+        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .sb-logout');
         if (a) showTip(a);
     });
     document.addEventListener('mouseout', function (e) {
-        if (e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium')) hideTip();
+        if (e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .sb-logout')) hideTip();
     });
     document.addEventListener('focusin', function (e) {
-        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .btn-logout-premium');
+        var a = e.target.closest && e.target.closest('#mtbDesktopSidebar .nav-link-premium, #mtbDesktopSidebar .sb-logout');
         if (a) showTip(a);
     });
     document.addEventListener('focusout', hideTip);
     document.addEventListener('scroll', hideTip, true);
+
+    /* Accordion tunggal: satu mekanisme untuk seluruh kategori (desktop & mobile).
+       Saat sebuah collapse mulai terbuka, semua collapse lain dalam navigasi yang sama ditutup.
+       Tahan terhadap klik beruntun (transisi yang masih berjalan). */
+    function sbNav(el) { return el.closest && el.closest('.sidebar-scroller'); }
+    function sbHide(o) { bootstrap.Collapse.getOrCreateInstance(o, { toggle: false }).hide(); }
+    document.addEventListener('show.bs.collapse', function (e) {
+        var nav = sbNav(e.target);
+        if (nav && window.bootstrap) nav.setAttribute('data-opening', e.target.id); /* yang terakhir diminta = pemenang */
+    });
+    document.addEventListener('shown.bs.collapse', function (e) {
+        var el = e.target, nav = sbNav(el);
+        if (!nav || !window.bootstrap) return;
+        if (nav.getAttribute('data-opening') !== el.id) { sbHide(el); return; }
+        nav.querySelectorAll('.collapse.show').forEach(function (o) { if (o !== el) sbHide(o); });
+    });
+    /* Tutup parent lain segera saat yang baru mulai terbuka (tanpa menunggu transisi) */
+    document.addEventListener('show.bs.collapse', function (e) {
+        var el = e.target, nav = sbNav(el);
+        if (!nav || !window.bootstrap) return;
+        nav.querySelectorAll('.collapse.show').forEach(function (o) { if (o !== el) sbHide(o); });
+    });
 })();
 </script>
 
@@ -727,7 +786,7 @@
         <span class="brand-title">Menu Navigasi</span>
         <button type="button" class="btn-close ms-auto shadow-none" data-bs-dismiss="offcanvas" aria-label="Tutup"></button>
     </div>
-    <div class="sidebar-scroller">
+    <div class="sidebar-scroller" id="mtbMobileNav">
         <%- menuContent.replace(/(sub[A-Za-z]+)ID(?=")/g, '$1Mob') %>
     </div>
     <div class="sidebar-footer">

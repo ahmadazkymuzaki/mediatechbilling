@@ -178,6 +178,35 @@
         } catch (_) {}
     }
 
+    // Satu sumber kebenaran untuk accordion: buka `keep`, tutup semua .collapse lain.
+    function setCollapseState(col, open, root) {
+        col.classList.toggle('show', open);
+        const trig = root.querySelector(`[data-bs-toggle="collapse"][href="#${col.id}"]`);
+        if (trig) {
+            trig.setAttribute('aria-expanded', open ? 'true' : 'false');
+            trig.classList.toggle('collapsed', !open);
+        }
+    }
+    function syncSidebarAccordion(root, keep) {
+        root.querySelectorAll('.collapse').forEach((col) => {
+            const shouldOpen = !!keep && col === keep;
+            if (col.classList.contains('show') !== shouldOpen) setCollapseState(col, shouldOpen, root);
+        });
+    }
+    window.mtbSyncSidebarAccordion = function () {
+        // Dipakai saat pencarian menu dibersihkan: kembalikan ke parent halaman aktif.
+        document.querySelectorAll('.sidebar, .offcanvas-sidebar').forEach((root) => {
+            const act = root.querySelector('a.submenu-link.active');
+            syncSidebarAccordion(root, act ? act.closest('.collapse') : null);
+        });
+    };
+    function keepActiveVisible(root, link) {
+        const scroller = root.querySelector('.sidebar-scroller');
+        if (!scroller || !link.offsetParent) return;
+        const sr = scroller.getBoundingClientRect(), lr = link.getBoundingClientRect();
+        if (lr.top < sr.top || lr.bottom > sr.bottom) link.scrollIntoView({ block: 'nearest' });
+    }
+
     function updateSidebarActiveState(targetUrl) {
         const urlObj = new URL(targetUrl, window.location.origin);
         const targetPath = urlObj.pathname.replace(/\/$/, '');
@@ -215,16 +244,14 @@
             if (bestLink) {
                 bestLink.classList.add('active');
                 const parentCollapse = bestLink.closest('.collapse');
+                // Accordion tunggal: hanya parent dari halaman aktif yang terbuka.
+                // Halaman tanpa parent (link langsung) menutup semua parent.
+                syncSidebarAccordion(root, parentCollapse);
                 if (parentCollapse) {
-                    if (!parentCollapse.classList.contains('show')) {
-                        parentCollapse.classList.add('show');
-                    }
                     const trigger = root.querySelector(`[data-bs-toggle="collapse"][href="#${parentCollapse.id}"]`);
-                    if (trigger) {
-                        trigger.classList.add('active');
-                        trigger.setAttribute('aria-expanded', 'true');
-                    }
+                    if (trigger) trigger.classList.add('active');
                 }
+                keepActiveVisible(root, bestLink);
             }
         });
 
@@ -644,6 +671,7 @@
             const headings = sidebar.querySelectorAll('.sidebar-scroller > .nav-heading');
 
             if (!q) {
+                if (window.mtbSyncSidebarAccordion) window.mtbSyncSidebarAccordion();
                 topItems.forEach((li) => { li.style.display = ''; });
                 headings.forEach((h) => { h.style.display = ''; });
                 sidebar.querySelectorAll('.submenu-premium > li').forEach((subLi) => { subLi.style.display = ''; });
