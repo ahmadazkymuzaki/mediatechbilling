@@ -29,6 +29,7 @@ class OltMonitoringService {
                         await this.monitorSingleOlt(olt);
                     } catch (err) {
                         logger.error(`[OLT-MONITOR] Error monitoring OLT ${olt.name}: ${err.message}`);
+                        try { await require('./oltOnuStateService').recordPollFailure(olt.id, err.message); } catch (_) {}
                     }
                 }
             }
@@ -57,6 +58,8 @@ class OltMonitoringService {
 
         if (!freshOnus || freshOnus.length === 0) {
             logger.warn(`[OLT-MONITOR] No ONUs found for OLT ${olt.name}, skipping reachability alert logic.`);
+            // Polling kosong/gagal: catat sebagai stale, JANGAN mengubah status ONU
+            try { await require('./oltOnuStateService').recordPollFailure(olt.id, 'Polling tidak mengembalikan data ONU'); } catch (_) {}
             return;
         }
 

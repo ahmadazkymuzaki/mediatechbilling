@@ -84,6 +84,22 @@ class OltService {
             logger.warn(`[OltService] saveOnuCache dipanggil dengan data ONU kosong untuk OLT ID ${oltId}. Lewati proses penimpaan cache untuk menghindari kehilangan data.`);
             return false;
         }
+        const saved = await this._saveOnuCacheTx(oltId, onus);
+        // Lacak transisi status & histori offline (terpisah dari cache; kegagalan tidak boleh menggagalkan sync)
+        try {
+            const stateSvc = require('./oltOnuStateService');
+            const linked = await dbService.dbAll('SELECT onu_index, customer_id FROM olt_onus WHERE olt_id = ? AND customer_id IS NOT NULL', [oltId]);
+            const byIndex = {};
+            linked.forEach(r => { byIndex[r.onu_index] = r.customer_id; });
+            await stateSvc.processPoll({ id: oltId }, onus, byIndex);
+            await stateSvc.recordPollSuccess(oltId, onus.length);
+        } catch (trackErr) {
+            logger.error(`[OltService] Pelacakan status ONU gagal untuk OLT ${oltId}: ${trackErr.message}`);
+        }
+        return saved;
+    }
+
+    async _saveOnuCacheTx(oltId, onus) {
         return await dbService.dbTransaction(async (db) => {
             // Self-correcting migration: Ensure onu_id column exists
             try {
