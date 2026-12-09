@@ -7,7 +7,7 @@ sec() { printf '\n=== %s ===\n' "$1"; }
 sec "OS / resource"; uname -a; nproc; free -m; df -h / /var 2>/dev/null; uptime
 sec "Port listening"; ss -ltnp 2>/dev/null | grep -E '7547|7557|7567|3000|27017|27018|7647|7657|7667|3100|27118' || echo "(tidak ada port terkait)"
 sec "Service terkait"; systemctl list-units --type=service --all 2>/dev/null | grep -Ei 'genie|mongo' || echo "-"
-sec "Versi"; (genieacs-cwmp --version 2>/dev/null || true); (npm ls -g genieacs 2>/dev/null | grep genieacs || true); (mongod --version 2>/dev/null | head -1 || true); node -v
+sec "Versi"; node -v; mongod --version 2>/dev/null | head -1; grep -H '"version"' /usr/lib/node_modules/genieacs/package.json /usr/local/lib/node_modules/genieacs/package.json /opt/genieacs/package.json 2>/dev/null   # JANGAN panggil genieacs-* --version: itu menjalankan server
 for u in $(systemctl list-unit-files --type=service 2>/dev/null | awk '/genie|mongo/{print $1}'); do
   sec "unit $u"; systemctl cat "$u" 2>/dev/null | redact
 done

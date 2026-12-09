@@ -73,3 +73,13 @@ Benchmark mock (mesin dev, NBI lokal): sync 1.500 ONU ≈ 2,5 dtk (8 halaman × 
 - Sintaks `$regex` NBI tidak dipakai (pencarian lewat SQLite lokal) justru untuk menghindari asumsi versi.
 - Skrip deployment hanya divalidasi sintaksnya (`bash -n`), belum dijalankan.
 - Scheduler lama `genieacsScheduler` (auto-summon massal tiap 6 jam, `GET /devices` penuh) **tidak diubah** (di luar lingkup); direkomendasikan ditinjau karena berat untuk 1.500 ONU.
+
+## 11. Hasil audit server ACS lama (2026-12-09, host 192.168.50.11)
+- Ubuntu 22.04, 4 core, **RAM total 3,7 GB** (terpakai ~1,25 GB, tersedia ~2,3 GB), swap 3,4 GB, disk `/` 31 GB sisa 8,6 GB (71%).
+- GenieACS **1.2.12**, MongoDB **7.0.20**, Node **18.20.8**. Service: `genieacs-cwmp`, `genieacs-nbi`, `genieacs-ui`, `mongod` (tidak ada `genieacs-fs`). Env di `/opt/genieacs/genieacs.env`, user `genieacs`.
+- Port: CWMP 7547, NBI 7557, UI 3000 mendengarkan di **semua interface**; Mongo 27017 hanya loopback. `ufw` **inactive**. Port rencana baru (7647/7657/7667/3100/27118) bebas.
+- Proses GenieACS berjalan sebagai beberapa worker (default = jumlah core; ±85–95 MB RSS per proses, cwmp ≥4, ui ≥3, nbi ≥2); mongod ±186 MB.
+- Tidak terlihat proses Billing (node app.js) di mesin ini → Billing kemungkinan di server lain (perlu konfirmasi).
+### Dampak pada rencana
+- Anggaran memori ACS baru disesuaikan: worker dibatasi (cwmp 2, lainnya 1), WiredTiger cache 0,25 GB, `MemoryMax` mongod 700 MB. Perkiraan tambahan ≈ 0,8–1 GB. **Tetap sempit** di RAM 3,7 GB; server/VM terpisah lebih aman untuk ACS baru. Ukur `free -m` sebelum/sesudah dan hentikan bila `available` < 800 MB.
+- NBI/UI lama terbuka di semua interface tanpa firewall host: batasi (ufw/ bind 127.0.0.1 / firewall jaringan) — pekerjaan terpisah, perlu persetujuan karena mengubah produksi.
