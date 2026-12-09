@@ -17,6 +17,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
+const { signPdfBufferAsync } = require('./pdfSignService');
 const QRCode = require('qrcode');
 const billingManager = require('../config/billing');
 const { parsePhone } = require('../utils/phone');
@@ -784,11 +785,15 @@ async function createVersion(customerId, data, actor) {
     const last = await dbGet('SELECT MAX(version) AS v FROM registration_form_archive WHERE customer_id = ?', [customerId]);
     const version = ((last && last.v) || 0) + 1;
     const now = new Date();
-    const buffer = await renderPdfBuffer(data, {
-        company: getCompanyProfile(),
+    const company = getCompanyProfile();
+    const rendered = await renderPdfBuffer(data, {
+        company,
         version,
         generatedAtLabel: formatDateTimeJakarta(now)
     });
+    // Tanda tangan digital PDF (self-signed) agar terdeteksi verifikator seperti tte.komdigi.go.id/verifyPDF.
+    // Bila gagal, otomatis memakai PDF tanpa tanda tangan.
+    const buffer = await signPdfBufferAsync(rendered, signOptions(company, data));
 
     const dir = path.join(ARCHIVE_ROOT, String(customerId));
     fs.mkdirSync(dir, { recursive: true });
@@ -804,11 +809,24 @@ async function createVersion(customerId, data, actor) {
     return { buffer, filename, version };
 }
 
-function readArchived(row, data) {
+function signOptions(company, data) {
+    return {
+        commonName: company.name,
+        name: company.name,
+        reason: 'Formulir Pendaftaran Pelanggan ' + (data && data.regNumber ? data.regNumber : ''),
+        location: 'Indonesia',
+        contactInfo: company.email || company.phone || '-'
+    };
+}
+
+async function readArchived(row, data) {
     const abs = path.resolve(path.join(__dirname, '..'), row.file_path);
     if (!abs.startsWith(path.resolve(ARCHIVE_ROOT))) return null; // cegah path traversal
     if (!fs.existsSync(abs)) return null;
-    return { buffer: fs.readFileSync(abs), filename: path.basename(abs), version: row.version };
+    // Arsip lama (belum bertanda tangan) ditandatangani saat diunduh; file arsip di disk tidak diubah.
+    const raw = fs.readFileSync(abs);
+    const buffer = await signPdfBufferAsync(raw, signOptions(getCompanyProfile(), data));
+    return { buffer, filename: path.basename(abs), version: row.version };
 }
 
 /**
@@ -838,7 +856,7 @@ async function getRegistrationForm(identifier, opts = {}) {
         const row = versions.find((v) => v.version === Number(opts.version));
         if (!row) return { ...base, notFoundVersion: true };
         const full = await dbGet('SELECT * FROM registration_form_archive WHERE id = ?', [row.id]);
-        const file = readArchived(full, data);
+        const file = await readArchived(full, data);
         if (!file) return { ...base, notFoundVersion: true };
         return { ...base, ...file, stale: row.data_hash !== currentHash };
     }
@@ -854,7 +872,7 @@ async function getRegistrationForm(identifier, opts = {}) {
     }
 
     const full = await dbGet('SELECT * FROM registration_form_archive WHERE id = ?', [latest.id]);
-    const file = readArchived(full, data);
+    const file = await readArchived(full, data);
     if (!file) {
         // File arsip hilang dari disk: buat versi baru (catatan lama tidak dihapus)
         const created = await createVersion(customerId, data, opts.actor);
