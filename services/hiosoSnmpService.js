@@ -182,7 +182,7 @@ class HiosoSnmpService {
             return await this.fetchOnusViaWeb(olt);
         } catch (err) {
             logger.info(`[HIOSO] SNMP check failed (${err.message}), trying Web API fallback...`);
-            if (session) session.close();
+            if (session) { try { session.close(); } catch (e) {} }
             return await this.fetchOnusViaWeb(olt);
         }
     }
@@ -469,7 +469,7 @@ class HiosoSnmpService {
                     }
                 });
             } catch (err) {
-                if (session) session.close();
+                if (session) { try { session.close(); } catch (e) {} }
                 reject(err);
             }
         });
