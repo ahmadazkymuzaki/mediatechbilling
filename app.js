@@ -378,6 +378,7 @@ app.use((req, res, next) => {
             '/admin/network/olt/all-onus': 'olt_all_onus',
             '/admin/network/unconfigured': 'olt_discovery',
             '/admin/genieacs': 'genieacs',
+            '/admin/acslite': 'acslite',
             '/admin/acs': 'acs',
             '/admin/hris/attendances': 'hris_attendances',
             '/admin/hris/schedules': 'hris_schedules',
@@ -487,6 +488,10 @@ app.use('/admin', blockTechnicianAccess, adminGenieacsRouter);
 const adminAcsRouter = require('./routes/adminAcs');
 app.use('/admin', blockTechnicianAccess, adminAcsRouter);
 require('./services/acs/acsSyncJob').start(); // no-op kecuali ACS_SYNC_ENABLED=true
+
+// Integrasi ACS Lite (terpisah dari GenieACS); no-op kecuali ACSLITE_ENABLED=true
+app.use('/admin', blockTechnicianAccess, require('./routes/adminAcsLite'));
+require('./services/acslite/sync').start();
 
 // Import dan gunakan route adminMappingNew
 const adminMappingNewRouter = require('./routes/adminMappingNew');

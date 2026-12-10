@@ -1,0 +1,181 @@
+/**
+ * Integrasi Billing <-> panel ACS Lite: panel ASLI + acslite TIRUAN + database sementara. Bukan uji perangkat nyata.
+ * Jalankan: node --test --test-force-exit tests/acs/acslite.test.js
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const fs = require('node:fs');
+const { spawn } = require('node:child_process');
+
+const ROOT = path.join(__dirname, '../..');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'acsl-test-'));
+const TOKEN = 'token-uji-integrasi-0123456789-abcdefgh';
+const PANEL_PORT = 7600 + Math.floor(Math.random() * 90);
+process.env.DB_PATH = path.join(tmp, 'billing.db'); // tidak menyentuh data/billing.db
+Object.assign(process.env, { ACSLITE_ENABLED: 'true', ACSLITE_URL: `http://127.0.0.1:${PANEL_PORT}`, ACSLITE_TOKEN: TOKEN });
+
+const IGD = 'InternetGatewayDevice.';
+const onu = (sn, pppoe, extra = {}) => Object.assign({
+    serial_number: sn, manufacturer: 'ZTE', product_class: 'F670L', oui: '001122', ip_address: '10.0.0.9',
+    last_inform_time: new Date().toISOString(), rx_power: '-20', temperature: '45', wifi_services: {}, wan_services: { 1: { username_path: IGD + 'WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username' } },
+    parameters: { [IGD + 'WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username']: pppoe, [IGD + 'LANDevice.1.WLANConfiguration.1.TotalAssociations']: '3', [IGD + 'LANDevice.1.WLANConfiguration.1.KeyPassphrase']: 'rahasia-wifi' }
+}, extra);
+const devices = [
+    onu('SN-PPPOE', 'budi'), onu('SN-SERIAL', 'tidak-ada'), onu('SN-GANDA', 'kembar'), onu('SN-DUA-A', 'sari'), onu('SN-DUA-B', 'sari'),
+    onu('SN-KOSONG', '', { last_inform_time: '2020-01-01T00:00:00Z' })
+];
+for (let i = 0; i < 1500; i++) devices.push(onu('SKALA' + String(i).padStart(5, '0'), 'skala' + i));
+const mock = http.createServer((q, r) => {
+    const u = new URL(q.url, 'http://x');
+    const per = Number(u.searchParams.get('per_page') || 500), page = Number(u.searchParams.get('page') || 1);
+    r.end(JSON.stringify({ data: devices.slice((page - 1) * per, page * per), meta: { total_pages: Math.ceil(devices.length / per) } }));
+});
+
+let panel, app, base, db;
+const who = { admin: { isAdmin: true, adminRole: 'admin', adminUser: 'admin1' }, viewer: { isAdmin: true, adminRole: 'technician_manager', adminUser: 'tm' }, kolektor: {}, apiToken: { isAdmin: true, isApiToken: true, adminRole: 'admin', adminUser: 'API-User' } };
+async function call(p, { as = 'admin', method = 'GET', body } = {}) {
+    const r = await fetch(base + '/admin/acslite/api' + p, { method, redirect: 'manual', headers: { 'x-who': as, accept: 'application/json', ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const j = await r.json().catch(() => ({}));
+    return { status: r.status, data: j.data, message: j.message };
+}
+
+test.before(async () => {
+    db = require(path.join(ROOT, 'services/dbService'));
+    await db.dbRun('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT, username TEXT, pppoe_username TEXT, onu_sn TEXT)');
+    await db.dbRun('CREATE TABLE onu_devices (id INTEGER PRIMARY KEY, serial_number TEXT, customer_id INTEGER)');
+    const add = (id, name, pppoe, sn = '') => db.dbRun('INSERT INTO customers (id, name, phone, username, pppoe_username, onu_sn) VALUES (?,?,?,?,?,?)', [id, name, '08' + id, 'u' + id, pppoe, sn]);
+    await add(1, 'Budi', ' BUDI ');
+    await add(2, 'Serial', 'lain', 'sn-serial');
+    await add(3, 'Kembar A', 'kembar');
+    await add(4, 'Kembar B', 'kembar');
+    await add(5, 'Sari', 'sari');
+    await add(6, 'Tono', 'tono');
+
+    await new Promise((r) => mock.listen(0, '127.0.0.1', r));
+    // panel hanya mau start bila sudah ada pengguna; hash acak, tidak dipakai untuk login
+    fs.mkdirSync(path.join(tmp, 'panel'));
+    fs.writeFileSync(path.join(tmp, 'panel/users.json'), JSON.stringify([{ id: 'u1', username: 'uji', role: 'admin', salt: '00', hash: require('node:crypto').randomBytes(64).toString('hex'), createdAt: new Date().toISOString() }]));
+    panel = spawn(process.execPath, [path.join(ROOT, 'acslite/panel/server.js')], {
+        stdio: ['ignore', 'ignore', 'inherit'],
+        env: { ...process.env, PANEL_DATA: path.join(tmp, 'panel'), PANEL_PORT: String(PANEL_PORT), ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'uji', BILLING_API_TOKEN: TOKEN }
+    });
+    for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${PANEL_PORT}/`); break; } catch (_) { await new Promise((r) => setTimeout(r, 100)); } }
+
+    const express = require(path.join(ROOT, 'node_modules/express'));
+    const server = express();
+    server.use(express.json());
+    server.use((req, res, next) => { req.session = { ...who[req.headers['x-who'] || 'admin'] }; next(); });
+    server.use('/admin', require(path.join(ROOT, 'routes/adminAcsLite')));
+    await new Promise((r) => { app = server.listen(0, '127.0.0.1', r); });
+    base = `http://127.0.0.1:${app.address().port}`;
+});
+test.after(() => { app.close(); mock.close(); panel.kill(); });
+
+test('konfigurasi: HTTP hanya ke loopback, token minimal 32 karakter', () => {
+    const { getConfig } = require(path.join(ROOT, 'services/acslite/config'));
+    const before = { ...process.env };
+    process.env.ACSLITE_URL = 'http://192.168.1.10:7548';
+    assert.match(getConfig().problem, /HTTPS/);
+    process.env.ACSLITE_URL = 'https://acs.contoh.test';
+    assert.strictEqual(getConfig().ready, true);
+    process.env.ACSLITE_TOKEN = 'pendek';
+    assert.match(getConfig().problem, /32/);
+    process.env.ACSLITE_ENABLED = '';
+    assert.strictEqual(getConfig().ready, false);
+    Object.assign(process.env, before);
+});
+
+test('health check lewat panel asli, token tidak bocor', async () => {
+    const r = await call('/status');
+    assert.strictEqual(r.status, 200);
+    assert.ok(r.data.health, r.data.error || r.data.problem);
+    assert.strictEqual(r.data.health.acs, true);
+    assert.strictEqual(r.data.health.devices, devices.length);
+    assert.ok(!JSON.stringify(r.data).includes(TOKEN));
+});
+
+test('sinkron 1.506 perangkat berhalaman; tanpa password di cache', async () => {
+    const started = Date.now();
+    const r = await call('/sync', { method: 'POST' });
+    console.log(`[benchmark mock] sync ${devices.length} perangkat: ${Date.now() - started} ms`);
+    assert.strictEqual(r.data.synced, devices.length);
+    const rows = await db.dbAll('SELECT * FROM acsl_device');
+    assert.strictEqual(rows.length, devices.length);
+    assert.ok(!JSON.stringify(rows).includes('rahasia-wifi'));
+    const one = rows.find((x) => x.sn === 'SN-PPPOE');
+    assert.deepStrictEqual([one.pppoe, one.clients, one.rx, one.temp, one.online], ['budi', 3, -20, 45, 1]);
+    assert.strictEqual(rows.find((x) => x.sn === 'SN-KOSONG').online, 0);
+    const t = Date.now();
+    const list = await call('/devices?page=2');
+    assert.ok(Date.now() - t < 500);
+    assert.strictEqual(list.data.items.length, 25);
+});
+
+test('auto-match: tunggal saja; ganda diserahkan ke admin', async () => {
+    const p = (await call('/auto')).data;
+    assert.deepStrictEqual(p.matched.map((m) => [m.sn, m.customerId, m.source]).sort(), [['SN-PPPOE', 1, 'pppoe'], ['SN-SERIAL', 2, 'serial']]);
+    assert.deepStrictEqual(p.ambiguous.map((m) => m.sn).sort(), ['SN-DUA-A', 'SN-DUA-B', 'SN-GANDA']);
+    assert.strictEqual((await db.dbAll('SELECT * FROM acsl_link')).length, 0, 'pratinjau tidak menyimpan');
+    const r = await call('/auto', { method: 'POST', body: { pairs: [{ sn: 'SN-PPPOE', customerId: 1 }, { sn: 'SN-SERIAL', customerId: 2 }, { sn: 'SN-GANDA', customerId: 3 }] } });
+    assert.deepStrictEqual(r.data, { linked: 2, skipped: 1 });
+});
+
+test('mapping manual: satu pelanggan dua perangkat; pindah harus eksplisit; riwayat dan audit tercatat', async () => {
+    const link = (sn, body, as) => call(`/devices/${sn}/link`, { method: 'POST', body, as });
+    assert.strictEqual((await link('SN-DUA-A', { customerId: 5 })).status, 200);
+    assert.strictEqual((await link('SN-DUA-B', { customerId: 5 })).status, 200);
+    assert.strictEqual((await link('SN-DUA-A', { customerId: 6 })).status, 409);
+    assert.strictEqual((await link('SN-DUA-A', { customerId: 6, move: true })).data.action, 'move');
+    assert.strictEqual((await link('TIDAK-ADA', { customerId: 6 })).status, 404);
+    assert.strictEqual((await link('SN-GANDA', { customerId: 999 })).status, 404);
+    assert.strictEqual((await call('/devices/SN-DUA-B/link', { method: 'DELETE' })).status, 200);
+    const h = (await call('/devices/SN-DUA-A/history')).data;
+    assert.deepStrictEqual(h.map((x) => x.action), ['move', 'link']);
+    const audit = (await db.dbAll("SELECT action FROM acs_audit_log WHERE action LIKE 'ACSLITE_%'")).map((x) => x.action);
+    assert.ok(['ACSLITE_LINK', 'ACSLITE_MOVE', 'ACSLITE_UNLINK'].every((a) => audit.includes(a)));
+    assert.strictEqual((await call('/devices?filter=linked')).data.total, 3);
+    assert.strictEqual((await call("/devices?q=" + encodeURIComponent("x' OR 1=1 --"))).data.total, 0);
+});
+
+test('hak akses: manajer teknisi hanya lihat; kolektor dan API token ditolak menulis', async () => {
+    const post = (as) => call('/devices/SN-GANDA/link', { method: 'POST', body: { customerId: 3 }, as });
+    assert.strictEqual((await call('/devices', { as: 'viewer' })).status, 200);
+    assert.strictEqual((await post('viewer')).status, 403);
+    assert.strictEqual((await post('apiToken')).status, 403);
+    assert.strictEqual((await call('/devices', { as: 'kolektor' })).status, 401);
+    assert.strictEqual((await post('kolektor')).status, 401);
+});
+
+test('tab detail pelanggan: perangkat dari cache, detail langsung tanpa rahasia', async () => {
+    const r = (await call('/customers/1/devices')).data;
+    assert.strictEqual(r.enabled, true);
+    assert.deepStrictEqual([r.devices.length, r.devices[0].sn, r.devices[0].online, r.devices[0].stale, r.canLink], [1, 'SN-PPPOE', true, false, true]);
+    assert.strictEqual((await call('/customers/1/devices', { as: 'viewer' })).data.canLink, false);
+    assert.strictEqual((await call('/customers/999/devices')).data.devices.length, 0);
+    assert.strictEqual((await call('/customers/1/devices', { as: 'kolektor' })).status, 401);
+    const live = await call('/devices/SN-PPPOE/live');
+    assert.strictEqual(live.status, 200);
+    assert.ok(Array.isArray(live.data.parameters) && live.data.parameters.length && Array.isArray(live.data.wans));
+    assert.ok(!JSON.stringify(live.data).includes('rahasia-wifi'));
+    assert.strictEqual((await call('/devices/TIDAK-ADA/live')).status, 404);
+    process.env.ACSLITE_ENABLED = '';
+    assert.deepStrictEqual((await call('/customers/1/devices')).data, { enabled: false });
+    process.env.ACSLITE_ENABLED = 'true';
+});
+
+test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas', async () => {
+    panel.kill();
+    await new Promise((r) => setTimeout(r, 500));
+    const r = await call('/sync', { method: 'POST' });
+    assert.strictEqual(r.status, 502);
+    assert.match(r.message, /tidak bisa dihubungi/);
+    const s = (await call('/status')).data;
+    assert.ok(s.error && s.sync.lastError);
+    assert.strictEqual(s.cache.total, devices.length);
+    assert.strictEqual((await call('/devices')).data.total, devices.length);
+    assert.strictEqual((await call('/customers/1/devices')).data.devices.length, 1);
+    assert.strictEqual((await call('/devices/SN-PPPOE/live')).status, 502);
+});

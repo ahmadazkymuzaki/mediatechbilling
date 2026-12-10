@@ -1,0 +1,75 @@
+/**
+ * Integrasi ACS Lite (Tahap 1): status koneksi, sinkron, dan mapping perangkat <-> pelanggan.
+ * Memakai sesi admin dan permission acs.* yang sudah ada. Browser tidak pernah menghubungi ACS Lite langsung.
+ */
+const express = require('express');
+const router = express.Router();
+const { adminAuth } = require('./adminAuth');
+const { createRateLimiter } = require('../middleware/security');
+const { can, requirePerm } = require('../services/acs/acsAuth');
+const acsMapping = require('../services/acs/acsMappingService');
+const { getConfig } = require('../services/acslite/config');
+const client = require('../services/acslite/client');
+const sync = require('../services/acslite/sync');
+const mapping = require('../services/acslite/mapping');
+
+const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
+const writeLimit = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyPrefix: 'acslite-write', message: 'Terlalu banyak aksi. Coba sesaat lagi.' });
+
+const wrap = (fn) => async (req, res) => {
+    try { res.json({ success: true, data: await fn(req) }); } catch (e) {
+        const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
+        if (status === 500) require('../config/logger').error(`[ACSLITE] ${req.method} ${req.path}: ${e.message}`);
+        res.status(status).json({ success: false, message: status === 500 ? 'Terjadi kesalahan pada integrasi ACS Lite.' : e.message });
+    }
+};
+const read = [adminAuth, requirePerm('acs.view'), readLimit];
+const write = [adminAuth, requirePerm('acs.link'), writeLimit];
+const A = '/acslite/api';
+
+router.get('/acslite', adminAuth, (req, res) => {
+    if (!can(req, 'acs.view')) return res.status(403).render('error', { message: 'Akses ditolak: butuh izin acs.view', error: { status: 403 } });
+    const { getSettingsWithCache } = require('../config/settingsManager');
+    const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
+    const c = getConfig();
+    res.render('admin/acslite/index', {
+        title: 'ACS Lite', page: 'acslite', settings: getSettingsWithCache(), versionInfo: getVersionInfo(), versionBadge: getVersionBadge(),
+        acslite: { enabled: c.enabled, problem: c.problem, host: c.host }, canLink: can(req, 'acs.link')
+    });
+});
+
+router.get(`${A}/status`, ...read, wrap(async () => {
+    const c = getConfig();
+    let health = null, error = null;
+    if (c.ready) {
+        const started = Date.now();
+        try { const h = await client.health(); health = { ms: Date.now() - started, acs: !!(h.acs && h.acs.ok), devices: h.devices }; } catch (e) { error = e.message; }
+    }
+    return { enabled: c.enabled, problem: c.problem, host: c.host, health, error, sync: sync.state, cache: await mapping.summary() };
+}));
+router.post(`${A}/sync`, ...write, wrap(() => sync.sync()));
+// tab "Perangkat ACS" di detail pelanggan: dari cache, jadi tetap tampil saat ACS Lite mati
+router.get(`${A}/customers/:cid/devices`, ...read, wrap(async (req) => {
+    const c = getConfig();
+    if (!c.enabled) return { enabled: false };
+    const limit = Date.now() - 3 * c.syncIntervalMin * 60000;
+    const devices = (await mapping.forCustomer(req.params.cid)).map((d) => ({ ...d, stale: new Date(d.syncedAt).getTime() < limit }));
+    return { enabled: true, ready: c.ready, canLink: can(req, 'acs.link'), devices };
+}));
+router.get(`${A}/devices/:sn/live`, ...read, wrap(async (req) => {
+    const sn = String(req.params.sn);
+    if (!(await mapping.exists(sn))) throw Object.assign(new Error('Perangkat tidak dikenal.'), { status: 404 });
+    return client.device(sn);
+}));
+router.get(`${A}/devices`, ...read, wrap((req) => mapping.list({ q: req.query.q, filter: req.query.filter, page: req.query.page })));
+router.get(`${A}/devices/:sn/history`, ...read, wrap((req) => mapping.historyOf(String(req.params.sn))));
+router.get(`${A}/customers/search`, ...read, wrap((req) => acsMapping.searchCustomers(req.query.q)));
+router.get(`${A}/auto`, ...read, wrap(() => mapping.preview()));
+router.post(`${A}/auto`, ...write, wrap((req) => mapping.apply(req, (req.body || {}).pairs)));
+router.post(`${A}/devices/:sn/link`, ...write, wrap((req) => {
+    const b = req.body || {};
+    return mapping.link(req, String(req.params.sn), b.customerId, { move: b.move === true });
+}));
+router.delete(`${A}/devices/:sn/link`, ...write, wrap((req) => mapping.unlink(req, String(req.params.sn))));
+
+module.exports = router;

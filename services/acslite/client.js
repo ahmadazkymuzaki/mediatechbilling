@@ -1,0 +1,27 @@
+/** Klien API integrasi panel ACS Lite (server ke server). Error tidak pernah memuat token. */
+const axios = require('axios');
+const { getConfig } = require('./config');
+
+const fail = (message, status) => Object.assign(new Error(message), { status });
+
+async function get(path, params) {
+    const c = getConfig();
+    if (!c.ready) throw fail(c.problem || 'Integrasi ACS Lite belum diaktifkan.', 503);
+    try {
+        const r = await axios.get(c.url + '/api/integrations/billing' + path, {
+            params, timeout: c.timeoutMs, maxRedirects: 0, maxContentLength: 5 * 1024 * 1024,
+            headers: { Authorization: 'Bearer ' + c.token, Accept: 'application/json' }
+        });
+        return r.data;
+    } catch (e) {
+        if (!e.response) throw fail(`ACS Lite tidak bisa dihubungi (${e.code || 'error'}).`, 502);
+        if (e.response.status === 401) throw fail('ACS Lite menolak token integrasi.', 502);
+        throw fail(`ACS Lite menjawab ${e.response.status}.`, 502);
+    }
+}
+
+module.exports = {
+    health: () => get('/health'),
+    devices: (page, per = 500) => get('/devices', { page, per }),
+    device: (sn) => get('/devices/' + encodeURIComponent(sn))
+};
