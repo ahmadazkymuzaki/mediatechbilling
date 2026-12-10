@@ -45,7 +45,7 @@ async function portalData(customerId) {
     try { live = await client.device(cached.sn); } catch (_) { /* pakai cache */ }
     const d = live || { ...cached, wanIp: cached.wan_ip, lastInform: cached.last_inform, online: false };
     const text = (v) => (v === null || v === undefined || v === '' ? '-' : String(v));
-    const users = (d.hosts || []).map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType || '' }));
+    const users = (d.hosts || []).map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType === '802.11' ? 'WiFi' : h.InterfaceType === 'Ethernet' ? 'LAN' : h.InterfaceType || '' }));
     return {
         deviceFound: true,
         online: !!d.online,

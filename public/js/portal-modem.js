@@ -1,4 +1,4 @@
-/* Portal pelanggan: ganti WiFi dan restart modem. Bila fitur tidak aktif, pemberitahuan bawaan dibiarkan. */
+/* Portal pelanggan: ganti WiFi dan restart modem. Form selalu tampil; bila belum bisa dipakai, alasannya ditulis. */
 (function () {
     const box = document.getElementById('modemControl');
     if (!box) return;
@@ -17,7 +17,7 @@
         return data;
     };
 
-    function render(devices) {
+    function render(devices, blocked) {
         const device = el('select', { id: 'mcDevice', className: 'form-select' }, ...devices.map((d) => el('option', { value: d.sn, textContent: `${d.model || d.sn} (${d.online ? 'online' : 'offline'})` })));
         const ssid = el('input', { id: 'mcSsid', className: 'form-control', maxLength: 32, autocomplete: 'off' });
         const password = el('input', { id: 'mcPass', className: 'form-control', type: 'password', maxLength: 63, autocomplete: 'new-password' });
@@ -64,7 +64,14 @@
         );
         if (devices.length === 1) device.hidden = true;
         showCurrent();
+        if (blocked) {
+            box.querySelectorAll('input, button').forEach((n) => { n.disabled = true; });
+            say(blocked, true);
+        }
     }
 
-    call('/customer/api/modem').then((r) => { if (r.enabled && r.devices.length) render(r.devices); }).catch(() => {});
+    call('/customer/api/modem')
+        .then((r) => render(r.devices, !r.enabled ? 'Belum diaktifkan oleh admin.'
+            : !r.devices.length ? 'Modem Anda belum tertaut ke akun ini. Hubungi admin.' : ''))
+        .catch((e) => render([], e.message));
 })();
