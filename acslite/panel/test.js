@@ -370,6 +370,7 @@ function totp(secret, step) {
     check('tindakan lain tidak tersedia', (await tulis('param', 'SN-0000ABCD', {}, 'kunci-idem-0000000005')).status === 405);
     const jejak = JSON.stringify((await call('/api/audit', { cookie: admin })).json());
     check('audit mencatat tindakan tanpa password', jejak.includes('RumahBaru') && !jejak.includes('sandi-rumah-123'));
+    check('audit mencatat apakah modem berhasil dipanggil', /modem dipanggil: (ya|tidak) \(\d+\.\d dtk\)/.test(jejak));
     // modem yang tidak masuk wifi_services mesin ACS tetap bisa diatur lewat parameter yang dilaporkannya
     devices[0].wifi_services = {};
     await new Promise(r => setTimeout(r, 5100)); // daftar perangkat di-cache 5 detik

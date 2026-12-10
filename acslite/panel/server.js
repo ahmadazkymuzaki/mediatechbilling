@@ -1221,8 +1221,11 @@ async function billingWrite(req, res, route, sn, action) {
         billingWrote.delete(d.serial_number);
         throw e;
     }
+    const kickedAt = Date.now();
     const immediate = await kick(d.serial_number);
-    audit('(billing)', action === 'wifi' ? 'ubah WiFi' : 'reboot', d.serial_number, detail);
+    // untuk melacak jeda: gagal dipanggil berarti modem baru mengambil perintah saat laporan berkala berikutnya
+    const called = 'modem dipanggil: ' + (immediate ? 'ya' : 'tidak') + ' (' + ((Date.now() - kickedAt) / 1000).toFixed(1) + ' dtk)';
+    audit('(billing)', action === 'wifi' ? 'ubah WiFi' : 'reboot', d.serial_number, [detail, called].filter(Boolean).join(', '));
     return sendJson(res, 200, { queued: true, immediate });
 }
 
