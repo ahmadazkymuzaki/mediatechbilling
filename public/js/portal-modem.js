@@ -18,6 +18,33 @@
         return data;
     };
 
+    // layar tunggu selama perintah dikirim: halaman tidak boleh dimuat ulang sebelum ACS Lite menerimanya
+    const warnLeave = (e) => { e.preventDefault(); e.returnValue = ''; };
+    async function waiting(title, task) {
+        const icon = el('div', { className: 'spinner-border text-primary mb-3' });
+        const heading = el('div', { className: 'fw-bold mb-1', textContent: title });
+        const note = el('div', { className: 'small text-muted', textContent: 'Mohon tunggu, jangan tutup atau muat ulang halaman ini.' });
+        const overlay = el('div', { className: 'wifi-progress-overlay', role: 'alertdialog' },
+            el('div', { className: 'wifi-progress-card' }, icon, heading, note));
+        overlay.setAttribute('aria-live', 'assertive');
+        document.body.append(overlay);
+        document.documentElement.style.overscrollBehavior = 'none'; // tarik-untuk-memuat-ulang di HP
+        window.addEventListener('beforeunload', warnLeave);
+        const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+        try {
+            const [result] = await Promise.all([task(), pause(1200)]);
+            icon.className = 'bi bi-check-circle-fill text-success fs-1 d-block mb-2';
+            heading.textContent = 'Berhasil dikirim';
+            note.textContent = result.message;
+            await pause(2000);
+            return result;
+        } finally {
+            window.removeEventListener('beforeunload', warnLeave);
+            document.documentElement.style.overscrollBehavior = '';
+            overlay.remove();
+        }
+    }
+
     function render(devices, blocked) {
         const device = el('select', { id: 'mcDevice', className: 'form-select' }, ...devices.map((d) => el('option', { value: d.sn, textContent: `${d.model || d.sn} (${d.online ? 'online' : 'offline'})` })));
         const ssid = el('input', { id: 'mcSsid', className: 'form-control', maxLength: 32, autocomplete: 'off' });
@@ -61,7 +88,7 @@
         const save = button('Simpan Wi-Fi', 'btn-primary', async () => {
             if (password.value && password.value.length < 8) return say('Password minimal 8 karakter.', true);
             if (needCode()) return;
-            const r = await call('/customer/api/modem/wifi', { sn: device.value, ssid: ssid.value, password: password.value, code: code.value });
+            const r = await waiting('Mengirim pengaturan Wi-Fi ke modem…', () => call('/customer/api/modem/wifi', { sn: device.value, ssid: ssid.value, password: password.value, code: code.value }));
             password.value = ''; code.value = '';
             say(r.message);
         });
@@ -74,7 +101,7 @@
                 return say('Internet akan terputus beberapa menit. Tekan "Restart modem" sekali lagi untuk melanjutkan.', true);
             }
             armed = 0;
-            const r = await call('/customer/api/modem/reboot', { sn: device.value, code: code.value });
+            const r = await waiting('Mengirim perintah restart ke modem…', () => call('/customer/api/modem/reboot', { sn: device.value, code: code.value }));
             code.value = '';
             say(r.message);
         });
