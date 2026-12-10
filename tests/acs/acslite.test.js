@@ -250,6 +250,11 @@ test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak
     const log = JSON.stringify(await db.dbAll("SELECT * FROM acs_audit_log WHERE action LIKE 'ACSLITE_CUSTOMER%'"));
     assert.ok(log.includes('RumahBudi') && !log.includes('rahasia-baru-123'));
 
+    const kartu = await control.portalData(1);
+    assert.deepStrictEqual([kartu.deviceFound, kartu.serialNumber], [true, 'SN-PPPOE']);
+    assert.ok(Array.isArray(kartu.connectedUsers) && kartu.lastInform !== '-' && kartu.message === '');
+    assert.strictEqual(await control.portalData(999), null);
+
     devices[0].wifi_services = {};
     require('../../services/acslite/sync').restart();
     Object.keys(uiSettings).forEach((k) => delete uiSettings[k]);

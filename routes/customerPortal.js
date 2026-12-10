@@ -415,10 +415,22 @@ async function getCustomerDeviceData(phone) {
                 (customer ? 'Informasi modem belum tersedia.' :
                 'Customer tidak terdaftar di sistem billing. Silakan hubungi admin.')
       };
-      
+
+      // modem yang tertaut di ACS Lite mengisi kartu perangkat
+      try {
+        const acs = customer ? await require('../services/acslite/customer').portalData(customer.id) : null;
+        if (acs) {
+          const { online, pppoeIP, ...info } = acs;
+          Object.assign(defaultData, info);
+          if (online) defaultData.status = 'Online';
+          if (pppoeIP !== '-') defaultData.pppoeIP = pppoeIP;
+        }
+      } catch (e) {
+        console.error('[PORTAL-MODEM]', e.message);
+      }
       return defaultData;
     }
-    
+
     // 7. Jika ada device di ACS, ambil data lengkap
     console.log(`✅ Processing device data for: ${device._id}`);
     

@@ -1255,6 +1255,8 @@ async function billingApi(req, res, url) {
     // detail: WAN dan parameter yang terbaca; yang sensitif tidak ikut
     return sendJson(res, 200, {
         ...billingDevice(d),
+        uptime: params(d)[IGD + 'DeviceInfo.UpTime'] || '',
+        hosts: detail(d).hosts.map(({ HostName, IPAddress, MACAddress, InterfaceType }) => ({ HostName, IPAddress, MACAddress, InterfaceType })),
         wans: wanList(d).map(({ name, kind, service, type, status, vlan, ip }) => ({ name, kind, service, type, status, vlan, ip })),
         parameters: features(d).filter(f => !f.sensitive && f.has && f.status === 'supported').map(({ label, category, value }) => ({ label, category, value }))
     });

@@ -31,6 +31,38 @@ async function devicesFor(customerId) {
         JOIN acsl_device d ON d.sn = l.sn WHERE l.customer_id = ? AND d.missing = 0 ORDER BY d.sn`, [customerId]);
 }
 
+/**
+ * Isi kartu "Informasi Perangkat Modem" di portal. Data langsung dari ACS Lite; bila tidak
+ * terjangkau dipakai data sinkron terakhir tanpa mengaku online. null = tidak ada yang tertaut.
+ */
+async function portalData(customerId) {
+    if (!getConfig().ready) return null;
+    await ensureSchema();
+    const cached = await dbService.dbGet(`SELECT d.* FROM acsl_link l JOIN acsl_device d ON d.sn = l.sn
+        WHERE l.customer_id = ? AND d.missing = 0 ORDER BY d.online DESC, d.sn`, [customerId]);
+    if (!cached) return null;
+    let live = null;
+    try { live = await client.device(cached.sn); } catch (_) { /* pakai cache */ }
+    const d = live || { ...cached, wanIp: cached.wan_ip, lastInform: cached.last_inform, online: false };
+    const text = (v) => (v === null || v === undefined || v === '' ? '-' : String(v));
+    const users = (d.hosts || []).map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType || '' }));
+    return {
+        deviceFound: true,
+        online: !!d.online,
+        serialNumber: cached.sn,
+        model: text(d.model || cached.model),
+        softwareVersion: text(d.software),
+        uptime: text(d.uptime),
+        ssid: text(d.ssid),
+        rxPower: text(d.rx),
+        pppoeIP: text(d.wanIp),
+        lastInform: d.lastInform ? new Date(d.lastInform).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-',
+        totalAssociations: text(d.clients === null || d.clients === undefined ? users.length : d.clients),
+        connectedUsers: users,
+        message: live ? '' : 'Server perangkat sedang tidak terjangkau. Menampilkan data terakhir.'
+    };
+}
+
 /** send(kode) mengirim ke nomor terdaftar; mengembalikan false bila gagal. */
 async function requestCode(customer, send) {
     if (!ready()) throw fail('Pengaturan modem dari portal tidak tersedia.', 503);
@@ -97,4 +129,4 @@ async function control(req, customer, action, input = {}) {
 
 const reset = () => { codes.clear(); recent.clear(); };
 
-module.exports = { ready, devicesFor, requestCode, control, reset };
+module.exports = { ready, devicesFor, portalData, requestCode, control, reset };
