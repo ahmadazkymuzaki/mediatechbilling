@@ -171,7 +171,7 @@ class CacheManager {
 
     /**
      * Generate cache key for API calls
-     * @param {string} service - Service name (genieacs, mikrotik, etc.)
+     * @param {string} service - Service name (mikrotik, olt, etc.)
      * @param {string} endpoint - API endpoint
      * @param {object} params - Request parameters
      * @returns {string} - Generated cache key

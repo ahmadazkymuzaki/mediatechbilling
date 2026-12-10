@@ -6,13 +6,12 @@ const express = require('express');
 const router = express.Router();
 const { adminAuth } = require('./adminAuth');
 const { createRateLimiter } = require('../middleware/security');
-const { can, requirePerm } = require('../services/acs/acsAuth');
-const acsMapping = require('../services/acs/acsMappingService');
-const { getConfig } = require('../services/acslite/config');
+const { can, requirePerm } = require('../services/acslite/auth');
+const config = require('../services/acslite/config');
+const { getConfig } = config;
 const client = require('../services/acslite/client');
 const sync = require('../services/acslite/sync');
 const mapping = require('../services/acslite/mapping');
-const migration = require('../services/acslite/migration');
 
 const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
 const writeLimit = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyPrefix: 'acslite-write', message: 'Terlalu banyak aksi. Coba sesaat lagi.' });
@@ -39,6 +38,22 @@ router.get('/acslite', adminAuth, (req, res) => {
     });
 });
 
+// pengaturan integrasi dari UI (admin). Token hanya bisa diganti, tidak pernah dibaca balik.
+router.get(`${A}/config`, ...write, wrap(async () => {
+    const c = getConfig();
+    return { enabled: c.enabled, url: c.url, syncIntervalMin: c.syncIntervalMin, tokenSet: !!c.token, fromUi: c.fromUi };
+}));
+router.post(`${A}/config/test`, ...write, wrap(async (req) => {
+    const c = config.candidate(req.body || {});
+    const h = await client.health(c);
+    return { acs: !!(h.acs && h.acs.ok), devices: h.devices };
+}));
+router.post(`${A}/config`, ...write, wrap(async (req) => {
+    const c = config.save(req.body || {});
+    sync.restart();
+    await require('../services/acslite/audit').log(req, 'ACSLITE_CONFIG', { detail: { host: c.host, enabled: c.enabled } });
+    return { saved: true };
+}));
 router.get(`${A}/status`, ...read, wrap(async () => {
     const c = getConfig();
     let health = null, error = null;
@@ -49,13 +64,6 @@ router.get(`${A}/status`, ...read, wrap(async () => {
     return { enabled: c.enabled, problem: c.problem, host: c.host, health, error, sync: sync.state, cache: await mapping.summary() };
 }));
 router.post(`${A}/sync`, ...write, wrap(() => sync.sync()));
-// audit migrasi dari GenieACS lama (hanya baca); tidak bergantung pada ACSLITE_ENABLED
-router.get(`${A}/migration-audit`, ...write, wrap(async () => {
-    try { return await migration.audit(); } catch (e) {
-        require('../config/logger').warn(`[ACSLITE] audit migrasi gagal: ${e.message}`);
-        throw Object.assign(new Error('GenieACS lama tidak bisa dibaca. Periksa koneksi dan pengaturannya.'), { status: 502 });
-    }
-}));
 // tab "Perangkat ACS" di detail pelanggan: dari cache, jadi tetap tampil saat ACS Lite mati
 router.get(`${A}/customers/:cid/devices`, ...read, wrap(async (req) => {
     const c = getConfig();
@@ -71,7 +79,7 @@ router.get(`${A}/devices/:sn/live`, ...read, wrap(async (req) => {
 }));
 router.get(`${A}/devices`, ...read, wrap((req) => mapping.list({ q: req.query.q, filter: req.query.filter, page: req.query.page })));
 router.get(`${A}/devices/:sn/history`, ...read, wrap((req) => mapping.historyOf(String(req.params.sn))));
-router.get(`${A}/customers/search`, ...read, wrap((req) => acsMapping.searchCustomers(req.query.q)));
+router.get(`${A}/customers/search`, ...read, wrap((req) => mapping.searchCustomers(req.query.q)));
 router.get(`${A}/auto`, ...read, wrap(() => mapping.preview()));
 router.post(`${A}/auto`, ...write, wrap((req) => mapping.apply(req, (req.body || {}).pairs)));
 router.post(`${A}/devices/:sn/link`, ...write, wrap((req) => {

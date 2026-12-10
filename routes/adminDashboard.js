@@ -4,7 +4,6 @@ const { adminAuth } = require('./adminAuth');
 const fs = require('fs');
 const path = require('path');
 
-const { getDevices } = require('../config/genieacs');
 const { getActivePPPoEConnections, getInactivePPPoEUsers, getMikrotikPPPoEStats } = require('../config/mikrotik');
 const settingsManager = require('../config/settingsManager');
 const { getSettingsWithCache } = settingsManager;
@@ -64,7 +63,6 @@ router.get('/dashboard', adminAuth, async (req, res) => {
             user: req.session.adminUser,
             title: 'Dashboard Admin',
             page: 'dashboard',
-            genieacsTotal: 0, genieacsOnline: 0, genieacsOffline: 0,
             mikrotikTotal: 0, mikrotikAktif: 0, mikrotikOffline: 0,
             totalCustomers: allCustomers.length || 0,
             activeCustomers: customerStatusStats ? (customerStatusStats.active || 0) : 0,
@@ -90,7 +88,6 @@ router.get('/dashboard', adminAuth, async (req, res) => {
             user: req.session.adminUser,
             title: 'Dashboard Admin',
             page: 'dashboard',
-            genieacsTotal: 0, genieacsOnline: 0, genieacsOffline: 0,
             mikrotikTotal: 0, mikrotikAktif: 0, mikrotikOffline: 0,
             totalCustomers: 0, activeCustomers: 0, suspendedCustomers: 0, inactiveCustomers: 0,
             revenueToday: 0, revenueMonth: 0, expenseMonth: 0, netIncomeMonth: 0,
@@ -161,24 +158,7 @@ router.get('/api/dashboard/summary-stats', adminAuth, async (req, res) => {
 router.get('/api/dashboard/hardware-stats', adminAuth, async (req, res) => {
     try {
         logger.info('📊 [HARDWARE-STATS] Fetching stats...');
-        let genieacsTotal = 0, genieacsOnline = 0, genieacsOffline = 0;
         let mikrotikTotal = 0, mikrotikAktif = 0, mikrotikOffline = 0;
-
-        // GenieACS
-        try {
-            const { getDevices } = require('../config/genieacs');
-            const devices = await Promise.race([
-                getDevices(),
-                new Promise((_, reject) => setTimeout(() => reject(new Error('GenieACS timeout')), 5000))
-            ]);
-            genieacsTotal = devices.length;
-            const now = Date.now();
-            genieacsOnline = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600*1000).length;
-            genieacsOffline = genieacsTotal - genieacsOnline;
-            logger.info(`📊 [HARDWARE-STATS] GenieACS: Total=${genieacsTotal}, Online=${genieacsOnline}`);
-        } catch (e) {
-            logger.error('📊 [HARDWARE-STATS] GenieACS Error:', e.message);
-        }
 
         // MikroTik
         try {
@@ -199,7 +179,6 @@ router.get('/api/dashboard/hardware-stats', adminAuth, async (req, res) => {
 
         res.json({
             success: true,
-            genieacs: { total: genieacsTotal, online: genieacsOnline, offline: genieacsOffline },
             mikrotik: { total: mikrotikTotal, active: mikrotikAktif, offline: mikrotikOffline }
         });
     } catch (error) {

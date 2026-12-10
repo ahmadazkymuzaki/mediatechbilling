@@ -62,13 +62,6 @@ class WhatsAppError extends AppError {
   }
 }
 
-class GenieACSError extends AppError {
-  constructor(message, deviceId = null) {
-    super(message, 503, 'GENIEACS_ERROR');
-    this.deviceId = deviceId;
-  }
-}
-
 class MikrotikError extends AppError {
   constructor(message, command = null) {
     super(message, 503, 'MIKROTIK_ERROR');
@@ -241,7 +234,6 @@ class ErrorHandler {
       'AUTH_ERROR': 'Autentikasi gagal. Silakan login kembali',
       'AUTHORIZATION_ERROR': 'Anda tidak memiliki akses ke resource ini',
       'WHATSAPP_ERROR': 'Terjadi kesalahan pada layanan WhatsApp',
-      'GENIEACS_ERROR': 'Terjadi kesalahan pada sistem GenieACS',
       'MIKROTIK_ERROR': 'Terjadi kesalahan pada sistem Mikrotik',
     };
 
@@ -362,6 +354,5 @@ module.exports = {
   AuthenticationError,
   AuthorizationError,
   WhatsAppError,
-  GenieACSError,
   MikrotikError
 };

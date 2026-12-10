@@ -1,7 +1,7 @@
 /** Audit log ACS. Password/secret TIDAK PERNAH disimpan: nilai kunci sensitif di-redact. */
 const dbService = require('../dbService');
-const { ensureSchema } = require('./acsSchema');
-const { actorFromReq } = require('./acsAuth');
+const { ensureSchema } = require('./schema');
+const { actorFromReq } = require('./auth');
 
 const SENSITIVE = /(pass|pwd|psk|secret|token|key|credential|authorization)/i;
 

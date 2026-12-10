@@ -5,7 +5,7 @@
  * - Structured sub-section grouping for all 10 modules
  * - Real Global Search Settings across all categories
  * - Dirty-state tracking + Sticky Save Bar + Reset Form
- * - Live GenieACS Connection Test, Live FCM Status, Live DB Telemetry
+ * - Live FCM Status, Live DB Telemetry
  * - Trouble Report Tag Editor + Customer Preview
  * - Sidebar Visibility Batch Controls (Enable All / Disable All / Reset Default)
  */
@@ -23,11 +23,10 @@
         'logo_filename', '_cached', '_dummy', '_error', '_loadTime', 'section_',
         'payment_', 'invoice_', 'payment_gateway', 'telegram_bot.bot_token',
         'active_section_identifier', 'mikrotik', 'radius', 'user_auth_mode',
-        'whatsapp_daily_count', 'admins'
+        'whatsapp_daily_count', 'admins', 'genieacs_'
     ];
 
     const CATEGORY_MAP = {
-        'genieacs_': 'genieacs',
         'whatsapp_': 'whatsapp',
         'wablas': 'whatsapp',
         'meta_api': 'whatsapp',
@@ -63,7 +62,6 @@
             if (k === 'security_2fa_master_enabled') return 'umum_security';
             return 'umum_network';
         },
-        genieacs: () => 'genieacs_connection',
         whatsapp: (k) => (k.startsWith('whatsapp_rate_limit') ? 'whatsapp_ratelimit' : 'whatsapp_gateway'),
         notifikasi: (k) => {
             if (k.startsWith('pppoe_notifications.')) return 'notifikasi_pppoe';
@@ -95,9 +93,6 @@
         server_host: { label: 'Server Host', help: 'Domain atau IP publik server billing.' },
         server_protocol: { label: 'Server Protocol', help: 'Protokol akses server (http atau https).' },
         app_base_url: { label: 'App Base URL', help: 'URL penuh aplikasi untuk tautan callback dan notifikasi.' },
-        genieacs_url: { label: 'GenieACS URL', help: 'Endpoint API NBI GenieACS (contoh: http://IP:7557).' },
-        genieacs_username: { label: 'GenieACS Username', help: 'Username autentikasi API GenieACS.' },
-        genieacs_password: { label: 'GenieACS Password', help: 'Password API GenieACS (disimpan terproteksi, kosong/masked = pertahankan).' },
         'whatsapp_rate_limit.maxMessagesPerBatch': { label: 'Max Messages Per Batch', unit: 'pesan' },
         'whatsapp_rate_limit.delayBetweenBatches': { label: 'Delay Between Batches', unit: 'ms' },
         'whatsapp_rate_limit.delayBetweenMessages': { label: 'Delay Between Messages', unit: 'ms' },
@@ -135,8 +130,6 @@
         { key: 'app_base_url', label: 'Server Host, Protocol & Base URL', section: 'umum', sectionLabel: 'Umum' },
         { key: 'sch_on_iso', label: 'Scheduler Broadcast & Isolir (SCH)', section: 'umum', sectionLabel: 'Umum' },
         { key: 'security_2fa_master_enabled', label: 'Admin Security & Dual 2FA', section: 'umum', sectionLabel: 'Umum' },
-        { key: 'genieacs_url', label: 'GenieACS URL & Test Connection', section: 'genieacs', sectionLabel: 'GenieACS' },
-        { key: 'genieacs_password', label: 'GenieACS Username & Password', section: 'genieacs', sectionLabel: 'GenieACS' },
         { key: 'whatsapp_rate_limit.maxMessagesPerBatch', label: 'WhatsApp Rate Limit & Batching', section: 'whatsapp', sectionLabel: 'WhatsApp' },
         { key: 'whatsapp_keep_alive', label: 'WhatsApp Keep Alive & QR Scanner', section: 'whatsapp', sectionLabel: 'WhatsApp' },
         { key: 'rx_power_warning', label: 'RX Power Warning & Critical', section: 'notifikasi', sectionLabel: 'Notifikasi' },
@@ -490,7 +483,7 @@
         // Also enrich global search index with actual keys
         const seenKeys = new Set(STATIC_SEARCH_ITEMS.map((i) => i.key));
         const sectionNames = {
-            umum: 'Umum', genieacs: 'GenieACS', whatsapp: 'WhatsApp',
+            umum: 'Umum', whatsapp: 'WhatsApp',
             notifikasi: 'Notifikasi', otomasi: 'Otomasi', trouble: 'Trouble Report',
             telegram: 'Telegram', database: 'Database', sidebar: 'Sidebar'
         };
@@ -842,34 +835,6 @@
                 error: () => showNotification('danger', 'Gagal mengunggah logo.'),
                 complete: () => btn.prop('disabled', false).html('<i class="bi bi-upload me-1"></i>Upload')
             });
-        });
-
-        // GenieACS Live Connection Test
-        $('#btnTestGenieacs').on('click', function () {
-            const btn = $(this).prop('disabled', true);
-            const origHtml = btn.html();
-            btn.html('<span class="spinner-border spinner-border-sm me-2"></span>Menguji koneksi...');
-            const payload = {
-                genieacs_url: $('#f_genieacs_url').val(),
-                genieacs_username: $('#f_genieacs_username').val(),
-                genieacs_password: $('#f_genieacs_password').val()
-            };
-            $.post('/admin/settings/genieacs-test-live', payload)
-                .done((res) => {
-                    const box = $('#genieacsTestResult').removeClass('d-none alert-success alert-danger');
-                    const statusBadge = $('#genieacsConnBadge');
-                    if (res.connected) {
-                        box.addClass('alert-success').html(`<i class="bi bi-check-circle-fill me-2"></i>${esc(res.message)}`);
-                        statusBadge.attr('class', 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2').html('<i class="bi bi-wifi me-1"></i>Connected');
-                    } else {
-                        box.addClass('alert-danger').html(`<i class="bi bi-x-circle-fill me-2"></i>${esc(res.message)}`);
-                        statusBadge.attr('class', 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2').html('<i class="bi bi-wifi-off me-1"></i>Disconnected');
-                    }
-                })
-                .fail((err) => {
-                    $('#genieacsTestResult').removeClass('d-none alert-success').addClass('alert-danger').text(err.responseJSON?.message || 'Gagal menguji koneksi GenieACS.');
-                })
-                .always(() => btn.prop('disabled', false).html(origHtml));
         });
 
         // WhatsApp Operational Buttons

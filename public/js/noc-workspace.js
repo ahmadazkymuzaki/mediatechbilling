@@ -336,56 +336,6 @@
         `;
     }
 
-    /* ---------------- 5. GENIEACS ---------------- */
-    async function loadGenie() {
-        const q = document.getElementById('nocGenieSearch').value;
-        const res = await api('/noc/api/genieacs/devices?search=' + encodeURIComponent(q));
-        const banner = document.getElementById('nocGenieStatusBanner');
-        if (res.status !== 'online') {
-            banner.classList.remove('d-none');
-            banner.innerHTML = `${statusBadge(res.status)} ${esc(res.error || 'GenieACS belum terhubung.')}`;
-        } else {
-            banner.classList.add('d-none');
-        }
-        document.getElementById('nocGenieBody').innerHTML = (res.devices || []).map((d) => `
-            <tr>
-                <td class="font-monospace small">${esc(d.serial_number)}</td>
-                <td class="small">${esc(d.manufacturer)} / ${esc(d.product_class)}</td>
-                <td class="small">${esc(d.software_version)}</td>
-                <td>${statusBadge(d.inform_status)}</td>
-                <td class="small">${esc(d.last_inform || '-')}</td>
-                <td class="small">${d.rx_power !== null ? esc(d.rx_power) + ' dBm' : 'N/A'}</td>
-                <td class="text-end">
-                    ${permSet.has('noc.genieacs.device.view') ? `<button class="btn btn-sm btn-outline-secondary py-0" onclick="window.NOC.viewGenieDetail('${esc(d.device_id)}')">Detail</button>` : ''}
-                    ${permSet.has('noc.genieacs.task.execute') ? `
-                        <button class="btn btn-sm btn-outline-primary py-0" onclick="window.NOC.genieTask('${esc(d.device_id)}','refresh_device')">Refresh</button>
-                        <button class="btn btn-sm btn-outline-danger py-0" onclick="window.NOC.genieTask('${esc(d.device_id)}','reboot_onu')">Reboot</button>
-                    ` : ''}
-                </td>
-            </tr>
-        `).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">Tidak ada perangkat GenieACS ditemukan.</td></tr>';
-    }
-
-    async function viewGenieDetail(devId) {
-        const res = await api('/noc/api/genieacs/devices/' + encodeURIComponent(devId));
-        const card = document.getElementById('nocGenieDetailCard');
-        card.classList.remove('d-none');
-        if (!res.device) {
-            card.innerHTML = '<div class="text-muted">Detail perangkat tidak ditemukan.</div>';
-            return;
-        }
-        const d = res.device;
-        const tasksHtml = (res.tasks || []).map((t) => `<span class="badge bg-light text-dark border me-1">${esc(t.name)} (${esc(t.timestamp || 'antrean')})</span>`).join('') || 'Tidak ada antrean task.';
-        card.innerHTML = `
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <div class="fw-bold">Perangkat GenieACS: ${esc(d.serial_number)} (${esc(d.device_id)})</div>
-                <button class="btn btn-sm btn-light border" onclick="document.getElementById('nocGenieDetailCard').classList.add('d-none')">Tutup</button>
-            </div>
-            <div class="small mb-2">Vendor/Class: <strong>${esc(d.manufacturer)} / ${esc(d.product_class)}</strong> • SW: <strong>${esc(d.software_version)}</strong> • PPPoE: <code>${esc(d.pppoe_username || '-')}</code> • RX: <strong>${d.rx_power !== null ? esc(d.rx_power) + ' dBm' : 'N/A'}</strong></div>
-            <div class="small"><strong>Status Task GenieACS:</strong> ${tasksHtml}</div>
-        `;
-    }
-
     /* ---------------- 6. CUSTOMERS & PPPoE ---------------- */
     async function loadCustomers() {
         const q = document.getElementById('nocCustSearchInput').value;
@@ -650,7 +600,6 @@
         monitoring: loadMonitoring,
         routers: loadRouters,
         olts: loadOlts,
-        genieacs: loadGenie,
         customers: loadCustomers,
         upstreams: loadUpstreams,
         topology: loadTopology,
@@ -680,7 +629,6 @@
     window.NOC = {
         viewRouter,
         viewOlt,
-        viewGenieDetail,
         viewCustomer,
         viewIncident,
         pollDevice: async (id) => { try { await api(`/noc/api/devices/${id}/poll`, { method: 'POST' }); toast('success', 'Polling perangkat selesai.'); showSection(currentSection); } catch (e) { toast('error', e.message); } },
@@ -689,7 +637,6 @@
         openPing: (devId, name) => openActionModal({ title: `Ping dari Router ${name}`, deviceType: 'mikrotik', deviceId: devId, targetRef: name, commandKey: 'ping', extraLabel: 'Target IP / Host', extraDefault: '8.8.8.8' }),
         triggerIfAction: (devId, ifName, cmdKey) => openActionModal({ title: `${cmdKey === 'interface_enable' ? 'Enable' : 'Disable'} Interface ${ifName} (Berisiko Tinggi)`, deviceType: 'mikrotik', deviceId: devId, targetRef: ifName, commandKey: cmdKey }),
         rebootOltOnu: (devId, onuIdx) => openActionModal({ title: `Reboot ONU ${onuIdx} via OLT (Berisiko Tinggi)`, deviceType: 'olt_zte_c300', deviceId: devId, targetRef: onuIdx, commandKey: 'reboot_onu' }),
-        genieTask: (devId, taskKey) => openActionModal({ title: `GenieACS Task: ${taskKey} (${devId})`, deviceType: 'genieacs', targetRef: devId, commandKey: taskKey }),
         disconnectPppoe: (routerId, user) => openActionModal({ title: `Disconnect PPPoE: ${user}`, deviceType: 'mikrotik', deviceId: routerId, targetRef: user, commandKey: 'pppoe_disconnect' }),
         decideCmd: async (id, decision) => { try { await api(`/noc/api/commands/${id}/decide`, { method: 'POST', body: JSON.stringify({ decision }) }); toast('success', `Perintah di-${decision}.`); loadCommands(); } catch (e) { toast('error', e.message); } },
         setAlertStatus: async (id, status) => { try { await api(`/noc/api/alerts/${id}/status`, { method: 'POST', body: JSON.stringify({ status }) }); loadAlerts(); } catch (e) { toast('error', e.message); } },
@@ -755,7 +702,6 @@
         }
         document.getElementById('dashPeriod').addEventListener('change', loadDashboard);
         document.getElementById('dashAreaFilter').addEventListener('change', loadDashboard);
-        document.getElementById('nocGenieSearchBtn').addEventListener('click', loadGenie);
         document.getElementById('nocCustSearchBtn').addEventListener('click', loadCustomers);
         document.getElementById('nocTopoAreaFilter').addEventListener('change', loadTopology);
         document.getElementById('nocReportDays').addEventListener('change', loadReports);

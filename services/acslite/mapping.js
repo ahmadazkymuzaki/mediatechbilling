@@ -4,8 +4,8 @@
  */
 const dbService = require('../dbService');
 const { ensureSchema } = require('./schema');
-const audit = require('../acs/acsAuditService');
-const { actorFromReq } = require('../acs/acsAuth');
+const audit = require('./audit');
+const { actorFromReq } = require('./auth');
 
 const norm = (s) => String(s || '').trim().toUpperCase();
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -152,4 +152,10 @@ async function summary() {
         FROM acsl_device d LEFT JOIN acsl_link l ON l.sn = d.sn LEFT JOIN customers c ON c.id = l.customer_id WHERE d.missing = 0`);
 }
 
-module.exports = { link, unlink, historyOf, preview, apply, list, summary, forCustomer, exists };
+async function searchCustomers(q, limit = 10) {
+    const like = `%${String(q || '').slice(0, 60).replace(/[%_]/g, (m) => `\\${m}`)}%`;
+    return dbService.dbAll(`SELECT id, name, phone, username, pppoe_username FROM customers
+        WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?`, [like, like, like, like, Math.min(limit, 25)]);
+}
+
+module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, forCustomer, exists };

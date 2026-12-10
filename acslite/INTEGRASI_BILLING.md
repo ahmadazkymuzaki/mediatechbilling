@@ -1,5 +1,7 @@
 # Rancangan Integrasi Billing × ACS Lite
 
+> **Pembaruan 2026-12-10:** kode GenieACS sudah dihapus dari Billing atas keputusan pemilik (termasuk `services/acs/`, `/admin/genieacs`, `/admin/acs`, dan audit migrasi). Fungsi modem di portal, bot, teknisi, pemantau RX, dan isolir WAN **belum tersedia** sampai dibangun di ACS Lite; titik sambungnya `services/modem.js`. Server GenieACS dan tabel database tidak disentuh. Kode lama ada di riwayat git. Bagian di bawah yang menyebut modul GenieACS adalah catatan sejarah.
+
 Status: **Tahap 1 dan 2 selesai dibuat** (belum dipasang di production). Tahap 3–4 belum. Panduan pemakaian ada di bagian 8–11.
 
 ## 1. Hasil audit
@@ -132,3 +134,10 @@ Dibuat saat pertama dipakai. Audit juga masuk ke `acs_audit_log` (`ACSLITE_LINK`
 | Perangkat tidak cocok otomatis | PPPoE di modem harus sama dengan data pelanggan; hubungkan manual |
 
 Pengujian: `node acslite/panel/test.js`, `node --test --test-force-exit tests/acs/acslite.test.js`, dan `tests/acs/acs.test.js`.
+
+## Mengisi pengaturan dari UI (tanpa mengedit .env)
+
+1. Panel ACS Lite → *Integrasi Billing* → **Buat token** (tampil sekali).
+2. Billing → *OLT & ONU* → *ACS Lite* → **Pengaturan koneksi**: isi alamat panel dan token, **Tes koneksi**, lalu **Simpan**.
+
+Hanya admin. Token disimpan di penyimpanan rahasia (bukan `settings.json`). Isian UI mengalahkan variabel `ACSLITE_*`.

@@ -4,8 +4,7 @@ const { getConfig } = require('./config');
 
 const fail = (message, status) => Object.assign(new Error(message), { status });
 
-async function get(path, params) {
-    const c = getConfig();
+async function get(path, params, c = getConfig()) {
     if (!c.ready) throw fail(c.problem || 'Integrasi ACS Lite belum diaktifkan.', 503);
     try {
         const r = await axios.get(c.url + '/api/integrations/billing' + path, {
@@ -21,7 +20,7 @@ async function get(path, params) {
 }
 
 module.exports = {
-    health: () => get('/health'),
+    health: (config) => get('/health', undefined, config),
     devices: (page, per = 500) => get('/devices', { page, per }),
     device: (sn) => get('/devices/' + encodeURIComponent(sn))
 };

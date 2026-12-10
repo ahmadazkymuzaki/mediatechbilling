@@ -18,7 +18,6 @@ const alertIncident = require('../services/noc/nocAlertIncidentService');
 const commandService = require('../services/noc/nocCommandService');
 const opsService = require('../services/noc/nocOperationsService');
 const zteAdapter = require('../services/noc/adapters/zteC300Adapter');
-const genieAdapter = require('../services/noc/adapters/genieAcsAdapter');
 const pppoeAdapter = require('../services/noc/adapters/pppoeMonitoringAdapter');
 
 const db = () => billingManager.db;
@@ -211,27 +210,6 @@ router.get('/api/olts/:id', requireNocPermission('noc.olt.view'), async (req, re
         });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-/* ------------------------------------------------------------------ */
-/* GenieACS Integration                                                */
-/* ------------------------------------------------------------------ */
-router.get('/api/genieacs/devices', requireNocPermission('noc.genieacs.view'), async (req, res) => {
-    try {
-        const result = await genieAdapter.listDevices({ search: req.query.search || '', limit: req.query.limit || 100 });
-        res.json({ success: true, ...result });
-    } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
-    }
-});
-
-router.get('/api/genieacs/devices/:deviceId', requireNocPermission('noc.genieacs.device.view'), async (req, res) => {
-    try {
-        const detail = await genieAdapter.getDeviceDetail(req.params.deviceId);
-        res.json({ success: true, ...detail });
-    } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
     }
 });
 

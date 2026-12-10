@@ -4,6 +4,7 @@
  */
 
 const { Markup } = require('telegraf');
+const modem = require('../services/modem');
 const telegramAuth = require('./telegramAuth');
 const mikrotikManager = require('./mikrotik');
 const billingManager = require('./billing');
@@ -66,7 +67,7 @@ class TelegramCommands {
         // this.bot.command('queue', this.handleQueue.bind(this));
         // this.bot.command('ip', this.handleIP.bind(this));
 
-        // GenieACS ONU commands
+        // ACS ONU commands
         // this.bot.command('onu', this.handleONU.bind(this));
 
         // Customer commands
@@ -732,21 +733,21 @@ class TelegramCommands {
         message += `📍 *Alamat:* ${customer.address || '-'}\n`;
         message += `📊 *Status:* ${customer.status.toUpperCase()}\n`;
 
-        // Try to fetch technical info from GenieACS
+        // Try to fetch technical info from ACS
         let techMsg = `\n⚙️ *DATA TEKNIS (ONU)*\n`;
         try {
             let acsDevice = null;
 
             // Try searching by PPPoE or Phone
             if (customer.username) {
-                acsDevice = await genieacs.findDeviceByPPPoE(customer.username).catch(() => null);
+                acsDevice = await modem.findDeviceByPPPoE(customer.username).catch(() => null);
             }
             if (!acsDevice && customer.phone) {
-                acsDevice = await genieacs.findDeviceByPhoneNumber(customer.phone).catch(() => null);
+                acsDevice = await modem.findDeviceByPhoneNumber(customer.phone).catch(() => null);
             }
 
             if (acsDevice) {
-                const techSummary = await genieacs.getTechnicalSummary(acsDevice._id);
+                const techSummary = await modem.getTechnicalSummary(acsDevice._id);
                 if (techSummary) {
                     techMsg += `📟 *S/N:* \`${techSummary.serialNumber}\`\n`;
                     techMsg += `📉 *RX Power:* \`${techSummary.rxPower}\`\n`;
@@ -761,7 +762,7 @@ class TelegramCommands {
                 techMsg += `⚠️ Perangkat tidak terhubung/mapping ACS tidak ditemukan.\n`;
             }
         } catch (acsErr) {
-            techMsg += `⚠️ Error GenieACS: ${acsErr.message}\n`;
+            techMsg += `⚠️ Error ACS: ${acsErr.message}\n`;
         }
 
         message += techMsg;
@@ -831,12 +832,12 @@ class TelegramCommands {
         await ctx.reply(`⏳ Menyiapkan pembaruan WiFi untuk pelanggan *${phone}*...\nSSID: \`${ssid}\`\nPass: \`${password}\``, { parse_mode: 'Markdown' });
 
         try {
-            const device = await genieacs.findDeviceByPhoneNumber(phone);
+            const device = await modem.findDeviceByPhoneNumber(phone);
             if (!device) {
-                return await ctx.reply('❌ Perangkat tidak ditemukan di GenieACS.');
+                return await ctx.reply('❌ Fitur kendali modem sedang tidak tersedia.');
             }
 
-            await genieacs.setParameterValues(device._id, {
+            await modem.setParameterValues(device._id, {
                 'SSID': ssid,
                 'Password': password
             });
@@ -873,12 +874,12 @@ class TelegramCommands {
         await ctx.reply(`⏳ Mencoba merestart ONU pelanggan: *${phone}*...`, { parse_mode: 'Markdown' });
 
         try {
-            const device = await genieacs.findDeviceByPhoneNumber(phone);
+            const device = await modem.findDeviceByPhoneNumber(phone);
             if (!device) {
                 return await ctx.reply('❌ Perangkat tidak ditemukan.');
             }
 
-            await genieacs.reboot(device._id);
+            await modem.reboot(device._id);
 
             await ctx.reply(`✅ *Perintah Restart Terkirim!* ONU akan mati dan menyala kembali dalam beberapa saat.`, { parse_mode: 'Markdown' });
         } catch (error) {

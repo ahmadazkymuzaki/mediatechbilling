@@ -3,7 +3,6 @@ const router = express.Router();
 const { authManager } = require('./technicianAuth');
 const { dbGet } = require('../services/dbService');
 const mikrotik = require('../config/mikrotik');
-const genieacs = require('../config/genieacs');
 const logger = require('../config/logger');
 
 // Middleware untuk mengizinkan akses dari admin atau teknisi (dengan validasi session DB teknisi)
@@ -105,7 +104,6 @@ router.get('/troubleshoot/:customerId', authMiddleware, async (req, res) => {
                 ping: { avg: 0, loss: 0, details: [] },
                 lastLogout: 'N/A'
             },
-            genieacs: null,
             summary: ''
         };
 
@@ -203,41 +201,7 @@ router.get('/troubleshoot/:customerId', authMiddleware, async (req, res) => {
             } catch (e) {}
         }
 
-        // 2. Cek GenieACS (ONU)
-        try {
-            let device = await genieacs.genieacsApi.findDeviceByPPPoE(username).catch(() => null);
-            
-            // Fallback 1: Cari berdasarkan Serial Number jika ada di DB pelanggan
-            if (!device && customer.onu_sn) {
-                logger.info(`[DIAG] Device not found by PPPoE ${username}, trying SN: ${customer.onu_sn}`);
-                device = await genieacs.genieacsApi.findDeviceBySN(customer.onu_sn).catch((err) => {
-                    logger.error(`[DIAG] SN Search error: ${err.message}`);
-                    return null;
-                });
-            }
-
-            // Fallback 2: Cari berdasarkan MAC Address dari Caller-ID MikroTik
-            if (!device && active && active.callerId) {
-                logger.info(`[DIAG] Device not found by SN, trying Caller-ID (MAC): ${active.callerId}`);
-                device = await genieacs.genieacsApi.findDeviceBySN(active.callerId).catch((err) => {
-                    logger.error(`[DIAG] Caller-ID Search error: ${err.message}`);
-                    return null;
-                });
-            }
-
-            if (device) {
-                logger.info(`[DIAG] Found device: ${device._id}`);
-                const summary = await genieacs.getTechnicalSummary(device._id);
-                results.genieacs = summary;
-                logger.info(`[DIAG] GenieACS summary for ${username}: ${JSON.stringify(summary)}`);
-            } else {
-                logger.warn(`[DIAG] Device not found for ${username} (PPPoE/SN/MAC)`);
-            }
-        } catch (e) {
-            logger.error(`[DIAG] GenieACS failed for ${username}: ${e.message}`);
-        }
-
-        // 3. Generate Summary
+        // 2. Generate Summary
         if (!results.mikrotik.online) {
             results.summary = `Pelanggan sedang OFFLINE. Terakhir terlihat: ${results.mikrotik.lastLogout}.`;
             if (results.mikrotik.disabled) results.summary += " Akun dalam status NONAKTIF (Isolir/Disable).";
@@ -253,12 +217,6 @@ router.get('/troubleshoot/:customerId', authMiddleware, async (req, res) => {
                 results.summary = `Koneksi NORMAL. Ping stabil di ${avgPing}ms tanpa packet loss berarti.`;
             }
 
-            if (results.genieacs && results.genieacs.rxPower !== 'N/A') {
-                const rx = parseFloat(results.genieacs.rxPower);
-                if (rx < -27) {
-                    results.summary += ` WARNING: Redaman ONU lemah (${rx} dBm).`;
-                }
-            }
         }
 
         res.json({ success: true, data: results });

@@ -72,7 +72,6 @@ async function runTests() {
         '/admin/billing/customers/register',
         '/admin/billing/payment-settings',
         '/admin/settings?section=umum',
-        '/admin/settings?section=genieacs',
         '/admin/settings?section=whatsapp',
         '/admin/settings?section=notifikasi',
         '/admin/settings?section=otomasi',

@@ -16,7 +16,6 @@ const secretManager = require('../config/secretManager');
 const auditService = require('../services/auditService');
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
 const logger = require('../config/logger');
-const { spawn } = require('child_process');
 const helpMessages = require('../config/help-messages');
 
 // Konfigurasi penyimpanan file
@@ -101,7 +100,7 @@ router.get('/', (req, res) => {
     const runtimeSettings = getSettingsWithCache();
     let activeSection = req.query.section || 'umum';
     // Validate section name to match tab IDs (simplified)
-    const validSections = ['umum', 'genieacs', 'whatsapp', 'notifikasi', 'otomasi', 'trouble', 'telegram', 'pembayaran', 'database', 'sidebar'];
+    const validSections = ['umum', 'whatsapp', 'notifikasi', 'otomasi', 'trouble', 'telegram', 'pembayaran', 'database', 'sidebar'];
     if (!validSections.includes(activeSection)) activeSection = 'umum';
 
     // Seed default sidebar visibility if it does not exist
@@ -2290,135 +2289,6 @@ router.post('/test-generate-isolation-script', (req, res) => {
     }
 });
 
-// ===== DNS MANAGEMENT API ENDPOINTS =====
-
-// POST: Test koneksi GenieACS
-router.post('/api/test-genieacs-connection', async (req, res) => {
-    try {
-        const result = await runConsoleScript('1');
-        res.json({
-            success: result.success,
-            message: result.message,
-            output: result.output
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error testing GenieACS connection: ' + error.message
-        });
-    }
-});
-
-// POST: Get GenieACS devices
-router.post('/api/get-genieacs-devices', async (req, res) => {
-    try {
-        const result = await runConsoleScript('2');
-        res.json({
-            success: result.success,
-            message: result.message,
-            output: result.output
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error getting GenieACS devices: ' + error.message
-        });
-    }
-});
-
-// POST: Configure DNS for specific device
-router.post('/api/configure-genieacs-dns', async (req, res) => {
-    try {
-        const { deviceId, dnsServer } = req.body;
-
-        if (!deviceId) {
-            return res.status(400).json({
-                success: false,
-                message: 'Device ID harus diisi'
-            });
-        }
-
-        const result = await runConsoleScript('3', `${deviceId}\n${dnsServer || '192.168.8.89'}`);
-        res.json({
-            success: result.success,
-            message: result.message,
-            output: result.output
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error configuring DNS: ' + error.message
-        });
-    }
-});
-
-// POST: Configure DNS for all online devices
-router.post('/api/configure-all-genieacs-dns', async (req, res) => {
-    try {
-        const result = await runConsoleScript('4');
-        res.json({
-            success: result.success,
-            message: result.message,
-            output: result.output
-        });
-    } catch (error) {
-        res.status(500).json({
-            success: false,
-            message: 'Error configuring all DNS: ' + error.message
-        });
-    }
-});
-
-// Helper function to run console script
-function runConsoleScript(option, additionalInput = '') {
-    return new Promise((resolve, reject) => {
-        const scriptPath = './scripts/simple-genieacs-dns.js';
-
-        const child = spawn('node', [scriptPath], {
-            stdio: ['pipe', 'pipe', 'pipe'],
-            shell: true
-        });
-
-        let output = '';
-        let error = '';
-
-        child.stdout.on('data', (data) => {
-            output += data.toString();
-        });
-
-        child.stderr.on('data', (data) => {
-            error += data.toString();
-        });
-
-        child.on('close', (code) => {
-            if (code === 0) {
-                resolve({
-                    success: true,
-                    message: 'Script executed successfully',
-                    output: output
-                });
-            } else {
-                resolve({
-                    success: false,
-                    message: error || 'Script execution failed',
-                    output: output
-                });
-            }
-        });
-
-        child.on('error', (err) => {
-            reject(err);
-        });
-
-        // Send input to script
-        child.stdin.write(option + '\n');
-        if (additionalInput) {
-            child.stdin.write(additionalInput + '\n');
-        }
-        child.stdin.end();
-    });
-}
-
 // ===== TELEGRAM BOT API ENDPOINTS =====
 
 // GET: Status Telegram Bot
@@ -2661,64 +2531,6 @@ router.get('/database/info', async (req, res) => {
         });
     } catch (error) {
         return res.status(500).json({ success: false, message: error.message });
-    }
-});
-
-// POST: Real live HTTP connection test for GenieACS API (never fakes connected status)
-router.post('/genieacs-test-live', async (req, res) => {
-    const start = Date.now();
-    try {
-        const settings = getSettingsWithCache();
-        const url = String(req.body?.genieacs_url || settings.genieacs_url || '').trim().replace(/\/+$/, '');
-        const username = String(req.body?.genieacs_username ?? settings.genieacs_username ?? '').trim();
-        const { isMaskedSecretValue } = require('../config/secretManager');
-        const incomingPass = req.body?.genieacs_password;
-        const password = (incomingPass && !isMaskedSecretValue(String(incomingPass)))
-            ? String(incomingPass)
-            : String(settings.genieacs_password || '');
-
-        if (!url || !/^https?:\/\/.+/i.test(url)) {
-            return res.status(400).json({
-                success: false,
-                connected: false,
-                latencyMs: Date.now() - start,
-                message: 'URL GenieACS tidak valid (harus diawali http:// atau https://).'
-            });
-        }
-
-        const axios = require('axios');
-        const resp = await axios.get(`${url}/devices?limit=1`, {
-            auth: username ? { username, password } : undefined,
-            timeout: 6000,
-            validateStatus: () => true
-        });
-        const latencyMs = Date.now() - start;
-
-        if (resp.status >= 200 && resp.status < 300) {
-            return res.json({
-                success: true,
-                connected: true,
-                httpStatus: resp.status,
-                latencyMs,
-                message: `Terhubung ke server GenieACS (${resp.status} OK, ${latencyMs}ms).`
-            });
-        }
-        return res.json({
-            success: false,
-            connected: false,
-            httpStatus: resp.status,
-            latencyMs,
-            message: resp.status === 401 || resp.status === 403
-                ? `Autentikasi GenieACS ditolak (HTTP ${resp.status}). Periksa username/password.`
-                : `GenieACS merespons HTTP ${resp.status}.`
-        });
-    } catch (error) {
-        return res.json({
-            success: false,
-            connected: false,
-            latencyMs: Date.now() - start,
-            message: `Tidak dapat menjangkau server GenieACS: ${error.code || error.message}`
-        });
     }
 });
 

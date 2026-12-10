@@ -1,27 +1,72 @@
 /**
- * Konfigurasi integrasi ACS Lite. Hanya dari environment; token tidak pernah dikirim ke browser.
- * Mati secara bawaan (ACSLITE_ENABLED=true untuk mengaktifkan). Modul GenieACS (services/acs) tidak terpengaruh.
+ * Konfigurasi integrasi ACS Lite: dari form di halaman ACS Lite, atau environment bila form belum pernah disimpan.
+ * Token disimpan lewat penyimpanan rahasia (bukan settings.json) dan tidak pernah dikirim ke browser.
  */
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
+const on = (v) => v === true || /^(1|true|yes|on)$/i.test(String(v || ''));
 
-function getConfig() {
-    const url = String(process.env.ACSLITE_URL || '').trim().replace(/\/+$/, '');
-    const token = String(process.env.ACSLITE_TOKEN || '');
-    const enabled = /^(1|true|yes|on)$/i.test(String(process.env.ACSLITE_ENABLED || ''));
+// penyimpanan pengaturan bisa diganti saat pengujian supaya settings.json asli tidak tersentuh
+let store = null;
+const settings = () => store || (store = require('../../config/settingsManager'));
+const useStore = (s) => { store = s; };
+
+function describe(url, token) {
     let problem = '', host = '';
     try {
         const u = new URL(url);
         host = u.host;
         // HTTP hanya boleh ke mesin yang sama; ke server lain wajib HTTPS
-        if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.includes(u.hostname))) problem = 'ACSLITE_URL harus HTTPS bila panel berada di server lain.';
-    } catch (_) { problem = 'ACSLITE_URL belum diisi atau tidak valid.'; }
-    if (!problem && token.length < 32) problem = 'ACSLITE_TOKEN minimal 32 karakter.';
+        if (u.protocol !== 'https:' && !(u.protocol === 'http:' && LOOPBACK.includes(u.hostname))) problem = 'Alamat harus HTTPS bila panel ACS Lite berada di server lain.';
+        if (u.username || u.password) problem = 'Alamat tidak boleh memuat username atau password.';
+    } catch (_) { problem = 'Alamat ACS Lite belum diisi atau tidak valid.'; }
+    if (!problem && token.length < 32) problem = 'Token minimal 32 karakter.';
+    return { host, problem };
+}
+
+const clean = (url) => String(url || '').trim().replace(/\/+$/, '');
+
+function getConfig() {
+    const s = settings();
+    const fromUi = !!s.getSetting('acslite_url', '');
+    const url = clean(fromUi ? s.getSetting('acslite_url', '') : process.env.ACSLITE_URL);
+    const token = String((fromUi && s.getSetting('acslite_token', '')) || process.env.ACSLITE_TOKEN || '');
+    const enabled = on(fromUi ? s.getSetting('acslite_enabled', false) : process.env.ACSLITE_ENABLED);
+    const { host, problem } = describe(url, token);
     return {
-        enabled, url, token, host, problem,
+        enabled, url, token, host, problem, fromUi,
         ready: enabled && !problem,
         timeoutMs: Number(process.env.ACSLITE_TIMEOUT_MS) || 10000,
-        syncIntervalMin: Math.max(1, Number(process.env.ACSLITE_SYNC_INTERVAL_MIN) || 5)
+        syncIntervalMin: Math.max(1, Number((fromUi && s.getSetting('acslite_sync_interval_min', '')) || process.env.ACSLITE_SYNC_INTERVAL_MIN) || 5)
     };
 }
 
-module.exports = { getConfig };
+/** Gabungkan isian form dengan nilai tersimpan. Melempar bila tidak sah. */
+function candidate(input) {
+    const now = getConfig();
+    const url = clean(input.url);
+    let token = String(input.token || '').trim();
+    if (!token) {
+        // token lama tidak boleh terkirim ke alamat lain
+        let same = false;
+        try { same = new URL(url).origin === new URL(now.url).origin; } catch (_) { /* alamat baru */ }
+        if (!same && now.token) throw Object.assign(new Error('Alamat berubah: isi tokennya lagi.'), { status: 400 });
+        token = now.token;
+    }
+    const { host, problem } = describe(url, token);
+    if (problem) throw Object.assign(new Error(problem), { status: 400 });
+    const interval = Math.min(Math.max(Math.round(Number(input.syncIntervalMin)) || 5, 1), 1440);
+    return { url, token, host, enabled: on(input.enabled), ready: true, timeoutMs: now.timeoutMs, syncIntervalMin: interval, problem: '' };
+}
+
+function save(input) {
+    const c = candidate(input);
+    const s = settings();
+    const values = { acslite_url: c.url, acslite_enabled: c.enabled, acslite_sync_interval_min: c.syncIntervalMin };
+    if (c.token !== process.env.ACSLITE_TOKEN || String(input.token || '').trim()) values.acslite_token = c.token;
+    for (const [key, value] of Object.entries(values)) {
+        if (s.setSetting(key, value) === false) throw Object.assign(new Error('Pengaturan gagal disimpan.'), { status: 500 });
+    }
+    return c;
+}
+
+module.exports = { getConfig, candidate, save, useStore };

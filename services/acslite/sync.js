@@ -65,4 +65,11 @@ function start() {
     return true;
 }
 
-module.exports = { sync, start, state };
+/** Dipakai setelah pengaturan diubah dari UI. */
+function restart() {
+    clearInterval(timer);
+    timer = null;
+    return start();
+}
+
+module.exports = { sync, start, restart, state };

@@ -256,7 +256,6 @@ function createQaApp() {
                 '/admin/network/olt': 'olt_management',
                 '/admin/network/olt/all-onus': 'olt_all_onus',
                 '/admin/network/unconfigured': 'olt_discovery',
-                '/admin/genieacs': 'genieacs',
                 '/admin/hris/attendances': 'hris_attendances',
                 '/admin/hris/schedules': 'hris_schedules',
                 '/admin/hris/payrolls': 'hris_payrolls',
@@ -311,7 +310,6 @@ function createQaApp() {
     app.use('/admin/noc-accounts', noCache, blockTechnicianAccess, adminAuth, require('../routes/adminNocAccounts'));
     app.use('/admin', noCache, blockTechnicianAccess, require('../routes/adminDashboard'));
     app.use('/admin/finance', noCache, blockTechnicianAccess, require('../routes/adminFinance'));
-    app.use('/admin', blockTechnicianAccess, require('../routes/adminGenieacs'));
     app.use('/admin', blockTechnicianAccess, require('../routes/adminMappingNew'));
     app.use('/admin', blockTechnicianAccess, require('../routes/adminMikrotik'));
     app.use('/admin', blockTechnicianAccess, require('../routes/adminMikrotikBackup'));
@@ -526,7 +524,6 @@ async function runQaSuite() {
 
     const extraAdminRoutes = [
         '/admin/settings?section=umum',
-        '/admin/settings?section=genieacs',
         '/admin/settings?section=whatsapp',
         '/admin/settings?section=notifikasi',
         '/admin/settings?section=otomasi',

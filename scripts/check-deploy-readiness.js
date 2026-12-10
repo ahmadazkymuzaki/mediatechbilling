@@ -19,7 +19,6 @@ class DeployReadinessChecker {
             'config/billing.js',
             'config/whatsapp.js',
             'config/mikrotik.js',
-            'config/genieacs.js',
             'config/logger.js',
             'config/settingsManager.js'
         ];
@@ -124,7 +123,6 @@ class DeployReadinessChecker {
                 'server_port',
                 'admin_username',
                 'admin_password',
-                'genieacs_url',
                 'mikrotik_host'
             ];
 

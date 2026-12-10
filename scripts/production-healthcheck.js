@@ -228,16 +228,6 @@ async function checkMikroTik() {
     }
 }
 
-async function checkGenieACS() {
-    const { getSetting } = require('../config/settingsManager');
-    const url = getSetting('genieacs_url', '');
-    return {
-        component: 'GenieACS',
-        status: url ? STATUS.HEALTHY : STATUS.NOT_CONFIGURED,
-        message: url ? `GenieACS endpoint terkonfigurasi (${url})` : 'GenieACS belum dikonfigurasi'
-    };
-}
-
 async function checkOlt() {
     try {
         const { dbGet } = require('../services/dbService');
@@ -296,7 +286,6 @@ async function runHealthCheck() {
         checkTelegram,
         checkTripay,
         checkMikroTik,
-        checkGenieACS,
         checkOlt,
         checkStorage,
         checkPm2

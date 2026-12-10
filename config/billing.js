@@ -1781,68 +1781,10 @@ class BillingManager {
                         }
                     }
 
-                    // Jika ada nomor telepon dan PPPoE username, coba tambahkan tag ke GenieACS
+                    // Jika ada nomor telepon dan PPPoE username, coba tambahkan tag ke ACS
                     // Tambahkan timeout dan error handling untuk mencegah delay
                     if (phone && autoPPPoEUsername) {
-                        try {
-                            // Timeout untuk operasi GenieACS
-                            const genieacsPromise = new Promise(async (resolve, reject) => {
-                                const timeout = setTimeout(() => reject(new Error('GenieACS operation timeout')), 3000); // 3 second timeout
-
-                                try {
-                                    const genieacs = require('./genieacs');
-                                    // Cari device berdasarkan PPPoE Username
-                                    const device = await genieacs.findDeviceByPPPoE(autoPPPoEUsername);
-
-                                    if (device) {
-                                        // Tambahkan tag nomor telepon ke device
-                                        await genieacs.addTagToDevice(device._id, phone);
-                                        console.log(`✅ Successfully added phone tag ${phone} to device ${device._id} for customer ${finalUsername} (PPPoE: ${autoPPPoEUsername})`);
-                                    } else {
-                                        console.log(`ℹ️ No device found with PPPoE Username ${autoPPPoEUsername} for customer ${finalUsername} - this is normal for new customers`);
-                                    }
-                                    clearTimeout(timeout);
-                                    resolve();
-                                } catch (genieacsError) {
-                                    clearTimeout(timeout);
-                                    reject(genieacsError);
-                                }
-                            });
-
-                            await genieacsPromise;
-                        } catch (genieacsError) {
-                            console.log(`⚠️ GenieACS integration skipped for customer ${finalUsername} (timeout or error): ${genieacsError.message}`);
-                            // Jangan reject, karena customer sudah berhasil dibuat di billing
-                        }
                     } else if (phone && finalUsername) {
-                        // Fallback: coba dengan username jika pppoe_username tidak ada
-                        try {
-                            // Timeout untuk operasi GenieACS
-                            const genieacsPromise = new Promise(async (resolve, reject) => {
-                                const timeout = setTimeout(() => reject(new Error('GenieACS operation timeout')), 3000); // 3 second timeout
-
-                                try {
-                                    const genieacs = require('./genieacs');
-                                    const device = await genieacs.findDeviceByPPPoE(finalUsername);
-
-                                    if (device) {
-                                        await genieacs.addTagToDevice(device._id, phone);
-                                        console.log(`✅ Successfully added phone tag ${phone} to device ${device._id} for customer ${finalUsername} (using username as PPPoE)`);
-                                    } else {
-                                        console.log(`ℹ️ No device found with PPPoE Username ${finalUsername} for customer ${finalUsername} - this is normal for new customers`);
-                                    }
-                                    clearTimeout(timeout);
-                                    resolve();
-                                } catch (genieacsError) {
-                                    clearTimeout(timeout);
-                                    reject(genieacsError);
-                                }
-                            });
-
-                            await genieacsPromise;
-                        } catch (genieacsError) {
-                            console.log(`⚠️ GenieACS integration skipped for customer ${finalUsername} (timeout or error): ${genieacsError.message}`);
-                        }
                     }
 
                     resolve(customer);
@@ -2561,23 +2503,8 @@ class BillingManager {
                     if (err) {
                         reject(err);
                     } else {
-                        // GenieACS sync
+                        // ACS sync
                         const newPhone = phone || oldPhone;
-                        if (newPhone && (newPhone !== oldPhone || pppoe_username !== oldPPPoE)) {
-                            // GenieACS logic (shortened for brevity but keeping same functionality)
-                            try {
-                                const genieacs = require('./genieacs');
-                                if (oldPhone && oldPPPoE) {
-                                    const oldDevice = await genieacs.findDeviceByPPPoE(oldPPPoE).catch(() => null);
-                                    if (oldDevice) await genieacs.removeTagFromDevice(oldDevice._id, oldPhone).catch(() => null);
-                                }
-                                const pppoeToUse = pppoe_username || oldCustomer.pppoe_username || oldCustomer.username;
-                                const device = await genieacs.findDeviceByPPPoE(pppoeToUse).catch(() => null);
-                                if (device) await genieacs.addTagToDevice(device._id, newPhone).catch(() => null);
-                            } catch (e) {
-                                console.error('GenieACS sync error:', e);
-                            }
-                        }
 
                         // Cable route update logic
                         if (odp_id !== undefined || cable_type !== undefined || cable_length !== undefined || 
@@ -2706,25 +2633,6 @@ class BillingManager {
                     if (err) {
                         reject(err);
                     } else {
-                        // Hapus tag dari GenieACS jika ada nomor telepon
-                        if (customer.phone) {
-                            try {
-                                const genieacs = require('./genieacs');
-                                const pppoeToUse = customer.pppoe_username || customer.username; // Fallback ke username jika pppoe_username kosong
-                                const device = await genieacs.findDeviceByPPPoE(pppoeToUse);
-
-                                if (device) {
-                                    await genieacs.removeTagFromDevice(device._id, customer.phone);
-                                    console.log(`Removed phone tag ${customer.phone} from device ${device._id} for deleted customer ${customer.username} (PPPoE: ${pppoeToUse})`);
-                                } else {
-                                    console.warn(`No device found with PPPoE Username ${pppoeToUse} for deleted customer ${customer.username}`);
-                                }
-                            } catch (genieacsError) {
-                                console.error(`Error removing phone tag from GenieACS for deleted customer ${customer.username}:`, genieacsError.message);
-                                // Jangan reject, karena customer sudah berhasil dihapus di billing
-                                // Log error tapi lanjutkan proses
-                            }
-                        }
 
                         resolve({ username: customer.username, deleted: true });
                     }
@@ -2787,25 +2695,6 @@ class BillingManager {
                     if (err) {
                         reject(err);
                     } else {
-                        // Hapus tag dari GenieACS jika ada nomor telepon
-                        if (customer.phone) {
-                            try {
-                                const genieacs = require('./genieacs');
-                                const pppoeToUse = customer.pppoe_username || customer.username; // Fallback ke username jika pppoe_username kosong
-                                const device = await genieacs.findDeviceByPPPoE(pppoeToUse);
-
-                                if (device) {
-                                    await genieacs.removeTagFromDevice(device._id, customer.phone);
-                                    console.log(`Removed phone tag ${customer.phone} from device ${device._id} for deleted customer ${customer.username} (PPPoE: ${pppoeToUse})`);
-                                } else {
-                                    console.warn(`No device found with PPPoE Username ${pppoeToUse} for deleted customer ${customer.username}`);
-                                }
-                            } catch (genieacsError) {
-                                console.error(`Error removing phone tag from GenieACS for deleted customer ${customer.username}:`, genieacsError.message);
-                                // Jangan reject, karena customer sudah berhasil dihapus di billing
-                                // Log error tapi lanjutkan proses
-                            }
-                        }
 
                         resolve({ username: customer.username, deleted: true });
                     }

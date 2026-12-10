@@ -18,7 +18,6 @@ const userNotificationService = require('../services/userNotificationService');
 const { getPPPoEUserByUsername } = require('../config/mikrotik');
 const { adminAuth } = require('./adminAuth');
 const crypto = require('crypto');
-const { genieacsApi } = require('../config/genieacs');
 const registrationDraftService = require('../services/registrationDraftService');
 const { validateRegistrationStep, isTruthyFlag } = require('../services/registrationValidationService');
 
@@ -6269,64 +6268,6 @@ router.get('/customers/:identifier', getAppSettings, async (req, res) => {
 
         logger.info(`Rendering customer detail page for: ${customer.phone}`);
 
-        // Fetch GenieACS Info
-        let genieacsInfo = null;
-        if (customer.pppoe_username) {
-            genieacsInfo = await genieacsApi.getDeviceDetails(customer.pppoe_username);
-        }
-
-        // --- AUTO DISCOVERY: Match OLT by GenieACS MAC/SN ---
-        if (genieacsInfo && !customer.olt_id) {
-            try {
-                const snClean = (genieacsInfo.serialNumber || '').replace(/[:.-]/g, '').toUpperCase();
-                const macClean = (genieacsInfo.mac || '').replace(/[:.-]/g, '').toUpperCase();
-
-                // Cari di cache OLT dengan pencocokan fleksibel (ignore symbols)
-                const matchedOnu = await dbService.dbGet(`
-                    SELECT olt_id, sn, onu_index 
-                    FROM olt_onus 
-                    WHERE (REPLACE(REPLACE(REPLACE(sn, ':', ''), '.', ''), '-', '') = ? 
-                       OR REPLACE(REPLACE(REPLACE(sn, ':', ''), '.', ''), '-', '') = ?)
-                    AND sn != 'N/A'
-                    LIMIT 1
-                `, [snClean, macClean]);
-
-                if (matchedOnu) {
-                    logger.info(`[AUTO-OLT] Matched customer ${customer.id} with OLT ${matchedOnu.olt_id}, SN: ${matchedOnu.sn}, Index: ${matchedOnu.onu_index}`);
-
-                    // Parsing PON ID dan ONU ID dari index (misal 0/3:8 atau 1/1/1:5)
-                    let ponId = null;
-                    let onuId = null;
-
-                    const indexParts = matchedOnu.onu_index.split(':');
-                    if (indexParts.length >= 2) {
-                        const portParts = indexParts[0].split('/');
-                        ponId = portParts[portParts.length - 1]; // Bagian terakhir sebelum titik dua adalah port/pon
-                        onuId = indexParts[1];
-                    } else if (matchedOnu.onu_index.includes('/')) {
-                        // Handle format 1/5
-                        const parts = matchedOnu.onu_index.split('/');
-                        ponId = parts[0];
-                        onuId = parts[1];
-                    }
-
-                    await dbService.dbRun(
-                        "UPDATE customers SET olt_id = ?, onu_sn = ?, onu_index = ?, pon_id = ?, onu_id = ? WHERE id = ?",
-                        [matchedOnu.olt_id, matchedOnu.sn, matchedOnu.onu_index, ponId, onuId, customer.id]
-                    );
-
-                    // Update local object agar UI langsung menampilkan card OLT dengan data lengkap
-                    customer.olt_id = matchedOnu.olt_id;
-                    customer.onu_sn = matchedOnu.sn;
-                    customer.onu_index = matchedOnu.onu_index;
-                    customer.pon_id = ponId;
-                    customer.onu_id = onuId;
-                }
-            } catch (discoveryErr) {
-                logger.error('[AUTO-OLT] Discovery failed:', discoveryErr);
-            }
-        }
-
         // Try to render with minimal data first
         try {
             res.render('admin/customers/customer-detail', {
@@ -6338,7 +6279,6 @@ router.get('/customers/:identifier', getAppSettings, async (req, res) => {
                 habit: habitData,
                 connectionHistory,
                 suspensionHistory,
-                genieacsInfo,
                 page: 'customers',
                 appSettings: req.appSettings
             });
@@ -8143,15 +8083,15 @@ router.get('/api/pppoe-users', async (req, res) => {
 // API endpoint untuk devices
 router.get('/api/devices', async (req, res) => {
     try {
-        console.log('🔍 Loading devices from GenieACS...');
-        const { getDevicesCached } = require('../config/genieacs');
+        console.log('🔍 Loading devices dari server ACS...');
+        const { getDevicesCached } = require('../services/modem');
         let devices = [];
 
         try {
             devices = await getDevicesCached();
-            console.log(`📊 Found ${devices.length} devices from GenieACS`);
-        } catch (genieacsError) {
-            console.log('⚠️ GenieACS not available, creating fallback data...');
+            console.log(`📊 Found ${devices.length} devices dari server ACS`);
+        } catch (deviceError) {
+            console.log('⚠️ Server ACS belum tersedia, creating fallback data...');
             // Create fallback data from customers
             const db = require('../config/billing').db;
             const customers = await new Promise((resolve, reject) => {

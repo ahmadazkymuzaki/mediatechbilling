@@ -126,32 +126,32 @@
                 el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: close }, 'Tutup')))));
     }
 
-    async function migrationAudit() {
-        const button = $('btnAudit');
-        button.disabled = true;
-        $('audit').replaceChildren(el('div', { class: 'text-muted small' }, 'Membaca GenieACS…'));
-        try {
-            const r = await api('/migration-audit');
-            const t = r.total;
-            $('audit').replaceChildren(
-                el('p', { class: 'small mb-2' }, `${t.devices} perangkat · ${t.active24h} aktif 24 jam · username diketahui ${t.usernameKnown} · Unknown ${t.usernameUnknown} · sudah tampil di ACS Lite ${t.inAcsLite}${r.truncated ? ' · hasil terpotong' : ''}`),
-                el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle small mb-0' },
-                    el('thead', {}, el('tr', {}, ...['Vendor / model', 'Data model', 'Username ONU', 'Alamat ACS', 'User Connection Request', 'Perangkat', 'Aktif 24 jam', 'Di ACS Lite'].map((h) => el('th', {}, h)))),
-                    el('tbody', {}, ...r.groups.map((g) => el('tr', {},
-                        el('td', {}, g.model, el('div', { class: 'text-muted' }, g.vendor)),
-                        el('td', {}, g.dataModel),
-                        el('td', {}, g.username ? el('code', {}, g.username) : badge('warning', 'Unknown')),
-                        el('td', {}, g.acsHost || badge('secondary', 'Unknown')),
-                        el('td', {}, g.connectionRequestUser ? 'Ada' : 'Unknown'),
-                        el('td', { title: 'Contoh serial: ' + g.samples.join(', ') }, String(g.devices)),
-                        el('td', {}, String(g.active24h)),
-                        el('td', {}, String(g.inAcsLite))
-                    ))))));
-        } catch (e) {
-            $('audit').replaceChildren(el('div', { class: 'text-danger small' }, e.message));
-        } finally { button.disabled = false; }
+    const form = $('config');
+    if (form) {
+        const values = () => ({ url: $('cfgUrl').value.trim(), token: $('cfgToken').value.trim(), syncIntervalMin: $('cfgInterval').value, enabled: $('cfgEnabled').checked });
+        const say = (message, kind) => { $('cfgResult').textContent = message; $('cfgResult').className = 'small text-' + (kind || 'muted'); };
+        const attempt = (fn) => async (e) => {
+            e.preventDefault();
+            if (!form.reportValidity()) return;
+            try { await fn(); } catch (error) { say(error.message, 'danger'); }
+        };
+        form.addEventListener('submit', attempt(async () => {
+            await api('/config', { method: 'POST', body: values() });
+            location.reload(); // menu dan peringatan mengikuti pengaturan baru
+        }));
+        $('cfgTest').addEventListener('click', attempt(async () => {
+            say('Menghubungi ACS Lite…');
+            const r = await api('/config/test', { method: 'POST', body: values() });
+            say(r.acs ? `Terhubung. ${r.devices} perangkat.` : 'Panel menjawab, tetapi mesin ACS tidak.', r.acs ? 'success' : 'warning');
+        }));
+        run(async () => {
+            const c = await api('/config');
+            $('cfgUrl').value = c.url;
+            $('cfgInterval').value = c.syncIntervalMin;
+            $('cfgEnabled').checked = c.enabled || !c.url;
+            if (c.tokenSet) { $('cfgToken').placeholder = 'tersimpan'; $('cfgTokenHint').textContent = 'Kosongkan bila tidak diganti.'; }
+        })();
     }
-    $('btnAudit')?.addEventListener('click', migrationAudit);
 
     let timer = null;
     $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run(() => { state.q = $('q').value.trim(); state.page = 1; return loadRows(); }), 300); });

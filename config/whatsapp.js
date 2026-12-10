@@ -17,7 +17,9 @@ const fs = require('fs');
 const pino = require('pino');
 const logger = require('./logger');
 const auditService = require('../services/auditService');
-const genieacsCommands = require('./genieacs-commands');
+const modem = require('../services/modem');
+const modemCommands = modem.commands;
+const sendACSDisabledMessage = modem.balas;
 
 const {
     addHotspotUser,
@@ -40,10 +42,10 @@ const mikrotikCommands = require('./mikrotik-commands');
 const pppoeCommands = require('./pppoe-commands');
 
 // Import modul addWAN
-const { handleAddWAN } = require('./addWAN');
+const { handleAddWAN } = require('../services/modem');
 
 // Import modul customerTag
-const { addCustomerTag, addTagByPPPoE } = require('./customerTag');
+const { addCustomerTag, addTagByPPPoE } = require('../services/modem');
 
 // Import billing commands
 const billingCommands = require('./billing-commands');
@@ -123,7 +125,7 @@ function getSuperAdminNumber() {
 }
 
 const superAdminNumber = getSuperAdminNumber();
-let genieacsCommandsEnabled = true;
+let modemCommandsEnabled = true;
 
 // Fungsi untuk mengecek apakah nomor adalah admin atau super admin
 function isAdminNumber(number) {
@@ -432,10 +434,9 @@ function syncSocketAcrossModules(sockInstance) {
         () => require('./sendMessage').setSock(sockInstance),
         () => mikrotikCommands.setSock(sockInstance),
         () => pppoeCommands.setSock(sockInstance),
-        () => genieacsCommands.setSock(sockInstance),
+        () => modemCommands.setSock(sockInstance),
         () => billingCommands.setSock(sockInstance),
         () => require('./pppoe-monitor').setSock(sockInstance),
-        () => require('./rxpower-monitor').setSock(sockInstance),
         () => require('./troubleReport').setSockInstance(sockInstance)
     ];
 
@@ -1531,91 +1532,7 @@ async function sendAdminMenuList(remoteJid) {
 
 // Update fungsi getDeviceByNumber
 async function getDeviceByNumber(number) {
-    try {
-        console.log(`Mencari perangkat untuk nomor ${number}`);
-
-        // Bersihkan nomor dari karakter non-digit
-        let cleanNumber = number.replace(/\D/g, '');
-
-        // Format nomor dalam beberapa variasi yang mungkin digunakan sebagai tag
-        const possibleFormats = generatePhoneVariants(cleanNumber);
-
-        console.log(`Mencoba format nomor berikut: ${possibleFormats.join(', ')}`);
-
-        // Coba cari dengan semua format yang mungkin
-        for (const format of possibleFormats) {
-            try {
-                const device = await findDeviceByTag(format);
-                if (device) {
-                    console.log(`Perangkat ditemukan dengan tag nomor: ${format}`);
-                    return device;
-                }
-            } catch (formatError) {
-                console.log(`Gagal mencari dengan format ${format}: ${formatError.message}`);
-                // Lanjut ke format berikutnya
-            }
-        }
-
-        console.log(`Perangkat tidak ditemukan untuk nomor ${number} dengan semua format yang dicoba`);
-
-        // Fallback: Cari perangkat berdasarkan PPPoE username dari database pelanggan
-        try {
-            console.log(`Mencoba mencari perangkat berdasarkan PPPoE username dari database pelanggan...`);
-
-            // Normalisasi nomor telepon untuk pencarian di database
-            const phoneVariants = generatePhoneVariants(cleanNumber);
-
-            // Cari pelanggan berdasarkan nomor telepon (coba semua format)
-            const customer = await new Promise((resolve, reject) => {
-                const db = require('sqlite3').verbose();
-                const database = new db.Database('./data/billing.db');
-
-                // Debug: Tampilkan parameter pencarian
-                console.log(`🔍 [DEBUG] Mencari pelanggan dengan parameter:`, phoneVariants);
-
-                const placeholders = phoneVariants.map(() => 'phone = ?').join(' OR ');
-                database.get(
-                    `SELECT id, username, pppoe_username FROM customers WHERE ${placeholders}`,
-                    phoneVariants,
-                    (err, row) => {
-                        if (err) {
-                            console.error(`❌ [ERROR] Database error: ${err.message}`);
-                            reject(err);
-                        } else {
-                            console.log(`📋 [DEBUG] Hasil pencarian: ${row ? 'Ditemukan' : 'Tidak ditemukan'}`);
-                            if (row) {
-                                console.log(`   Pelanggan: ${row.username}`);
-                            }
-                            resolve(row);
-                        }
-                        database.close();
-                    }
-                );
-            });
-
-            if (customer && customer.pppoe_username) {
-                console.log(`Ditemukan pelanggan dengan PPPoE username: ${customer.pppoe_username}`);
-
-                // Cari perangkat berdasarkan PPPoE username
-                const device = await findDeviceByPPPoEUsername(customer.pppoe_username);
-                if (device) {
-                    console.log(`✅ Perangkat ditemukan dengan PPPoE username: ${customer.pppoe_username}`);
-                    return device;
-                } else {
-                    console.log(`⚠️ Perangkat tidak ditemukan dengan PPPoE username: ${customer.pppoe_username}`);
-                }
-            } else {
-                console.log(`⚠️ Tidak ada pelanggan ditemukan dengan nomor telepon ini`);
-            }
-        } catch (customerError) {
-            console.error(`Error saat mencari pelanggan: ${customerError.message}`);
-        }
-
-        return null;
-    } catch (error) {
-        console.error('Error getting device by number:', error);
-        return null;
-    }
+    return null;
 }
 
 // Tambah handler untuk tombol refresh
@@ -1694,99 +1611,7 @@ async function handleRefreshCommand(senderNumber, remoteJid) {
 
 // Fungsi untuk melakukan refresh perangkat
 async function refreshDevice(deviceId) {
-    try {
-        console.log(`Refreshing device with ID: ${deviceId}`);
-        if (!deviceId) {
-            return { success: false, message: "Device ID tidak valid" };
-        }
-        // Ambil konfigurasi GenieACS dari helper
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        // 2. Coba mendapatkan device terlebih dahulu untuk memastikan ID valid
-        // Cek apakah device ada
-        try {
-            const checkResponse = await axios.get(`${genieacsUrl}/devices?query={"_id":"${deviceId}"}`, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-            if (!checkResponse.data || checkResponse.data.length === 0) {
-                console.error(`Device with ID ${deviceId} not found`);
-                return { success: false, message: "Perangkat tidak ditemukan di sistem" };
-            }
-            const exactDeviceId = checkResponse.data[0]._id;
-            console.log(`Using exact device ID: ${exactDeviceId}`);
-            const encodedDeviceId = encodeURIComponent(exactDeviceId);
-            console.log(`Sending refresh task to: ${genieacsUrl}/devices/${encodedDeviceId}/tasks`);
-            const refreshResponse = await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice" // Gunakan object root
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    },
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                }
-            );
-            console.log(`Refresh response status: ${refreshResponse.status}`);
-            return { success: true, message: "Perangkat berhasil diperbarui" };
-        } catch (checkError) {
-            console.error(`Error checking device: ${checkError.message}`);
-            console.log(`Trying alternative approach for device ${deviceId}`);
-            try {
-                const encodedDeviceId1 = encodeURIComponent(deviceId);
-                const encodedDeviceId2 = deviceId.replace(/:/g, '%3A').replace(/\//g, '%2F');
-                const attempts = [encodedDeviceId1, encodedDeviceId2, deviceId];
-                for (const attemptedId of attempts) {
-                    try {
-                        console.log(`Trying refresh with ID format: ${attemptedId}`);
-                        const response = await axios.post(
-                            `${genieacsUrl}/devices/${attemptedId}/tasks`,
-                            {
-                                name: "refreshObject",
-                                objectName: ""  // Kosong untuk refresh semua
-                            },
-                            {
-                                auth: {
-                                    username: genieacsUsername,
-                                    password: genieacsPassword
-                                },
-                                timeout: 5000
-                            }
-                        );
-                        console.log(`Refresh successful with ID format: ${attemptedId}`);
-                        return { success: true, message: "Perangkat berhasil diperbarui" };
-                    } catch (attemptError) {
-                        console.error(`Failed with ID format ${attemptedId}: ${attemptError.message}`);
-                    }
-                }
-                throw new Error("Semua percobaan refresh gagal");
-            } catch (altError) {
-                console.error(`All refresh attempts failed: ${altError.message}`);
-                throw altError;
-            }
-        }
-    } catch (error) {
-        console.error('Error refreshing device:', error);
-        let errorMessage = "Kesalahan tidak diketahui";
-        if (error.response) {
-            errorMessage = `Error ${error.response.status}: ${error.response.data || 'No response data'}`;
-        } else if (error.request) {
-            errorMessage = "Tidak ada respons dari server GenieACS";
-        } else {
-            errorMessage = error.message;
-        }
-        return {
-            success: false,
-            message: `Gagal memperbarui perangkat: ${errorMessage}`
-        };
-    }
+    return false;
 }
 
 // Tambahkan handler untuk menu admin
@@ -1797,1217 +1622,37 @@ async function handleAdminMenu(remoteJid) {
 
 // Update handler admin check ONU
 async function handleAdminCheckONU(remoteJid, customerNumber) {
-    if (!sock) {
-        console.error('Sock instance not set');
-        return;
-    }
-
-    if (!customerNumber) {
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *FORMAT SALAH*\n\n` +
-                `Format yang benar:\n` +
-                `admincheck [nomor_pelanggan]\n\n` +
-                `Contoh:\n` +
-                `admincheck 123456`
-        });
-        return;
-    }
-
-    try {
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `🔍 *MENCARI PERANGKAT*\n\nSedang mencari perangkat untuk pelanggan ${customerNumber}...\nMohon tunggu sebentar.`
-        });
-
-        // Cari perangkat berdasarkan nomor pelanggan
-        const device = await findDeviceByTag(customerNumber);
-
-        if (!device) {
-            await sock.sendMessage(remoteJid, {
-                text: `âŒ *PERANGKAT TIDAK DITEMUKAN*\n\n` +
-                    `Tidak dapat menemukan perangkat untuk pelanggan dengan nomor ${customerNumber}.\n\n` +
-                    `Pastikan nomor pelanggan benar dan perangkat telah terdaftar dalam sistem.`
-            });
-            return;
-        }
-
-        // Ekstrak informasi perangkat - Gunakan pendekatan yang sama dengan dashboard web
-        // Coba ambil dari berbagai kemungkinan path untuk memastikan konsistensi dengan dashboard
-        let serialNumber = device.InternetGatewayDevice?.DeviceInfo?.SerialNumber?._value ||
-            device.Device?.DeviceInfo?.SerialNumber?._value ||
-            device.DeviceID?.SerialNumber ||
-            device._id?.split('-')[2] || 'Unknown';
-
-        // Coba ambil model dari berbagai kemungkinan path
-        let modelName = device.InternetGatewayDevice?.DeviceInfo?.ModelName?._value ||
-            device.Device?.DeviceInfo?.ModelName?._value ||
-            device.DeviceID?.ProductClass ||
-            device._id?.split('-')[1] || 'Unknown';
-
-        const lastInform = new Date(device._lastInform);
-        const now = new Date();
-        const diffMinutes = Math.floor((now - lastInform) / (1000 * 60));
-        const isOnline = diffMinutes < 15;
-        const statusText = isOnline ? '🟢 Online' : '🔴 Offline';
-
-        // Informasi WiFi
-        const ssid = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.SSID?._value || 'N/A';
-        const ssid5G = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[5]?.SSID?._value || 'N/A';
-
-        // Informasi IP
-        const ipAddress = device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.ExternalIPAddress?._value || 'N/A';
-
-        // Informasi PPPoE
-        const pppoeUsername =
-            device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.Username?._value ||
-            device.InternetGatewayDevice?.WANDevice?.[0]?.WANConnectionDevice?.[0]?.WANPPPConnection?.[0]?.Username?._value ||
-            device.VirtualParameters?.pppoeUsername?._value ||
-            'N/A';
-
-        // Ambil RX Power dari semua kemungkinan path
-        const rxPower = getParameterWithPaths(device, parameterPaths.rxPower);
-        let rxPowerStatus = '';
-        if (rxPower !== 'N/A') {
-            const power = parseFloat(rxPower);
-            if (power > -25) rxPowerStatus = '🟢 Baik';
-            else if (power > -27) rxPowerStatus = '🟡 Warning';
-            else rxPowerStatus = '🔴 Kritis';
-        }
-
-        // Informasi pengguna WiFi
-        const users24ghz = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.TotalAssociations?._value || 0;
-        const users5ghz = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[5]?.TotalAssociations?._value || 0;
-        const totalUsers = parseInt(users24ghz) + parseInt(users5ghz);
-
-        // Ambil daftar user terhubung ke SSID 1 (2.4GHz)
-        let associatedDevices = [];
-        try {
-            const assocObj = device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['1']?.AssociatedDevice;
-            if (assocObj && typeof assocObj === 'object') {
-                for (const key in assocObj) {
-                    if (!isNaN(key)) {
-                        const entry = assocObj[key];
-                        const mac = entry?.MACAddress?._value || entry?.MACAddress || '-';
-                        const hostname = entry?.HostName?._value || entry?.HostName || '-';
-                        associatedDevices.push({ mac, hostname });
-                    }
-                }
-            }
-        } catch (e) {
-            console.error('Error parsing associated devices (admin):', e);
-        }
-        // Fallback: jika AssociatedDevice kosong, ambil dari Hosts.Host (hanya WiFi/802.11)
-        if (associatedDevices.length === 0) {
-            try {
-                const hostsObj = device?.InternetGatewayDevice?.LANDevice?.['1']?.Hosts?.Host;
-                if (hostsObj && typeof hostsObj === 'object') {
-                    for (const key in hostsObj) {
-                        if (!isNaN(key)) {
-                            const entry = hostsObj[key];
-                            // Hanya tampilkan yang interface-nya 802.11 (WiFi)
-                            const iface = entry?.InterfaceType?._value || entry?.InterfaceType || entry?.Interface || '-';
-                            // Pastikan iface adalah string sebelum memanggil toLowerCase()
-                            if (iface && typeof iface === 'string' && iface.toLowerCase().includes('802.11')) {
-                                const mac = entry?.MACAddress?._value || entry?.MACAddress || '-';
-                                const hostname = entry?.HostName?._value || entry?.HostName || '-';
-                                const ip = entry?.IPAddress?._value || entry?.IPAddress || '-';
-                                associatedDevices.push({ mac, hostname, ip });
-                            }
-                        }
-                    }
-                }
-            } catch (e) {
-                console.error('Error parsing Hosts.Host (admin):', e);
-            }
-        }
-
-        // Buat pesan dengan informasi lengkap
-        // Gunakan serial number dan model yang sudah diambil sebelumnya
-        // Tidak perlu mengubah nilai yang sudah diambil dengan benar
-
-        let message = `📋 *DETAIL PERANGKAT PELANGGAN*\n\n`;
-        message += `👤 *Pelanggan:* ${customerNumber}\n`;
-        message += `📋 *Serial Number:* ${serialNumber}\n`;
-        message += `📋 *Model:* ${modelName}\n`;
-        message += `📶 *Status:* ${statusText}\n`;
-        message += `â±ï¸ *Last Seen:* ${lastInform.toLocaleString()}\n\n`;
-
-        message += `🌐 *INFORMASI JARINGAN*\n`;
-        message += `📌 IP Address: ${ipAddress}\n`;
-        message += `📌 PPPoE Username: ${pppoeUsername}\n`;
-        message += `📌 *RX Power:* ${rxPower ? rxPower + ' dBm' : 'N/A'}${rxPowerStatus ? ' (' + rxPowerStatus + ')' : ''}\n`;
-        message += `📌 WiFi 2.4GHz: ${ssid}\n`;
-        message += `📌 WiFi 5GHz: ${ssid5G}\n`;
-        message += `📌 Pengguna WiFi: ${totalUsers} perangkat\n`;
-        // Tambahkan detail user SSID 1 jika ada
-        if (associatedDevices.length > 0) {
-            message += `• *Daftar User WiFi (2.4GHz):*\n`;
-            associatedDevices.forEach((dev, idx) => {
-                let detail = `${idx + 1}. ${dev.hostname || '-'} (${dev.mac || '-'}`;
-                if (dev.ip) detail += `, ${dev.ip}`;
-                detail += ')';
-                message += `   ${detail}\n`;
-            });
-        } else {
-            message += `• Tidak ada data user WiFi (2.4GHz) tersedia\n`;
-        }
-        message += `\n`;
-
-        if (rxPower) {
-            message += `🔧 *KUALITAS SINYAL*\n`;
-            message += `• RX Power: ${rxPower} dBm (${rxPowerStatus})\n\n`;
-        }
-
-        message += `💡 *TINDAKAN ADMIN*\n`;
-        message += `• Ganti SSID: editssid ${customerNumber} [nama_baru]\n`;
-        message += `• Ganti Password: editpass ${customerNumber} [password_baru]\n`;
-        message += `• Refresh Perangkat: adminrefresh ${customerNumber}`;
-
-        await sock.sendMessage(remoteJid, { text: message });
-    } catch (error) {
-        console.error('Error in handleAdminCheckONU:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *ERROR*\n\nTerjadi kesalahan saat memeriksa perangkat:\n${error.message}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Fungsi untuk cek ONU dengan data billing lengkap
 async function handleAdminCheckONUWithBilling(remoteJid, searchTerm) {
-    if (!sock) {
-        console.error('Sock instance not set');
-        return;
-    }
-
-    if (!searchTerm) {
-        await sock.sendMessage(remoteJid, {
-            text: `❌ *FORMAT SALAH*\n\n` +
-                `Format yang benar:\n` +
-                `cek [nomor_pelanggan/pppoe_username/nama_pelanggan]\n\n` +
-                `Contoh:\n` +
-                `• cek 087786722675\n` +
-                `• cek server@ilik\n` +
-                `• cek maktub`
-        });
-        return;
-    }
-
-    try {
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `🔍 *MENCARI PERANGKAT*\n\nSedang mencari perangkat untuk: ${searchTerm}...\nMohon tunggu sebentar.`
-        });
-
-        // Import billing manager untuk mendapatkan data customer
-        const billingManager = require('./billing');
-
-        // Cari customer di billing dengan berbagai metode
-        let customer = null;
-
-        // Method 1: Coba sebagai nomor telepon
-        if (/^[0-9+]+$/.test(searchTerm)) {
-            const phoneVariants = generatePhoneVariants(searchTerm);
-
-            for (const variant of phoneVariants) {
-                try {
-                    customer = await billingManager.getCustomerByPhone(variant);
-                    if (customer) {
-                        console.log(`✅ Customer found in billing by phone with variant: ${variant}`);
-                        break;
-                    }
-                } catch (error) {
-                    console.log(`⚠️ Error searching with phone variant ${variant}:`, error.message);
-                }
-            }
-        }
-
-        // Method 2: Jika tidak ditemukan sebagai nomor, coba sebagai nama atau PPPoE username
-        if (!customer) {
-            try {
-                // Cari berdasarkan nama pelanggan
-                const customersByName = await billingManager.findCustomersByNameOrPhone(searchTerm);
-                if (customersByName && customersByName.length > 0) {
-                    customer = customersByName[0]; // Ambil yang pertama
-                    console.log(`✅ Customer found in billing by name/pppoe: ${customer.name}`);
-                }
-            } catch (error) {
-                console.log(`⚠️ Error searching by name/pppoe:`, error.message);
-            }
-        }
-
-        let device = null;
-
-        if (customer) {
-            console.log(`✅ Customer found in billing: ${customer.name} (${customer.phone})`);
-            console.log(`📋 Customer data:`, {
-                name: customer.name,
-                phone: customer.phone,
-                username: customer.username,
-                pppoe_username: customer.pppoe_username,
-                package_id: customer.package_id
-            });
-
-            // Cari device berdasarkan PPPoE username dari billing (FAST PATH)
-            if (customer.pppoe_username || customer.username) {
-                try {
-                    const { findDeviceByPPPoE } = require('./genieacs');
-                    const pppoeToSearch = customer.pppoe_username || customer.username;
-                    console.log(`🔍 Searching device by PPPoE username: ${pppoeToSearch}`);
-
-                    device = await findDeviceByPPPoE(pppoeToSearch);
-                    if (device) {
-                        console.log(`✅ Device found by PPPoE username: ${pppoeToSearch}`);
-                        console.log(`📱 Device ID: ${device._id}`);
-                    } else {
-                        console.log(`⚠️ No device found by PPPoE username: ${pppoeToSearch}`);
-                    }
-                } catch (error) {
-                    console.error('❌ Error finding device by PPPoE username:', error.message);
-                    console.error('❌ Full error:', error);
-                }
-            } else {
-                console.log(`⚠️ No PPPoE username or username found in customer data`);
-            }
-
-            // Jika tidak ditemukan dengan PPPoE, coba dengan tag sebagai fallback
-            if (!device) {
-                console.log(`🔍 Trying tag search as fallback...`);
-                const tagVariants = generatePhoneVariants(customer.phone);
-
-                for (const v of tagVariants) {
-                    try {
-                        device = await findDeviceByTag(v);
-                        if (device) {
-                            console.log(`✅ Device found by tag fallback: ${v}`);
-                            break;
-                        }
-                    } catch (error) {
-                        console.log(`⚠️ Error searching by tag ${v}:`, error.message);
-                    }
-                }
-            }
-        } else {
-            // Customer tidak ditemukan di billing, coba cari device langsung berdasarkan search term
-            console.log(`⚠️ Customer not found in billing, trying direct device search...`);
-
-            // Method 1: Coba sebagai PPPoE username langsung
-            if (searchTerm.includes('@')) {
-                try {
-                    const { findDeviceByPPPoE } = require('./genieacs');
-                    console.log(`🔍 Trying direct PPPoE username search: ${searchTerm}`);
-                    device = await findDeviceByPPPoE(searchTerm);
-                    if (device) {
-                        console.log(`✅ Device found by direct PPPoE username: ${searchTerm}`);
-                        console.log(`📱 Device ID: ${device._id}`);
-                    }
-                } catch (error) {
-                    console.log(`⚠️ Error searching by direct PPPoE username:`, error.message);
-                }
-            }
-
-            // Method 2: Coba sebagai tag (jika search term adalah nomor)
-            if (!device && /^[0-9+]+$/.test(searchTerm)) {
-                const tagVariants = generatePhoneVariants(searchTerm);
-                for (const v of tagVariants) {
-                    try {
-                        device = await findDeviceByTag(v);
-                        if (device) {
-                            console.log(`✅ Device found by tag: ${v}`);
-                            console.log(`📱 Device ID: ${device._id}`);
-                            break;
-                        }
-                    } catch (error) {
-                        console.log(`⚠️ Error searching by tag ${v}:`, error.message);
-                    }
-                }
-            }
-        }
-
-        // Method 3: Jika masih belum ditemukan, coba cari semua device dan cari manual
-        if (!device) {
-            console.log(`🔍 Trying comprehensive search in all devices...`);
-            try {
-                const { getDevices } = require('./genieacs');
-                const allDevices = await getDevices();
-                console.log(`📊 Total devices in GenieACS: ${allDevices.length}`);
-
-                // Cari berdasarkan search term di berbagai field
-                for (const dev of allDevices) {
-                    // Cek di tags
-                    if (dev._tags && dev._tags.some(tag => tag.includes(searchTerm))) {
-                        console.log(`✅ Device found by tag match: ${dev._id}`);
-                        device = dev;
-                        break;
-                    }
-
-                    // Cek di VirtualParameters
-                    if (dev.VirtualParameters) {
-                        for (const key in dev.VirtualParameters) {
-                            const value = dev.VirtualParameters[key];
-                            if (value && value._value && value._value.toString().includes(searchTerm)) {
-                                console.log(`✅ Device found by VirtualParameters match: ${dev._id}`);
-                                device = dev;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (device) break;
-                }
-            } catch (error) {
-                console.log(`⚠️ Error in comprehensive search:`, error.message);
-            }
-        }
-
-        if (!device) {
-            await sock.sendMessage(remoteJid, {
-                text: `❌ *PERANGKAT TIDAK DITEMUKAN*\n\n` +
-                    `Tidak dapat menemukan perangkat untuk: ${searchTerm}\n\n` +
-                    `Pastikan data yang dimasukkan benar:\n` +
-                    `• Nomor telepon\n` +
-                    `• PPPoE username (contoh: server@ilik)\n` +
-                    `• Nama pelanggan\n\n` +
-                    `Dan perangkat telah terdaftar dalam sistem.`
-            });
-            return;
-        }
-
-        // Ekstrak informasi perangkat - Gunakan pendekatan yang sama dengan dashboard web
-        let serialNumber = device.InternetGatewayDevice?.DeviceInfo?.SerialNumber?._value ||
-            device.Device?.DeviceInfo?.SerialNumber?._value ||
-            device.DeviceID?.SerialNumber ||
-            device._id?.split('-')[2] || 'Unknown';
-
-        let modelName = device.InternetGatewayDevice?.DeviceInfo?.ModelName?._value ||
-            device.Device?.DeviceInfo?.ModelName?._value ||
-            device.DeviceID?.ProductClass ||
-            device._id?.split('-')[1] || 'Unknown';
-
-        const lastInform = new Date(device._lastInform);
-        const now = new Date();
-        const diffMinutes = Math.floor((now - lastInform) / (1000 * 60));
-        const isOnline = diffMinutes < 15;
-        const statusText = isOnline ? '🟢 Online' : '🔴 Offline';
-
-        // Informasi WiFi
-        const ssid = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.SSID?._value || 'N/A';
-        const ssid5G = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[5]?.SSID?._value || 'N/A';
-
-        // Informasi IP
-        const ipAddress = device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.ExternalIPAddress?._value || 'N/A';
-
-        // Informasi PPPoE
-        const pppoeUsername =
-            device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.Username?._value ||
-            device.InternetGatewayDevice?.WANDevice?.[0]?.WANConnectionDevice?.[0]?.WANPPPConnection?.[0]?.Username?._value ||
-            device.VirtualParameters?.pppoeUsername?._value ||
-            (customer ? (customer.pppoe_username || customer.username) : 'N/A');
-
-        // Ambil RX Power dari semua kemungkinan path
-        const rxPower = getParameterWithPaths(device, parameterPaths.rxPower);
-        let rxPowerStatus = '';
-        if (rxPower !== 'N/A') {
-            const power = parseFloat(rxPower);
-            if (power > -25) rxPowerStatus = '🟢 Baik';
-            else if (power > -27) rxPowerStatus = '🟡 Warning';
-            else rxPowerStatus = '🔴 Kritis';
-        }
-
-        // Informasi pengguna WiFi
-        const users24ghz = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.TotalAssociations?._value || 0;
-        const users5ghz = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[5]?.TotalAssociations?._value || 0;
-        const totalUsers = parseInt(users24ghz) + parseInt(users5ghz);
-
-        // Ambil daftar user terhubung ke SSID 1 (2.4GHz)
-        let associatedDevices = [];
-        try {
-            const assocObj = device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['1']?.AssociatedDevice;
-            if (assocObj && typeof assocObj === 'object') {
-                for (const key in assocObj) {
-                    if (!isNaN(key)) {
-                        const entry = assocObj[key];
-                        const mac = entry?.MACAddress?._value || entry?.MACAddress || '-';
-                        const hostname = entry?.HostName?._value || entry?.HostName || '-';
-                        associatedDevices.push({ mac, hostname });
-                    }
-                }
-            }
-        } catch (e) {
-            console.error('Error parsing associated devices (admin):', e);
-        }
-        // Fallback: jika AssociatedDevice kosong, ambil dari Hosts.Host (hanya WiFi/802.11)
-        if (associatedDevices.length === 0) {
-            try {
-                const hostsObj = device?.InternetGatewayDevice?.LANDevice?.['1']?.Hosts?.Host;
-                if (hostsObj && typeof hostsObj === 'object') {
-                    for (const key in hostsObj) {
-                        if (!isNaN(key)) {
-                            const entry = hostsObj[key];
-                            // Hanya tampilkan yang interface-nya 802.11 (WiFi)
-                            const iface = entry?.InterfaceType?._value || entry?.InterfaceType || entry?.Interface || '-';
-                            // Pastikan iface adalah string sebelum memanggil toLowerCase()
-                            if (iface && typeof iface === 'string' && iface.toLowerCase().includes('802.11')) {
-                                const mac = entry?.MACAddress?._value || entry?.MACAddress || '-';
-                                const hostname = entry?.HostName?._value || entry?.HostName || '-';
-                                const ip = entry?.IPAddress?._value || entry?.IPAddress || '-';
-                                associatedDevices.push({ mac, hostname, ip });
-                            }
-                        }
-                    }
-                }
-            } catch (e) {
-                console.error('Error parsing Hosts.Host (admin):', e);
-            }
-        }
-
-        // Buat pesan dengan informasi lengkap
-        let message = `📋 *DETAIL PERANGKAT PELANGGAN*\n\n`;
-
-        // Data billing jika ada
-        if (customer) {
-            message += `👤 *DATA BILLING:*\n`;
-            message += `• Nama: ${customer.name}\n`;
-            message += `• Telepon: ${customer.phone}\n`;
-            message += `• Username: ${customer.username || 'N/A'}\n`;
-            message += `• PPPoE Username: ${customer.pppoe_username || 'N/A'}\n`;
-            message += `• Paket: ${customer.package_id || 'N/A'}\n`;
-            message += `• Status: ${customer.status || 'N/A'}\n`;
-            if (customer.address) {
-                message += `• Alamat: ${customer.address}\n`;
-            }
-            message += `\n`;
-        }
-
-        message += `🔧 *DATA PERANGKAT:*\n`;
-        message += `• Serial Number: ${serialNumber}\n`;
-        message += `• Model: ${modelName}\n`;
-        message += `• Status: ${statusText}\n`;
-        message += `• Last Seen: ${lastInform.toLocaleString()}\n\n`;
-
-        message += `🌐 *INFORMASI JARINGAN:*\n`;
-        message += `• IP Address: ${ipAddress}\n`;
-        message += `• PPPoE Username: ${pppoeUsername}\n`;
-        message += `• RX Power: ${rxPower ? rxPower + ' dBm' : 'N/A'}${rxPowerStatus ? ' (' + rxPowerStatus + ')' : ''}\n`;
-        message += `• WiFi 2.4GHz: ${ssid}\n`;
-        message += `• WiFi 5GHz: ${ssid5G}\n`;
-        message += `• Pengguna WiFi: ${totalUsers} perangkat\n`;
-
-        // Tambahkan detail user SSID 1 jika ada
-        if (associatedDevices.length > 0) {
-            message += `• *Daftar User WiFi (2.4GHz):*\n`;
-            associatedDevices.forEach((dev, idx) => {
-                let detail = `${idx + 1}. ${dev.hostname || '-'} (${dev.mac || '-'}`;
-                if (dev.ip) detail += `, ${dev.ip}`;
-                detail += ')';
-                message += `   ${detail}\n`;
-            });
-        } else {
-            message += `• Tidak ada data user WiFi (2.4GHz) tersedia\n`;
-        }
-        message += `\n`;
-
-        if (rxPower) {
-            message += `🔧 *KUALITAS SINYAL:*\n`;
-            message += `• RX Power: ${rxPower} dBm (${rxPowerStatus})\n\n`;
-        }
-
-        message += `💡 *TINDAKAN ADMIN:*\n`;
-        const actionIdentifier = customer ? customer.phone : searchTerm;
-        message += `• Ganti SSID: editssid ${actionIdentifier} [nama_baru]\n`;
-        message += `• Ganti Password: editpass ${actionIdentifier} [password_baru]\n`;
-        message += `• Refresh Perangkat: adminrefresh ${actionIdentifier}`;
-
-        await sock.sendMessage(remoteJid, { text: message });
-    } catch (error) {
-        console.error('Error in handleAdminCheckONUWithBilling:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `❌ *ERROR*\n\nTerjadi kesalahan saat memeriksa perangkat:\n${error.message}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Fungsi untuk mencari perangkat berdasarkan tag
 async function findDeviceByTag(tag) {
-    try {
-        console.log(`Searching for device with tag: ${tag}`);
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log('DEBUG GenieACS URL:', genieacsUrl);
-        try {
-            const exactResponse = await axios.get(`${genieacsUrl}/devices/?query={"_tags":"${tag}"}`,
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            if (exactResponse.data && exactResponse.data.length > 0) {
-                console.log(`Device found with exact tag match: ${tag}`);
-                return exactResponse.data[0];
-            }
-            console.log(`No exact match found for tag ${tag}, trying partial match...`);
-            const partialResponse = await axios.get(`${genieacsUrl}/devices`, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-            if (partialResponse.data && partialResponse.data.length > 0) {
-                for (const device of partialResponse.data) {
-                    if (device._tags && Array.isArray(device._tags)) {
-                        const matchingTag = device._tags.find(t =>
-                            t === tag ||
-                            t.includes(tag) ||
-                            tag.includes(t)
-                        );
-                        if (matchingTag) {
-                            console.log(`Device found with partial tag match: ${matchingTag}`);
-                            return device;
-                        }
-                    }
-                }
-            }
-            console.log(`No device found with tag containing: ${tag}`);
-            return null;
-        } catch (queryError) {
-            console.error('Error with tag query:', queryError.message);
-            console.log('Trying alternative method: fetching all devices');
-            const allDevicesResponse = await axios.get(`${genieacsUrl}/devices`, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-            const device = allDevicesResponse.data.find(d => {
-                if (!d._tags) return false;
-                return d._tags.some(t =>
-                    t === tag ||
-                    t.includes(tag) ||
-                    tag.includes(t)
-                );
-            });
-            return device || null;
-        }
-    } catch (error) {
-        console.error('Error finding device by tag:', error);
-        throw error;
-    }
+    return null;
 }
 
 // Fungsi untuk mencari perangkat berdasarkan PPPoE username
 async function findDeviceByPPPoEUsername(pppoeUsername) {
-    try {
-        console.log(`Searching for device with PPPoE username: ${pppoeUsername}`);
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-
-        // Cari perangkat dengan PPPoE username yang sesuai
-        // PPPoE username biasanya tersimpan di parameter: InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username
-        const query = {
-            "InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Username": pppoeUsername
-        };
-
-        const response = await axios.get(`${genieacsUrl}/devices/?query=${encodeURIComponent(JSON.stringify(query))}`, {
-            auth: {
-                username: genieacsUsername,
-                password: genieacsPassword
-            }
-        });
-
-        if (response.data && response.data.length > 0) {
-            console.log(`✅ Device found with PPPoE username: ${pppoeUsername}`);
-            return response.data[0];
-        }
-
-        console.log(`⚠️ No device found with PPPoE username: ${pppoeUsername}`);
-        return null;
-    } catch (error) {
-        console.error('Error finding device by PPPoE username:', error.message);
-        return null;
-    }
+    return null;
 }
 
 // Handler untuk pelanggan ganti SSID
 async function handleChangeSSID(senderNumber, remoteJid, params) {
-    try {
-        console.log(`Handling change SSID request from ${senderNumber} with params:`, params);
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log('DEBUG GenieACS URL:', genieacsUrl);
-        const device = await getDeviceByNumber(senderNumber);
-        if (!device) {
-            await sock.sendMessage(remoteJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-❌ *NOMOR TIDAK TERDAFTAR*
-
-Waduh, nomor kamu belum terdaftar nih.
-Hubungi admin dulu yuk untuk daftar!${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-            return;
-        }
-        if (params.length < 1) {
-            await sock.sendMessage(remoteJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-📋 *CARA GANTI NAMA WIFI*
-
-⚠️ Format Perintah:
-*gantiwifi [nama_wifi_baru]*
-
-📋 Contoh:
-*gantiwifi RumahKu*
-
-💡 Nama WiFi akan langsung diperbarui
-💡 Tunggu beberapa saat sampai perubahan aktif
-💡 Perangkat yang terhubung mungkin akan terputus${getSetting('footer_info', 'Internet Tanpa Batas')}`,
-            });
-            return;
-        }
-        const newSSID = params.join(' ');
-        const newSSID5G = `${newSSID}-5G`;
-        await sock.sendMessage(remoteJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-⏳ *PERMINTAAN DIPROSES*
-
-Sedang mengubah nama WiFi Anda...
-• WiFi 2.4GHz: ${newSSID}
-• WiFi 5GHz: ${newSSID5G}
-
-Mohon tunggu sebentar.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-        const encodedDeviceId = encodeURIComponent(device._id);
-        await axios.post(
-            `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-            {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"]
-                ]
-            },
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            }
-        );
-        let wifi5GFound = false;
-        const ssid5gIndexes = [5, 6, 7, 8];
-        for (const idx of ssid5gIndexes) {
-            if (wifi5GFound) break;
-            try {
-                console.log(`Trying to update 5GHz SSID using config index ${idx}`);
-                await axios.post(
-                    `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                    {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.SSID`, newSSID5G, "xsd:string"]
-                        ]
-                    },
-                    {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    }
-                );
-                console.log(`Successfully updated 5GHz SSID using config index ${idx}`);
-                wifi5GFound = true;
-            } catch (error) {
-                console.error(`Error updating 5GHz SSID with index ${idx}:`, error.message);
-            }
-        }
-        if (!wifi5GFound) {
-            console.warn('Tidak ada konfigurasi SSID 5GHz yang valid ditemukan. SSID 5GHz tidak diubah.');
-        }
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent refresh task');
-        } catch (refreshError) {
-            console.error('Error sending refresh task:', refreshError.message);
-        }
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "reboot"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent reboot task');
-        } catch (rebootError) {
-            console.error('Error sending reboot task:', rebootError.message);
-        }
-        let responseMessage = `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-✅ *NAMA WIFI BERHASIL DIUBAH!*
-
-📶 *Nama WiFi Baru:*
-• WiFi 2.4GHz: ${newSSID}`;
-        if (wifi5GFound) {
-            responseMessage += `\n• WiFi 5GHz: ${newSSID5G}`;
-        } else {
-            responseMessage += `\n• WiFi 5GHz: Pengaturan tidak ditemukan atau gagal diubah`;
-        }
-        responseMessage += `\n
-⏳ Perangkat akan melakukan restart untuk menerapkan perubahan.\n📋 Perangkat yang terhubung akan terputus dan perlu menghubungkan ulang ke nama WiFi baru.
-
-_Perubahan selesai pada: ${new Date().toLocaleString()}_${getSetting('footer_info', 'Internet Tanpa Batas')}`;
-        await sock.sendMessage(remoteJid, { text: responseMessage });
-    } catch (error) {
-        console.error('Error handling change SSID:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-❌ *GAGAL MENGUBAH NAMA WIFI*
-
-Oops! Ada kendala teknis saat mengubah nama WiFi kamu.
-Beberapa kemungkinan penyebabnya:
-• Router sedang offline
-• Masalah koneksi ke server
-• Format nama tidak didukung
-
-Pesan error: ${error.message}
-
-Coba lagi nanti ya!${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Handler untuk admin mengubah password WiFi pelanggan
 async function handleAdminEditPassword(adminJid, customerNumber, newPassword) {
-    try {
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log(`Admin mengubah password WiFi untuk pelanggan ${customerNumber}`);
-
-        // Validasi panjang password
-        if (newPassword.length < 8) {
-            await sock.sendMessage(adminJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âŒ *PASSWORD TERLALU PENDEK*
-
-Password WiFi harus minimal 8 karakter.
-Silakan coba lagi dengan password yang lebih panjang.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-            return;
-        }
-
-        // Format nomor pelanggan untuk mencari di GenieACS
-        const formattedNumber = formatPhoneNumber(customerNumber);
-        console.log(`Mencari perangkat untuk nomor: ${formattedNumber}`);
-
-        // Cari perangkat pelanggan
-        const device = await getDeviceByNumber(formattedNumber);
-        if (!device) {
-            await sock.sendMessage(adminJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âŒ *NOMOR PELANGGAN TIDAK DITEMUKAN*
-
-Nomor ${customerNumber} tidak terdaftar di sistem.
-Periksa kembali nomor pelanggan.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-            return;
-        }
-
-        // Kirim pesan ke admin bahwa permintaan sedang diproses
-        await sock.sendMessage(adminJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-â³ *PERMINTAAN DIPROSES*
-
-Sedang mengubah password WiFi pelanggan ${customerNumber}...
-Password baru: ${newPassword}
-
-Mohon tunggu sebentar.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeURIComponent(device._id);
-
-        // Update password WiFi 2.4GHz di index 1
-        await axios.post(
-            `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-            {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase", newPassword, "xsd:string"]
-                ]
-            },
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            }
-        );
-
-        // Update password WiFi 5GHz di index 5, 6, 7, 8
-        let wifi5GFound = false;
-        const wifi5gIndexes = [5, 6, 7, 8];
-        for (const idx of wifi5gIndexes) {
-            if (wifi5GFound) break;
-            try {
-                console.log(`Trying to update 5GHz password using config index ${idx}`);
-                await axios.post(
-                    `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                    {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.KeyPassphrase`, newPassword, "xsd:string"]
-                        ]
-                    },
-                    {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    }
-                );
-                console.log(`Successfully updated 5GHz password using config index ${idx}`);
-                wifi5GFound = true;
-            } catch (error) {
-                console.error(`Error updating 5GHz password with index ${idx}:`, error.message);
-            }
-        }
-
-        // Tambahkan task refresh
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent refresh task');
-        } catch (refreshError) {
-            console.error('Error sending refresh task:', refreshError.message);
-        }
-
-        // Reboot perangkat untuk menerapkan perubahan
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "reboot"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent reboot task');
-        } catch (rebootError) {
-            console.error('Error sending reboot task:', rebootError.message);
-        }
-
-        // Pesan sukses untuk admin
-        const adminResponseMessage = `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-✅ *PASSWORD WIFI PELANGGAN BERHASIL DIUBAH!*
-
-📋 *Pelanggan:* ${customerNumber}
-🔐 *Password WiFi Baru:* ${newPassword}
-
-â³ Perangkat akan melakukan restart untuk menerapkan perubahan.
-📋 Perangkat yang terhubung akan terputus dan perlu menghubungkan ulang dengan password baru.
-
-_Perubahan selesai pada: ${new Date().toLocaleString()}_${getSetting('footer_info', 'Internet Tanpa Batas')}`;
-
-        await sock.sendMessage(adminJid, { text: adminResponseMessage });
-
-        // Kirim notifikasi ke pelanggan tentang perubahan password WiFi
-        try {
-            // Format nomor pelanggan untuk WhatsApp
-            let customerJid;
-            if (customerNumber.includes('@')) {
-                customerJid = customerNumber; // Sudah dalam format JID
-            } else {
-                // Format nomor untuk WhatsApp
-                const cleanNumber = customerNumber.replace(/\D/g, '');
-                customerJid = `${cleanNumber}@s.whatsapp.net`;
-            }
-
-            // Pesan notifikasi untuk pelanggan
-            const customerNotificationMessage = `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-📢 *PEMBERITAHUAN PERUBAHAN PASSWORD WIFI*
-
-Halo Pelanggan Setia,
-
-Kami informasikan bahwa password WiFi Anda telah diubah oleh admin:
-
-🔐 *Password WiFi Baru:* ${newPassword}
-
-â³ Perangkat Anda akan melakukan restart untuk menerapkan perubahan.
-📋 Perangkat yang terhubung akan terputus dan perlu menghubungkan ulang dengan password baru.
-
-_Catatan: Simpan informasi ini sebagai dokumentasi jika Anda lupa password WiFi di kemudian hari.${getSetting('footer_info', 'Internet Tanpa Batas')}`;
-
-            await sock.sendMessage(customerJid, { text: customerNotificationMessage });
-            console.log(`Notification sent to customer ${customerNumber} about WiFi password change`);
-        } catch (notificationError) {
-            console.error(`Failed to send notification to customer ${customerNumber}:`, notificationError.message);
-            // Kirim pesan ke admin bahwa notifikasi ke pelanggan gagal
-            await sock.sendMessage(adminJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âš ï¸ *INFO*
-
-Password WiFi pelanggan berhasil diubah, tetapi gagal mengirim notifikasi ke pelanggan.
-Error: ${notificationError.message}${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-        }
-
-    } catch (error) {
-        console.error('Error handling admin edit password:', error);
-        await sock.sendMessage(adminJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âŒ *GAGAL MENGUBAH PASSWORD WIFI PELANGGAN*
-
-Oops! Ada kendala teknis saat mengubah password WiFi pelanggan.
-Beberapa kemungkinan penyebabnya:
-• Router pelanggan sedang offline
-• Masalah koneksi ke server
-• Format password tidak didukung
-
-Pesan error: ${error.message}
-
-Coba lagi nanti ya!${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-    }
+    await modem.balas(adminJid);
 }
 
 // Handler untuk admin mengubah SSID pelanggan
 async function handleAdminEditSSID(adminJid, customerNumber, newSSID) {
-    try {
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log(`Admin mengubah SSID untuk pelanggan ${customerNumber} menjadi ${newSSID}`);
-
-        // Format nomor pelanggan untuk mencari di GenieACS
-        const formattedNumber = formatPhoneNumber(customerNumber);
-        console.log(`Mencari perangkat untuk nomor: ${formattedNumber}`);
-
-        // Cari perangkat pelanggan
-        const device = await getDeviceByNumber(formattedNumber);
-        if (!device) {
-            await sock.sendMessage(adminJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âŒ *NOMOR PELANGGAN TIDAK DITEMUKAN*
-
-Nomor ${customerNumber} tidak terdaftar di sistem.
-Periksa kembali nomor pelanggan.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-            return;
-        }
-
-        // Buat nama SSID 5G berdasarkan SSID 2.4G
-        const newSSID5G = `${newSSID}-5G`;
-
-        // Kirim pesan ke admin bahwa permintaan sedang diproses
-        await sock.sendMessage(adminJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-â³ *PERMINTAAN DIPROSES*
-
-Sedang mengubah nama WiFi pelanggan ${customerNumber}...
-• WiFi 2.4GHz: ${newSSID}
-• WiFi 5GHz: ${newSSID5G}
-
-Mohon tunggu sebentar.${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeURIComponent(device._id);
-
-        // Update SSID 2.4GHz di index 1
-        await axios.post(
-            `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-            {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"]
-                ]
-            },
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            }
-        );
-
-        // Update SSID 5GHz di index 5, 6, 7, 8
-        let wifi5GFound = false;
-        const ssid5gIndexes = [5, 6, 7, 8];
-        for (const idx of ssid5gIndexes) {
-            if (wifi5GFound) break;
-            try {
-                console.log(`Trying to update 5GHz SSID using config index ${idx}`);
-                await axios.post(
-                    `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                    {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.SSID`, newSSID5G, "xsd:string"]
-                        ]
-                    },
-                    {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    }
-                );
-                console.log(`Successfully updated 5GHz SSID using config index ${idx}`);
-                wifi5GFound = true;
-            } catch (error) {
-                console.error(`Error updating 5GHz SSID with index ${idx}:`, error.message);
-            }
-        }
-
-        // Tambahkan task refresh
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent refresh task');
-        } catch (refreshError) {
-            console.error('Error sending refresh task:', refreshError.message);
-        }
-
-        // Reboot perangkat untuk menerapkan perubahan
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "reboot"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent reboot task');
-        } catch (rebootError) {
-            console.error('Error sending reboot task:', rebootError.message);
-        }
-
-        // Pesan sukses untuk admin
-        let adminResponseMessage = `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-✅ *NAMA WIFI PELANGGAN BERHASIL DIUBAH!*
-
-📋 *Pelanggan:* ${customerNumber}
-ï¿½ï¿½ *Nama WiFi Baru:*
-• WiFi 2.4GHz: ${newSSID}`;
-
-        if (wifi5GFound) {
-            adminResponseMessage += `\n• WiFi 5GHz: ${newSSID5G}`;
-        } else {
-            adminResponseMessage += `\n• WiFi 5GHz: Pengaturan tidak ditemukan atau gagal diubah`;
-        }
-
-        adminResponseMessage += `\n
-â³ Perangkat akan melakukan restart untuk menerapkan perubahan.
-📋 Perangkat yang terhubung akan terputus dan perlu menghubungkan ulang ke nama WiFi baru.
-
-_Perubahan selesai pada: ${new Date().toLocaleString()}_${getSetting('footer_info', 'Internet Tanpa Batas')}`;
-
-        await sock.sendMessage(adminJid, { text: adminResponseMessage });
-
-        // Kirim notifikasi ke pelanggan tentang perubahan SSID
-        try {
-            // Format nomor pelanggan untuk WhatsApp
-            let customerJid;
-            if (customerNumber.includes('@')) {
-                customerJid = customerNumber; // Sudah dalam format JID
-            } else {
-                // Format nomor untuk WhatsApp
-                const cleanNumber = customerNumber.replace(/\D/g, '');
-                customerJid = `${cleanNumber}@s.whatsapp.net`;
-            }
-
-            // Pesan notifikasi untuk pelanggan
-            const customerNotificationMessage = `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-📢 *PEMBERITAHUAN PERUBAHAN WIFI*
-
-Halo Pelanggan Setia,
-
-Kami informasikan bahwa nama WiFi Anda telah diubah oleh admin:
-
-📶 *Nama WiFi Baru:*
-• WiFi 2.4GHz: ${newSSID}`;
-
-            let fullCustomerMessage = customerNotificationMessage;
-            if (wifi5GFound) {
-                fullCustomerMessage += `\n• WiFi 5GHz: ${newSSID5G}`;
-            }
-
-            fullCustomerMessage += `\n
-â³ Perangkat Anda akan melakukan restart untuk menerapkan perubahan.
-📋 Perangkat yang terhubung akan terputus dan perlu menghubungkan ulang ke nama WiFi baru.
-
-_Catatan: Simpan informasi ini sebagai dokumentasi jika Anda lupa nama WiFi di kemudian hari.${getSetting('footer_info', 'Internet Tanpa Batas')}`;
-
-            await sock.sendMessage(customerJid, { text: fullCustomerMessage });
-            console.log(`Notification sent to customer ${customerNumber} about SSID change`);
-        } catch (notificationError) {
-            console.error(`Failed to send notification to customer ${customerNumber}:`, notificationError.message);
-            // Kirim pesan ke admin bahwa notifikasi ke pelanggan gagal
-            await sock.sendMessage(adminJid, {
-                text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âš ï¸ *INFO*
-
-Nama WiFi pelanggan berhasil diubah, tetapi gagal mengirim notifikasi ke pelanggan.
-Error: ${notificationError.message}${getSetting('footer_info', 'Internet Tanpa Batas')}`
-            });
-        }
-
-    } catch (error) {
-        console.error('Error handling admin edit SSID:', error);
-        await sock.sendMessage(adminJid, {
-            text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}
-âŒ *GAGAL MENGUBAH NAMA WIFI PELANGGAN*
-
-Oops! Ada kendala teknis saat mengubah nama WiFi pelanggan.
-Beberapa kemungkinan penyebabnya:
-• Router pelanggan sedang offline
-• Masalah koneksi ke server
-• Format nama tidak didukung
-
-Pesan error: ${error.message}
-
-Coba lagi nanti ya!${getSetting('footer_info', 'Internet Tanpa Batas')}`
-        });
-    }
+    await modem.balas(adminJid);
 }
 
 // Handler untuk pelanggan ganti password
@@ -3121,951 +1766,37 @@ Silakan coba lagi nanti atau hubungi admin.${getSetting('footer_info', 'Internet
 
 // Fungsi untuk mengubah password WiFi perangkat
 async function changePassword(deviceId, newPassword) {
-    try {
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log(`Changing password for device: ${deviceId}`);
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeDeviceId(deviceId);
-        // URL untuk tasks GenieACS
-        const tasksUrl = `${genieacsUrl}/devices/${encodedDeviceId}/tasks?timeout=3000`;
-        // Buat task untuk mengubah password
-        // Perbarui parameter untuk 2.4GHz WiFi
-        const updatePass24Task = {
-            name: "setParameterValues",
-            parameterValues: [
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase", newPassword, "xsd:string"],
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-            ]
-        };
-
-        console.log('Sending task to update password 2.4GHz');
-        const response24 = await axios.post(
-            tasksUrl,
-            updatePass24Task,
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                },
-                headers: {
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        console.log(`2.4GHz password update response:`, response24.status);
-
-        // Perbarui parameter untuk 5GHz WiFi
-        const updatePass5Task = {
-            name: "setParameterValues",
-            parameterValues: [
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase", newPassword, "xsd:string"],
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-            ]
-        };
-
-        console.log('Sending task to update password 5GHz');
-        const response5 = await axios.post(
-            tasksUrl,
-            updatePass5Task,
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                },
-                headers: {
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        console.log(`5GHz password update response:`, response5.status);
-
-        // Kirim refresh task untuk memastikan perubahan diterapkan
-        const refreshTask = {
-            name: "refreshObject",
-            objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-        };
-
-        console.log('Sending refresh task');
-        await axios.post(
-            tasksUrl,
-            refreshTask,
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                },
-                headers: {
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-
-        return { success: true, message: 'Password berhasil diubah' };
-    } catch (error) {
-        console.error('Error changing password:', error);
-        return {
-            success: false,
-            message: error.response?.data?.message || error.message
-        };
-    }
+    return { success: false, message: modem.PESAN };
 }
 
 // Handler untuk admin mengubah password WiFi pelanggan
 async function handleAdminEditPassword(remoteJid, customerNumber, newPassword) {
-    try {
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log(`Handling admin edit password request`);
-
-        // Validasi parameter
-        if (!customerNumber || !newPassword) {
-            await sock.sendMessage(remoteJid, {
-                text: `âŒ *FORMAT Salah!*\n\nFormat yang benar:\neditpassword [nomor_pelanggan] [password_baru]\n\nContoh:\neditpassword 123456 password123`
-            });
-            return;
-        }
-        // Validasi panjang password
-        if (newPassword.length < 8) {
-            await sock.sendMessage(remoteJid, {
-                text: `âŒ *Password terlalu pendek!*\n\nPassword harus minimal 8 karakter.`
-            });
-            return;
-        }
-
-        // Cari perangkat berdasarkan tag nomor pelanggan
-        console.log(`Finding device for customer: ${customerNumber}`);
-
-        const device = await findDeviceByTag(customerNumber);
-        if (!device) {
-            await sock.sendMessage(remoteJid, {
-                text: `âŒ *Perangkat tidak ditemukan!*\n\n` +
-                    `Nomor pelanggan "${customerNumber}" tidak terdaftar di sistem.`
-            });
-            return;
-        }
-
-        // Dapatkan ID perangkat
-        const deviceId = device._id;
-        console.log(`Found device ID: ${deviceId}`);
-
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `⏳ *PROSES PERUBAHAN PASSWORD*\n\nSedang mengubah password WiFi untuk pelanggan ${customerNumber}...\nMohon tunggu sebentar.`
-        });
-
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeURIComponent(deviceId);
-
-        // URL untuk tasks GenieACS
-        const tasksUrl = `${genieacsUrl}/devices/${encodedDeviceId}/tasks?timeout=3000`;
-
-        // Buat task untuk mengubah password 2.4GHz
-        const updatePass24Task = {
-            name: "setParameterValues",
-            parameterValues: [
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase", newPassword, "xsd:string"],
-                ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-            ]
-        };
-
-        console.log('Sending task to update password 2.4GHz');
-        const response24 = await axios.post(
-            tasksUrl,
-            updatePass24Task,
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                },
-                headers: {
-                    'Content-Type': 'application/json'
-                }
-            }
-        );
-        console.log(`2.4GHz password update response:`, response24.status);
-
-        // Coba perbarui password untuk 5GHz pada index 5 terlebih dahulu
-        let wifi5GFound = false;
-
-        try {
-            console.log('Trying to update 5GHz password using config index 5');
-            const updatePass5Task = {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase", newPassword, "xsd:string"],
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-                ]
-            };
-
-            await axios.post(
-                tasksUrl,
-                updatePass5Task,
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    },
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                }
-            );
-            console.log('Successfully updated 5GHz password using config index 5');
-            wifi5GFound = true;
-        } catch (error5) {
-            console.error('Error updating 5GHz password with index 5:', error5.message);
-
-            // Mencoba dengan index lain selain 2 (3, 4, 6)
-            const alternativeIndexes = [3, 4, 6];
-
-            for (const idx of alternativeIndexes) {
-                if (wifi5GFound) break;
-
-                try {
-                    console.log(`Trying to update 5GHz password using config index ${idx}`);
-                    const updatePassAltTask = {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.KeyPassphrase`, newPassword, "xsd:string"],
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.PreSharedKey.1.KeyPassphrase`, newPassword, "xsd:string"]
-                        ]
-                    };
-
-                    await axios.post(
-                        tasksUrl,
-                        updatePassAltTask,
-                        {
-                            auth: {
-                                username: genieacsUsername,
-                                password: genieacsPassword
-                            },
-                            headers: {
-                                'Content-Type': 'application/json'
-                            }
-                        }
-                    );
-                    console.log(`Successfully updated 5GHz password using config index ${idx}`);
-                    wifi5GFound = true;
-                    break;
-                } catch (error) {
-                    console.error(`Error updating 5GHz password with index ${idx}:`, error.message);
-                }
-            }
-
-            // Jika index 5 dan alternatif (3, 4, 6) gagal, biarkan SSID 5GHz tidak berubah
-            if (!wifi5GFound) {
-                try {
-                    console.log('Last resort: trying to update 5GHz password using config index 2');
-                    const updatePass2Task = {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.2.KeyPassphrase", newPassword, "xsd:string"],
-                            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.2.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-                        ]
-                    };
-
-                    await axios.post(
-                        tasksUrl,
-                        updatePass2Task,
-                        {
-                            auth: {
-                                username: genieacsUsername,
-                                password: genieacsPassword
-                            },
-                            headers: {
-                                'Content-Type': 'application/json'
-                            }
-                        }
-                    );
-                    console.log('Successfully updated 5GHz password using config index 2');
-                    wifi5GFound = true;
-                } catch (error2) {
-                    console.error('Error updating 5GHz password with index 2:', error2.message);
-                }
-            }
-        }
-
-        // Kirim refresh task untuk memastikan perubahan diterapkan
-        try {
-            await axios.post(
-                tasksUrl,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    },
-                    headers: {
-                        'Content-Type': 'application/json'
-                    }
-                }
-            );
-            console.log('Successfully sent refresh task');
-        } catch (refreshError) {
-            console.error('Error sending refresh task:', refreshError.message);
-        }
-
-        // Dapatkan informasi SSID dari perangkat untuk notifikasi
-        const ssid24G = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.SSID?._value || 'WiFi 2.4GHz';
-
-        // Respons ke admin
-        let responseMessage = `✅ *PASSWORD WIFI BERHASIL DIUBAH!*\n\n` +
-            `Pelanggan: ${customerNumber}\n` +
-            `Password baru: ${newPassword}\n\n`;
-
-        if (wifi5GFound) {
-            responseMessage += `Password berhasil diubah untuk WiFi 2.4GHz dan 5GHz.\n\n`;
-        } else {
-            responseMessage += `Password berhasil diubah untuk WiFi 2.4GHz.\n` +
-                `WiFi 5GHz: Pengaturan tidak ditemukan atau gagal diubah.\n\n`;
-        }
-
-        responseMessage += `Perubahan akan diterapkan dalam beberapa menit.`;
-
-        // Coba kirim notifikasi ke pelanggan
-        let notificationSent = false;
-        if (customerNumber.match(/^\d+$/) && customerNumber.length >= 10) {
-            try {
-                console.log(`Sending password change notification to customer: ${customerNumber}`);
-
-                // Format nomor telepon
-                const formattedNumber = formatPhoneNumber(customerNumber);
-
-                // Buat pesan notifikasi untuk pelanggan
-                const notificationMessage = formatWithHeaderFooter(`📢 *INFORMASI PERUBAHAN PASSWORD WIFI*
-
-Halo Pelanggan yang terhormat,
-
-Password WiFi Anda telah diubah oleh administrator sistem. Berikut detail perubahannya:
-
-🔧 *Nama WiFi:* ${ssid24G}
-🔐 *Password Baru:* ${newPassword}
-
-Silakan gunakan password baru ini untuk terhubung ke jaringan WiFi Anda.
-Perubahan akan diterapkan dalam beberapa menit.`);
-
-                // Kirim pesan menggunakan sock
-                await sock.sendMessage(`${formattedNumber}@s.whatsapp.net`, {
-                    text: notificationMessage
-                });
-
-                console.log(`Password change notification sent to customer: ${customerNumber}`);
-                notificationSent = true;
-
-                responseMessage += `\nNotifikasi sudah dikirim ke pelanggan.`;
-            } catch (notificationError) {
-                console.error(`Failed to send notification to customer: ${customerNumber}`, notificationError);
-                responseMessage += `\n\nâš ï¸ *Peringatan:* Gagal mengirim notifikasi ke pelanggan.\n` +
-                    `Error: ${notificationError.message}`;
-            }
-        }
-
-        // Kirim respons ke admin
-        await sock.sendMessage(remoteJid, { text: responseMessage });
-
-    } catch (error) {
-        console.error('Error handling admin password change:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *Terjadi kesalahan!*\n\n` +
-                `Error: ${error.message}\n\n` +
-                `Silakan coba lagi nanti.`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Handler untuk admin edit SSID pelanggan
 async function handleAdminEditSSIDWithParams(remoteJid, params) {
-    if (!sock) {
-        console.error('Sock instance not set');
-        return;
-    }
-    const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-
-    console.log(`Processing adminssid command with params:`, params);
-
-    if (params.length < 2) {
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *FORMAT SALAH*\n\n` +
-                `Format yang benar:\n` +
-                `editssid [nomor_pelanggan] [nama_wifi_baru]\n\n` +
-                `Contoh:\n` +
-                `editssid 123456 RumahBaru`
-        });
-        return;
-    }
-
-    // Ambil nomor pelanggan dari parameter pertama
-    const customerNumber = params[0];
-
-    // Gabungkan semua parameter setelah nomor pelanggan sebagai SSID baru
-    // Ini menangani kasus di mana SSID terdiri dari beberapa kata
-    const newSSID = params.slice(1).join(' ');
-    const newSSID5G = `${newSSID}-5G`;
-
-    console.log(`Attempting to change SSID for customer ${customerNumber} to "${newSSID}"`);
-
-    try {
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `⏳ *PROSES PERUBAHAN SSID*\n\nSedang mengubah nama WiFi untuk pelanggan ${customerNumber}...\nMohon tunggu sebentar.`
-        });
-
-        // Cari perangkat berdasarkan nomor pelanggan
-        const device = await findDeviceByTag(customerNumber);
-
-        if (!device) {
-            console.log(`Device not found for customer number: ${customerNumber}`);
-            await sock.sendMessage(remoteJid, {
-                text: `âŒ *PERANGKAT TIDAK DITEMUKAN*\n\n` +
-                    `Tidak dapat menemukan perangkat untuk pelanggan dengan nomor ${customerNumber}.\n\n` +
-                    `Pastikan nomor pelanggan benar dan perangkat telah terdaftar dalam sistem.`
-            });
-            return;
-        }
-
-        console.log(`Device found for customer ${customerNumber}: ${device._id}`);
-
-        // Dapatkan SSID saat ini untuk referensi
-        const currentSSID = device.InternetGatewayDevice?.LANDevice?.[1]?.WLANConfiguration?.[1]?.SSID?._value || 'N/A';
-        console.log(`Current SSID: ${currentSSID}`);
-
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeURIComponent(device._id);
-
-        // Update SSID 2.4GHz hanya di index 1
-        await axios.post(
-            `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-            {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"]
-                ] // hanya index 1 untuk 2.4GHz
-            },
-            {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            }
-        );
-
-        // Update SSID 5GHz hanya di index 5, 6, 7, 8
-        let wifi5GFound = false;
-        const ssid5gIndexes = [5, 6, 7, 8];
-        for (const idx of ssid5gIndexes) {
-            if (wifi5GFound) break;
-            try {
-                console.log(`Trying to update 5GHz SSID using config index ${idx}`);
-                await axios.post(
-                    `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                    {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.SSID`, newSSID5G, "xsd:string"]
-                        ]
-                    },
-                    {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    }
-                );
-                console.log(`Successfully updated 5GHz SSID using config index ${idx}`);
-                wifi5GFound = true;
-            } catch (error) {
-                console.error(`Error updating 5GHz SSID with index ${idx}:`, error.message);
-            }
-        }
-        if (!wifi5GFound) {
-            console.warn('Tidak ada konfigurasi SSID 5GHz yang valid ditemukan. SSID 5GHz tidak diubah.');
-        }
-
-        // Tambahkan task refresh
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "refreshObject",
-                    objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent refresh task');
-        } catch (refreshError) {
-            console.error('Error sending refresh task:', refreshError.message);
-        }
-
-        // Reboot perangkat untuk menerapkan perubahan
-        try {
-            await axios.post(
-                `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-                {
-                    name: "reboot"
-                },
-                {
-                    auth: {
-                        username: genieacsUsername,
-                        password: genieacsPassword
-                    }
-                }
-            );
-            console.log('Successfully sent reboot task');
-        } catch (rebootError) {
-            console.error('Error sending reboot task:', rebootError.message);
-        }
-
-        let responseMessage = `✅ *PERUBAHAN SSID BERHASIL*\n\n` +
-            `Nama WiFi untuk pelanggan ${customerNumber} berhasil diubah!\n\n` +
-            `• SSID Lama: ${currentSSID}\n` +
-            `• SSID Baru: ${newSSID}\n`;
-
-        if (wifi5GFound) {
-            responseMessage += `• SSID 5GHz: ${newSSID5G}\n\n`;
-        } else {
-            responseMessage += `• SSID 5GHz: Pengaturan tidak ditemukan atau gagal diubah\n\n`;
-        }
-
-        responseMessage += `Perangkat WiFi akan restart dalam beberapa saat. Pelanggan perlu menghubungkan kembali perangkat mereka ke jaringan WiFi baru.`;
-
-        await sock.sendMessage(remoteJid, { text: responseMessage });
-
-        // Kirim notifikasi ke pelanggan jika nomor pelanggan adalah nomor telepon
-        if (customerNumber.match(/^\d+$/) && customerNumber.length >= 10) {
-            try {
-                const formattedNumber = formatPhoneNumber(customerNumber);
-
-                let notificationMessage = `✅ *PERUBAHAN NAMA WIFI*\n\n` +
-                    `Halo Pelanggan yang terhormat,\n\n` +
-                    `Kami informasikan bahwa nama WiFi Anda telah diubah:\n\n` +
-                    `• Nama WiFi Baru: ${newSSID}\n`;
-
-                if (wifi5GFound) {
-                    notificationMessage += `• Nama WiFi 5GHz: ${newSSID5G}\n\n`;
-                }
-
-                notificationMessage += `Perangkat WiFi akan restart dalam beberapa saat. Silakan hubungkan kembali perangkat Anda ke jaringan WiFi baru.\n\n` +
-                    `Jika Anda memiliki pertanyaan, silakan balas pesan ini.`;
-
-                await sock.sendMessage(`${formattedNumber}@s.whatsapp.net`, {
-                    text: notificationMessage
-                });
-                console.log(`Notification sent to customer: ${customerNumber}`);
-            } catch (notifyError) {
-                console.error('Error notifying customer:', notifyError);
-            }
-        }
-    } catch (error) {
-        console.error('Error in handleAdminEditSSID:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *ERROR*\n\nTerjadi kesalahan saat mengubah nama WiFi:\n${error.message}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Fungsi untuk mengubah SSID
 async function changeSSID(deviceId, newSSID) {
-    try {
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        console.log(`Changing SSID for device ${deviceId} to "${newSSID}"`);
-
-        // Encode deviceId untuk URL
-        const encodedDeviceId = encodeURIComponent(deviceId);
-
-        // Implementasi untuk mengubah SSID melalui GenieACS
-        // Ubah SSID 2.4GHz
-        try {
-            console.log(`Setting 2.4GHz SSID to "${newSSID}"`);
-            await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"]
-                ] // hanya index 1 untuk 2.4GHz
-            }, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-
-            // Ubah SSID 5GHz dengan menambahkan suffix -5G
-            console.log(`Setting 5GHz SSID to "${newSSID}-5G"`);
-            await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                name: "setParameterValues",
-                parameterValues: [
-                    ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID", `${newSSID}-5G`, "xsd:string"]
-                ]
-            }, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-
-            // Commit perubahan
-            console.log(`Rebooting device to apply changes`);
-            await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                name: "reboot"
-            }, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                }
-            });
-
-            console.log(`SSID change successful`);
-
-            // Invalidate GenieACS cache after successful update
-            try {
-                const cacheManager = require('./cacheManager');
-                cacheManager.invalidatePattern('genieacs:*');
-                console.log('🔄 GenieACS cache invalidated after SSID update');
-            } catch (cacheError) {
-                console.warn('⚠️ Failed to invalidate cache:', cacheError.message);
-            }
-
-            return { success: true, message: "SSID berhasil diubah" };
-        } catch (apiError) {
-            console.error(`API Error: ${apiError.message}`);
-
-            // Coba cara alternatif jika cara pertama gagal
-            if (apiError.response && apiError.response.status === 404) {
-                console.log(`Trying alternative path for device ${deviceId}`);
-
-                try {
-                    // Coba dengan path alternatif untuk 2.4GHz
-                    await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            ["Device.WiFi.SSID.1.SSID", newSSID, "xsd:string"]
-                        ]
-                    }, {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    });
-
-                    // Coba dengan path alternatif untuk 5GHz
-                    await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                        name: "setParameterValues",
-                        parameterValues: [
-                            ["Device.WiFi.SSID.2.SSID", `${newSSID}-5G`, "xsd:string"]
-                        ]
-                    }, {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    });
-
-                    // Commit perubahan
-                    await axios.post(`${genieacsUrl}/devices/${encodedDeviceId}/tasks`, {
-                        name: "reboot"
-                    }, {
-                        auth: {
-                            username: genieacsUsername,
-                            password: genieacsPassword
-                        }
-                    });
-
-                    console.log(`SSID change successful using alternative path`);
-
-                    // Invalidate GenieACS cache after successful update
-                    try {
-                        const cacheManager = require('./cacheManager');
-                        cacheManager.invalidatePattern('genieacs:*');
-                        console.log('🔄 GenieACS cache invalidated after SSID update');
-                    } catch (cacheError) {
-                        console.warn('⚠️ Failed to invalidate cache:', cacheError.message);
-                    }
-
-                    return { success: true, message: "SSID berhasil diubah (menggunakan path alternatif)" };
-                } catch (altError) {
-                    console.error(`Alternative path also failed: ${altError.message}`);
-                    throw altError;
-                }
-            } else {
-                throw apiError;
-            }
-        }
-    } catch (error) {
-        console.error('Error changing SSID:', error);
-        return {
-            success: false,
-            message: error.response ?
-                `${error.message} (Status: ${error.response.status})` :
-                error.message
-        };
-    }
+    return { success: false, message: modem.PESAN };
 }
 
 // Update handler list ONU
 async function handleListONU(remoteJid) {
-    if (!sock) {
-        console.error('Sock instance not set');
-        return;
-    }
-
-    try {
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `🔍 *MENCARI PERANGKAT*\n\nSedang mengambil daftar perangkat ONT...\nMohon tunggu sebentar.`
-        });
-
-        // Ambil daftar perangkat dari GenieACS
-        const devices = await getAllDevices();
-
-        if (!devices || devices.length === 0) {
-            await sock.sendMessage(remoteJid, {
-                text: `â„¹ï¸ *TIDAK ADA PERANGKAT*\n\nTidak ada perangkat ONT yang terdaftar dalam sistem.`
-            });
-            return;
-        }
-
-        // Batasi jumlah perangkat yang ditampilkan untuk menghindari pesan terlalu panjang
-        const maxDevices = 20;
-        const displayedDevices = devices.slice(0, maxDevices);
-        const remainingCount = devices.length - maxDevices;
-
-        // Buat pesan dengan daftar perangkat
-        let message = `📋 *DAFTAR PERANGKAT ONT*\n`;
-        message += `Total: ${devices.length} perangkat\n\n`;
-
-        displayedDevices.forEach((device, index) => {
-            // Helper function untuk mengambil parameter dengan multiple paths
-            const getParameterWithPaths = (device, paths) => {
-                if (!device || !paths || !Array.isArray(paths)) return 'Unknown';
-
-                for (const path of paths) {
-                    try {
-                        const pathParts = path.split('.');
-                        let current = device;
-
-                        for (const part of pathParts) {
-                            if (current && typeof current === 'object') {
-                                current = current[part];
-                            } else {
-                                break;
-                            }
-                        }
-
-                        // Handle GenieACS parameter format
-                        if (current && typeof current === 'object' && current._value !== undefined) {
-                            const value = current._value;
-                            // Make sure it's a string and not an object
-                            if (typeof value === 'string' && value.trim() !== '') {
-                                return value;
-                            }
-                        }
-
-                        // Handle direct value - make sure it's a string
-                        if (current !== null && current !== undefined && typeof current === 'string' && current.trim() !== '') {
-                            return current;
-                        }
-                    } catch (error) {
-                        // Continue to next path
-                    }
-                }
-                return 'Unknown';
-            };
-
-            // Parameter paths untuk Serial Number
-            const serialPaths = [
-                'VirtualParameters.getSerialNumber',
-                'InternetGatewayDevice.DeviceInfo.SerialNumber',
-                'Device.DeviceInfo.SerialNumber'
-            ];
-
-            // Parameter paths untuk Model Name
-            const modelPaths = [
-                'InternetGatewayDevice.DeviceInfo.ModelName',
-                'Device.DeviceInfo.ModelName'
-            ];
-
-            const serialNumber = getParameterWithPaths(device, serialPaths);
-            const modelName = getParameterWithPaths(device, modelPaths);
-
-            const lastInform = new Date(device._lastInform);
-            const now = new Date();
-            const diffMinutes = Math.floor((now - lastInform) / (1000 * 60));
-            const isOnline = diffMinutes < 15;
-            const statusText = isOnline ? '🟢 Online' : '🔴 Offline';
-
-            const tags = device._tags || [];
-            const customerInfo = tags.length > 0 ? tags[0] : 'No Tag';
-
-            message += `${index + 1}. *${customerInfo}*\n`;
-            message += `   • SN: ${serialNumber}\n`;
-            message += `   • Model: ${modelName}\n`;
-            message += `   • Status: ${statusText}\n`;
-            message += `   • Last Seen: ${lastInform.toLocaleString()}\n\n`;
-        });
-
-        if (remainingCount > 0) {
-            message += `...dan ${remainingCount} perangkat lainnya.\n`;
-            message += `Gunakan panel admin web untuk melihat daftar lengkap.`;
-        }
-
-        await sock.sendMessage(remoteJid, { text: message });
-    } catch (error) {
-        console.error('Error in handleListONU:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *ERROR*\n\nTerjadi kesalahan saat mengambil daftar perangkat:\n${error.message}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Fungsi untuk mengambil semua perangkat
 async function getAllDevices() {
-    try {
-        // Ambil konfigurasi GenieACS dari helper
-        const { genieacsUrl, genieacsUsername, genieacsPassword } = getGenieacsConfig();
-        const response = await axios.get(`${genieacsUrl}/devices`, {
-            auth: {
-                username: genieacsUsername,
-                password: genieacsPassword
-            }
-        });
-        return response.data;
-    } catch (error) {
-        console.error('Error getting all devices:', error);
-        throw error;
-    }
+    return [];
 }
 
 // Tambahkan handler untuk cek semua ONU (detail)
 async function handleCheckAllONU(remoteJid) {
-    if (!sock) {
-        console.error('Sock instance not set');
-        return;
-    }
-
-    try {
-        // Kirim pesan bahwa proses sedang berlangsung
-        await sock.sendMessage(remoteJid, {
-            text: `🔍 *MEMERIKSA SEMUA PERANGKAT*\n\nSedang memeriksa status semua perangkat ONT...\nProses ini mungkin memakan waktu beberapa saat.`
-        });
-
-        // Ambil daftar perangkat dari GenieACS
-        const devices = await getAllDevices();
-
-        if (!devices || devices.length === 0) {
-            await sock.sendMessage(remoteJid, {
-                text: `â„¹ï¸ *TIDAK ADA PERANGKAT*\n\nTidak ada perangkat ONT yang terdaftar dalam sistem.`
-            });
-            return;
-        }
-
-        // Hitung statistik perangkat
-        let onlineCount = 0;
-        let offlineCount = 0;
-        let criticalRxPowerCount = 0;
-        let warningRxPowerCount = 0;
-
-        devices.forEach(device => {
-            // Cek status online/offline
-            const lastInform = new Date(device._lastInform);
-            const now = new Date();
-            const diffMinutes = Math.floor((now - lastInform) / (1000 * 60));
-            const isOnline = diffMinutes < 15;
-
-            if (isOnline) {
-                onlineCount++;
-            } else {
-                offlineCount++;
-            }
-
-            // Cek RX Power
-            const rxPower = device.InternetGatewayDevice?.X_GponLinkInfo?.RxPower?._value;
-            if (rxPower) {
-                const power = parseFloat(rxPower);
-                if (power <= parseFloat(getSetting('rx_power_critical', -27))) {
-                    criticalRxPowerCount++;
-                } else if (power <= parseFloat(getSetting('rx_power_warning', -25))) {
-                    warningRxPowerCount++;
-                }
-            }
-        });
-
-        // Buat pesan dengan statistik
-        let message = `📊 *LAPORAN STATUS PERANGKAT*\n\n`;
-        message += `📋 *Total Perangkat:* ${devices.length}\n\n`;
-        message += `🟢 *Online:* ${onlineCount} (${Math.round(onlineCount / devices.length * 100)}%)\n`;
-        message += `🔴 *Offline:* ${offlineCount} (${Math.round(offlineCount / devices.length * 100)}%)\n\n`;
-        message += `🔧 *Status Sinyal:*\n`;
-        message += `🔘 *Warning:* ${warningRxPowerCount} perangkat\n`;
-        message += `🔥 *Critical:* ${criticalRxPowerCount} perangkat\n\n`;
-
-        // Tambahkan daftar perangkat dengan masalah
-        if (criticalRxPowerCount > 0) {
-            message += `*PERANGKAT DENGAN SINYAL KRITIS:*\n`;
-            let count = 0;
-
-            for (const device of devices) {
-                const rxPower = device.InternetGatewayDevice?.X_GponLinkInfo?.RxPower?._value;
-                if (rxPower && parseFloat(rxPower) <= parseFloat(getSetting('rx_power_critical', -27))) {
-                    const tags = device._tags || [];
-                    const customerInfo = tags.length > 0 ? tags[0] : 'No Tag';
-                    const serialNumber = device.InternetGatewayDevice?.DeviceInfo?.SerialNumber?._value || 'Unknown';
-                    // Ambil PPPoE Username
-                    const pppoeUsername = device.VirtualParameters?.pppoeUsername?._value || device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.Username?._value || device.InternetGatewayDevice?.WANDevice?.[0]?.WANConnectionDevice?.[0]?.WANPPPConnection?.[0]?.Username?._value || '-';
-                    message += `${++count}. *${customerInfo}* (S/N: ${serialNumber})\n   PPPoE: ${pppoeUsername}\n   RX Power: ${rxPower} dBm\n`;
-                    // Batasi jumlah perangkat yang ditampilkan
-                    if (count >= 5) {
-                        message += `...dan ${criticalRxPowerCount - 5} perangkat lainnya.\n`;
-                        break;
-                    }
-                }
-            }
-            message += `\n`;
-        }
-
-        // Tambahkan daftar perangkat offline terbaru
-        if (offlineCount > 0) {
-            message += `*PERANGKAT OFFLINE TERBARU:*\n`;
-
-            // Urutkan perangkat berdasarkan waktu terakhir online
-            const offlineDevices = devices
-                .filter(device => {
-                    const lastInform = new Date(device._lastInform);
-                    const now = new Date();
-                    const diffMinutes = Math.floor((now - lastInform) / (1000 * 60));
-                    return diffMinutes >= 15;
-                })
-                .sort((a, b) => new Date(b._lastInform) - new Date(a._lastInform));
-
-            // Tampilkan 5 perangkat offline terbaru
-            const recentOfflineDevices = offlineDevices.slice(0, 5);
-            recentOfflineDevices.forEach((device, index) => {
-                const tags = device._tags || [];
-                const customerInfo = tags.length > 0 ? tags[0] : 'No Tag';
-                const serialNumber = device.InternetGatewayDevice?.DeviceInfo?.SerialNumber?._value || 'Unknown';
-                const lastInform = new Date(device._lastInform);
-                // Ambil PPPoE Username
-                const pppoeUsername = device.VirtualParameters?.pppoeUsername?._value || device.InternetGatewayDevice?.WANDevice?.[1]?.WANConnectionDevice?.[1]?.WANPPPConnection?.[1]?.Username?._value || device.InternetGatewayDevice?.WANDevice?.[0]?.WANConnectionDevice?.[0]?.WANPPPConnection?.[0]?.Username?._value || '-';
-                message += `${index + 1}. *${customerInfo}* (S/N: ${serialNumber})\n   PPPoE: ${pppoeUsername}\n   Last Seen: ${lastInform.toLocaleString()}\n`;
-            });
-
-            if (offlineCount > 5) {
-                message += `...dan ${offlineCount - 5} perangkat offline lainnya.\n`;
-            }
-        }
-
-        await sock.sendMessage(remoteJid, { text: message });
-    } catch (error) {
-        console.error('Error in handleCheckAllONU:', error);
-        await sock.sendMessage(remoteJid, {
-            text: `âŒ *ERROR*\n\nTerjadi kesalahan saat memeriksa perangkat:\n${error.message}`
-        });
-    }
+    await modem.balas(remoteJid);
 }
 
 // Handler untuk menghapus user hotspot
@@ -5931,23 +3662,23 @@ async function handleIncomingMessage(sock, message) {
             return;
         }
 
-        // Handler setgenieacs
-        if (command.startsWith('setgenieacs ')) {
+        // Handler setmodem
+        if (command.startsWith('setmodem ')) {
             if (!isAdmin) {
-                await sendFormattedMessage(remoteJid, 'âŒ *Hanya admin yang dapat mengubah GenieACS config!*');
+                await sendFormattedMessage(remoteJid, 'âŒ *Hanya admin yang dapat mengubah ACS config!*');
                 return;
             }
             const params = messageText.split(' ').slice(1);
             if (params.length < 3) {
-                await sendFormattedMessage(remoteJid, 'âŒ *Format salah!*\n\nsetgenieacs [url] [username] [password]');
+                await sendFormattedMessage(remoteJid, 'âŒ *Format salah!*\n\nsetmodem [url] [username] [password]');
                 return;
             }
             let settings = getAppSettings();
-            settings.genieacs_url = params[0];
-            settings.genieacs_username = params[1];
-            settings.genieacs_password = params.slice(2).join(' ');
+            settings.modem_url = params[0];
+            settings.modem_username = params[1];
+            settings.modem_password = params.slice(2).join(' ');
             fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
-            await sendFormattedMessage(remoteJid, `✅ *Konfigurasi GenieACS berhasil diubah!*`);
+            await sendFormattedMessage(remoteJid, `✅ *Konfigurasi ACS berhasil diubah!*`);
             return;
         }
 
@@ -6032,53 +3763,53 @@ async function handleIncomingMessage(sock, message) {
             }
         }
 
-        // Perintah untuk mengaktifkan/menonaktifkan GenieACS (hanya untuk admin)
-        // Perintah ini selalu diproses terlepas dari status genieacsCommandsEnabled
+        // Perintah untuk mengaktifkan/menonaktifkan ACS (hanya untuk admin)
+        // Perintah ini selalu diproses terlepas dari status modemCommandsEnabled
 
-        // Perintah untuk menonaktifkan pesan GenieACS (hanya untuk admin)
-        if (command.toLowerCase() === 'genieacs stop' && isAdmin) {
-            console.log(`Admin ${senderNumber} menonaktifkan pesan GenieACS`);
-            genieacsCommandsEnabled = false;
-            await sendFormattedMessage(remoteJid, `✅ *PESAN GenieACS DINONAKTIFKAN*
+        // Perintah untuk menonaktifkan pesan ACS (hanya untuk admin)
+        if (command.toLowerCase() === 'modem stop' && isAdmin) {
+            console.log(`Admin ${senderNumber} menonaktifkan pesan ACS`);
+            modemCommandsEnabled = false;
+            await sendFormattedMessage(remoteJid, `✅ *PESAN ACS DINONAKTIFKAN*
 
 
-Pesan GenieACS telah dinonaktifkan. Hubungi admin untuk mengaktifkan kembali.`);
+Pesan ACS telah dinonaktifkan. Hubungi admin untuk mengaktifkan kembali.`);
             return;
         }
 
-        // Perintah untuk mengaktifkan kembali pesan GenieACS (hanya untuk admin)
-        if (command.toLowerCase() === 'genieacs start060111' && isAdmin) {
-            console.log(`Admin ${senderNumber} mengaktifkan pesan GenieACS`);
-            genieacsCommandsEnabled = true;
-            await sendFormattedMessage(remoteJid, `✅ *PESAN GenieACS DIAKTIFKAN*
+        // Perintah untuk mengaktifkan kembali pesan ACS (hanya untuk admin)
+        if (command.toLowerCase() === 'modem start060111' && isAdmin) {
+            console.log(`Admin ${senderNumber} mengaktifkan pesan ACS`);
+            modemCommandsEnabled = true;
+            await sendFormattedMessage(remoteJid, `✅ *PESAN ACS DIAKTIFKAN*
 
 
-Pesan GenieACS telah diaktifkan kembali.`);
+Pesan ACS telah diaktifkan kembali.`);
             return;
         }
 
-        // Jika GenieACS dinonaktifkan, abaikan perintah non-super-admin
-        if (!genieacsCommandsEnabled && !(superAdminNumber && senderNumber === normalizePhone(superAdminNumber))) {
-            console.log(`Pesan diabaikan karena GenieACS dinonaktifkan: ${senderNumber}`);
+        // Jika ACS dinonaktifkan, abaikan perintah non-super-admin
+        if (!modemCommandsEnabled && !(superAdminNumber && senderNumber === normalizePhone(superAdminNumber))) {
+            console.log(`Pesan diabaikan karena ACS dinonaktifkan: ${senderNumber}`);
             return;
         }
 
-        // Perintah stop GenieACS (khusus super admin)
-        if (command === 'genieacs stop') {
+        // Perintah stop ACS (khusus super admin)
+        if (command === 'modem stop') {
             if (senderNumber === superAdminNumber) {
-                // Logika untuk menghentikan GenieACS
-                genieacsCommandsEnabled = false;
-                await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\n✅ *GenieACS berhasil dihentikan oleh Super Admin.*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
+                // Logika untuk menghentikan ACS
+                modemCommandsEnabled = false;
+                await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\n✅ *ACS berhasil dihentikan oleh Super Admin.*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
             } else {
                 await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\nâŒ *Hanya Super Admin yang dapat menjalankan perintah ini!*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
             }
             return;
         }
-        // Perintah start GenieACS (khusus super admin)
-        if (command === 'genieacs start060111') {
+        // Perintah start ACS (khusus super admin)
+        if (command === 'modem start060111') {
             if (senderNumber === superAdminNumber) {
-                genieacsCommandsEnabled = true;
-                await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\n✅ *GenieACS berhasil diaktifkan oleh Super Admin.*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
+                modemCommandsEnabled = true;
+                await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\n✅ *ACS berhasil diaktifkan oleh Super Admin.*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
             } else {
                 await sock.sendMessage(remoteJid, { text: `${getSetting('company_header', 'ALIJAYA BOT MANAGEMENT ISP')}\nâŒ *Hanya Super Admin yang dapat menjalankan perintah ini!*${getSetting('footer_info', 'Internet Tanpa Batas')}` });
             }
@@ -6181,15 +3912,15 @@ Pesan GenieACS telah diaktifkan kembali.`);
             return;
         }
 
-        // Perintah untuk menonaktifkan/mengaktifkan GenieACS telah dipindahkan ke atas
+        // Perintah untuk menonaktifkan/mengaktifkan ACS telah dipindahkan ke atas
 
         // Perintah factory reset (untuk pelanggan)
         if (command === 'factory reset' || command === '!factory reset' || command === '/factory reset') {
             console.log(`Menjalankan perintah factory reset untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleFactoryReset(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleFactoryReset(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6197,10 +3928,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
         // Perintah konfirmasi factory reset
         if (command === 'confirm factory reset' || command === '!confirm factory reset' || command === '/confirm factory reset') {
             console.log(`Menjalankan konfirmasi factory reset untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleFactoryResetConfirmation(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleFactoryResetConfirmation(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6209,10 +3940,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
         if (command === 'devices' || command === '!devices' || command === '/devices' ||
             command === 'connected' || command === '!connected' || command === '/connected') {
             console.log(`Menjalankan perintah perangkat terhubung untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleConnectedDevices(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleConnectedDevices(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6221,10 +3952,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
         if (command === 'speedtest' || command === '!speedtest' || command === '/speedtest' ||
             command === 'bandwidth' || command === '!bandwidth' || command === '/bandwidth') {
             console.log(`Menjalankan perintah speed test untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleSpeedTest(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleSpeedTest(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6233,10 +3964,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
         if (command === 'diagnostic' || command === '!diagnostic' || command === '/diagnostic' ||
             command === 'diagnosa' || command === '!diagnosa' || command === '/diagnosa') {
             console.log(`Menjalankan perintah diagnostik jaringan untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleNetworkDiagnostic(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleNetworkDiagnostic(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6245,10 +3976,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
         if (command === 'history' || command === '!history' || command === '/history' ||
             command === 'riwayat' || command === '!riwayat' || command === '/riwayat') {
             console.log(`Menjalankan perintah riwayat koneksi untuk ${senderNumber}`);
-            if (genieacsCommandsEnabled) {
-                await genieacsCommands.handleConnectionHistory(remoteJid, senderNumber);
+            if (modemCommandsEnabled) {
+                await modemCommands.handleConnectionHistory(remoteJid, senderNumber);
             } else {
-                await sendGenieACSDisabledMessage(remoteJid);
+                await sendACSDisabledMessage(remoteJid);
             }
             return;
         }
@@ -6476,10 +4207,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
                 const params = messageText.split(' ').slice(1);
                 if (params.length >= 1) {
                     console.log(`Menjalankan perintah admin detail untuk ${params[0]}`);
-                    if (genieacsCommandsEnabled) {
-                        await genieacsCommands.handleAdminDeviceDetail(remoteJid, params[0]);
+                    if (modemCommandsEnabled) {
+                        await modemCommands.handleAdminDeviceDetail(remoteJid, params[0]);
                     } else {
-                        await sendGenieACSDisabledMessage(remoteJid);
+                        await sendACSDisabledMessage(remoteJid);
                     }
                     return;
                 } else {
@@ -6499,10 +4230,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
                 const params = messageText.split(' ').slice(1);
                 if (params.length >= 1) {
                     console.log(`Menjalankan perintah admin restart untuk ${params[0]}`);
-                    if (genieacsCommandsEnabled) {
-                        await genieacsCommands.handleAdminRestartDevice(remoteJid, params[0]);
+                    if (modemCommandsEnabled) {
+                        await modemCommands.handleAdminRestartDevice(remoteJid, params[0]);
                     } else {
-                        await sendGenieACSDisabledMessage(remoteJid);
+                        await sendACSDisabledMessage(remoteJid);
                     }
                     return;
                 } else {
@@ -6522,10 +4253,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
                 const params = messageText.split(' ').slice(1);
                 if (params.length >= 1) {
                     console.log(`Menjalankan perintah admin factory reset untuk ${params[0]}`);
-                    if (genieacsCommandsEnabled) {
-                        await genieacsCommands.handleAdminFactoryReset(remoteJid, params[0]);
+                    if (modemCommandsEnabled) {
+                        await modemCommands.handleAdminFactoryReset(remoteJid, params[0]);
                     } else {
-                        await sendGenieACSDisabledMessage(remoteJid);
+                        await sendACSDisabledMessage(remoteJid);
                     }
                     return;
                 } else {
@@ -6545,10 +4276,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
                 const params = messageText.split(' ').slice(4); // Skip "confirm admin factory reset"
                 if (params.length >= 1) {
                     console.log(`Menjalankan konfirmasi admin factory reset untuk ${params[0]}`);
-                    if (genieacsCommandsEnabled) {
-                        await genieacsCommands.handleAdminFactoryResetConfirmation(remoteJid, params[0]);
+                    if (modemCommandsEnabled) {
+                        await modemCommands.handleAdminFactoryResetConfirmation(remoteJid, params[0]);
                     } else {
-                        await sendGenieACSDisabledMessage(remoteJid);
+                        await sendACSDisabledMessage(remoteJid);
                     }
                     return;
                 }
@@ -7780,10 +5511,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             // Perintah info wifi
             if (command === 'info wifi' || command === '!info wifi' || command === '/info wifi') {
                 console.log(`Menjalankan perintah info wifi untuk ${senderNumber}`);
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleWifiInfo(remoteJid, senderNumber);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleWifiInfo(remoteJid, senderNumber);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -7799,10 +5530,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             if (command.startsWith('gantiwifi ') || command.startsWith('!gantiwifi ') || command.startsWith('/gantiwifi ')) {
                 console.log(`Menjalankan perintah ganti nama WiFi untuk ${senderNumber}`);
                 const newSSID = messageText.split(' ').slice(1).join(' ');
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleChangeWifiSSID(remoteJid, senderNumber, newSSID);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleChangeWifiSSID(remoteJid, senderNumber, newSSID);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -7811,10 +5542,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             if (command.startsWith('gantipass ') || command.startsWith('!gantipass ') || command.startsWith('/gantipass ')) {
                 console.log(`Menjalankan perintah ganti password WiFi untuk ${senderNumber}`);
                 const newPassword = messageText.split(' ').slice(1).join(' ');
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleChangeWifiPassword(remoteJid, senderNumber, newPassword);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleChangeWifiPassword(remoteJid, senderNumber, newPassword);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -7822,10 +5553,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             // Perintah status perangkat
             if (command === 'status' || command === '!status' || command === '/status') {
                 console.log(`Menjalankan perintah status perangkat untuk ${senderNumber}`);
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleDeviceStatus(remoteJid, senderNumber);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleDeviceStatus(remoteJid, senderNumber);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 // Setelah status perangkat, kirim juga status tagihan
                 await sendBillingStatus(remoteJid, senderNumber);
@@ -7835,10 +5566,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             // Perintah restart perangkat
             if (command === 'restart' || command === '!restart' || command === '/restart') {
                 console.log(`Menjalankan perintah restart perangkat untuk ${senderNumber}`);
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleRestartDevice(remoteJid, senderNumber);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleRestartDevice(remoteJid, senderNumber);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -7846,10 +5577,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             // Konfirmasi restart perangkat
             if ((command === 'ya' || command === 'iya' || command === 'yes') && global.pendingRestarts && global.pendingRestarts[senderNumber]) {
                 console.log(`Konfirmasi restart perangkat untuk ${senderNumber}`);
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleRestartConfirmation(remoteJid, senderNumber, true);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleRestartConfirmation(remoteJid, senderNumber, true);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -7857,10 +5588,10 @@ Pesan GenieACS telah diaktifkan kembali.`);
             // Batalkan restart perangkat
             if ((command === 'tidak' || command === 'no' || command === 'batal') && global.pendingRestarts && global.pendingRestarts[senderNumber]) {
                 console.log(`Membatalkan restart perangkat untuk ${senderNumber}`);
-                if (genieacsCommandsEnabled) {
-                    await genieacsCommands.handleRestartConfirmation(remoteJid, senderNumber, false);
+                if (modemCommandsEnabled) {
+                    await modemCommands.handleRestartConfirmation(remoteJid, senderNumber, false);
                 } else {
-                    await sendGenieACSDisabledMessage(remoteJid);
+                    await sendACSDisabledMessage(remoteJid);
                 }
                 return;
             }
@@ -8002,9 +5733,9 @@ async function handleAdminMenu(remoteJid) {
         adminMessage += `• 🆔 *setlid [password]* - Simpan WhatsApp LID admin (perlu password)\n`;
         adminMessage += `• 📊 *billing* * Menu billing admin\n\n`;
 
-        // Status GenieACS (tanpa menampilkan perintah)
+        // Status ACS (tanpa menampilkan perintah)
         adminMessage += `*Status Sistem:*\n`;
-        adminMessage += `• ${genieacsCommandsEnabled ? '✅' : 'âŒ'} *GenieACS:* ${genieacsCommandsEnabled ? 'Aktif' : 'Nonaktif'}\n`;
+        adminMessage += `• ${modemCommandsEnabled ? '✅' : 'âŒ'} *ACS:* ${modemCommandsEnabled ? 'Aktif' : 'Nonaktif'}\n`;
 
         // Tambahkan status OTP
         const { getBooleanSetting } = require('./settingsManager');
@@ -8094,14 +5825,7 @@ function getAppSettings() {
 }
 
 // Deklarasi helper agar DRY
-function getGenieacsConfig() {
-    const { getSetting } = require('./settingsManager');
-    return {
-        genieacsUrl: getSetting('genieacs_url', 'http://localhost:7557'),
-        genieacsUsername: getSetting('genieacs_username', 'admin'),
-        genieacsPassword: getSetting('genieacs_password', 'password'),
-    };
-}
+
 
 // Fungsi untuk menangani info layanan (tambahan billing)
 async function handleInfoLayanan(remoteJid, senderNumber) {
@@ -8157,7 +5881,7 @@ Layanan internet cepat dan stabil untuk kebutuhan Anda.
 📋 *INFORMASI TEKNIS:*
 • Teknologi: Fiber Optic
 • Protokol: PPPoE
-• Monitoring: GenieACS
+• Monitoring: ACS
 • Router: Mikrotik
 • ONU: GPON/EPON
 

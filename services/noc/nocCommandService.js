@@ -12,7 +12,6 @@ const { hasPermission, logNocAudit } = require('./nocPermissionService');
 const { redactSafeParams } = require('./nocCryptoService');
 const mikrotikAdapter = require('./adapters/mikrotikAdapter');
 const zteC300Adapter = require('./adapters/zteC300Adapter');
-const genieAcsAdapter = require('./adapters/genieAcsAdapter');
 
 const db = () => billingManager.db;
 const dbGet = (sql, params = []) => new Promise((resolve, reject) =>
@@ -38,7 +37,6 @@ function checkCommandRateLimit(username) {
 function getCommandPolicy(deviceType, commandKey) {
     if (deviceType === 'mikrotik') return mikrotikAdapter.ALLOWLIST_COMMANDS[commandKey] || null;
     if (deviceType === 'olt_zte_c300') return zteC300Adapter.ALLOWLIST_OLT_COMMANDS[commandKey] || null;
-    if (deviceType === 'genieacs') return genieAcsAdapter.ALLOWLIST_GENIEACS_TASKS[commandKey] || null;
     return null;
 }
 
@@ -66,8 +64,6 @@ async function executeQueuedCommand(commandId) {
             const oltRow = await dbGet('SELECT * FROM olts WHERE id = ?', [dev.external_ref_id]);
             if (!oltRow) throw new Error('Konfigurasi OLT tidak ditemukan.');
             execResult = await zteC300Adapter.executeAllowlistedOltCommand(oltRow, cmd.command_key, params);
-        } else if (cmd.device_type === 'genieacs') {
-            execResult = await genieAcsAdapter.executeAllowlistedTask(cmd.target_ref, cmd.command_key, params);
         } else {
             throw new Error(`Tipe perangkat "${cmd.device_type}" tidak mendukung eksekusi perintah.`);
         }

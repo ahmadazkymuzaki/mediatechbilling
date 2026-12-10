@@ -3,8 +3,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const axios = require('axios');
-const { findDeviceByTag } = require('../config/addWAN');
-const { findDeviceByPPPoE, genieacsApi } = require('../config/genieacs');
+const { findDeviceByTag } = require('../services/modem');
+const { PESAN: PESAN_MODEM } = require('../services/modem');
+const { findDeviceByPPPoE, api: modemApi } = require('../services/modem');
 const { sendMessage } = require('../config/sendMessage');
 const { getSettingsWithCache, getSetting, getBooleanSetting } = require('../config/settingsManager');
 const billingManager = require('../config/billing');
@@ -32,12 +33,12 @@ const wantsJson = (req) => Boolean(req.xhr || (req.headers.accept && req.headers
 // Web Push Configuration
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY;
 
-// Bounded Memory Cache untuk menyimpan pemetaan Phone -> DeviceID GenieACS
+// Bounded Memory Cache untuk menyimpan pemetaan Phone -> DeviceID ACS
 // Mencegah kebocoran memori saat aplikasi berjalan lama
 const DISCOVERY_CACHE_TTL = 30 * 60 * 1000; // 30 menit
 const deviceDiscoveryCache = new BoundedTtlCache({ maxEntries: 2000, defaultTtlMs: DISCOVERY_CACHE_TTL });
 
-// Batasi waktu tunggu integrasi eksternal (GenieACS/MikroTik/notifikasi) agar dashboard tidak pernah menggantung
+// Batasi waktu tunggu integrasi eksternal (ACS/MikroTik/notifikasi) agar dashboard tidak pernah menggantung
 function withTimeoutSafe(promise, ms, fallback = null) {
     let id;
     const timeout = new Promise((resolve) => { id = setTimeout(() => resolve(fallback), ms); });
@@ -192,11 +193,11 @@ async function isValidCustomer(phone) {
       }
     }
     
-    // 2. Jika tidak ada di billing, cek di GenieACS sebagai fallback (Optimized Multi-Tag Query)
+    // 2. Jika tidak ada di billing, cek di ACS sebagai fallback (Optimized Multi-Tag Query)
     let device = null;
     try {
-        const { findDeviceByTagsMulti } = require('../config/addWAN');
-        const { findDeviceByPPPoE } = require('../config/genieacs');
+        const { findDeviceByTagsMulti } = require('../services/modem');
+        const { findDeviceByPPPoE } = require('../services/modem');
         
         const withTimeout = (promise, ms) => {
             let id;
@@ -204,7 +205,7 @@ async function isValidCustomer(phone) {
             return Promise.race([promise, timeout]).finally(() => clearTimeout(id));
         };
 
-        console.log(`🔍 [VALIDATION] Searching GenieACS with multi-tag query`);
+        console.log(`🔍 [VALIDATION] Searching ACS with multi-tag query`);
         device = await withTimeout(findDeviceByTagsMulti(variants), 5000);
         
         // Final fallback: PPPoE
@@ -228,15 +229,15 @@ async function isValidCustomer(phone) {
             }
         }
     } catch (error) {
-        console.warn('⚠️ [VALIDATION] GenieACS validation fallback failed:', error.message);
+        console.warn('⚠️ [VALIDATION] ACS validation fallback failed:', error.message);
     }
     
     if (device) {
-      console.log(`✅ [VALIDATION] Customer found in GenieACS: ${phone}`);
+      console.log(`✅ [VALIDATION] Customer found in ACS: ${phone}`);
       return true;
     }
     
-    console.log(`❌ [VALIDATION] Customer not found in billing or GenieACS: ${phone}`);
+    console.log(`❌ [VALIDATION] Customer not found in billing or ACS: ${phone}`);
     return false;
     
   } catch (error) {
@@ -299,7 +300,7 @@ async function getCustomerDeviceData(phone) {
     let device = null;
     let billingData = null;
     let pppoeActive = null;
-    const { getDeviceInfoCached, findDeviceByPPPoE } = require('../config/genieacs');
+    const { getDeviceInfoCached, findDeviceByPPPoE } = require('../services/modem');
 
     if (cachedDiscovery && (Date.now() - cachedDiscovery.timestamp < DISCOVERY_CACHE_TTL)) {
         try {
@@ -327,10 +328,10 @@ async function getCustomerDeviceData(phone) {
       if (customer) {
         console.log(`✅ Customer found in billing: ${customer.name} (${customer.phone})`);
         
-        // --- GENIEACS DEVICE SEARCH ---
+        // --- MODEM DEVICE SEARCH ---
         if (customer.pppoe_username || customer.username || phone) {
           try {
-            const { findDeviceByTagsMulti } = require('../config/addWAN');
+            const { findDeviceByTagsMulti } = require('../services/modem');
             const pppoeToSearch = customer.pppoe_username || customer.username;
             
             const withTimeout = (promise, ms) => {
@@ -341,7 +342,7 @@ async function getCustomerDeviceData(phone) {
               return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timeoutId));
             };
 
-            console.log(`🔍 [DISCOVERY] Searching GenieACS for ${phone}...`);
+            console.log(`🔍 [DISCOVERY] Searching ACS for ${phone}...`);
             const tagVariants = phone ? generatePhoneVariants(phone) : [];
             
             const pppPromise = pppoeToSearch ? findDeviceByPPPoE(pppoeToSearch) : Promise.resolve(null);
@@ -362,7 +363,7 @@ async function getCustomerDeviceData(phone) {
         // NON-BILLING discovery
         const tagVariants = generatePhoneVariants(phone);
         try {
-          const { findDeviceByTagsMulti } = require('../config/addWAN');
+          const { findDeviceByTagsMulti } = require('../services/modem');
           device = await findDeviceByTagsMulti(tagVariants);
           if (device) deviceDiscoveryCache.set(phone, { id: device._id, timestamp: Date.now() });
         } catch (e) {}
@@ -392,9 +393,9 @@ async function getCustomerDeviceData(phone) {
         }
     }
   
-  // 6. Jika tidak ada device di GenieACS, buat data default yang informatif
+  // 6. Jika tidak ada device di ACS, buat data default yang informatif
   if (!device) {
-      console.log(`⚠️ No device found in GenieACS for: ${phone}`);
+      console.log(`⚠️ No device found in ACS for: ${phone}`);
       
       const defaultData = {
         phone: phone,
@@ -411,14 +412,14 @@ async function getCustomerDeviceData(phone) {
         deviceFound: false,
         searchMethod: customer ? 'pppoe_mikrotik_fallback' : 'tag_only',
         message: pppoeActive ? 'Device terdeteksi Online di MikroTik.' : 
-                (customer ? 'Device ONU tidak ditemukan di GenieACS. Silakan hubungi teknisi untuk setup device.' :
+                (customer ? 'Device ONU tidak ditemukan di ACS. Silakan hubungi teknisi untuk setup device.' :
                 'Customer tidak terdaftar di sistem billing. Silakan hubungi admin.')
       };
       
       return defaultData;
     }
     
-    // 7. Jika ada device di GenieACS, ambil data lengkap
+    // 7. Jika ada device di ACS, ambil data lengkap
     console.log(`✅ Processing device data for: ${device._id}`);
     
     const ssid = device?.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration?.['1']?.SSID?._value || 
@@ -503,251 +504,19 @@ async function getCustomerDeviceData(phone) {
   }
 }
 
-// Helper: Update SSID (real ke GenieACS) - Legacy
+// Helper: Update SSID (real ke ACS) - Legacy
 async function updateSSID(phone, newSSID) {
-  try {
-    // Cari device berdasarkan nomor telepon (tag)
-    let device = await findDeviceByTag(phone);
-    
-    // Jika tidak ditemukan, coba cari berdasarkan PPPoE username dari billing
-    if (!device) {
-      try {
-        const customer = await billingManager.getCustomerByPhone(phone);
-        if (customer && customer.pppoe_username) {
-          const { findDeviceByPPPoE } = require('../config/genieacs');
-          device = await findDeviceByPPPoE(customer.pppoe_username);
-        }
-      } catch (error) {
-        console.error('Error finding device by PPPoE username:', error);
-      }
-    }
-    
-    if (!device) return false;
-    const deviceId = device._id;
-    const encodedDeviceId = encodeURIComponent(deviceId);
-    const settings = getSettingsWithCache();
-    const genieacsUrl = settings.genieacs_url || 'http://localhost:7557';
-    const username = settings.genieacs_username || '';
-    const password = settings.genieacs_password || '';
-    // Update SSID 2.4GHz
-    await axios.post(
-      `${genieacsUrl}/devices/${encodedDeviceId}/tasks?connection_request`,
-      {
-        name: "setParameterValues",
-        parameterValues: [
-          ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"]
-        ]
-      },
-      { auth: { username, password } }
-    );
-    // Update SSID 5GHz (index 5-8, ambil yang berhasil saja)
-    const newSSID5G = `${newSSID}-5G`;
-    const ssid5gIndexes = [5, 6, 7, 8];
-    for (const idx of ssid5gIndexes) {
-      try {
-        await axios.post(
-          `${genieacsUrl}/devices/${encodedDeviceId}/tasks?connection_request`,
-          {
-            name: "setParameterValues",
-            parameterValues: [
-              [`InternetGatewayDevice.LANDevice.1.WLANConfiguration.${idx}.SSID`, newSSID5G, "xsd:string"]
-            ]
-          },
-          { auth: { username, password } }
-        );
-        break;
-      } catch (e) {}
-    }
-    // Hanya refresh, tidak perlu reboot
-    await axios.post(
-      `${genieacsUrl}/devices/${encodedDeviceId}/tasks?connection_request`,
-      { name: "refreshObject", objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration" },
-      { auth: { username, password } }
-    );
-    return true;
-  } catch (e) {
     return false;
-  }
 }
 
 // Helper: Temukan device terbaik (Prioritas: PPPoE > Tag > Last Inform)
 async function findBestDevice(phone) {
-  try {
-    // 1. Ambil data customer dari billing
-    let customer = null;
-    const variants = generatePhoneVariants(phone);
-    for (const v of variants) {
-      customer = await billingManager.getCustomerByPhone(v);
-      if (customer) break;
-    }
-
-    let devices = [];
-    const { findDeviceByPPPoE, getDevices } = require('../config/genieacs');
-    const { findDeviceByTagsMulti } = require('../config/addWAN');
-
-    // 2. Cari berdasarkan PPPoE jika ada
-    if (customer && (customer.pppoe_username || customer.username)) {
-      try {
-        const pppDevice = await findDeviceByPPPoE(customer.pppoe_username || customer.username);
-        if (pppDevice) devices.push(pppDevice);
-      } catch (e) {}
-    }
-
-    // 3. Cari berdasarkan Tags
-    try {
-      const tagDevices = await findDeviceByTagsMulti(variants);
-      if (tagDevices) {
-        if (Array.isArray(tagDevices)) devices.push(...tagDevices);
-        else devices.push(tagDevices);
-      }
-    } catch (e) {}
-
-    if (devices.length === 0) return null;
-
-    // 4. Pilih device yang paling baru "Inform" (paling aktif)
-    devices.sort((a, b) => (b._lastInform || 0) - (a._lastInform || 0));
-    
-    // Hilangkan duplikat ID
-    const uniqueDevices = [];
-    const seenIds = new Set();
-    for (const d of uniqueDevices) {
-      if (!seenIds.has(d._id)) {
-        uniqueDevices.push(d);
-        seenIds.add(d._id);
-      }
-    }
-
-    const bestDevice = uniqueDevices[0] || devices[0];
-    if (bestDevice) {
-        deviceDiscoveryCache.set(phone, {
-            id: bestDevice._id,
-            timestamp: Date.now()
-        });
-    }
-
-    return bestDevice;
-  } catch (error) {
-    console.error('Error in findBestDevice:', error);
     return null;
-  }
 }
 
 // Helper: Update SSID Optimized (seperti WhatsApp command) - Fast Response
 async function updateSSIDOptimized(phone, newSSID) {
-  try {
-    console.log(`🔄 Optimized SSID update for phone: ${phone} to: ${newSSID}`);
-    
-    // Cari device dengan logika terpadu (PPPoE > Tag)
-    const device = await findBestDevice(phone);
-    
-    if (!device) {
-      console.log(`❌ SSID update failed for ${phone}: Device tidak ditemukan`);
-      return { success: false, message: 'Device tidak ditemukan' };
-    }
-    
-    console.log(`✅ [FOUND] Updating SSID for device: ${device._id} (Last Inform: ${new Date(device._lastInform).toLocaleString()})`);
-    
-    const deviceId = device._id;
-    const encodedDeviceId = encodeURIComponent(deviceId);
-    const settings = getSettingsWithCache();
-    const genieacsUrl = settings.genieacs_url || 'http://localhost:7557';
-    const username = settings.genieacs_username || '';
-    const password = settings.genieacs_password || '';
-    
-    // Buat nama SSID 5G berdasarkan SSID 2.4G (seperti di WhatsApp)
-    const newSSID5G = `${newSSID}-5G`;
-    
-    // Concurrent API calls untuk speed up
-    const axiosConfig = {
-      auth: { username, password },
-      timeout: 30000 // Tingkatkan ke 30 detik untuk TR-069 session
-    };
-    
-    // Update SSID 2.4GHz dan 5GHz secara concurrent
-    const tasks = [];
-    
-    // Task 1: Update SSID 2.4GHz (Mandatory + Connection Request)
-    // Ditambahkan Enable: true untuk "mentrigger" beberapa model ONU (ZTE/F663) agar commit
-    tasks.push(
-      axios.post(
-        `${genieacsUrl}/devices/${encodedDeviceId}/tasks?connection_request`,
-        {
-          name: "setParameterValues",
-          parameterValues: [
-            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID", newSSID, "xsd:string"],
-            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.Enable", "true", "xsd:boolean"]
-          ]
-        },
-        axiosConfig
-      )
-    );
-    
-    // Task 2: Update SSID 5GHz (Optional - Hanya jika terdeteksi/dual band)
-    // Cek apakah index 5 ada di data device
-    const wlanConfig = device.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration || 
-                       device.Device?.LANDevice?.['1']?.WLANConfiguration;
-    
-    if (wlanConfig && wlanConfig['5']) {
-      tasks.push(
-        axios.post(
-          `${genieacsUrl}/devices/${encodedDeviceId}/tasks`, // Tidak perlu connection_request lagi
-          {
-            name: "setParameterValues",
-            parameterValues: [
-              ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID", newSSID5G, "xsd:string"],
-              ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.Enable", "true", "xsd:boolean"]
-            ]
-          },
-          axiosConfig
-        ).catch(() => null)
-      );
-    }
-    
-    // Task 3: Refresh object (Selalu tambahkan agar data di Portal terupdate nantinya)
-    tasks.push(
-      axios.post(
-        `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-        {
-          name: "refreshObject",
-          objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-        },
-        axiosConfig
-      ).catch(() => null)
-    );
-    
-    // Jalankan semua tasks secara concurrent
-    const results = await Promise.allSettled(tasks);
-    
-    // Check results
-    const mainTaskSuccess = results[0].status === 'fulfilled';
-    const wifi5GFound = results[1].status === 'fulfilled';
-    
-    if (mainTaskSuccess) {
-      console.log(`✅ SSID update completed for ${phone}: ${newSSID}`);
-      const taskId = results[0].value?.data?._id || results[0].value?.headers?.['location']?.split('/').pop();
-      
-      // Invalidate GenieACS cache after successful update
-      try {
-        const cacheManager = require('../config/cacheManager');
-        cacheManager.invalidatePattern('genieacs:*');
-        console.log('🔄 GenieACS cache invalidated after SSID update');
-      } catch (cacheError) {
-        console.warn('⚠️ Failed to invalidate cache:', cacheError.message);
-      }
-      
-      // Invalidate local discovery cache agar dashboard refresh data terbaru
-      deviceDiscoveryCache.delete(phone);
-      
-      return { success: true, wifi5GFound, taskId, deviceId };
-    } else {
-      console.error(`❌ SSID update failed for ${phone}: ${results[0].reason?.message || 'Unknown error'}`);
-      return { success: false, message: 'Gagal update SSID' };
-    }
-    
-  } catch (error) {
-    console.error('Error in updateSSIDOptimized:', error);
-    return { success: false, message: error.message };
-  }
+    return { success: false, message: PESAN_MODEM };
 }
 // Helper: Add admin number and company info to customer data
 function addAdminNumber(customerData) {
@@ -765,160 +534,14 @@ function addAdminNumber(customerData) {
   return customerData;
 }
 
-// Helper: Update Password (real ke GenieACS) - Legacy
+// Helper: Update Password (real ke ACS) - Legacy
 async function updatePassword(phone, newPassword) {
-  try {
-    if (newPassword.length < 8) return false;
-    
-    // Cari device berdasarkan nomor telepon (tag)
-    let device = await findDeviceByTag(phone);
-    
-    // Jika tidak ditemukan, coba cari berdasarkan PPPoE username dari billing
-    if (!device) {
-      try {
-        const customer = await billingManager.getCustomerByPhone(phone);
-        if (customer && customer.pppoe_username) {
-          const { findDeviceByPPPoE } = require('../config/genieacs');
-          device = await findDeviceByPPPoE(customer.pppoe_username);
-        }
-      } catch (error) {
-        console.error('Error finding device by PPPoE username:', error);
-      }
-    }
-    
-    if (!device) return false;
-    const deviceId = device._id;
-    const encodedDeviceId = encodeURIComponent(deviceId);
-    const settings = getSettingsWithCache();
-    const genieacsUrl = settings.genieacs_url || 'http://localhost:7557';
-    const username = settings.genieacs_username || '';
-    const password = settings.genieacs_password || '';
-    const tasksUrl = `${genieacsUrl}/devices/${encodedDeviceId}/tasks`;
-    // Update password 2.4GHz
-    await axios.post(`${tasksUrl}?connection_request`, {
-      name: "setParameterValues",
-      parameterValues: [
-        ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase", newPassword, "xsd:string"],
-        ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-      ]
-    }, { auth: { username, password } });
-    // Update password 5GHz
-    await axios.post(`${tasksUrl}?connection_request`, {
-      name: "setParameterValues",
-      parameterValues: [
-        ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase", newPassword, "xsd:string"],
-        ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.PreSharedKey.1.KeyPassphrase", newPassword, "xsd:string"]
-      ]
-    }, { auth: { username, password } });
-    // Refresh
-    await axios.post(`${tasksUrl}?connection_request`, {
-      name: "refreshObject",
-      objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-    }, { auth: { username, password } });
-    return true;
-  } catch (e) {
     return false;
-  }
 }
 
 // Helper: Update Password Optimized (seperti WhatsApp command) - Fast Response
 async function updatePasswordOptimized(phone, newPassword) {
-  try {
-    console.log(`🔄 Optimized password update for phone: ${phone}`);
-    
-    // Cari device dengan logika terpadu (PPPoE > Tag)
-    const device = await findBestDevice(phone);
-    
-    if (!device) {
-      console.log(`❌ Password update failed for ${phone}: Device tidak ditemukan`);
-      return { success: false, message: 'Device tidak ditemukan' };
-    }
-    
-    const deviceId = device._id;
-    const encodedDeviceId = encodeURIComponent(deviceId);
-    const settings = getSettingsWithCache();
-    const genieacsUrl = settings.genieacs_url || 'http://localhost:7557';
-    const username = settings.genieacs_username || '';
-    const password = settings.genieacs_password || '';
-    
-    // Concurrent API calls untuk speed up
-    const axiosConfig = {
-      auth: { username, password },
-      timeout: 30000 // 30 second timeout
-    };
-    
-    // Update password 2.4GHz dan 5GHz secara concurrent
-    const tasks = [];
-    
-    // Task 1: Update password 2.4GHz (Mandatory + Connection Request)
-    tasks.push(
-      axios.post(
-        `${genieacsUrl}/devices/${encodedDeviceId}/tasks?connection_request`,
-        {
-          name: "setParameterValues",
-          parameterValues: [
-            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase", newPassword, "xsd:string"],
-            ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.Enable", "true", "xsd:boolean"]
-          ]
-        },
-        axiosConfig
-      )
-    );
-    
-    // Task 2: Update password 5GHz (coba index 5 dulu)
-    const wlanConfig = device.InternetGatewayDevice?.LANDevice?.['1']?.WLANConfiguration || 
-                       device.Device?.LANDevice?.['1']?.WLANConfiguration;
-    
-    if (wlanConfig && wlanConfig['5']) {
-      tasks.push(
-        axios.post(
-          `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-          {
-            name: "setParameterValues",
-            parameterValues: [
-              ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase", newPassword, "xsd:string"],
-              ["InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.Enable", "true", "xsd:boolean"]
-            ]
-          },
-          axiosConfig
-        ).catch(() => null) // Ignore error jika index 5 tidak ada
-      );
-    }
-    
-    // Task 3: Refresh object
-    tasks.push(
-      axios.post(
-        `${genieacsUrl}/devices/${encodedDeviceId}/tasks`,
-        {
-          name: "refreshObject",
-          objectName: "InternetGatewayDevice.LANDevice.1.WLANConfiguration"
-        },
-        axiosConfig
-      ).catch(() => null) // Ignore error jika refresh gagal
-    );
-    
-    // Jalankan semua tasks secara concurrent
-    const results = await Promise.allSettled(tasks);
-    
-    // Check results
-    const mainTaskSuccess = results[0].status === 'fulfilled';
-    
-    if (mainTaskSuccess) {
-      console.log(`✅ Password update completed for ${phone}`);
-      const taskId = results[0].value?.data?._id || results[0].value?.headers?.['location']?.split('/').pop();
-      // Invalidate local discovery cache
-      deviceDiscoveryCache.delete(phone);
-      
-      return { success: true, taskId, deviceId };
-    } else {
-      console.error(`❌ Password update failed for ${phone}: ${results[0].reason?.message || 'Unknown error'}`);
-      return { success: false, message: 'Gagal update password' };
-    }
-    
-  } catch (error) {
-    console.error('Error in updatePasswordOptimized:', error);
-    return { success: false, message: error.message };
-  }
+    return { success: false, message: PESAN_MODEM };
 }
 
 // GET: Login page
@@ -1016,20 +639,20 @@ router.post('/login', (req, res, next) => {
         return res.status(503).render('customer/auth/login', { settings, error: 'Server sedang sibuk. Silakan coba kembali beberapa detik lagi.' });
     }
 
-    // 2. Only fall back to GenieACS if customer not found in billing DB
+    // 2. Only fall back to ACS if customer not found in billing DB
     let isValid = Boolean(customer);
     if (!isValid) {
-        stage = 'genieacs_fallback';
+        stage = 'modem_fallback';
         try {
-            const { findDeviceByTagsMulti } = require('../config/addWAN');
+            const { findDeviceByTagsMulti } = require('../services/modem');
             const variants = generatePhoneVariants(normalizedPhone);
             const device = await Promise.race([
                 findDeviceByTagsMulti(variants),
-                new Promise((_, rej) => setTimeout(() => rej(new Error('genieacs_timeout')), 4000))
+                new Promise((_, rej) => setTimeout(() => rej(new Error('modem_timeout')), 4000))
             ]);
             if (device) isValid = true;
         } catch (_) {
-            // GenieACS offline/timeout must not throw 500; treat as not found
+            // ACS offline/timeout must not throw 500; treat as not found
         }
     }
 
@@ -1436,192 +1059,7 @@ router.get('/billing', async (req, res) => {
 
 // POST: Restart device
 router.post('/restart-device', async (req, res) => {
-  // Prioritas: customer_username dari billing, fallback ke phone
-  const customerUsername = req.session && req.session.customer_username;
-  const phone = req.session && req.session.phone;
-  
-  if (!customerUsername && !phone) {
-    return res.status(401).json({ success: false, message: 'Session tidak valid' });
-  }
-  
-  try {
-    console.log(`🔄 Restart device request from customer: ${customerUsername || phone}`);
-    console.log(`🔄 Session data - customer_username: ${customerUsername}, phone: ${phone}`);
-    
-    // Ambil data customer dari billing
-    let customer = null;
-    if (phone) {
-      try {
-        const billingManager = require('../config/billing');
-        customer = await billingManager.getCustomerByPhone(phone);
-        console.log(`📋 [RESTART] Customer from billing:`, customer ? {
-          id: customer.id, 
-          username: customer.username, 
-          pppoe_username: customer.pppoe_username,
-          phone: customer.phone
-        } : 'Not found');
-      } catch (error) {
-        console.error(`❌ [RESTART] Error getting customer from billing:`, error);
-      }
-    }
-    
-    let device = null;
-    
-    // Prioritas 1: Cari berdasarkan PPPoE Username dari billing
-    if (customer && customer.pppoe_username) {
-      console.log(`🔍 [RESTART] Searching by PPPoE username: ${customer.pppoe_username}`);
-      try {
-        device = await findDeviceByPPPoE(customer.pppoe_username);
-        if (device) {
-          console.log(`✅ [RESTART] Device found by PPPoE username: ${customer.pppoe_username}`);
-        }
-      } catch (error) {
-        console.error(`❌ [RESTART] Error finding device by PPPoE:`, error);
-      }
-    }
-    
-    // Prioritas 2: Fallback ke pencarian berdasarkan tag (berbagai format)
-    if (!device) {
-      const searchVariants = [];
-      
-      if (customer) {
-        // Gunakan data customer dari billing
-        searchVariants.push(
-          customer.username,           // Username billing
-          customer.phone,             // Phone dari billing 
-          customer.pppoe_username     // PPPoE username
-        );
-        
-        // Extract nomor dari customer username jika format cust_xxxx_xxxxxx
-        if (customer.username && customer.username.startsWith('cust_')) {
-          const extracted = customer.username.replace(/^cust_/, '').replace(/_/g, '');
-          searchVariants.push(extracted);
-          searchVariants.push('0' + extracted);
-        }
-      }
-      
-      // Selalu coba dengan phone variants, bahkan tanpa billing data
-      if (phone) {
-        searchVariants.push(...generatePhoneVariants(phone));
-      }
-      
-      // Jika tidak ada billing data, coba dengan customerUsername dari session
-      if (!customer && customerUsername) {
-        console.log(`📱 [RESTART] No billing data, trying session customerUsername: ${customerUsername}`);
-        searchVariants.push(customerUsername);
-        
-        // Extract dari customer username jika format cust_xxxx_xxxxxx
-        if (customerUsername.startsWith('cust_')) {
-          const extracted = customerUsername.replace(/^cust_/, '').replace(/_/g, '');
-          searchVariants.push(extracted);
-          searchVariants.push('0' + extracted);
-        }
-      }
-      
-      // Remove duplicates dan filter empty values
-      const uniqueVariants = [...new Set(searchVariants.filter(v => v && v.trim()))];
-      console.log(`📱 [RESTART] Searching device by tag with variants:`, uniqueVariants);
-      
-      // Cari device berdasarkan tag variants
-      for (const variant of uniqueVariants) {
-        console.log(`🔍 [RESTART] Trying tag variant: ${variant}`);
-        device = await findDeviceByTag(variant);
-        if (device) {
-          console.log(`✅ [RESTART] Device found by tag variant: ${variant}`);
-          break;
-        }
-      }
-    }
-    
-    if (!device) {
-      console.log(`❌ Device not found for customer: ${customerUsername || phone}`);
-      console.log(`❌ Customer data:`, customer ? {
-        username: customer.username,
-        pppoe_username: customer.pppoe_username,
-        phone: customer.phone
-      } : 'No billing data');
-      return res.status(404).json({ 
-        success: false, 
-        message: `Perangkat tidak ditemukan untuk customer: ${customerUsername || phone}` 
-      });
-    }
-    
-    console.log(`✅ Device found: ${device._id}`);
-    
-    // Cek status device
-    const lastInform = device._lastInform ? new Date(device._lastInform) : null;
-    const minutesAgo = lastInform ? Math.floor((Date.now() - lastInform.getTime()) / (1000 * 60)) : 999;
-    
-    if (minutesAgo > 5) {
-      console.log(`⚠️ Device is offline. Last inform: ${lastInform ? lastInform.toLocaleString() : 'Never'}`);
-      console.log(`⏰ Time since last inform: ${minutesAgo} minutes`);
-      return res.status(400).json({ 
-        success: false, 
-        message: 'Perangkat offline. Restart hanya tersedia untuk perangkat yang online.' 
-      });
-    }
-    
-    console.log(`✅ Device is online. Last inform: ${lastInform.toLocaleString()}`);
-    
-    // Ambil konfigurasi GenieACS
-    const settings = getSettingsWithCache();
-    const genieacsUrl = settings.genieacs_url || 'http://localhost:7557';
-    const username = settings.genieacs_username || 'admin';
-    const password = settings.genieacs_password || 'admin';
-    
-    console.log(`🔗 GenieACS URL: ${genieacsUrl}`);
-    
-    // Encode device ID
-    const deviceId = device._id;
-    let encodedDeviceId = deviceId;
-    
-    try {
-      // Coba encode device ID
-      encodedDeviceId = encodeURIComponent(deviceId);
-      console.log(`🔧 Using encoded device ID: ${encodedDeviceId}`);
-    } catch (error) {
-      console.log(`🔧 Using original device ID: ${deviceId}`);
-    }
-    
-    // Kirim task restart ke GenieACS menggunakan helper yang sudah dioptimalkan
-    try {
-      console.log(`📤 Sending restart task to GenieACS for device: ${deviceId}`);
-      
-      await genieacsApi.reboot(deviceId);
-      
-      console.log(`🔄 Restart command sent successfully via helper.`);
-      
-      // Kirim notifikasi WhatsApp ke pelanggan
-      try {
-        const waJid = toWhatsAppJid(phone);
-        const msg = `🔄 *RESTART PERANGKAT*\n\nPerintah restart telah dikirim ke perangkat Anda.\n\n⏰ Perangkat akan restart dalam beberapa detik dan koneksi internet akan terputus sementara (1-2 menit).\n\n📱 Silakan tunggu hingga perangkat selesai restart.`;
-        if (waJid) await sendMessage(waJid, msg);
-        console.log(`✅ WhatsApp notification sent to ${phone}`);
-      } catch (e) {
-        console.error('❌ Gagal mengirim notifikasi restart:', e);
-      }
-      
-      res.json({ 
-        success: true, 
-        message: 'Perintah restart berhasil dikirim. Perangkat akan restart dalam beberapa detik.' 
-      });
-      
-    } catch (taskError) {
-      console.error(`❌ Error sending restart task:`, taskError.message);
-      res.status(500).json({ 
-        success: false, 
-        message: 'Gagal mengirim perintah restart. Silakan coba lagi atau hubungi admin.' 
-      });
-    }
-    
-  } catch (error) {
-    console.error('❌ Error restart device:', error.message);
-    console.error('❌ Error details:', error.response?.data || error);
-    res.status(500).json({ 
-      success: false, 
-      message: 'Terjadi kesalahan saat restart perangkat. Silakan coba lagi.' 
-    });
-  }
+    res.status(503).json({ success: false, message: require('../services/modem').PESAN });
 });
 
 // GET: Dashboard pelanggan
@@ -1824,7 +1262,7 @@ router.get('/api/wifi-task-status/:taskId', async (req, res) => {
     if (!phone) return res.status(401).json({ success: false, message: 'Session expired' });
     
     const { taskId } = req.params;
-    const { getTaskStatus } = require('../config/genieacs');
+    const { getTaskStatus } = require('../services/modem');
     
     try {
         // Cari data device untuk mendapatkan deviceId

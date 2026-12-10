@@ -6,7 +6,6 @@
  * 3. GET /admin/settings/data returns masked settings (zero raw secrets leaked)
  * 4. GET /admin/settings/fcm-status returns safe non-secret Firebase status
  * 5. GET /admin/settings/database/info returns live SQLite telemetry
- * 6. POST /admin/settings/genieacs-test-live validates invalid URL (400) & probes cleanly
  */
 require('dotenv').config();
 const assert = require('assert');
@@ -50,7 +49,6 @@ async function runTests() {
 
     const sections = [
         { id: 'umum', marker: 'Company Profile' },
-        { id: 'genieacs', marker: 'GenieACS Connection' },
         { id: 'whatsapp', marker: 'Device Scanner' },
         { id: 'notifikasi', marker: 'Firebase Cloud Messaging' },
         { id: 'otomasi', marker: 'Customer Portal OTP' },
@@ -95,11 +93,6 @@ async function runTests() {
     assert(dbInfoRes.body.info.sizeBytes > 0, 'DB sizeBytes must be > 0');
     pass(`GET /admin/settings/database/info verified (${(dbInfoRes.body.info.sizeBytes / 1024 / 1024).toFixed(2)} MB, ${dbInfoRes.body.info.customersCount} customers)`);
 
-    // POST /admin/settings/genieacs-test-live (invalid URL rejected 400)
-    await agent.post('/admin/settings/genieacs-test-live')
-        .send({ genieacs_url: 'not-a-valid-url' })
-        .expect(400);
-    pass('POST /admin/settings/genieacs-test-live rejects invalid URL cleanly (400)');
 
     console.log(`\n🎉 ALL ${passed} SYSTEM SETTINGS VERIFICATION TESTS PASSED!\n`);
 }

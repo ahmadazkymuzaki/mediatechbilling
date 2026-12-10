@@ -46,7 +46,7 @@ Semua di `cwmp-gate.js` dan panel (kode kita); binari acslite tidak diubah.
 
 ## 4. Tahapan
 
-- **A.** Halaman *Legacy ACS Migration Audit*: pengelompokan per model dan status kredensial (hanya baca).
+- **A.** Audit migrasi GenieACS (sudah dihapus bersama kode GenieACS).
 - **B.** Mode Terbuka/Amati/Wajib, penyimpanan kredensial, log.
 - **C.** Uji pada modem lab dan beberapa model; Connection Request.
 - **D.** Rotasi kredensial.
@@ -63,7 +63,6 @@ Semua di `cwmp-gate.js` dan panel (kode kita); binari acslite tidak diubah.
 
 ## 6. Cara pakai
 
-- **Audit (A):** Billing → Jaringan → OLT & ONU → ACS Lite → *Legacy ACS Migration Audit* (admin). Hanya membaca GenieACS; password tidak diminta.
 - **Mode (B):** panel ACS Lite → Administrasi → *Autentikasi CWMP* (admin). Tanpa aturan, perilaku sama seperti sebelumnya.
 - **Urutan yang disarankan:** *Amati* pada satu perangkat uji → tunggu Inform → *Setujui* kredensialnya atau isi manual → *Uji kredensial* → baru *Wajib*.
 - Gerbang dan panel harus memakai `cwmp.db` yang sama. Bawaannya `panel/data/cwmp.db`. Bila `PANEL_DATA` atau `CWMP_DB` diatur untuk panel, atur juga di lingkungan gerbang (gerbang tidak membaca `.env` panel). Peringatan "Gerbang CWMP tidak terdeteksi" menandakan keduanya tidak tersambung.

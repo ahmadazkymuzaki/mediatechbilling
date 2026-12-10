@@ -95,120 +95,21 @@ class IntervalManager {
      * Start RX Power Warning monitoring
      */
     startRXPowerWarning() {
-        try {
-            const notificationEnabled = getSetting('rx_power_notification_enable', true);
-            
-            if (!notificationEnabled) {
-                logger.info('RX Power Warning monitoring is disabled');
-                return;
-            }
-
-            // Ambil interval dari settings (dalam milliseconds)
-            const intervalMs = parseInt(getSetting('rx_power_warning_interval', 36000000)); // Default 10 jam
-            const intervalHours = Math.round(intervalMs / (1000 * 60 * 60));
-            
-            logger.info(`Starting RX Power Warning monitoring (interval: ${intervalHours} hours)`);
-
-            // Import dan jalankan fungsi monitoring
-            const { checkRXPowerAndNotify } = require('./rxPowerMonitor');
-            
-            // Jalankan pengecekan pertama dengan delay
-            this.timeouts.rxPowerWarning = setTimeout(() => {
-                checkRXPowerAndNotify().catch(err => {
-                    logger.error('Error in initial RX Power check:', err.message);
-                });
-            }, 10000); // Delay 10 detik
-
-            // Set interval untuk pengecekan berkala
-            this.intervals.rxPowerWarning = setInterval(() => {
-                checkRXPowerAndNotify().catch(err => {
-                    logger.error('Error in periodic RX Power check:', err.message);
-                });
-            }, intervalMs);
-
-        } catch (error) {
-            logger.error('Error starting RX Power Warning monitoring:', error.message);
-        }
+        logger.info('startRXPowerWarning: nonaktif, menunggu data modem dari ACS Lite');
     }
 
     /**
      * Start RX Power Recap monitoring
      */
     startRXPowerRecap() {
-        try {
-            const recapEnabled = getSetting('rxpower_recap_enable', true);
-            
-            if (!recapEnabled) {
-                logger.info('RX Power Recap monitoring is disabled');
-                return;
-            }
-
-            // Ambil interval dari settings (dalam milliseconds)
-            const intervalMs = parseInt(getSetting('rxpower_recap_interval', 21600000)); // Default 6 jam
-            const intervalHours = Math.round(intervalMs / (1000 * 60 * 60));
-            
-            logger.info(`Starting RX Power Recap monitoring (interval: ${intervalHours} hours)`);
-
-            // Import dan jalankan fungsi monitoring
-            const { monitorRXPower } = require('./genieacs');
-            
-            // Jalankan pengecekan pertama dengan delay
-            this.timeouts.rxPowerRecap = setTimeout(() => {
-                monitorRXPower().catch(err => {
-                    logger.error('Error in initial RX Power Recap check:', err.message);
-                });
-            }, 5 * 60 * 1000); // Delay 5 menit
-
-            // Set interval untuk pengecekan berkala
-            this.intervals.rxPowerRecap = setInterval(() => {
-                monitorRXPower().catch(err => {
-                    logger.error('Error in periodic RX Power Recap check:', err.message);
-                });
-            }, intervalMs);
-
-        } catch (error) {
-            logger.error('Error starting RX Power Recap monitoring:', error.message);
-        }
+        logger.info('startRXPowerRecap: nonaktif, menunggu data modem dari ACS Lite');
     }
 
     /**
      * Start Offline Notification monitoring
      */
     startOfflineNotification() {
-        try {
-            const offlineNotifEnabled = getSetting('offline_notification_enable', true);
-            
-            if (!offlineNotifEnabled) {
-                logger.info('Offline Notification monitoring is disabled');
-                return;
-            }
-
-            // Ambil interval dari settings (dalam milliseconds)
-            const intervalMs = parseInt(getSetting('offline_notification_interval', 43200000)); // Default 12 jam
-            const intervalHours = Math.round(intervalMs / (1000 * 60 * 60));
-            
-            logger.info(`Starting Offline Notification monitoring (interval: ${intervalHours} hours)`);
-
-            // Import dan jalankan fungsi monitoring
-            const { monitorOfflineDevices } = require('./genieacs');
-            
-            // Jalankan pengecekan pertama dengan delay
-            this.timeouts.offlineNotification = setTimeout(() => {
-                monitorOfflineDevices().catch(err => {
-                    logger.error('Error in initial Offline Notification check:', err.message);
-                });
-            }, 5 * 60 * 1000); // Delay 5 menit
-
-            // Set interval untuk pengecekan berkala
-            this.intervals.offlineNotification = setInterval(() => {
-                monitorOfflineDevices().catch(err => {
-                    logger.error('Error in periodic Offline Notification check:', err.message);
-                });
-            }, intervalMs);
-
-        } catch (error) {
-            logger.error('Error starting Offline Notification monitoring:', error.message);
-        }
+        logger.info('startOfflineNotification: nonaktif, menunggu data modem dari ACS Lite');
     }
 
     /**

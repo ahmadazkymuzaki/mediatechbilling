@@ -150,23 +150,6 @@
                 <div class="tp-stat-card__sub">Pelanggan terdaftar</div>
             </a>
 
-            <a href="/technician/monitoring" class="tp-stat-card">
-                <div class="tp-stat-card__top">
-                    <span class="tp-stat-card__label">ONU Online</span>
-                    <span class="tp-stat-card__icon" style="background:var(--tp-success-soft);color:var(--tp-success);"><i class="bi bi-wifi"></i></span>
-                </div>
-                <div class="tp-stat-card__value" style="color:var(--tp-success);" id="onlineDevices">Memuat...</div>
-                <div class="tp-stat-card__sub">Dari <span id="totalDevices">0</span> perangkat</div>
-            </a>
-
-            <a href="/technician/monitoring" class="tp-stat-card">
-                <div class="tp-stat-card__top">
-                    <span class="tp-stat-card__label">ONU Offline</span>
-                    <span class="tp-stat-card__icon" style="background:var(--tp-danger-soft);color:var(--tp-danger);"><i class="bi bi-wifi-off"></i></span>
-                </div>
-                <div class="tp-stat-card__value" style="color:var(--tp-danger);" id="offlineDevices">Memuat...</div>
-                <div class="tp-stat-card__sub" id="genieacsStatusSub">Sinkronisasi perangkat</div>
-            </a>
         </section>
 
         <!-- Kelompok 1: Operasional Lapangan -->
@@ -383,7 +366,7 @@
 
                         <div id="diagLoading" class="text-center py-4">
                             <div class="spinner-border text-primary spinner-border-sm mb-2"></div>
-                            <p class="small text-muted mb-0">Menjalankan diagnosa ke MikroTik &amp; GenieACS...</p>
+                            <p class="small text-muted mb-0">Menjalankan diagnosa ke MikroTik...</p>
                         </div>
 
                         <div id="diagContent" class="d-none">
@@ -424,17 +407,6 @@
                                         </div>
                                     </div>
                                 </div>
-                                <div class="col-12" id="diagOnuWrap">
-                                    <div class="diag-card" style="background:var(--tp-info-soft);border-color:var(--tp-info-border);">
-                                        <div class="d-flex justify-content-between align-items-center">
-                                            <div>
-                                                <div class="small fw-bold" style="font-size: 0.7rem; color: var(--tp-info);">REDAMAN OPTIK (ONU RX)</div>
-                                                <div class="fw-bold mb-0" id="diagOnuRx"></div>
-                                            </div>
-                                            <i class="bi bi-broadcast fs-5" style="color: var(--tp-info);"></i>
-                                        </div>
-                                    </div>
-                                </div>
                             </div>
 
                             <div class="alert alert-info py-2 px-3 small mt-2 mb-0" id="diagSummary"></div>
@@ -461,28 +433,7 @@
     <script>
         async function loadDashboardStats() {
             try {
-                const [genieacsResponse, customerResponse] = await Promise.all([
-                    fetch('/technician/api/genieacs-stats'),
-                    fetch('/technician/api/customer-stats')
-                ]);
-
-                if (genieacsResponse.ok) {
-                    const g = await genieacsResponse.json();
-                    if (g && typeof g.total === 'number') {
-                        document.getElementById('totalDevices').textContent = g.total;
-                        document.getElementById('onlineDevices').textContent = typeof g.online === 'number' ? g.online : 0;
-                        document.getElementById('offlineDevices').textContent = typeof g.offline === 'number' ? g.offline : 0;
-                        document.getElementById('genieacsStatusSub').textContent = 'Data aktual perangkat';
-                    } else {
-                        document.getElementById('onlineDevices').textContent = '–';
-                        document.getElementById('offlineDevices').textContent = '–';
-                        document.getElementById('genieacsStatusSub').textContent = 'GenieACS belum aktif';
-                    }
-                } else {
-                    document.getElementById('onlineDevices').textContent = '–';
-                    document.getElementById('offlineDevices').textContent = '–';
-                    document.getElementById('genieacsStatusSub').textContent = 'GenieACS belum terhubung';
-                }
+                const customerResponse = await fetch('/technician/api/customer-stats');
 
                 if (customerResponse.ok) {
                     const c = await customerResponse.json();
@@ -491,9 +442,7 @@
                     }
                 }
             } catch (error) {
-                document.getElementById('onlineDevices').textContent = '–';
-                document.getElementById('offlineDevices').textContent = '–';
-                document.getElementById('genieacsStatusSub').textContent = 'Data belum dapat dimuat';
+                console.error('Gagal memuat statistik', error);
             }
         }
 
@@ -572,12 +521,6 @@
                         $('#diagPacketLoss').text(pingLoss + '%');
                         $('#diagLossFill').css('width', pingLoss + '%');
 
-                        if (d.genieacs && d.genieacs.rxPower) {
-                            $('#diagOnuWrap').removeClass('d-none');
-                            $('#diagOnuRx').text(d.genieacs.rxPower);
-                        } else {
-                            $('#diagOnuWrap').addClass('d-none');
-                        }
 
                         $('#diagSummary').text(d.summary || 'Diagnosa selesai.');
                         $('#diagLoading').addClass('d-none');

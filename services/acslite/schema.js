@@ -28,7 +28,17 @@ const STATEMENTS = [
     source TEXT, actor TEXT,
     created_at TEXT DEFAULT (datetime('now','+7 hours'))
 )`,
-`CREATE INDEX IF NOT EXISTS idx_acsl_history_sn ON acsl_link_history(sn, id)`
+`CREATE INDEX IF NOT EXISTS idx_acsl_history_sn ON acsl_link_history(sn, id)`,
+`CREATE TABLE IF NOT EXISTS acs_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    action TEXT NOT NULL,
+    device_id TEXT, customer_id INTEGER,
+    detail TEXT,
+    actor TEXT, actor_role TEXT, ip TEXT,
+    result TEXT,
+    created_at TEXT DEFAULT (datetime('now','+7 hours'))
+)`,
+`CREATE INDEX IF NOT EXISTS idx_acs_audit_dev ON acs_audit_log(device_id, id)`
 ];
 
 function ensureSchema() {

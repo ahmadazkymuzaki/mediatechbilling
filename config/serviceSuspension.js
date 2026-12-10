@@ -1,7 +1,6 @@
 const logger = require('./logger');
 const billingManager = require('./billing');
 const { getMikrotikConnection } = require('./mikrotik');
-const { findDeviceByPhoneNumber, findDeviceByPPPoE, setParameterValues } = require('./genieacs');
 const { getSetting } = require('./settingsManager');
 const staticIPSuspension = require('./staticIPSuspension');
 const { dbGet } = require('../services/dbService');
@@ -77,7 +76,6 @@ class ServiceSuspensionManager {
 
             const results = {
                 mikrotik: false,
-                genieacs: false,
                 billing: false,
                 suspension_type: null
             };
@@ -166,49 +164,9 @@ class ServiceSuspensionManager {
             // 3. Jika tidak ada PPPoE atau IP statik, coba cari device untuk suspend WAN
             else {
                 results.suspension_type = 'wan_disable';
-                logger.warn(`Customer ${customer.username} has no PPPoE username or static IP, trying WAN disable method`);
+                logger.warn(`Customer ${customer.username} has no PPPoE username or static IP: tidak ada isolir otomatis di jaringan, tindak lanjuti manual`);
             }
 
-            // 2. Suspend via GenieACS (disable WAN connection)
-            if (customer.phone || customer.pppoe_username) {
-                try {
-                    let device = null;
-
-                    // Coba cari device by phone number dulu
-                    if (customer.phone) {
-                        try {
-                            device = await findDeviceByPhoneNumber(customer.phone);
-                        } catch (phoneError) {
-                            logger.warn(`Device not found by phone ${customer.phone}, trying PPPoE...`);
-                        }
-                    }
-
-                    // Jika tidak ketemu, coba by PPPoE username
-                    if (!device && customer.pppoe_username) {
-                        try {
-                            device = await findDeviceByPPPoE(customer.pppoe_username);
-                        } catch (pppoeError) {
-                            logger.warn(`Device not found by PPPoE ${customer.pppoe_username}`);
-                        }
-                    }
-
-                    if (device) {
-                        // Disable WAN connection di modem
-                        const parameters = [
-                            ["InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Enable", false, "xsd:boolean"],
-                            ["InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.Enable", false, "xsd:boolean"]
-                        ];
-
-                        await setParameterValues(device._id, parameters);
-                        results.genieacs = true;
-                        logger.info(`GenieACS: Successfully suspended device ${device._id} for customer ${customer.username}`);
-                    } else {
-                        logger.warn(`GenieACS: No device found for customer ${customer.username}`);
-                    }
-                } catch (genieacsError) {
-                    logger.error(`GenieACS suspension failed for ${customer.username}:`, genieacsError.message);
-                }
-            }
 
             // 3. Update status di billing database
             try {
@@ -291,7 +249,7 @@ class ServiceSuspensionManager {
             } catch (_) {}
 
             // Log action to audit logs (preserve actual HTTP or Scheduler context; never fake Admin)
-            if (results.billing || results.mikrotik || results.genieacs) {
+            if (results.billing || results.mikrotik) {
                 try {
                     const auditService = require('../services/auditService');
                     const { getContext } = require('../utils/requestContext');
@@ -313,7 +271,7 @@ class ServiceSuspensionManager {
             }
 
             return {
-                success: results.mikrotik || results.genieacs || results.billing,
+                success: results.mikrotik || results.billing,
                 results,
                 customer: customer.username,
                 reason
@@ -407,7 +365,6 @@ class ServiceSuspensionManager {
 
             const results = {
                 mikrotik: false,
-                genieacs: false,
                 billing: false,
                 restoration_type: null
             };
@@ -507,46 +464,6 @@ class ServiceSuspensionManager {
                 logger.warn(`Customer ${customer.username} has no PPPoE username or static IP, trying WAN enable method`);
             }
 
-            // 2. Restore via GenieACS (enable WAN connection)
-            if (customer.phone || customer.pppoe_username) {
-                try {
-                    let device = null;
-
-                    // Coba cari device by phone number dulu
-                    if (customer.phone) {
-                        try {
-                            device = await findDeviceByPhoneNumber(customer.phone);
-                        } catch (phoneError) {
-                            logger.warn(`Device not found by phone ${customer.phone}, trying PPPoE...`);
-                        }
-                    }
-
-                    // Jika tidak ketemu, coba by PPPoE username
-                    if (!device && customer.pppoe_username) {
-                        try {
-                            device = await findDeviceByPPPoE(customer.pppoe_username);
-                        } catch (pppoeError) {
-                            logger.warn(`Device not found by PPPoE ${customer.pppoe_username}`);
-                        }
-                    }
-
-                    if (device) {
-                        // Enable WAN connection di modem
-                        const parameters = [
-                            ["InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANPPPConnection.1.Enable", true, "xsd:boolean"],
-                            ["InternetGatewayDevice.WANDevice.1.WANConnectionDevice.1.WANIPConnection.1.Enable", true, "xsd:boolean"]
-                        ];
-
-                        await setParameterValues(device._id, parameters);
-                        results.genieacs = true;
-                        logger.info(`GenieACS: Successfully restored device ${device._id} for customer ${customer.username}`);
-                    } else {
-                        logger.warn(`GenieACS: No device found for customer ${customer.username}`);
-                    }
-                } catch (genieacsError) {
-                    logger.error(`GenieACS restoration failed for ${customer.username}:`, genieacsError.message);
-                }
-            }
 
             // 3. Update status di billing database
             try {
@@ -630,7 +547,7 @@ class ServiceSuspensionManager {
             } catch (_) {}
 
             // Log action to audit logs (preserve actual HTTP or Scheduler context; never fake Admin)
-            if (results.billing || results.mikrotik || results.genieacs) {
+            if (results.billing || results.mikrotik) {
                 try {
                     const auditService = require('../services/auditService');
                     const { getContext } = require('../utils/requestContext');
@@ -652,7 +569,7 @@ class ServiceSuspensionManager {
             }
 
             return {
-                success: results.mikrotik || results.genieacs || results.billing,
+                success: results.mikrotik || results.billing,
                 results,
                 customer: customer.username,
                 reason

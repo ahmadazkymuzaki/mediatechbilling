@@ -19,8 +19,6 @@ runMigration().catch(err => {
 
 // Import invoice scheduler
 const invoiceScheduler = require('./config/scheduler');
-const genieacsScheduler = require('./services/genieacsScheduler');
-genieacsScheduler.init('0 */6 * * *'); // Auto-summon every 6 hours
 const mikrotikBackupService = require('./services/mikrotikBackupService');
 const passport = require('./config/passport');
 
@@ -48,8 +46,6 @@ const noCache = (req, res, next) => {
     next();
 };
 
-// Import auto GenieACS setup untuk development (DISABLED - menggunakan web interface)
-// const { autoGenieACSSetup } = require('./config/autoGenieACSSetup');
 
 // Import technician sync service for hot-reload
 const technicianSync = {
@@ -377,9 +373,7 @@ app.use((req, res, next) => {
             '/admin/network/olt': 'olt_management',
             '/admin/network/olt/all-onus': 'olt_all_onus',
             '/admin/network/unconfigured': 'olt_discovery',
-            '/admin/genieacs': 'genieacs',
             '/admin/acslite': 'acslite',
-            '/admin/acs': 'acs',
             '/admin/hris/attendances': 'hris_attendances',
             '/admin/hris/schedules': 'hris_schedules',
             '/admin/hris/payrolls': 'hris_payrolls',
@@ -480,16 +474,7 @@ app.use('/admin', noCache, blockTechnicianAccess, adminDashboardRouter);
 const adminFinanceRouter = require('./routes/adminFinance');
 app.use('/admin/finance', noCache, blockTechnicianAccess, adminFinanceRouter);
 
-// Import dan gunakan route adminGenieacs
-const adminGenieacsRouter = require('./routes/adminGenieacs');
-app.use('/admin', blockTechnicianAccess, adminGenieacsRouter);
-
-// ACS Dashboard (GenieACS via NBI) — modul baru, tidak mengubah route GenieACS existing
-const adminAcsRouter = require('./routes/adminAcs');
-app.use('/admin', blockTechnicianAccess, adminAcsRouter);
-require('./services/acs/acsSyncJob').start(); // no-op kecuali ACS_SYNC_ENABLED=true
-
-// Integrasi ACS Lite (terpisah dari GenieACS); no-op kecuali ACSLITE_ENABLED=true
+// Integrasi ACS Lite; no-op kecuali ACSLITE_ENABLED=true
 app.use('/admin', blockTechnicianAccess, require('./routes/adminAcsLite'));
 require('./services/acslite/sync').start();
 
@@ -831,14 +816,13 @@ app.get('/whatsapp/status', (req, res) => {
 const pppoeMonitor = require('./config/pppoe-monitor');
 const pppoeCommands = require('./config/pppoe-commands');
 
-// Import GenieACS commands module
-const genieacsCommands = require('./config/genieacs-commands');
+// Perintah modem lewat chat
+const modemCommands = require('./services/modem').commands;
 
 // Import MikroTik commands module
 const mikrotikCommands = require('./config/mikrotik-commands');
 
 // Import RX Power Monitor module
-const rxPowerMonitor = require('./config/rxPowerMonitor');
 
 // Tambahkan view engine dan static
 app.set('view engine', 'ejs');
@@ -1093,14 +1077,13 @@ try {
             console.log('ðŸ¤– Agent WhatsApp Commands initialized');
             pppoeCommands.setSock(sock);
 
-            // Set sock instance untuk GenieACS commands
-            genieacsCommands.setSock(sock);
+            // Set sock instance untuk balasan perintah modem
+            modemCommands.setSock(sock);
 
             // Set sock instance untuk MikroTik commands
             mikrotikCommands.setSock(sock);
 
             // Set sock instance untuk RX Power Monitor
-            rxPowerMonitor.setSock(sock);
             // Set sock instance untuk trouble report
             const troubleReport = require('./config/troubleReport');
             troubleReport.setSockInstance(sock);
@@ -1304,31 +1287,6 @@ logger.info(`Attempting to start server on configured port: ${port}`);
 // Mulai server dengan port dari konfigurasi
 startServer(port);
 
-// Auto setup GenieACS DNS untuk development (DISABLED - menggunakan web interface)
-// setTimeout(async () => {
-//     try {
-//         logger.info('ðŸš€ Memulai auto setup GenieACS DNS untuk development...');
-//         const result = await autoGenieACSSetup.runAutoSetup();
-//         
-//         if (result.success) {
-//             logger.info('âœ… Auto GenieACS DNS setup berhasil');
-//             if (result.data) {
-//                 logger.info(`ðŸ“‹ IP Server: ${result.data.serverIP}`);
-//                 logger.info(`ðŸ“‹ GenieACS URL: ${result.data.genieacsUrl}`);
-//                 logger.info(`ðŸ“‹ Script Mikrotik: ${result.data.mikrotikScript}`);
-//             }
-//         } else {
-//             logger.warn(`âš ï¸  Auto GenieACS DNS setup: ${result.message}`);
-//         }
-//     } catch (error) {
-//         logger.error('âŒ Error dalam auto GenieACS DNS setup:', error);
-//     }
-// }, 15000); // Delay 15 detik setelah server start
-
-// Tambahkan perintah untuk menambahkan nomor pelanggan ke tag GenieACS
-const { addCustomerTag } = require('./config/customerTag');
-
-// Initializing MikroTik Backup Scheduler
 mikrotikBackupService.initScheduler();
 
 // Start Monitoring Center periodic live health checks & global process safety hooks

@@ -3,13 +3,12 @@ const { getSetting } = require('./settingsManager');
 const logger = require('./logger');
 
 /**
- * Validator untuk konfigurasi GenieACS dan Mikrotik
+ * Validator untuk konfigurasi Mikrotik
  * Mendeteksi settingan IP yang tidak sesuai atau dummy
  */
 class ConfigValidator {
     constructor() {
         this.validationResults = {
-            genieacs: { isValid: false, errors: [], warnings: [] },
             mikrotik: { isValid: false, errors: [], warnings: [] },
             overall: { isValid: false, needsAttention: false }
         };
@@ -66,84 +65,8 @@ class ConfigValidator {
         }
     }
 
-    /**
-     * Test koneksi ke GenieACS
-     */
-    async testGenieACSConnection() {
-        const genieacsUrl = getSetting('genieacs_url', 'http://localhost:7557');
-        const genieacsUsername = getSetting('genieacs_username', 'acs');
-        const genieacsPassword = getSetting('genieacs_password', '');
-
-        try {
-
-            // Validasi URL format
-            if (!this.isValidURL(genieacsUrl)) {
-                return {
-                    success: false,
-                    error: 'Format URL GenieACS tidak valid',
-                    details: `URL: ${genieacsUrl}`
-                };
-            }
-
-            // Validasi credentials
-            if (!genieacsUsername || !genieacsPassword) {
-                return {
-                    success: false,
-                    error: 'Username atau password GenieACS tidak dikonfigurasi',
-                    details: `Username: ${genieacsUsername ? 'Ada' : 'Kosong'}, Password: ${genieacsPassword ? 'Ada' : 'Kosong'}`
-                };
-            }
-
-            // Test koneksi dengan timeout sangat pendek untuk login
-            const response = await axios.get(`${genieacsUrl}/devices`, {
-                auth: {
-                    username: genieacsUsername,
-                    password: genieacsPassword
-                },
-                timeout: 3000, // 3 detik timeout untuk login yang cepat
-                headers: {
-                    'Accept': 'application/json'
-                }
-            });
-
-            return {
-                success: true,
-                message: 'Koneksi ke GenieACS berhasil',
-                details: `Status: ${response.status}, Data devices: ${response.data ? response.data.length || 0 : 0}`
-            };
-
-        } catch (error) {
-            let errorMessage = 'Gagal koneksi ke GenieACS';
-            let errorDetails = error.message;
-
-            if (error.code === 'ECONNREFUSED') {
-                errorMessage = 'GenieACS tidak dapat dijangkau';
-                errorDetails = `Server tidak merespons pada ${genieacsUrl}. Pastikan GenieACS berjalan dan dapat diakses.`;
-            } else if (error.code === 'ENOTFOUND') {
-                errorMessage = 'Host GenieACS tidak ditemukan';
-                errorDetails = `Alamat IP ${genieacsUrl} tidak dapat dijangkau. Periksa koneksi jaringan.`;
-            } else if (error.code === 'ETIMEDOUT') {
-                errorMessage = 'GenieACS timeout';
-                errorDetails = `Koneksi ke ${genieacsUrl} timeout. Server mungkin lambat atau tidak aktif.`;
-            } else if (error.response) {
-                if (error.response.status === 401) {
-                    errorMessage = 'Autentikasi GenieACS gagal';
-                    errorDetails = 'Username atau password salah';
-                } else if (error.response.status === 404) {
-                    errorMessage = 'Endpoint GenieACS tidak ditemukan';
-                    errorDetails = 'URL mungkin salah atau server tidak mendukung API';
-                }
-            }
-
-            return {
-                success: false,
-                error: errorMessage,
-                details: errorDetails
-            };
-        }
-    }
-
-    /**
+    
+        /**
      * Test koneksi ke Mikrotik
      */
     async testMikrotikConnection() {
@@ -238,22 +161,9 @@ class ConfigValidator {
         
         // Reset hasil validasi
         this.validationResults = {
-            genieacs: { isValid: false, errors: [], warnings: [] },
             mikrotik: { isValid: false, errors: [], warnings: [] },
             overall: { isValid: false, needsAttention: false }
         };
-
-        // Validasi GenieACS
-        console.log('🔍 [CONFIG_VALIDATOR] Memvalidasi konfigurasi GenieACS...');
-        const genieacsResult = await this.testGenieACSConnection();
-        
-        if (genieacsResult.success) {
-            this.validationResults.genieacs.isValid = true;
-            console.log('✅ [CONFIG_VALIDATOR] GenieACS: Konfigurasi valid');
-        } else {
-            this.validationResults.genieacs.errors.push(genieacsResult.error);
-            console.log(`❌ [CONFIG_VALIDATOR] GenieACS: ${genieacsResult.error}`);
-        }
 
         // Validasi Mikrotik
         console.log('🔍 [CONFIG_VALIDATOR] Memvalidasi konfigurasi Mikrotik...');
@@ -269,10 +179,10 @@ class ConfigValidator {
 
         // Evaluasi hasil keseluruhan
         this.validationResults.overall.isValid = 
-            this.validationResults.genieacs.isValid && this.validationResults.mikrotik.isValid;
+            this.validationResults.mikrotik.isValid;
         
         this.validationResults.overall.needsAttention = 
-            this.validationResults.genieacs.errors.length > 0 || this.validationResults.mikrotik.errors.length > 0;
+            this.validationResults.mikrotik.errors.length > 0;
 
         console.log(`🔍 [CONFIG_VALIDATOR] Validasi selesai. Status: ${this.validationResults.overall.isValid ? 'VALID' : 'PERLU PERHATIAN'}`);
         
@@ -287,11 +197,6 @@ class ConfigValidator {
             status: this.validationResults.overall.isValid ? 'valid' : 'warning',
             message: '',
             details: {
-                genieacs: {
-                    status: this.validationResults.genieacs.isValid ? 'valid' : 'error',
-                    message: this.validationResults.genieacs.isValid ? 'Konfigurasi GenieACS valid' : 'Konfigurasi GenieACS bermasalah',
-                    errors: this.validationResults.genieacs.errors
-                },
                 mikrotik: {
                     status: this.validationResults.mikrotik.isValid ? 'valid' : 'error', 
                     message: this.validationResults.mikrotik.isValid ? 'Konfigurasi Mikrotik valid' : 'Konfigurasi Mikrotik bermasalah',
@@ -303,7 +208,7 @@ class ConfigValidator {
         if (this.validationResults.overall.isValid) {
             summary.message = 'Semua konfigurasi sistem valid dan siap digunakan';
         } else {
-            const errorCount = this.validationResults.genieacs.errors.length + this.validationResults.mikrotik.errors.length;
+            const errorCount = this.validationResults.mikrotik.errors.length;
             summary.message = `Ditemukan ${errorCount} masalah konfigurasi yang perlu diperbaiki`;
         }
 
@@ -316,23 +221,6 @@ class ConfigValidator {
     checkForDefaultSettings() {
         const warnings = [];
         
-        // Cek GenieACS
-        const genieacsUrl = getSetting('genieacs_url', '');
-        const genieacsUser = getSetting('genieacs_username', '');
-        const genieacsPass = getSetting('genieacs_password', '');
-        
-        if (genieacsUrl.includes('localhost') || genieacsUrl.includes('127.0.0.1')) {
-            warnings.push('GenieACS menggunakan alamat localhost - pastikan ini sesuai dengan setup Anda');
-        }
-        
-        if (genieacsUser === 'admin' || genieacsUser === 'acs' || genieacsUser === '') {
-            warnings.push('GenieACS menggunakan username default - pertimbangkan untuk mengubahnya');
-        }
-        
-        if (genieacsPass === 'admin' || genieacsPass === 'password' || genieacsPass === '') {
-            warnings.push('GenieACS menggunakan password default - segera ubah untuk keamanan');
-        }
-
         // Cek Mikrotik
         const mikrotikHost = getSetting('mikrotik_host', '');
         const mikrotikUser = getSetting('mikrotik_user', '');

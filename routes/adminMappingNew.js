@@ -3,7 +3,7 @@
  * Fitur:
  * 1. Integrasi Leaflet-Geoman (Penyimpanan Rute Kabel)
  * 2. Auto-create kolom 'coordinates' di SQLite jika belum ada
- * 3. Fallback pemetaan ONU (GenieACS vs Simulasi DB)
+ * 3. Fallback pemetaan ONU (ACS vs Simulasi DB)
  * 4. Kode dirapikan & Duplikasi fungsi dihapus
  */
 
@@ -18,7 +18,7 @@ const cacheManager = require('../config/cacheManager');
 // HELPER FUNCTIONS
 // ============================================================================
 
-// Mendapatkan parameter value dari device GenieACS
+// Mendapatkan parameter value dari device ACS
 function getParameterValue(device, parameterPath) {
     try {
         if (!device || !parameterPath) return null;
@@ -34,7 +34,7 @@ function getParameterValue(device, parameterPath) {
             }
         }
         
-        // Cek apakah ini objek parameter dari GenieACS yang memiliki property _value
+        // Cek apakah ini objek parameter dari ACS yang memiliki property _value
         if (current !== null && typeof current === 'object' && current._value !== undefined) {
             return current._value;
         }
@@ -203,7 +203,7 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             }
         };
 
-        const [customers, customerMapRows, odps, cables, backboneCables, pppoeResult, genieacsDevicesResult] = await Promise.all([
+        const [customers, customerMapRows, odps, cables, backboneCables, pppoeResult, modemDevicesResult] = await Promise.all([
             // 1. Load customers basic
             new Promise((resolve) => {
                 db.all(`
@@ -315,10 +315,10 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             // 6. Active PPPoE sessions
             getMikrotikActiveConnectionsWithTimeout(),
 
-            // 7. GenieACS devices cached
+            // 7. ACS devices cached
             (async () => {
                 try {
-                    const { getDevicesCached } = require('../config/genieacs');
+                    const { getDevicesCached } = require('../services/modem');
                     return await getDevicesCached();
                 } catch (e) {
                     return null;
@@ -348,10 +348,10 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
 
         // Process ONU Devices
         let onuDevices = [];
-        const genieacsDevices = genieacsDevicesResult;
+        const modemDevices = modemDevicesResult;
         
-        if (Array.isArray(genieacsDevices) && genieacsDevices.length > 0) {
-            for (const device of genieacsDevices) {
+        if (Array.isArray(modemDevices) && modemDevices.length > 0) {
+            for (const device of modemDevices) {
                 const deviceId = getValidDeviceId(device);
                 if (!deviceId) continue;
                 
@@ -398,7 +398,7 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             }
         }
 
-        // Fallback if no GenieACS data available
+        // Fallback if no ACS data available
         if (onuDevices.length === 0) {
             onuDevices = customers.map((c, i) => {
                 const isPppoeActive = activePPPoEUsernames.has(c.pppoe_username);
@@ -684,7 +684,7 @@ router.post('/update-odp', adminAuth, async (req, res) => {
         
         try {
             cacheManager.del('mapping:new_api_data');
-            cacheManager.invalidatePattern('genieacs:*');
+            cacheManager.invalidatePattern('modem:*');
         } catch (e) {}
         
         res.json({ success: true, message: 'ODP updated successfully' });
@@ -721,7 +721,7 @@ router.post('/update-customer', adminAuth, async (req, res) => {
         
         try {
             cacheManager.del('mapping:new_api_data');
-            cacheManager.invalidatePattern('genieacs:*');
+            cacheManager.invalidatePattern('modem:*');
         } catch (e) {}
         
         res.json({ success: true, message: 'Customer updated' });
@@ -766,53 +766,9 @@ router.post('/update-onu', adminAuth, async (req, res) => {
     }
 });
 
-// API endpoint untuk restart ONU device via GenieACS
+// API endpoint untuk restart ONU device via ACS
 router.post('/restart-onu', adminAuth, async (req, res) => {
-    try {
-        const { deviceId, deviceName, serialNumber, customerName } = req.body;
-        if (!deviceId) return res.status(400).json({ success: false, message: 'deviceId required' });
-        
-        const { getGenieACSConfig } = require('../config/genieacs');
-        const genieacsConfig = getGenieACSConfig();
-        
-        if (!genieacsConfig || !genieacsConfig.url || !genieacsConfig.username || !genieacsConfig.password) {
-            return res.status(500).json({ success: false, message: 'GenieACS config invalid' });
-        }
-        
-        const genieacsUrl = `${genieacsConfig.url}/devices/${encodeURIComponent(deviceId)}/tasks`;
-        const auth = Buffer.from(`${genieacsConfig.username}:${genieacsConfig.password}`).toString('base64');
-        
-        const restartTask = { name: 'reboot', objectName: 'Device.Reboot', object: 'Device.Reboot', parameters: { 'CommandKey': 'Reboot' } };
-        
-        const response = await fetch(genieacsUrl, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Authorization': `Basic ${auth}` },
-            body: JSON.stringify(restartTask)
-        });
-        
-        if (!response.ok) {
-            const errorText = await response.text();
-            return res.status(500).json({ success: false, message: `GenieACS error: ${response.status} - ${errorText}` });
-        }
-        
-        const result = await response.json();
-        
-        try {
-            const dbPath = path.join(__dirname, '../data/billing.db');
-            const db = new sqlite3.Database(dbPath);
-            await new Promise((resolve) => {
-                db.run(`
-                    INSERT INTO device_actions (device_id, device_name, serial_number, customer_name, action_type, action_status, action_details, created_at) 
-                    VALUES (?, ?, ?, ?, 'restart', 'initiated', ?, CURRENT_TIMESTAMP)
-                `, [deviceId, deviceName||'Unknown', serialNumber||'Unknown', customerName||'Unknown', JSON.stringify(result)], () => resolve());
-            });
-            db.close();
-        } catch (logError) {}
-        
-        res.json({ success: true, message: 'Reboot task queued in GenieACS' });
-    } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
-    }
+    res.status(503).json({ success: false, message: require('../services/modem').PESAN });
 });
 
 module.exports = router;

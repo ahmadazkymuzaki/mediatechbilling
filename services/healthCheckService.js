@@ -9,7 +9,6 @@ const SERVICE_REGISTRY = [
     { key: 'main_app', name: 'Main Application', category: 'APPLICATION' },
     { key: 'sqlite_db', name: 'SQLite Database', category: 'DATABASE' },
     { key: 'mikrotik_api', name: 'MikroTik API', category: 'NETWORK' },
-    { key: 'genieacs', name: 'GenieACS', category: 'NETWORK' },
     { key: 'whatsapp_baileys', name: 'WhatsApp Baileys', category: 'INTEGRATION' },
     { key: 'firebase', name: 'Firebase', category: 'INTEGRATION' },
     { key: 'payment_gateway', name: 'Payment Gateway', category: 'INTEGRATION' },
@@ -208,57 +207,6 @@ async function checkMikrotikApi() {
             latencyMs: Date.now() - start,
             message: `MikroTik probe error: ${err.message}`,
             details: { error: err.message }
-        };
-    }
-}
-
-async function checkGenieAcs() {
-    const start = Date.now();
-    const rawUrl = String(getSetting('genieacs_url', '') || '').trim();
-    if (!rawUrl) {
-        return {
-            status: 'Unknown',
-            configured: false,
-            latencyMs: null,
-            message: 'GenieACS URL belum dikonfigurasi',
-            details: { url: null }
-        };
-    }
-    const baseUrl = rawUrl.replace(/\/+$/, '');
-    const username = getSetting('genieacs_username', 'acs');
-    const password = getSetting('genieacs_password', '');
-
-    try {
-        const resp = await axios.get(`${baseUrl}/devices`, {
-            params: { limit: 1, projection: '_id' },
-            auth: username ? { username, password } : undefined,
-            timeout: 3000,
-            validateStatus: () => true
-        });
-        const latencyMs = Date.now() - start;
-        if (resp.status >= 200 && resp.status < 300) {
-            return {
-                status: latencyMs > 2000 ? 'Degraded' : 'Online',
-                configured: true,
-                latencyMs,
-                message: `GenieACS REST API OK (HTTP ${resp.status}, ${latencyMs} ms)`,
-                details: { url: baseUrl, httpStatus: resp.status }
-            };
-        }
-        return {
-            status: resp.status === 401 || resp.status === 403 ? 'Degraded' : 'Offline',
-            configured: true,
-            latencyMs,
-            message: `GenieACS merespons HTTP ${resp.status}`,
-            details: { url: baseUrl, httpStatus: resp.status }
-        };
-    } catch (err) {
-        return {
-            status: 'Offline',
-            configured: true,
-            latencyMs: Date.now() - start,
-            message: `GenieACS unreachable: ${err.code || err.message}`,
-            details: { url: baseUrl, error: err.code || err.message }
         };
     }
 }
@@ -514,7 +462,6 @@ const PROBE_MAP = {
     main_app: checkMainApp,
     sqlite_db: checkSqliteDb,
     mikrotik_api: checkMikrotikApi,
-    genieacs: checkGenieAcs,
     whatsapp_baileys: checkWhatsAppBaileys,
     firebase: checkFirebase,
     payment_gateway: checkPaymentGateway,
@@ -606,7 +553,6 @@ async function runSingleHealthCheck(serviceKey, options = {}) {
             main_app: 'APPLICATION',
             sqlite_db: 'SQLITE_DATABASE',
             mikrotik_api: 'MIKROTIK_API',
-            genieacs: 'GENIEACS',
             whatsapp_baileys: 'WHATSAPP_BAILEYS',
             firebase: 'FIREBASE',
             payment_gateway: 'PAYMENT_GATEWAY',

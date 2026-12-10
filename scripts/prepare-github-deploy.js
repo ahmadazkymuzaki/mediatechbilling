@@ -138,9 +138,6 @@ echo "🎉 Deploy selesai!"
             "admins.0": "6281947215703",
             "admin_username": "admin",
             "admin_password": "admin",
-            "genieacs_url": "http://SERVER_IP:7557",
-            "genieacs_username": "admin",
-            "genieacs_password": "admin",
             "mikrotik_host": "SERVER_IP",
             "mikrotik_port": "8728",
             "mikrotik_user": "admin",
@@ -311,7 +308,6 @@ Edit \`settings.json\` dengan konfigurasi server Anda:
 
 - **server_host**: IP server Anda
 - **server_port**: Port aplikasi (default: 3003)
-- **genieacs_url**: URL GenieACS server
 - **mikrotik_host**: IP Mikrotik router
 - **admin_password**: Password admin (ubah dari default)
 

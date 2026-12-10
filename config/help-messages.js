@@ -15,8 +15,8 @@ function getAdminHelpMessage() {
     message += `🔐 *REGISTRASI*\n`;
     message += `• *daftar* — Wizard pendaftaran pelanggan baru via WA\n\n`;
 
-    // GenieACS Commands
-    message += `🔧 *GENIEACS*\n`;
+    // Perintah modem
+    message += `🔧 *MODEM* (sementara tidak tersedia)\n`;
     message += `• *cek [nomor]* — Cek status ONU pelanggan\n`;
     message += `• *cekstatus [nomor]* — Alias cek status pelanggan\n`;
     message += `• *cekall* — Cek semua perangkat\n`;
@@ -38,10 +38,6 @@ function getAdminHelpMessage() {
 
     // Debug Commands
     message += `🔧 *DEBUG*\n`;
-    message += `• *debuggenieacs [nomor]* — Debug data GenieACS pelanggan\n`;
-    message += `• *debug [nomor]* — Debug data GenieACS (singkat)\n`;
-    message += `• *debuggenieacs 087786722675* — Debug data GenieACS\n`;
-    message += `• *listdevices* — List semua perangkat di GenieACS\n\n`;
 
     // Mikrotik Commands
     message += `🌐 *MIKROTIK*\n`;
@@ -179,9 +175,6 @@ function getTechnicianHelpMessage() {
     message += `• *cari leha* — Cari pelanggan dengan PPPoE username "leha"\n\n`;
 
     message += `🔧 *DEBUG*\n`;
-    message += `• *debug [nomor]* — Debug data GenieACS pelanggan\n`;
-    message += `• *debuggenieacs [nomor]* — Debug lengkap data GenieACS\n`;
-    message += `• *listdevices* — List semua perangkat di GenieACS\n\n`;
 
     message += `🌐 *MIKROTIK (JIKA DIPERLUKAN)*\n`;
     message += `_(Opsional: tambah [router_name] di akhir)_\n`;
@@ -370,7 +363,6 @@ function getSystemInfoMessage() {
     message += `• Admin, Teknisi, dan Customer Portal\n`;
     message += `• Trouble Report Management\n`;
     message += `• PPPoE User Management\n`;
-    message += `• GenieACS Integration\n`;
     message += `• MikroTik Integration\n`;
     message += `• Billing & Invoice System\n`;
     message += `• Payment Gateway Integration\n\n`;

@@ -2,7 +2,7 @@ const express = require('express');
 const router = express.Router();
 const { getSetting } = require('../config/settingsManager');
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
-const { findDeviceByTag } = require('../config/addWAN');
+const { findDeviceByTag } = require('../services/modem');
 const { 
   createTroubleReport, 
   getTroubleReportsByPhone, 
@@ -45,7 +45,7 @@ async function customerAuth(req, res, next) {
 router.get('/report', customerAuth, async (req, res) => {
   const phone = req.session.phone;
   
-  // Dapatkan data pelanggan dari GenieACS
+  // Data perangkat pelanggan (jika tersedia)
   const device = await findDeviceByTag(phone);
   const customerName = device?.Tags?.find(tag => tag !== phone) || '';
   const location = device?.Tags?.join(', ') || '';

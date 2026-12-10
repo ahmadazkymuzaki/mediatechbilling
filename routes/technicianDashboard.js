@@ -200,7 +200,7 @@ async function getTechnicianOperationalSummary(technicianId) {
  */
 router.get('/dashboard', technicianAuth, async (req, res) => {
     try {
-        let genieacsTotal = 0, genieacsOnline = 0, genieacsOffline = 0;
+        let modemTotal = 0, modemOnline = 0, modemOffline = 0;
         let mikrotikTotal = 0, mikrotikAktif = 0, mikrotikOffline = 0;
         let settings = {};
 
@@ -220,9 +220,9 @@ router.get('/dashboard', technicianAuth, async (req, res) => {
             title: 'Dashboard Teknisi',
             technician: req.technician,
             opSummary,
-            genieacsTotal,
-            genieacsOnline,
-            genieacsOffline,
+            modemTotal,
+            modemOnline,
+            modemOffline,
             mikrotikTotal,
             mikrotikAktif,
             mikrotikOffline,
@@ -240,25 +240,25 @@ router.get('/dashboard', technicianAuth, async (req, res) => {
 });
 
 /**
- * Monitoring - Halaman monitoring (reuse adminGenieacs.ejs)
+ * Monitoring - Halaman monitoring (reuse adminModem.ejs)
  */
 router.get('/monitoring', technicianAuth, async (req, res) => {
     try {
-        // Get the same data as admin GenieACS page
+        // Get the same data as admin ACS page
         const { getSettingsWithCache } = require('../config/settingsManager');
         const settings = getSettingsWithCache();
 
         // Log activity
-        await authManager.logActivity(req.technician.id, 'monitoring_access', 'Mengakses halaman monitoring GenieACS');
+        await authManager.logActivity(req.technician.id, 'monitoring_access', 'Mengakses halaman monitoring ACS');
 
-        // Render using adminGenieacs.ejs but with technician context
+        // Render using adminModem.ejs but with technician context
         res.render('technician/network/monitoring', {
-            title: 'Monitoring GenieACS - Portal Teknisi',
+            title: 'Monitoring ACS - Portal Teknisi',
             devices: [],
             settings,
-            genieacsTotal: 0,
-            genieacsOnline: 0,
-            genieacsOffline: 0,
+            modemTotal: 0,
+            modemOnline: 0,
+            modemOffline: 0,
             isTechnicianView: true,
             technician: req.technician,
             technicianRole: req.technician.role,
@@ -268,13 +268,13 @@ router.get('/monitoring', technicianAuth, async (req, res) => {
 
     } catch (error) {
         logger.error('Error loading technician monitoring:', error);
-        res.render('admin/network/adminGenieacs', {
-            title: 'Monitoring GenieACS - Portal Teknisi',
+        res.render('admin/network/adminModem', {
+            title: 'Monitoring ACS - Portal Teknisi',
             devices: [],
             settings: {},
-            genieacsTotal: 0,
-            genieacsOnline: 0,
-            genieacsOffline: 0,
+            modemTotal: 0,
+            modemOnline: 0,
+            modemOffline: 0,
             error: 'Gagal mengambil data device.',
             isTechnicianView: true,
             technician: req.technician,
@@ -305,88 +305,6 @@ router.get('/monitoring/pppoe', technicianAuth, async (req, res) => {
     }
 });
 
-/**
- * API (baca saja): status ACS untuk pelanggan dalam wilayah teknisi. Tanpa aksi tulis, tanpa password.
- */
-router.get('/api/acs/customer/:id', technicianAuth, async (req, res) => {
-    try {
-        const id = Number(req.params.id);
-        if (!Number.isInteger(id)) return res.status(400).json({ success: false, message: 'ID tidak valid' });
-        const customer = await billingManager.getCustomerById(id);
-        if (!customer || !isCustomerInTechnicianScope(req, customer)) return res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan' });
-        const { isConfigured } = require('../services/acs/acsConfig');
-        if (!isConfigured()) return res.json({ success: true, configured: false });
-        const l = await require('../services/acs/acsMappingService').deviceForCustomer(id);
-        if (!l) return res.json({ success: true, configured: true, linked: false });
-        const params = require('../services/acs/acsParams');
-        const online = params.isOnline(l.last_inform, require('../services/acs/acsConfig').getConfig().onlineThresholdMs);
-        res.json({ success: true, configured: true, linked: true, data: { serial_number: l.serial_number, model: l.model, rx_power: l.rx_power, ssid: l.ssid, ip_address: l.ip_address, last_inform: l.last_inform, online } });
-    } catch (e) {
-        res.status(500).json({ success: false, message: 'Gagal memuat status ACS' });
-    }
-});
-
-/**
- * API: Fetch Dashboard GenieACS & Mikrotik Stats Asynchronously
- */
-router.get('/api/genieacs-stats', technicianAuth, async (req, res) => {
-    try {
-        const { getDevicesCached } = require('../config/genieacs');
-        const { getActivePPPoEConnections } = require('../config/mikrotik');
-        
-        const assignedAreaIds = req.technician.area_ids || [];
-        const allCustomers = await billingManager.getCustomers();
-        
-        let myCustomers = assignedAreaIds.length > 0 
-            ? allCustomers.filter(c => assignedAreaIds.includes(c.coverage_area_id))
-            : [];
-            
-        const myUsernames = new Set(myCustomers.map(c => c.username).filter(u => u));
-
-        // GenieACS data
-        const devicesRaw = await getDevicesCached();
-        let genieacsTotal = 0, genieacsOnline = 0, genieacsOffline = 0;
-        
-        if (devicesRaw && devicesRaw.length > 0) {
-            const devices = devicesRaw.filter(dev => {
-                const devUsername = dev.VirtualParameters?.pppUsername || 
-                                   dev.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice?.['1']?.WANPPPConnection?.['1']?.Username?._value;
-                return myUsernames.has(devUsername);
-            });
-
-            genieacsTotal = devices.length;
-            const now = Date.now();
-            genieacsOnline = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
-            genieacsOffline = genieacsTotal - genieacsOnline;
-        }
-
-        // Mikrotik data
-        let mikrotikAktif = 0;
-        const aktifResult = await getActivePPPoEConnections();
-        if (aktifResult && aktifResult.success && Array.isArray(aktifResult.data)) {
-            const myActive = aktifResult.data.filter(conn => myUsernames.has(conn.name));
-            mikrotikAktif = myActive.length;
-        }
-        
-        const mikrotikTotal = myUsernames.size;
-        const mikrotikOffline = Math.max(0, mikrotikTotal - mikrotikAktif);
-
-        res.json({
-            success: true,
-            total: genieacsTotal,
-            online: genieacsOnline,
-            offline: genieacsOffline,
-            mikrotik: {
-                total: mikrotikTotal,
-                online: mikrotikAktif,
-                offline: mikrotikOffline
-            }
-        });
-    } catch (error) {
-        logger.error('Error fetching technician genieacs stats:', error);
-        res.status(500).json({ success: false, total: 0, online: 0, offline: 0 });
-    }
-});
 
 /**
  * API: Fetch Customer Stats Asynchronously
@@ -1107,9 +1025,9 @@ router.get('/api/packages', technicianAuth, async (req, res) => {
 // API untuk mendapatkan statistik (untuk mapping)
 router.get('/api/statistics', technicianAuth, async (req, res) => {
     try {
-        const { getDevices } = require('../config/genieacs');
+        const { getDevices } = require('../services/modem');
         // ENHANCEMENT: Gunakan cached version untuk performa lebih baik
-        const { getDevicesCached } = require('../config/genieacs');
+        const { getDevicesCached } = require('../services/modem');
         const devices = await getDevicesCached();
         const now = Date.now();
         const onlineDevices = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
@@ -1156,7 +1074,7 @@ router.get('/api/statistics', technicianAuth, async (req, res) => {
 // API untuk mendapatkan data mapping devices
 router.get('/api/mapping/devices', technicianAuth, async (req, res) => {
     try {
-        const { getDevices } = require('../config/genieacs');
+        const { getDevices } = require('../services/modem');
         const { pppoe, phone } = req.query;
 
         // Jika ada parameter query, filter devices berdasarkan kriteria
@@ -1211,7 +1129,7 @@ router.get('/api/mapping/devices', technicianAuth, async (req, res) => {
 
             // Cari device berdasarkan customer yang ditemukan
             // ENHANCEMENT: Gunakan cached version untuk performa lebih baik
-            const { getDevicesCached } = require('../config/genieacs');
+            const { getDevicesCached } = require('../services/modem');
             const devicesRaw = await getDevicesCached();
             const devicesWithCoords = [];
             const devicesWithoutCoords = [];
@@ -1319,7 +1237,7 @@ router.get('/api/mapping/devices', technicianAuth, async (req, res) => {
 
         // Jika tidak ada parameter, kembalikan semua devices dengan koordinat
         // ENHANCEMENT: Gunakan cached version untuk performa lebih baik
-        const { getDevicesCached } = require('../config/genieacs');
+        const { getDevicesCached } = require('../services/modem');
         const allDevices = await getDevicesCached();
         const customers = await billingManager.getCustomers();
         const devicesWithCoords = [];
@@ -1467,65 +1385,6 @@ router.get('/mapping', technicianAuth, async (req, res) => {
     }
 });
 
-// API untuk edit device GenieACS (untuk mapping)
-router.put('/genieacs/devices/:deviceId', technicianAuth, async (req, res) => {
-    try {
-        const { deviceId } = req.params;
-        const { ssid, password, ssid5g, tag } = req.body;
-
-        // Import GenieACS functions
-        const { updateDevice } = require('../config/genieacs');
-
-        // Prepare device parameters to update
-        const updates = {};
-
-        if (ssid !== undefined && ssid !== '') {
-            updates['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID'] = ssid;
-            // SSID 5GHz: gunakan ssid5g bila dikirim, fallback {ssid}-5G
-            const ssid5 = (typeof ssid5g === 'string' && ssid5g.trim()) ? ssid5g.trim() : `${ssid}-5G`;
-            updates['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.SSID'] = ssid5;
-        }
-
-        if (password !== undefined && password !== '') {
-            updates['InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase'] = password;
-            updates['InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.KeyPassphrase'] = password;
-        }
-
-        if (tag !== undefined) {
-            updates['Tags'] = tag;
-        }
-
-        // Update device di GenieACS
-        const result = await updateDevice(deviceId, updates);
-
-        if (result.success) {
-            // Log activity
-            await authManager.logActivity(
-                req.technician.id,
-                'device_update',
-                `Update device ${deviceId}`,
-                { device_id: deviceId, updates: Object.keys(updates) }
-            );
-
-            res.json({
-                success: true,
-                message: 'Device berhasil diperbarui',
-                data: result.data
-            });
-        } else {
-            res.status(400).json({
-                success: false,
-                message: result.message || 'Gagal memperbarui device'
-            });
-        }
-    } catch (error) {
-        logger.error('Error updating device by technician:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Internal server error: ' + error.message
-        });
-    }
-});
 
 /**
  * Installations - Halaman instalasi baru (show installation jobs from admin)
@@ -2447,120 +2306,11 @@ router.post('/installations/update-status', technicianAuth, async (req, res) => 
     }
 });
 
-// ===== ENHANCEMENT: CACHE MONITORING API FOR TECHNICIAN =====
-
-// API endpoint untuk monitoring cache performance
-router.get('/genieacs/api/cache-stats', technicianAuth, async (req, res) => {
-    try {
-        const { getCacheStats } = require('../config/genieacs');
-        const stats = getCacheStats();
-
-        res.json({
-            success: true,
-            data: {
-                cache: stats,
-                timestamp: new Date().toISOString(),
-                performance: {
-                    memoryUsage: process.memoryUsage(),
-                    uptime: process.uptime()
-                }
-            }
-        });
-    } catch (error) {
-        console.error('Error getting cache stats:', error);
-        res.status(500).json({
-            success: false,
-            message: 'Gagal mengambil statistik cache'
-        });
-    }
-});
-
-// API endpoint untuk clear cache
-router.post('/genieacs/api/cache-clear', technicianAuth, async (req, res) => {
-    try {
-        const { clearDeviceCache, clearAllCache } = require('../config/genieacs');
-        const { deviceId, clearAll = false } = req.body;
-
-        console.log('Cache clear request:', { deviceId, clearAll });
-
-        if (clearAll) {
-            clearAllCache();
-            res.json({
-                success: true,
-                message: 'All cache cleared successfully'
-            });
-        } else if (deviceId) {
-            clearDeviceCache(deviceId);
-            res.json({
-                success: true,
-                message: `Cache cleared for device ${deviceId}`
-            });
-        } else {
-            // Default: clear all GenieACS devices cache
-            clearDeviceCache();
-            res.json({
-                success: true,
-                message: 'GenieACS devices cache cleared'
-            });
-        }
-    } catch (error) {
-        console.error('Error clearing cache:', error);
-        res.status(500).json({
-            success: false,
-            message: `Gagal clear cache: ${error.message}`,
-            error: process.env.NODE_ENV === 'development' ? error.message : undefined
-        });
-    }
-});
-
 /**
  * API ROUTES FOR DASHBOARD STATS
  */
 
-// API: GenieACS Stats untuk dashboard
-router.get('/api/genieacs-stats', technicianAuth, async (req, res) => {
-    try {
-        const { getDevicesCached } = require('../config/genieacs');
-        const devicesAll = await getDevicesCached();
-
-        // --- AREA FILTERING LOGIC ---
-        const assignedAreaIds = req.technician.area_ids || [];
-        const allCustomers = await billingManager.getCustomers();
-        
-        const myCustomers = assignedAreaIds.length > 0 
-            ? allCustomers.filter(c => assignedAreaIds.includes(c.coverage_area_id))
-            : [];
-        
-        const myUsernames = new Set(myCustomers.map(c => c.username).filter(u => u));
-
-        // Filter devices by my customer usernames
-        const devices = devicesAll.filter(dev => {
-            const devUsername = dev.VirtualParameters?.pppUsername || 
-                               dev.InternetGatewayDevice?.WANDevice?.['1']?.WANConnectionDevice?.['1']?.WANPPPConnection?.['1']?.Username?._value;
-            return myUsernames.has(devUsername);
-        });
-
-        const total = devices.length;
-        const now = Date.now();
-        const online = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
-        const offline = total - online;
-
-        res.json({
-            success: true,
-            total,
-            online,
-            offline
-        });
-    } catch (error) {
-        logger.error('Error getting GenieACS stats:', error);
-        res.json({
-            success: false,
-            total: 0,
-            online: 0,
-            offline: 0
-        });
-    }
-});
+// API: ACS Stats untuk dashboard
 
 // API: Customer Stats untuk dashboard
 router.get('/api/customer-stats', technicianAuth, async (req, res) => {
@@ -2847,10 +2597,10 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
 // API: Monitoring data untuk teknisi
 router.get('/api/monitoring-data', technicianAuth, async (req, res) => {
     try {
-        const { getDevicesCached } = require('../config/genieacs');
+        const { getDevicesCached } = require('../services/modem');
         const devicesRaw = await getDevicesCached();
 
-        // ParameterPaths yang sama dengan admin GenieACS
+        // ParameterPaths yang sama dengan admin ACS
         const parameterPaths = {
             pppUsername: [
                 'VirtualParameters.pppoeUsername',
@@ -3144,26 +2894,26 @@ router.post('/api/restore-customer/:customerId', technicianAuth, async (req, res
 router.get('/mobile/dashboard', technicianAuth, async (req, res) => {
     try {
         // Get the same data as admin dashboard but with technician context
-        let genieacsTotal = 0, genieacsOnline = 0, genieacsOffline = 0;
+        let modemTotal = 0, modemOnline = 0, modemOffline = 0;
         let mikrotikTotal = 0, mikrotikAktif = 0, mikrotikOffline = 0;
         let settings = {};
 
         try {
             // Import functions for dashboard data
-            const { getDevices } = require('../config/genieacs');
+            const { getDevices } = require('../services/modem');
             const { getActivePPPoEConnections, getInactivePPPoEUsers } = require('../config/mikrotik');
             const { getSettingsWithCache } = require('../config/settingsManager');
 
             // Baca settings.json
             settings = getSettingsWithCache();
 
-            // GenieACS data
-            const { getDevicesCached } = require('../config/genieacs');
+            // ACS data
+            const { getDevicesCached } = require('../services/modem');
             const devices = await getDevicesCached();
-            genieacsTotal = devices.length;
+            modemTotal = devices.length;
             const now = Date.now();
-            genieacsOnline = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
-            genieacsOffline = genieacsTotal - genieacsOnline;
+            modemOnline = devices.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
+            modemOffline = modemTotal - modemOnline;
 
             // Mikrotik data
             const aktifResult = await getActivePPPoEConnections();
@@ -3187,9 +2937,9 @@ router.get('/mobile/dashboard', technicianAuth, async (req, res) => {
             title: 'Dashboard Teknisi',
             page: 'dashboard',
             opSummary,
-            genieacsTotal,
-            genieacsOnline,
-            genieacsOffline,
+            modemTotal,
+            modemOnline,
+            modemOffline,
             mikrotikTotal,
             mikrotikAktif,
             mikrotikOffline,
@@ -3211,15 +2961,15 @@ router.get('/mobile/dashboard', technicianAuth, async (req, res) => {
  */
 router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
     try {
-        // Get the same data as admin GenieACS page
-        const { getDevices } = require('../config/genieacs');
+        // Get the same data as admin ACS page
+        const { getDevices } = require('../services/modem');
         const { getSettingsWithCache } = require('../config/settingsManager');
 
         // Get devices data
-        const { getDevicesCached } = require('../config/genieacs');
+        const { getDevicesCached } = require('../services/modem');
         const devicesRaw = await getDevicesCached();
 
-        // Use the exact same parameter paths as admin GenieACS
+        // Use the exact same parameter paths as admin ACS
         const parameterPaths = {
             pppUsername: [
                 'VirtualParameters.pppoeUsername',
@@ -3295,7 +3045,7 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
             return '-';
         }
 
-        // Map devices data exactly like admin GenieACS
+        // Map devices data exactly like admin ACS
         const devices = devicesRaw.map((device, i) => ({
             id: device._id || '-',
             serialNumber: device.DeviceID?.SerialNumber || device._id || '-',
@@ -3318,10 +3068,10 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
         }));
 
         // Calculate statistics
-        const genieacsTotal = devicesRaw.length;
+        const modemTotal = devicesRaw.length;
         const now = Date.now();
-        const genieacsOnline = devicesRaw.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
-        const genieacsOffline = genieacsTotal - genieacsOnline;
+        const modemOnline = devicesRaw.filter(dev => dev._lastInform && (now - new Date(dev._lastInform).getTime()) < 3600 * 1000).length;
+        const modemOffline = modemTotal - modemOnline;
         const settings = getSettingsWithCache();
 
         // Log activity
@@ -3332,9 +3082,9 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
             title: 'Monitoring Device - Portal Teknisi',
             devices,
             settings,
-            genieacsTotal,
-            genieacsOnline,
-            genieacsOffline,
+            modemTotal,
+            modemOnline,
+            modemOffline,
             isTechnicianView: true,
             technician: req.technician,
             technicianRole: req.technician.role,
@@ -3348,9 +3098,9 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
             title: 'Monitoring Device - Portal Teknisi',
             devices: [],
             settings: {},
-            genieacsTotal: 0,
-            genieacsOnline: 0,
-            genieacsOffline: 0,
+            modemTotal: 0,
+            modemOnline: 0,
+            modemOffline: 0,
             error: 'Gagal mengambil data device.',
             isTechnicianView: true,
             technician: req.technician,
@@ -4236,10 +3986,7 @@ router.get('/registrations', technicianAuth, async (req, res) => {
             versionBadge: getVersionBadge(),
             settings: {
                 company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
-                footer_info: getSetting('footer_info', 'Portal Teknisi'),
-                acs_url: getSetting('genieacs_url', 'http://192.168.1.1:7557').replace('7557', '7547'),
-                acs_username: getSetting('genieacs_username', 'admin'),
-                acs_password: getSetting('genieacs_password', 'admin')
+                footer_info: getSetting('footer_info', 'Portal Teknisi')
             }
         });
     } catch (error) {

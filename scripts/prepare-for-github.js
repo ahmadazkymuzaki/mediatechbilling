@@ -68,10 +68,6 @@ MIKROTIK_HOST=192.168.1.1
 MIKROTIK_USER=admin
 MIKROTIK_PASSWORD=password
 
-# GenieACS
-GENIEACS_URL=http://localhost:7557
-GENIEACS_USERNAME=admin
-GENIEACS_PASSWORD=password
 
 # Payment Gateway
 MIDTRANS_SERVER_KEY=your_midtrans_server_key

@@ -17,6 +17,10 @@ const PANEL_PORT = 7600 + Math.floor(Math.random() * 90);
 process.env.DB_PATH = path.join(tmp, 'billing.db'); // tidak menyentuh data/billing.db
 Object.assign(process.env, { ACSLITE_ENABLED: 'true', ACSLITE_URL: `http://127.0.0.1:${PANEL_PORT}`, ACSLITE_TOKEN: TOKEN });
 
+// pengaturan tiruan: settings.json dan .env asli tidak boleh tersentuh
+const uiSettings = {};
+require('../../services/acslite/config').useStore({ getSetting: (k, d) => (k in uiSettings ? uiSettings[k] : d), setSetting: (k, v) => { uiSettings[k] = v; return true; } });
+
 const IGD = 'InternetGatewayDevice.';
 const onu = (sn, pppoe, extra = {}) => Object.assign({
     serial_number: sn, manufacturer: 'ZTE', product_class: 'F670L', oui: '001122', ip_address: '10.0.0.9',
@@ -166,16 +170,24 @@ test('tab detail pelanggan: perangkat dari cache, detail langsung tanpa rahasia'
     process.env.ACSLITE_ENABLED = 'true';
 });
 
-test('audit migrasi: dikelompokkan, tidak diketahui = null, password tidak diminta', async () => {
-    const migration = require('../../services/acslite/migration');
-    assert.ok(migration.PROJECTION.every((p) => !/password/i.test(p)));
-    const ms = (u) => ({ URL: { _value: 'http://10.1.1.1:7547/' }, ...(u ? { Username: { _value: u } } : {}) });
-    const item = (sn, u, root = 'InternetGatewayDevice') => ({ _lastInform: new Date().toISOString(), _deviceId: { _SerialNumber: sn, _Manufacturer: 'ZTE', _ProductClass: 'F663' }, [root]: { ManagementServer: ms(u) } });
-    const r = await migration.audit({ listDevices: async () => ({ items: [item('SN-PPPOE', 'acsuser'), item('X2', 'acsuser'), item('X3', '', 'Device')] }) });
-    assert.deepStrictEqual([r.total.devices, r.total.usernameKnown, r.total.usernameUnknown, r.total.inAcsLite], [3, 2, 1, 1]);
-    assert.deepStrictEqual(r.groups.map((g) => [g.username, g.dataModel, g.devices, g.acsHost]), [['acsuser', 'TR-098', 2, '10.1.1.1:7547'], [null, 'TR-181', 1, '10.1.1.1:7547']]);
-    assert.strictEqual((await call('/migration-audit', { as: 'viewer' })).status, 403);
-    assert.strictEqual((await call('/migration-audit', { as: 'apiToken' })).status, 403);
+test('pengaturan dari UI: hanya admin, token tidak pernah dibaca balik, alamat baru wajib token', async () => {
+    const config = require('../../services/acslite/config');
+    const url = `http://127.0.0.1:${PANEL_PORT}`;
+    assert.strictEqual((await call('/config', { as: 'viewer' })).status, 403);
+    assert.strictEqual((await call('/config', { as: 'apiToken', method: 'POST', body: { url } })).status, 403);
+    const post = (p, body) => call(p, { method: 'POST', body });
+    assert.strictEqual((await post('/config', { url: 'http://acs.contoh.test', token: TOKEN, enabled: true })).status, 400);
+    assert.strictEqual((await post('/config/test', { url, token: TOKEN, enabled: true })).data.devices, devices.length);
+    assert.strictEqual((await post('/config', { url: url + '/', token: TOKEN, enabled: true, syncIntervalMin: 7 })).status, 200);
+    assert.deepStrictEqual([uiSettings.acslite_url, uiSettings.acslite_sync_interval_min, config.getConfig().fromUi], [url, 7, true]);
+    const view = (await call('/config')).data;
+    assert.ok(view.tokenSet && !JSON.stringify(view).includes(TOKEN));
+    assert.strictEqual((await post('/config', { url, token: '', enabled: true })).status, 200);
+    const moved = await post('/config/test', { url: 'https://lain.contoh.test', token: '' });
+    assert.strictEqual(moved.status, 400);
+    assert.match(moved.message, /isi tokennya/);
+    require('../../services/acslite/sync').restart();
+    Object.keys(uiSettings).forEach((k) => delete uiSettings[k]);
 });
 
 test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas', async () => {
