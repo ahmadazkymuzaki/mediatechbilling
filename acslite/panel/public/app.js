@@ -188,6 +188,27 @@
     }
 
     /* ---------- kerangka ---------- */
+    async function pageBilling(put) {
+        const s = await api('/billing-token');
+        const shown = h('div');
+        const create = run(async () => {
+            if (s.set && !await confirmBox('Buat token baru', 'Token lama langsung tidak berlaku. Billing harus diisi token yang baru.', 'Buat baru')) return;
+            const { token } = await api('/billing-token', { method: 'POST' });
+            const input = h('input', { value: token, readonly: true, 'aria-label': 'Token integrasi', onclick: e => e.target.select() });
+            shown.replaceChildren(h('p', { class: 'hint' }, 'Salin sekarang, token tidak akan ditampilkan lagi. Tempel di Billing: ACS Lite, Pengaturan koneksi.'), input,
+                btn('Salin', run(async () => { await navigator.clipboard.writeText(token); toast('Token disalin.'); }), { kind: 'sm', ic: 'check' }));
+        });
+        const revoke = run(async () => {
+            if (!await confirmBox('Cabut token', 'Billing tidak bisa mengambil data sampai diberi token baru.', 'Cabut')) return;
+            await api('/billing-token/revoke', { method: 'POST' });
+            toast('Token dicabut.');
+            run(route)();
+        });
+        put(card('Token untuk Billing', h('div', { class: 'billing-token' },
+            h('p', null, s.set ? 'Token aktif, dibuat ' + when(s.createdAt) + ' oleh ' + s.createdBy + '.' : s.env ? 'Memakai token dari BILLING_API_TOKEN.' : 'Belum ada token.'),
+            h('div', { class: 'acts' }, btn(s.set ? 'Buat token baru' : 'Buat token', create, { kind: 'primary', ic: 'plus' }), s.set ? btn('Cabut', revoke, { kind: 'danger', ic: 'trash' }) : null),
+            shown)));
+    }
     const PAGES = [
         ['dashboard', 'Dashboard', 'viewer', pageDashboard, 'dashboard', 'Pantau'],
         ['devices', 'Perangkat', 'viewer', pageDevices, 'router', 'Pantau'],
@@ -199,6 +220,7 @@
         ['registry', 'Parameter Perangkat', 'viewer', put => catalog.pageRegistry(put), 'list', 'Multi-vendor'],
         ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
         ['cwmp', 'Autentikasi CWMP', 'admin', put => window.CwmpAuth({ h, api, run, toast, btn, card, table, td, field, formDialog, confirmBox, badge, emptyState, reload: () => run(route)(), when }).page(put), 'activity', 'Administrasi'],
+        ['billing', 'Integrasi Billing', 'admin', pageBilling, 'activity', 'Administrasi'],
         ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi']
     ];
     const collapsedPref = () => { try { return localStorage.getItem('sidebar') === 'collapsed'; } catch { return false; } };

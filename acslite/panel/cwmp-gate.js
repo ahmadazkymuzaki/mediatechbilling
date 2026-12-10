@@ -12,7 +12,7 @@ const cwmp = require('./cwmpauth');
 const listenHost = process.argv[2];
 const listenPort = parseInt(process.env.GATE_PORT, 10) || 7547;
 const upstreamPort = parseInt(process.env.GATE_UPSTREAM_PORT, 10) || 7547;
-const MAX_BODY = 2 * 1024 * 1024;
+const MAX_BODY = 8 * 1024 * 1024; // jawaban GetParameterValues satu subtree bisa besar
 const SESSION_MS = 10 * 60 * 1000;
 if (!listenHost) { console.error('Pakai: node cwmp-gate.js <IP-LAN>'); process.exit(1); }
 
@@ -43,6 +43,7 @@ function forward(req, res, body, extraCookie) {
     delete headers['x-api-key'];
     delete headers.connection;
     delete headers.authorization; // password ONU tidak diteruskan ke acslite
+    headers["x-forwarded-for"] = String(req.socket.remoteAddress || "").replace(/^::ffff:/, ""); // nilai dari modem ditimpa
     if (body !== null) { delete headers['transfer-encoding']; delete headers.expect; headers['content-length'] = body.length; }
     const up = http.request({ host: 'localhost', port: upstreamPort, method: 'POST', path: req.url, headers, agent: agentFor(req.socket), timeout: 30000 }, r => {
         const out = { ...r.headers };
@@ -105,4 +106,4 @@ server.on('error', e => {
         : e.message);
     process.exit(1);
 });
-server.listen(listenPort, listenHost, () => console.log(`Gerbang CWMP: http://${listenHost}:${listenPort}/  (hanya lalu lintas modem)`));
+server.listen({ port: listenPort, host: listenHost, backlog: 2048 }, () => console.log(`Gerbang CWMP: http://${listenHost}:${listenPort}/  (hanya lalu lintas modem)`));

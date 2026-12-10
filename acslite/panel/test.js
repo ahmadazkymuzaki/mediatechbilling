@@ -329,6 +329,15 @@ const login = (username, password) => call('/api/login', { method: 'POST', body:
     check('CWMP: audit tanpa password', /simpan kredensial CWMP/.test((await call('/api/audit', { cookie: admin })).text) && !/sandi-onu/.test((await call('/api/audit', { cookie: admin })).text));
     check('CWMP: halaman memuat skrip', (await call('/cwmp.js')).status === 200);
 
+    const bt = (p, method = 'GET', cookie = admin) => call('/api/billing-token' + p, { method, cookie, body: method === 'POST' ? {} : undefined });
+    check('token Billing: hanya admin', (await bt('', 'POST', op)).status === 403);
+    const made = (await bt('', 'POST')).json().token;
+    const healthWith = t => call('/api/integrations/billing/health', { headers: { authorization: 'Bearer ' + t } });
+    check('token buatan UI diterima', /^[a-f0-9]{64}$/.test(made) && (await healthWith(made)).status === 200);
+    check('token tidak bisa dibaca lagi', !(await bt('')).text.includes(made) && !fs.readFileSync(path.join(dir, 'billing-token.json'), 'utf8').includes(made));
+    await bt('/revoke', 'POST');
+    check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
+
     const opId = (await call('/api/users', { cookie: admin })).json().find(u => u.username === 'opuser').id;
     await call('/api/users/' + opId, { method: 'DELETE', cookie: admin });
     check('hapus pengguna memutus sesinya', (await call('/api/me', { cookie: op })).status === 401);

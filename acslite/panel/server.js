@@ -629,6 +629,18 @@ async function login(req, res) {
 
 // [metode, pola, role minimum, handler]
 const routes = [
+    ['GET', /^\/api\/billing-token$/, 'admin', () => { const s = billingSaved(); return { set: !!s, createdAt: s && s.createdAt, createdBy: s && s.createdBy, env: BILLING_TOKEN.length >= 32 }; }],
+    ['POST', /^\/api\/billing-token$/, 'admin', ({ user }) => {
+        const token = crypto.randomBytes(32).toString('hex');
+        fs.writeFileSync(BILLING_FILE, JSON.stringify({ hash: sha(token).toString('hex'), createdAt: new Date().toISOString(), createdBy: user.username }), { mode: 0o600 });
+        audit(user.username, 'buat token integrasi Billing');
+        return { token }; // hanya ditampilkan sekali
+    }],
+    ['POST', /^\/api\/billing-token\/revoke$/, 'admin', ({ user }) => {
+        fs.rmSync(BILLING_FILE, { force: true });
+        audit(user.username, 'cabut token integrasi Billing');
+        return { ok: true };
+    }],
     ['GET', /^\/api\/cwmp$/, 'admin', () => cwmpStore.overview()],
     ['POST', /^\/api\/cwmp\/rules$/, 'admin', ({ body, user }) => cwmpDo(async () => {
         cwmpStore.setRule(body.scope, body.key, body.mode, user.username, await cwmpDevices());
@@ -1091,12 +1103,19 @@ function billingDevice(d) {
         rx: s.rx, temp: s.temp, problems: s.problems
     };
 }
+// token dari UI disimpan sebagai hash di sebelah database akun; BILLING_API_TOKEN tetap berlaku bila diisi
+const BILLING_FILE = path.join(DATA, 'billing-token.json');
+const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FILE, 'utf8')); } catch { return null; } };
+
 async function billingApi(req, res, url) {
-    need(BILLING_TOKEN.length >= 32, 'Tidak ditemukan.', 404);
+    const saved = billingSaved();
+    need(BILLING_TOKEN.length >= 32 || saved, 'Tidak ditemukan.', 404);
     if (Date.now() - billingWindow.at >= 60000) billingWindow = { at: Date.now(), ok: 0, bad: 0 };
     need(billingWindow.bad < 20, 'Terlalu banyak percobaan.', 429);
     const given = (/^Bearer (.+)$/.exec(req.headers.authorization || '') || [])[1] || '';
-    if (!crypto.timingSafeEqual(sha(given), sha(BILLING_TOKEN))) {
+    const byEnv = BILLING_TOKEN.length >= 32 && crypto.timingSafeEqual(sha(given), sha(BILLING_TOKEN));
+    const byUi = !!saved && crypto.timingSafeEqual(sha(given), Buffer.from(saved.hash, 'hex'));
+    if (!byEnv && !byUi) {
         if (!billingWindow.bad++) audit('(billing)', 'token integrasi ditolak');
         throw new HttpError(401, 'Token tidak valid.');
     }
