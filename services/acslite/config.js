@@ -37,6 +37,8 @@ function getConfig() {
     return {
         enabled, url, token, host, problem, fromUi,
         ca: fromUi ? String(s.getSetting('acslite_ca', '') || '') : '',
+        // pelanggan boleh mengganti WiFi dan restart dari portal; mati sampai admin menyalakan
+        customerControl: fromUi && on(s.getSetting('acslite_customer_control', false)),
         ready: enabled && !problem,
         timeoutMs: Number(process.env.ACSLITE_TIMEOUT_MS) || 10000,
         syncIntervalMin: Math.max(1, Number((fromUi && s.getSetting('acslite_sync_interval_min', '')) || process.env.ACSLITE_SYNC_INTERVAL_MIN) || 5)
@@ -63,13 +65,14 @@ function candidate(input) {
     const { host, problem } = describe(url, token);
     if (problem) throw Object.assign(new Error(problem), { status: 400 });
     const interval = Math.min(Math.max(Math.round(Number(input.syncIntervalMin)) || 5, 1), 1440);
-    return { url, token, ca, host, enabled: on(input.enabled), ready: true, timeoutMs: now.timeoutMs, syncIntervalMin: interval, problem: '' };
+    const customerControl = input.customerControl === undefined ? now.customerControl : on(input.customerControl);
+    return { url, token, ca, customerControl, host, enabled: on(input.enabled), ready: true, timeoutMs: now.timeoutMs, syncIntervalMin: interval, problem: '' };
 }
 
 function save(input) {
     const c = candidate(input);
     const s = settings();
-    const values = { acslite_url: c.url, acslite_enabled: c.enabled, acslite_sync_interval_min: c.syncIntervalMin, acslite_ca: c.ca };
+    const values = { acslite_url: c.url, acslite_enabled: c.enabled, acslite_sync_interval_min: c.syncIntervalMin, acslite_ca: c.ca, acslite_customer_control: c.customerControl };
     if (c.token !== process.env.ACSLITE_TOKEN || String(input.token || '').trim()) values.acslite_token = c.token;
     for (const [key, value] of Object.entries(values)) {
         if (s.setSetting(key, value) === false) throw Object.assign(new Error('Pengaturan gagal disimpan.'), { status: 500 });

@@ -673,10 +673,17 @@ function updateInfo() {
 
 // [metode, pola, role minimum, handler]
 const routes = [
-    ['GET', /^\/api\/billing-token$/, 'admin', () => { const s = billingSaved(); return { set: !!s, createdAt: s && s.createdAt, createdBy: s && s.createdBy, env: BILLING_TOKEN.length >= 32 }; }],
+    ['GET', /^\/api\/billing-token$/, 'admin', () => { const s = billingSaved(); return { set: !!s, write: !!(s && s.write), createdAt: s && s.createdAt, createdBy: s && s.createdBy, env: BILLING_TOKEN.length >= 32 }; }],
+    ['POST', /^\/api\/billing-token\/write$/, 'admin', ({ body, user }) => {
+        const saved = billingSaved();
+        need(saved, 'Buat token dulu.', 409);
+        fs.writeFileSync(BILLING_FILE, JSON.stringify({ ...saved, write: body.allow === true }), { mode: 0o600 });
+        audit(user.username, body.allow === true ? 'izinkan Billing mengubah modem' : 'cabut izin Billing mengubah modem');
+        return { ok: true };
+    }],
     ['POST', /^\/api\/billing-token$/, 'admin', ({ user }) => {
         const token = crypto.randomBytes(32).toString('hex');
-        fs.writeFileSync(BILLING_FILE, JSON.stringify({ hash: sha(token).toString('hex'), createdAt: new Date().toISOString(), createdBy: user.username }), { mode: 0o600 });
+        fs.writeFileSync(BILLING_FILE, JSON.stringify({ hash: sha(token).toString('hex'), write: !!(billingSaved() || {}).write, createdAt: new Date().toISOString(), createdBy: user.username }), { mode: 0o600 });
         audit(user.username, 'buat token integrasi Billing');
         return { token }; // hanya ditampilkan sekali
     }],
@@ -1138,7 +1145,8 @@ async function handle(req, res) {
     throw new HttpError(404, 'Tidak ditemukan.');
 }
 
-/* ---------- API integrasi Billing (server ke server, hanya baca) ---------- */
+/* ---------- API integrasi Billing (server ke server) ---------- */
+// Baca selalu; ubah WiFi dan restart hanya bila admin mengizinkan token buatan panel.
 // Mati kecuali BILLING_API_TOKEN (minimal 32 karakter) diisi. Tidak pernah mengirim nilai rahasia.
 const BILLING_TOKEN = process.env.BILLING_API_TOKEN || '';
 const sha = v => crypto.createHash('sha256').update(v).digest();
@@ -1161,6 +1169,49 @@ function billingDevice(d) {
 const BILLING_FILE = path.join(DATA, 'billing-token.json');
 const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FILE, 'utf8')); } catch { return null; } };
 
+const billingDone = new Map(); // Idempotency-Key -> { at, route }
+const billingWrote = new Map(); // serial -> waktu perintah terakhir
+
+async function billingWrite(req, res, route, sn, action) {
+    const key = String(req.headers['idempotency-key'] || '');
+    need(/^[A-Za-z0-9-]{16,64}$/.test(key), 'Idempotency-Key wajib diisi.');
+    for (const [k, v] of billingDone) if (Date.now() - v.at > 10 * 60 * 1000) billingDone.delete(k);
+    const done = billingDone.get(key);
+    if (done) {
+        need(done.route === route, 'Idempotency-Key sudah dipakai untuk permintaan lain.', 409);
+        return sendJson(res, 200, { queued: true, repeated: true });
+    }
+    const body = await readBody(req);
+    const d = await findDevice(sn);
+    const parameters = {};
+    let detail = '';
+    if (action === 'wifi') {
+        const w = Object.values(d.wifi_services || {}).find(x => x.ssid_path);
+        need(w, 'Modem belum melaporkan layanan WiFi.', 409);
+        const ssid = String(body.ssid || '').trim(), pass = String(body.password || '');
+        need(ssid || pass, 'Isi nama WiFi atau password baru.');
+        need(ssid.length <= 32 && !/[\u0000-\u001f]/.test(ssid), 'Nama WiFi 1–32 karakter.');
+        need(!pass || /^[\x20-\x7e]{8,63}$/.test(pass), 'Password WiFi 8–63 karakter.');
+        need(!pass || w.password_path, 'Password modem ini tidak bisa diganti dari jarak jauh.', 409);
+        if (ssid) parameters[w.ssid_path] = ssid;
+        if (pass) parameters[w.password_path] = pass;
+        detail = [ssid ? 'SSID: ' + ssid : '', pass ? 'password diganti' : ''].filter(Boolean).join(', ');
+    }
+    need(Date.now() - (billingWrote.get(d.serial_number) || 0) >= GAP_MS, 'Tunggu sebentar sebelum mengirim permintaan lagi ke modem ini.', 429);
+    billingWrote.set(d.serial_number, Date.now());
+    billingDone.set(key, { at: Date.now(), route });
+    try {
+        await (action === 'wifi' ? task(d.serial_number, 'SetParameterValues', { parameters }) : task(d.serial_number, 'Reboot', {}));
+    } catch (e) {
+        billingDone.delete(key);
+        billingWrote.delete(d.serial_number);
+        throw e;
+    }
+    const immediate = await kick(d.serial_number);
+    audit('(billing)', action === 'wifi' ? 'ubah WiFi' : 'reboot', d.serial_number, detail);
+    return sendJson(res, 200, { queued: true, immediate });
+}
+
 async function billingApi(req, res, url) {
     const saved = billingSaved();
     need(BILLING_TOKEN.length >= 32 || saved, 'Tidak ditemukan.', 404);
@@ -1174,11 +1225,19 @@ async function billingApi(req, res, url) {
         throw new HttpError(401, 'Token tidak valid.');
     }
     need(++billingWindow.ok <= 240, 'Terlalu banyak permintaan.', 429);
-    need(req.method === 'GET', 'Metode tidak didukung.', 405);
     const route = url.pathname.slice('/api/integrations/billing'.length);
+    const mayWrite = !!(byUi && saved.write);
+    const act = req.method === 'POST' && route.match(/^\/devices\/([^/]+)\/(wifi|reboot)$/);
+    if (act) {
+        need(mayWrite, 'Billing belum diizinkan mengubah modem. Aktifkan di panel ACS: Integrasi Billing.', 403);
+        let target;
+        try { target = decodeURIComponent(act[1]); } catch { throw new HttpError(400, 'URL tidak valid.'); }
+        return billingWrite(req, res, route, target, act[2]);
+    }
+    need(req.method === 'GET', 'Metode tidak didukung.', 405);
     if (route === '/health') {
         const x = await snapshot();
-        return sendJson(res, 200, { ok: true, service: 'acs-lite-panel', acs: x.acs, devices: x.counts.total, time: new Date().toISOString() });
+        return sendJson(res, 200, { ok: true, service: 'acs-lite-panel', write: mayWrite, acs: x.acs, devices: x.counts.total, time: new Date().toISOString() });
     }
     if (route === '/devices') {
         const per = Math.min(Math.max(parseInt(url.searchParams.get('per'), 10) || 200, 1), 500);

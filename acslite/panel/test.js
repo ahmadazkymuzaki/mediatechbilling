@@ -354,6 +354,22 @@ function totp(secret, step) {
     const healthWith = t => call('/api/integrations/billing/health', { headers: { authorization: 'Bearer ' + t } });
     check('token buatan UI diterima', /^[a-f0-9]{64}$/.test(made) && (await healthWith(made)).status === 200);
     check('token tidak bisa dibaca lagi', !(await bt('')).text.includes(made) && !fs.readFileSync(path.join(dir, 'billing-token.json'), 'utf8').includes(made));
+    const tulis = (aksi, sn, body, key = 'kunci-idem-0000000001', token = made) => call('/api/integrations/billing/devices/' + sn + '/' + aksi, { method: 'POST', body, headers: { authorization: 'Bearer ' + token, 'idempotency-key': key } });
+    check('tulis ditolak sebelum diizinkan', (await tulis('reboot', 'SN-0000ABCD', {})).status === 403);
+    check('izin tulis hanya admin', (await call('/api/billing-token/write', { method: 'POST', cookie: viewer, body: { allow: true } })).status === 403);
+    await call('/api/billing-token/write', { method: 'POST', cookie: admin, body: { allow: true } });
+    check('token env tidak pernah bisa menulis', (await tulis('reboot', 'SN-0000ABCD', {}, 'kunci-idem-0000000002', 'token-uji-integrasi-billing-0123456789')).status === 403);
+    const sebelum = tasks.length;
+    const r1 = await tulis('reboot', 'SN-0000ABCD', {});
+    const r2 = await tulis('reboot', 'SN-0000ABCD', {});
+    check('reboot dari Billing terkirim sekali walau diulang', r1.status === 200 && r2.json().repeated === true && tasks.length === sebelum + 1 && tasks.at(-1).name === 'Reboot');
+    const wifi = await tulis('wifi', 'SN-0000ABCD', { ssid: 'RumahBaru', password: 'sandi-rumah-123' }, 'kunci-idem-0000000003');
+    check('WiFi dari Billing hanya menulis SSID dan password', wifi.status === 200 && Object.keys(tasks.at(-1).payload.parameters).every(k => /WLANConfiguration/.test(k)) && Object.values(tasks.at(-1).payload.parameters).includes('RumahBaru'));
+    check('password pendek ditolak', (await tulis('wifi', 'SN-0000ABCD', { password: '123' }, 'kunci-idem-0000000004')).status === 400);
+    check('tanpa Idempotency-Key ditolak', (await tulis('reboot', 'SN-0000ABCD', {}, '')).status === 400);
+    check('tindakan lain tidak tersedia', (await tulis('param', 'SN-0000ABCD', {}, 'kunci-idem-0000000005')).status === 405);
+    const jejak = JSON.stringify((await call('/api/audit', { cookie: admin })).json());
+    check('audit mencatat tindakan tanpa password', jejak.includes('RumahBaru') && !jejak.includes('sandi-rumah-123'));
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
 

@@ -100,6 +100,14 @@ Akun lain yang dibuat dari panel perlu kunci 2FA sendiri: `mtacs-admin 2fa namau
 
 Sertifikat berlaku 825 hari. Bila IP server ACS berubah, sertifikat dibuat ulang dan harus ditempel lagi.
 
+### Ganti Wi-Fi dan restart dari portal pelanggan
+Perlu Billing versi terbaru dan dua izin, keduanya mati secara bawaan:
+1. Panel ACS → **Integrasi Billing** → **Izinkan ubah WiFi dan restart**.
+2. Billing → **ACS Lite → Pengaturan koneksi** → centang **Pelanggan boleh mengganti Wi-Fi dan restart**.
+
+Pelanggan hanya melihat modem yang tertaut ke akunnya, dan setiap tindakan memakai kode WhatsApp.
+Yang diganti Wi-Fi pertama (2,4 GHz). Cabut salah satu izin untuk mematikannya.
+
 ## 6. Arahkan modem
 ACS URL di modem: `http://IP-SERVER:7547/`
 

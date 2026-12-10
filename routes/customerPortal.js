@@ -1057,6 +1057,43 @@ router.get('/billing', async (req, res) => {
   }
 });
 
+// ---- Modem lewat ACS Lite: WiFi dan restart (services/acslite/customer.js) ----
+const modemControl = require('../services/acslite/customer');
+
+function modemRoute(handler) {
+  return async (req, res) => {
+    try {
+      const phone = req.session && req.session.phone;
+      if (!phone) return res.status(401).json({ success: false, message: 'Sesi berakhir, silakan masuk lagi.' });
+      const customer = await billingManager.getCustomerByPhone(phone);
+      if (!customer) return res.status(404).json({ success: false, message: 'Data pelanggan tidak ditemukan.' });
+      res.json({ success: true, ...(await handler(req, customer)) });
+    } catch (e) {
+      if (!e.status) console.error('[PORTAL-MODEM]', e.message);
+      res.status(e.status || 500).json({ success: false, message: e.status ? e.message : 'Terjadi kesalahan. Coba lagi.' });
+    }
+  };
+}
+
+router.get('/api/modem', modemRoute(async (req, customer) => (modemControl.ready()
+  ? { enabled: true, devices: await modemControl.devicesFor(customer.id) }
+  : { enabled: false, devices: [] })));
+
+router.post('/api/modem/code', modemRoute(async (req, customer) => {
+  const jid = toWhatsAppJid(customer.phone);
+  await modemControl.requestCode(customer, (code) => (jid ? sendMessage(jid,
+    `🔐 *KODE PENGATURAN MODEM*\n\nKode Anda: *${code}*\nBerlaku 5 menit. Jangan bagikan kepada siapa pun, termasuk petugas.`,
+    { kind: 'otp', priority: 0 }) : false));
+  return { message: 'Kode dikirim ke WhatsApp nomor terdaftar Anda.' };
+}));
+
+const modemAction = (action, done) => modemRoute(async (req, customer) => {
+  const r = await modemControl.control(req, customer, action, req.body || {});
+  return { message: r.immediate ? done : done + ' Modem akan menerapkannya saat terhubung berikutnya.' };
+});
+router.post('/api/modem/wifi', modemAction('wifi', 'Perubahan Wi-Fi sudah dikirim ke modem.'));
+router.post('/api/modem/reboot', modemAction('reboot', 'Perintah restart sudah dikirim.'));
+
 // POST: Restart device
 router.post('/restart-device', async (req, res) => {
     res.status(503).json({ success: false, message: require('../services/modem').PESAN });

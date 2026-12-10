@@ -22,7 +22,28 @@ async function get(path, params, c = getConfig()) {
     }
 }
 
+/** Ubah WiFi atau restart. Panel menolak bila Billing belum diizinkan. */
+async function action(sn, name, body, key, c = getConfig()) {
+    if (!c.ready) throw fail(c.problem || 'Integrasi ACS Lite belum diaktifkan.', 503);
+    try {
+        const r = await axios.post(`${c.url}/api/integrations/billing/devices/${encodeURIComponent(sn)}/${name}`, body, {
+            ...(c.ca ? { httpsAgent: new https.Agent({ ca: c.ca }) } : {}),
+            timeout: Math.max(c.timeoutMs, 20000), maxRedirects: 0,
+            headers: { Authorization: 'Bearer ' + c.token, 'Idempotency-Key': key }
+        });
+        return r.data;
+    } catch (e) {
+        if (!e.response) throw fail('Server modem tidak bisa dihubungi.', 502);
+        const status = e.response.status;
+        // pesan 409/429 dari panel aman dan berguna untuk pelanggan
+        if ((status === 409 || status === 429) && e.response.data && e.response.data.error) throw fail(String(e.response.data.error), status);
+        if (status === 403) throw fail('Pengaturan modem belum diizinkan. Hubungi admin.', 503);
+        throw fail('Perintah ke modem gagal. Coba lagi atau hubungi admin.', 502);
+    }
+}
+
 module.exports = {
+    action,
     health: (config) => get('/health', undefined, config),
     devices: (page, per = 500) => get('/devices', { page, per }),
     device: (sn) => get('/devices/' + encodeURIComponent(sn))

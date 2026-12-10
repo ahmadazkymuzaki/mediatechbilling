@@ -32,8 +32,14 @@ const devices = [
     onu('SN-KOSONG', '', { last_inform_time: '2020-01-01T00:00:00Z' })
 ];
 for (let i = 0; i < 1500; i++) devices.push(onu('SKALA' + String(i).padStart(5, '0'), 'skala' + i));
+const modemTasks = [];
 const mock = http.createServer((q, r) => {
     const u = new URL(q.url, 'http://x');
+    if (q.method === 'POST') {
+        let raw = '';
+        q.on('data', (c) => { raw += c; });
+        return q.on('end', () => { if (u.pathname === '/api/tasks') modemTasks.push({ sn: u.searchParams.get('sn'), ...JSON.parse(raw || '{}') }); r.end('{}'); });
+    }
     const per = Number(u.searchParams.get('per_page') || 500), page = Number(u.searchParams.get('page') || 1);
     r.end(JSON.stringify({ data: devices.slice((page - 1) * per, page * per), meta: { total_pages: Math.ceil(devices.length / per) } }));
 });
@@ -205,6 +211,48 @@ test('sertifikat buatan sendiri: ditolak tanpa sertifikatnya, diterima bila diis
     await assert.rejects(client.health(config.candidate({ ...input, ca: '' })), /belum dipercaya/);
     assert.deepStrictEqual(await client.health(config.candidate({ ...input, ca: fs.readFileSync(crt, 'utf8') })), { ok: true });
     assert.throws(() => config.candidate({ ...input, ca: 'bukan sertifikat' }), /Sertifikat tidak valid/);
+});
+
+test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak tercatat', async () => {
+    const config = require('../../services/acslite/config');
+    const control = require('../../services/acslite/customer');
+    const WRITE = 'token-tulis-uji-0123456789-abcdefghijkl';
+    fs.writeFileSync(path.join(tmp, 'panel/billing-token.json'), JSON.stringify({ hash: require('node:crypto').createHash('sha256').update(WRITE).digest('hex'), write: true }));
+    const url = `http://127.0.0.1:${PANEL_PORT}`;
+    const budi = { id: 1 }, serial = { id: 2 }, req = { ip: '10.0.0.5' };
+    config.save({ url, token: WRITE, enabled: true, customerControl: false });
+    assert.strictEqual(control.ready(), false);
+    await assert.rejects(control.control(req, budi, 'reboot', {}), /tidak tersedia/);
+    config.save({ url, token: WRITE, enabled: true, customerControl: true });
+
+    // perangkat uji punya layanan WiFi
+    const w = IGD + 'LANDevice.1.WLANConfiguration.1.';
+    devices[0].wifi_services = { 1: { ssid_path: w + 'SSID', password_path: w + 'KeyPassphrase' } };
+    assert.deepStrictEqual((await control.devicesFor(1)).map((d) => d.sn), ['SN-PPPOE']);
+
+    let code = '';
+    const send = (c) => { code = c; return true; };
+    await assert.rejects(control.control(req, budi, 'reboot', { code: '000000' }), /Minta kode/);
+    await control.requestCode(budi, send);
+    await assert.rejects(control.control(req, budi, 'reboot', { sn: 'SN-SERIAL', code }), /tidak ditemukan/);
+    await assert.rejects(control.control(req, budi, 'reboot', { code: code === '123456' ? '654321' : '123456' }), /Kode salah/);
+    await assert.rejects(control.control(req, budi, 'wifi', { password: '123', code }), /8–63/);
+    await assert.rejects(control.requestCode(serial, () => false), /tidak bisa dikirim/);
+
+    await new Promise((r) => setTimeout(r, 5100)); // daftar perangkat panel di-cache 5 detik
+    const before = modemTasks.length;
+    await control.control(req, budi, 'wifi', { ssid: 'RumahBudi', password: 'rahasia-baru-123', code });
+    assert.strictEqual(modemTasks.length, before + 1);
+    assert.deepStrictEqual([modemTasks.at(-1).sn, modemTasks.at(-1).payload.parameters[w + 'SSID']], ['SN-PPPOE', 'RumahBudi']);
+    await assert.rejects(control.control(req, budi, 'reboot', { code }), /Tunggu satu menit/);
+    control.reset();
+    await assert.rejects(control.control(req, budi, 'reboot', { code }), /Minta kode/);
+    const log = JSON.stringify(await db.dbAll("SELECT * FROM acs_audit_log WHERE action LIKE 'ACSLITE_CUSTOMER%'"));
+    assert.ok(log.includes('RumahBudi') && !log.includes('rahasia-baru-123'));
+
+    devices[0].wifi_services = {};
+    require('../../services/acslite/sync').restart();
+    Object.keys(uiSettings).forEach((k) => delete uiSettings[k]);
 });
 
 test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas', async () => {

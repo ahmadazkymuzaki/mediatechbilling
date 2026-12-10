@@ -205,9 +205,17 @@
             toast('Token dicabut.');
             run(route)();
         });
+        const allow = run(async () => {
+            if (!s.write && !await confirmBox('Izinkan Billing mengubah modem', 'Billing bisa mengganti nama dan password WiFi serta me-restart modem atas permintaan pelanggan.', 'Izinkan')) return;
+            await api('/billing-token/write', { method: 'POST', body: { allow: !s.write } });
+            toast(s.write ? 'Izin dicabut.' : 'Billing diizinkan.');
+            run(route)();
+        });
         put(card('Token untuk Billing', h('div', { class: 'billing-token' },
             h('p', null, s.set ? 'Token aktif, dibuat ' + when(s.createdAt) + ' oleh ' + s.createdBy + '.' : s.env ? 'Memakai token dari BILLING_API_TOKEN.' : 'Belum ada token.'),
             h('div', { class: 'acts' }, btn(s.set ? 'Buat token baru' : 'Buat token', create, { kind: 'primary', ic: 'plus' }), s.set ? btn('Cabut', revoke, { kind: 'danger', ic: 'trash' }) : null),
+            s.set ? h('p', null, s.write ? 'Billing boleh mengganti WiFi dan me-restart modem.' : 'Billing hanya bisa membaca data modem.') : null,
+            s.set ? h('div', { class: 'acts' }, btn(s.write ? 'Cabut izin ubah modem' : 'Izinkan ubah WiFi dan restart', allow, { ic: s.write ? 'close' : 'check' })) : null,
             shown)));
     }
     async function pageUpdate(put) {

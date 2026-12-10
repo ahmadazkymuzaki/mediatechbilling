@@ -128,7 +128,7 @@
 
     const form = $('config');
     if (form) {
-        const values = () => ({ url: $('cfgUrl').value.trim(), token: $('cfgToken').value.trim(), ca: $('cfgCa').value.trim(), syncIntervalMin: $('cfgInterval').value, enabled: $('cfgEnabled').checked });
+        const values = () => ({ url: $('cfgUrl').value.trim(), token: $('cfgToken').value.trim(), ca: $('cfgCa').value.trim(), customerControl: $('cfgControl').checked, syncIntervalMin: $('cfgInterval').value, enabled: $('cfgEnabled').checked });
         const say = (message, kind) => { $('cfgResult').textContent = message; $('cfgResult').className = 'small text-' + (kind || 'muted'); };
         const attempt = (fn) => async (e) => {
             e.preventDefault();
@@ -148,6 +148,7 @@
             const c = await api('/config');
             $('cfgUrl').value = c.url;
             $('cfgCa').value = c.ca || '';
+            $('cfgControl').checked = !!c.customerControl;
             $('cfgInterval').value = c.syncIntervalMin;
             $('cfgEnabled').checked = c.enabled || !c.url;
             if (c.tokenSet) { $('cfgToken').placeholder = 'tersimpan'; $('cfgTokenHint').textContent = 'Kosongkan bila tidak diganti.'; }
