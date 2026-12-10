@@ -253,6 +253,20 @@ function features(d) {
     });
 }
 
+// Path SSID/password WiFi. Sebagian modem tidak masuk ringkasan wifi_services mesin ACS,
+// padahal parameternya ada (dipakai halaman perangkat), jadi dicari juga di sana.
+function wifiPaths(d) {
+    const w = Object.values(d.wifi_services || {}).find(x => x.ssid_path);
+    if (w && w.password_path) return w;
+    const list = features(d);
+    const found = key => (list.find(f => f.key === key && f.writable) || {}).path || '';
+    const ssidPath = w ? w.ssid_path : found('ssid');
+    if (!ssidPath) return null;
+    const pass = found('wlan_pass');
+    // password harus milik radio yang sama dengan SSID-nya
+    return { ssid_path: ssidPath, password_path: pass.startsWith(ssidPath.replace(/SSID$/, '')) ? pass : '' };
+}
+
 /* ---------- discovery ---------- */
 const SETTLE_MS = parseInt(process.env.PANEL_SETTLE_MS, 10) || 30000; // beri waktu modem menjawab
 const GAP_MS = process.env.PANEL_GAP_MS !== undefined ? Number(process.env.PANEL_GAP_MS) : 60000; // jeda antar permintaan per modem
@@ -819,7 +833,7 @@ const routes = [
     }],
     ['POST', /^\/api\/devices\/([^/]+)\/wifi$/, 'operator', async ({ args, body, user }) => {
         const d = await findDevice(args[0]);
-        const w = Object.values(d.wifi_services || {}).find(x => x.ssid_path);
+        const w = wifiPaths(d);
         need(w, 'Modem belum melaporkan layanan WiFi.');
         const ssid = String(body.ssid || '').trim(), pass = String(body.password || '');
         need(ssid.length >= 1 && ssid.length <= 32, 'SSID 1–32 karakter.');
@@ -1186,8 +1200,8 @@ async function billingWrite(req, res, route, sn, action) {
     const parameters = {};
     let detail = '';
     if (action === 'wifi') {
-        const w = Object.values(d.wifi_services || {}).find(x => x.ssid_path);
-        need(w, 'Modem belum melaporkan layanan WiFi.', 409);
+        const w = wifiPaths(d);
+        need(w, 'Modem belum melaporkan layanan WiFi. Tekan "Ambil info terbaru" di panel ACS.', 409);
         const ssid = String(body.ssid || '').trim(), pass = String(body.password || '');
         need(ssid || pass, 'Isi nama WiFi atau password baru.');
         need(ssid.length <= 32 && !/[\u0000-\u001f]/.test(ssid), 'Nama WiFi 1–32 karakter.');

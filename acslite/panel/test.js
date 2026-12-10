@@ -370,6 +370,11 @@ function totp(secret, step) {
     check('tindakan lain tidak tersedia', (await tulis('param', 'SN-0000ABCD', {}, 'kunci-idem-0000000005')).status === 405);
     const jejak = JSON.stringify((await call('/api/audit', { cookie: admin })).json());
     check('audit mencatat tindakan tanpa password', jejak.includes('RumahBaru') && !jejak.includes('sandi-rumah-123'));
+    // modem yang tidak masuk wifi_services mesin ACS tetap bisa diatur lewat parameter yang dilaporkannya
+    devices[0].wifi_services = {};
+    await new Promise(r => setTimeout(r, 5100)); // daftar perangkat di-cache 5 detik
+    const tanpa = await tulis('wifi', 'SN-0000ABCD', { ssid: 'TanpaRingkasan', password: 'sandi-rumah-456' }, 'kunci-idem-0000000006');
+    check('WiFi tetap bisa tanpa wifi_services', tanpa.status === 200 && tasks.at(-1).payload.parameters[W + 'SSID'] === 'TanpaRingkasan' && tasks.at(-1).payload.parameters[W + 'KeyPassphrase'] === 'sandi-rumah-456');
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
 
