@@ -1,0 +1,791 @@
+/* ACS Lite — antarmuka. Semua teks dari server/perangkat dipasang sebagai text node (tanpa innerHTML). */
+(() => {
+    'use strict';
+    const root = document.getElementById('root');
+    const icon = window.icon;
+    const RANK = { viewer: 1, operator: 2, admin: 3 };
+    const ROLE_LABEL = { viewer: 'Viewer (hanya lihat)', operator: 'Operator (aksi perangkat)', admin: 'Admin (semua)' };
+    const ROLE_SHORT = { viewer: 'Viewer', operator: 'Operator', admin: 'Admin' };
+    const TYPE_LABEL = { text: 'Teks', dbm: 'Daya optik (dBm)', temp: 'Suhu (°C)', duration: 'Durasi', sum: 'Jumlah' };
+    const phone = window.matchMedia('(max-width: 575px)');
+
+    let me = null, shell = null, view = null, timer = null, autoRefresh = false;
+    let routeSeq = 0, currentPage = '';
+    const filter = { q: '', status: '', page: 1, per: 25, sort: 'lastInform', dir: 'desc' };
+    const selected = new Set();
+    const expanded = new Set();
+    const issueFilter = { level: '', category: '' };
+    let forceStats = false;
+    let auditQuery = '';
+
+    /* ---------- util ---------- */
+    function h(tag, attrs, ...kids) {
+        const el = document.createElement(tag);
+        for (const [k, v] of Object.entries(attrs || {})) {
+            if (v == null || v === false) continue;
+            if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+            else if (k === 'class') el.className = v;
+            else if (k === 'value' || k === 'checked' || k === 'disabled' || k === 'selected') el[k] = v;
+            else el.setAttribute(k, v === true ? '' : v);
+        }
+        el.append(...kids.flat(Infinity).filter(x => x != null && x !== false && x !== '').map(x => x instanceof Node ? x : String(x)));
+        return el;
+    }
+    const can = role => me && RANK[me.role] >= RANK[role];
+    const when = v => { const t = new Date(v); return !v || isNaN(t) ? '-' : t.toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }); };
+    const ago = v => {
+        const s = Math.round((Date.now() - new Date(v).getTime()) / 1000);
+        if (!v || isNaN(s)) return 'belum pernah';
+        return s < 60 ? 'baru saja' : s < 3600 ? Math.floor(s / 60) + ' menit lalu' : s < 86400 ? Math.floor(s / 3600) + ' jam lalu' : Math.floor(s / 86400) + ' hari lalu';
+    };
+    const dur = v => { const n = parseInt(v, 10); if (isNaN(n)) return ''; return (n >= 86400 ? Math.floor(n / 86400) + ' hr ' : '') + Math.floor(n % 86400 / 3600) + ' j ' + Math.floor(n % 3600 / 60) + ' m'; };
+    const rxClass = v => v == null ? 'mut' : v < -27 || v > -8 ? 'bad' : v < -25 ? 'warn' : 'good';
+    const rxText = v => v == null ? '-' : v.toFixed(2) + ' dBm';
+    // nilai parameter virtual sesuai tipenya
+    const show = (type, v) => v == null || v === '' ? h('span', { class: 'mut' }, '-')
+        : type === 'dbm' ? h('span', { class: 'num ' + (v < 0 ? rxClass(v) : '') }, rxText(v))
+            : type === 'temp' ? h('span', { class: 'num ' + (v >= 65 ? 'warn' : '') }, v + ' °C')
+                : h('span', null, type === 'duration' ? dur(v) : String(v));
+    const badge = (kind, text) => h('span', { class: 'badge ' + kind }, text);
+    const statusBadge = d => !d.lastInform ? badge('', 'Unknown') : d.online ? badge('ok', 'Online') : badge('bad', 'Offline');
+
+    function toast(message, type) {
+        const t = h('div', { class: 'toast ' + (type || 'ok') }, icon(type === 'bad' ? 'offline' : type === 'warn' ? 'alert' : 'check'), h('span', null, message));
+        document.getElementById('toasts').append(t);
+        setTimeout(() => t.remove(), 5000);
+    }
+    async function api(path, options = {}) {
+        const method = options.method || 'GET';
+        let res;
+        try {
+            res = await fetch('/api' + path, {
+                method, cache: 'no-store',
+                headers: { 'X-Requested-With': 'panel', ...(autoRefresh || options.idle ? { 'X-Idle': '1' } : {}), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+                body: options.body ? JSON.stringify(options.body) : undefined
+            });
+        } catch { throw new Error('Panel tidak bisa dihubungi. Periksa koneksi Anda.'); }
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401 && path !== '/login') { showLogin(me ? 'Sesi berakhir, silakan masuk lagi.' : ''); throw new Error('401'); }
+        if (!res.ok) throw new Error(data.error || 'Status ' + res.status);
+        return data;
+    }
+    // Jalankan aksi: tombol pemicu menunjukkan proses, kesalahan jadi notifikasi
+    const run = fn => async (...a) => {
+        const button = a[0] && a[0].currentTarget instanceof HTMLButtonElement ? a[0].currentTarget : null;
+        if (button) { if (button.classList.contains('loading')) return; button.classList.add('loading'); button.setAttribute('aria-busy', 'true'); }
+        try { await fn(...a); } catch (e) { if (e.message !== '401') toast(e.message, 'bad'); }
+        finally { if (button) { button.classList.remove('loading'); button.removeAttribute('aria-busy'); } }
+    };
+
+    /* ---------- komponen ---------- */
+    const btn = (label, onclick, { kind = '', ic, disabled } = {}) =>
+        h('button', { type: 'button', class: 'btn ' + kind, onclick, disabled }, ic ? icon(ic, 16) : null, h('span', null, label));
+    const iconBtn = (ic, title, onclick, kind = '', disabled = false) => h('button', { type: 'button', class: 'btn icon ' + kind, onclick, title, 'aria-label': title, disabled }, icon(ic));
+    const card = (title, body, tools) => h('section', { class: 'card' }, title ? h('header', null, h('h3', null, title), tools) : null, body);
+    const emptyState = (ic, title, hint, action) => h('div', { class: 'empty' }, h('span', { class: 'empty-ic' }, icon(ic, 26)), h('b', null, title), hint ? h('p', null, hint) : null, action);
+    const table = (heads, rows, empty) => rows.length ? h('div', { class: 'scroll' }, h('table', { class: 'data stack' },
+        h('thead', null, h('tr', null, heads.map(t => h('th', { scope: 'col' }, t)))),
+        h('tbody', null, rows))) : empty;
+    const td = (label, ...kids) => h('td', { 'data-l': label }, h('div', { class: 'cell' }, ...kids));
+    const field = (label, input, hint) => h('label', { class: 'field' }, h('span', null, label), input, hint ? h('small', null, hint) : null);
+    const check = (input, label) => h('label', { class: 'check' }, input, h('span', null, label));
+    const kv = rows => h('dl', null, rows.map(([k, v]) => [h('dt', null, k), h('dd', null, v === '' || v == null ? '-' : v)]));
+    const skeleton = () => h('div', { class: 'skeleton', role: 'status', 'aria-label': 'Memuat' },
+        h('div', { class: 'stats' }, [1, 2, 3, 4].map(() => h('div', { class: 'sk sk-card' }))), h('div', { class: 'card pad' }, [1, 2, 3, 4, 5].map(() => h('div', { class: 'sk sk-line' }))));
+    const chips = (options, value, onpick, label) => h('div', { class: 'chips', role: 'group', 'aria-label': label }, options.map(([v, text, count]) =>
+        h('button', { type: 'button', class: v === value ? 'on' : '', 'aria-pressed': String(v === value), onclick: () => onpick(v) }, text, count == null ? null : h('em', null, count))));
+
+    /* menu aksi melayang */
+    let openMenu = null;
+    function closeMenu() { if (openMenu) { openMenu.el.remove(); openMenu.anchor.setAttribute('aria-expanded', 'false'); openMenu = null; } }
+    function menu(anchor, items) {
+        if (openMenu && openMenu.anchor === anchor) return closeMenu();
+        closeMenu();
+        const el = h('div', { class: 'menu', role: 'menu' }, items.filter(Boolean).map(i => i.head ? h('div', { class: 'menu-head' }, i.head)
+            : h('button', { type: 'button', role: 'menuitem', class: i.danger ? 'danger' : '', onclick: () => { closeMenu(); i.run(); } }, icon(i.ic, 16), h('span', null, i.label))));
+        (anchor.closest('dialog') || document.body).append(el);
+        const a = anchor.getBoundingClientRect(), m = el.getBoundingClientRect();
+        el.style.left = Math.max(8, Math.min(a.right - m.width, innerWidth - m.width - 8)) + 'px';
+        el.style.top = (a.bottom + m.height + 8 > innerHeight ? Math.max(8, a.top - m.height - 4) : a.bottom + 4) + 'px';
+        anchor.setAttribute('aria-expanded', 'true');
+        openMenu = { el, anchor };
+        const first = el.querySelector('button');
+        if (first) first.focus({ preventScroll: true });
+    }
+    document.addEventListener('click', e => { if (openMenu && !openMenu.el.contains(e.target) && !openMenu.anchor.contains(e.target)) closeMenu(); });
+    document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (openMenu) closeMenu(); else setNav(false); });
+    window.addEventListener('resize', closeMenu);
+    window.addEventListener('scroll', closeMenu, { passive: true });
+
+    /* dialog */
+    function dialog(title, body, foot, drawer) {
+        closeMenu();
+        const d = h('dialog', { class: drawer ? 'drawer' : 'modal', 'aria-label': title });
+        const close = () => d.close();
+        d.append(h('div', { class: 'dlg-head' }, h('h2', null, title), iconBtn('close', 'Tutup', close)),
+            h('div', { class: 'dlg-body' }, body));
+        if (foot) d.append(h('div', { class: 'dlg-foot' }, foot(close)));
+        d.addEventListener('close', () => d.remove());
+        d.addEventListener('click', e => { if (e.target === d) close(); }); // klik latar
+        document.body.append(d);
+        d.showModal();
+        return d;
+    }
+    // dialog berformulir: validasi bawaan browser, Enter mengirim, tombol menunjukkan proses
+    function formDialog(title, body, submitLabel, onSubmit, kind = 'primary') {
+        closeMenu();
+        const submit = h('button', { type: 'submit', class: 'btn ' + kind }, h('span', null, submitLabel));
+        const d = h('dialog', { class: 'modal', 'aria-label': title });
+        const close = () => d.close();
+        d.append(h('form', {
+            onsubmit: async e => {
+                e.preventDefault();
+                if (submit.classList.contains('loading')) return;
+                submit.classList.add('loading');
+                try { await onSubmit(close); } catch (x) { if (x.message !== '401') toast(x.message, 'bad'); }
+                submit.classList.remove('loading');
+            }
+        }, h('div', { class: 'dlg-head' }, h('h2', null, title), iconBtn('close', 'Tutup', close)),
+        h('div', { class: 'dlg-body' }, body), h('div', { class: 'dlg-foot' }, btn('Batal', close), submit)));
+        d.addEventListener('close', () => d.remove());
+        document.body.append(d);
+        d.showModal();
+        return d;
+    }
+    function confirmBox(title, message, okLabel) {
+        return new Promise(resolve => {
+            let answer = false;
+            const d = dialog(title, h('p', null, message), close => [btn('Batal', close), btn(okLabel, () => { answer = true; close(); }, { kind: 'danger solid' })]);
+            d.addEventListener('close', () => resolve(answer));
+        });
+    }
+
+    const catalog = window.Catalog({ h, api, run, toast, btn, iconBtn, card, table, td, field, check, formDialog, dialog, confirmBox, badge, emptyState, kv, can, show, when, icon, reload: () => run(route)() });
+
+    /* ---------- login ---------- */
+    function showLogin(message) {
+        me = null; shell = null; currentPage = ''; clearInterval(timer); selected.clear(); expanded.clear(); closeMenu();
+        document.body.classList.remove('nav-open');
+        document.querySelectorAll('dialog').forEach(d => d.remove());
+        document.title = 'ACS Lite — Network Management';
+        const user = h('input', { id: 'u', autocomplete: 'username', required: true, autocapitalize: 'none' });
+        const pass = h('input', { id: 'p', type: 'password', autocomplete: 'current-password', required: true });
+        const peek = iconBtn('eye', 'Tampilkan password', () => { pass.type = pass.type === 'password' ? 'text' : 'password'; });
+        const err = h('div', { class: 'form-error', role: 'alert' }, message || '');
+        const submit = h('button', { type: 'submit', class: 'btn primary block' }, h('span', null, 'Masuk'));
+        root.replaceChildren(h('main', { class: 'login' }, h('form', {
+            onsubmit: async e => {
+                e.preventDefault();
+                err.textContent = '';
+                submit.classList.add('loading');
+                try { me = await api('/login', { method: 'POST', body: { username: user.value, password: pass.value } }); showApp(); }
+                catch (x) { err.textContent = x.message; pass.value = ''; submit.classList.remove('loading'); }
+            }
+        }, h('div', { class: 'login-brand' }, h('span', { class: 'logo' }, icon('router', 22)), h('div', null, h('h1', null, 'ACS Lite'), h('p', null, 'Modern Network Management'))),
+        field('Username', user), field('Password', h('span', { class: 'input-group' }, pass, peek)), submit, err,
+        h('p', { class: 'login-foot' }, 'MediaTech Digital'))));
+        user.focus();
+    }
+
+    /* ---------- kerangka ---------- */
+    const PAGES = [
+        ['dashboard', 'Dashboard', 'viewer', pageDashboard, 'dashboard', 'Pantau'],
+        ['devices', 'Perangkat', 'viewer', pageDevices, 'router', 'Pantau'],
+        ['issues', 'Kendala', 'viewer', pageIssues, 'alert', 'Pantau'],
+        ['templates', 'Template', 'viewer', pageTemplates, 'template', 'Konfigurasi'],
+        ['params', 'Parameter Virtual', 'viewer', pageParams, 'sliders', 'Konfigurasi'],
+        ['vendors', 'Kategori Modem', 'viewer', put => catalog.pageVendors(put), 'tag', 'Multi-vendor'],
+        ['models', 'Model Perangkat', 'viewer', put => catalog.pageModels(put), 'box', 'Multi-vendor'],
+        ['registry', 'Parameter Perangkat', 'viewer', put => catalog.pageRegistry(put), 'list', 'Multi-vendor'],
+        ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
+        ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi']
+    ];
+    const collapsedPref = () => { try { return localStorage.getItem('sidebar') === 'collapsed'; } catch { return false; } };
+
+    function setNav(open) {
+        if (!shell) return;
+        const was = shell.classList.contains('nav-open');
+        shell.classList.toggle('nav-open', open);
+        document.body.classList.toggle('nav-open', open);
+        const burger = shell.querySelector('.burger');
+        burger.setAttribute('aria-expanded', String(open));
+        shell.querySelector('.main').inert = open;
+        if (open) shell.querySelector('.drawer-close').focus();
+        else if (was) burger.focus({ preventScroll: true });
+    }
+    window.matchMedia('(min-width: 992px)').addEventListener('change', e => { if (e.matches) setNav(false); });
+    const profileMenu = e => menu(e.currentTarget, [
+        { head: me.username + ' · ' + ROLE_SHORT[me.role] },
+        { ic: 'key', label: 'Ganti password', run: () => { setNav(false); changeOwnPassword(); } },
+        { ic: 'logout', label: 'Keluar', run: run(async () => { await api('/logout', { method: 'POST' }); showLogin(); }) }
+    ]);
+    const avatar = () => h('span', { class: 'avatar' }, me.username.slice(0, 1).toUpperCase());
+
+    function showApp() {
+        view = h('div', { class: 'content' });
+        const allowed = PAGES.filter(p => can(p[2]));
+        const groups = [...new Set(allowed.map(p => p[5]))];
+        const aside = h('aside', { 'aria-label': 'Navigasi' },
+            h('div', { class: 'brand' }, h('span', { class: 'logo' }, icon('router', 20)), h('span', { class: 'label' }, 'ACS Lite'),
+                h('button', { type: 'button', class: 'drawer-close', onclick: () => setNav(false), 'aria-label': 'Tutup menu' }, icon('close'))),
+            h('nav', { class: 'nav' }, groups.map(g => [h('div', { class: 'group' }, h('span', null, g)),
+                allowed.filter(p => p[5] === g).map(p => h('a', { href: '#' + p[0], title: p[1], onclick: () => setNav(false) }, icon(p[4]), h('span', { class: 'label' }, p[1])))])),
+            h('button', { type: 'button', class: 'collapse', title: 'Ciutkan atau lebarkan menu', onclick: () => {
+                const c = shell.classList.toggle('collapsed');
+                try { localStorage.setItem('sidebar', c ? 'collapsed' : 'open'); } catch { /* mode privat */ }
+            } }, icon('sidebar'), h('span', { class: 'label' }, 'Ciutkan menu')),
+            h('button', { type: 'button', class: 'who', onclick: profileMenu, 'aria-haspopup': 'menu', title: me.username }, avatar(),
+                h('span', { class: 'label' }, h('b', null, me.username), h('small', null, ROLE_SHORT[me.role]))));
+        const top = h('header', { class: 'topbar' },
+            h('button', { type: 'button', class: 'btn icon burger', onclick: () => setNav(true), 'aria-label': 'Buka menu', 'aria-expanded': 'false' }, icon('menu', 20)),
+            h('div', { class: 'title' }, h('small', null, 'ACS Lite'), h('h1', { id: 'page-title' })),
+            h('div', { class: 'grow' }),
+            h('div', { class: 'conn', id: 'conn', role: 'status', title: 'Memeriksa koneksi ACS' }, h('i'), h('span', null, 'Memeriksa…')),
+            h('div', { class: 'updated', id: 'updated' }),
+            iconBtn('refresh', 'Muat ulang data', run(async () => { forceStats = true; await route(); await checkStatus(); }), 'ghost'),
+            h('button', { type: 'button', class: 'profile', onclick: profileMenu, 'aria-label': 'Menu akun', 'aria-haspopup': 'menu' }, avatar()));
+        shell = h('div', { class: 'shell' + (collapsedPref() ? ' collapsed' : '') }, aside,
+            h('div', { class: 'overlay', onclick: () => setNav(false) }), h('div', { class: 'main' }, top, h('main', null, view)));
+        root.replaceChildren(shell);
+        currentPage = '';
+        route();
+        checkStatus();
+        clearInterval(timer);
+        timer = setInterval(async () => {
+            if (document.hidden) return;
+            await checkStatus();
+            const busy = openMenu || document.querySelector('dialog') || document.body.classList.contains('nav-open') || ['INPUT', 'SELECT'].includes(document.activeElement.tagName);
+            if (busy || !['dashboard', 'devices', 'issues'].includes(currentPage)) return;
+            autoRefresh = true;
+            try { await route(); } finally { autoRefresh = false; }
+        }, 30000);
+    }
+
+    async function checkStatus() {
+        const el = document.getElementById('conn');
+        if (!el) return;
+        let s;
+        try { s = await api('/status', { idle: true }); } catch (e) { if (e.message === '401') return; s = { ok: false, message: e.message }; }
+        el.className = 'conn ' + (s.ok ? 'ok' : 'bad');
+        el.title = s.ok ? `ACS terhubung (${s.ms} ms)` : s.message;
+        el.lastChild.textContent = s.ok ? 'ACS terhubung' : 'ACS terputus';
+    }
+
+    async function route() {
+        if (!me || !shell) return;
+        const name = location.hash.slice(1) || 'dashboard';
+        const page = PAGES.find(p => p[0] === name && can(p[2])) || PAGES[0];
+        const seq = ++routeSeq;
+        const changed = currentPage !== page[0];
+        currentPage = page[0];
+        shell.querySelectorAll('.nav a').forEach(a => {
+            const on = a.getAttribute('href') === '#' + page[0];
+            a.classList.toggle('active', on);
+            if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+        });
+        document.getElementById('page-title').textContent = page[1];
+        document.title = page[1] + ' — ACS Lite';
+        if (changed) { view.replaceChildren(skeleton()); window.scrollTo(0, 0); }
+        // hasil dari halaman yang sudah ditinggalkan diabaikan
+        const target = view;
+        const put = (...nodes) => {
+            if (seq !== routeSeq || target !== view) return false;
+            view.replaceChildren(h('h2', { class: 'page-title' }, page[1]), ...nodes.flat().filter(Boolean));
+            document.getElementById('updated').textContent = 'Diperbarui ' + new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+            return true;
+        };
+        try { await page[3](put); }
+        catch (e) {
+            if (e.message === '401' || seq !== routeSeq) return;
+            if (autoRefresh) return; // data lama tetap ditampilkan
+            put(card('', emptyState('alert', 'Data tidak bisa dimuat', e.message, btn('Coba lagi', () => { currentPage = ''; route(); }, { kind: 'primary', ic: 'refresh' }))));
+        }
+    }
+    window.addEventListener('hashchange', () => { document.querySelectorAll('dialog').forEach(d => d.close()); closeMenu(); setNav(false); route(); });
+    phone.addEventListener('change', () => { if (me && currentPage === 'devices') route(); });
+
+    function changeOwnPassword() {
+        const cur = h('input', { type: 'password', autocomplete: 'current-password', required: true });
+        const next = h('input', { type: 'password', autocomplete: 'new-password', minlength: 10, maxlength: 128, required: true });
+        const again = h('input', { type: 'password', autocomplete: 'new-password', required: true });
+        formDialog('Ganti password', [field('Password lama', cur), field('Password baru', next, 'Minimal 10 karakter.'), field('Ulangi password baru', again)], 'Simpan', async close => {
+            if (next.value !== again.value) throw new Error('Password baru tidak sama.');
+            await api('/me/password', { method: 'POST', body: { current: cur.value, next: next.value } });
+            close(); toast('Password diganti.');
+        });
+    }
+
+    /* ---------- dashboard ---------- */
+    const goDevices = status => { filter.status = status; filter.page = 1; filter.q = ''; location.hash = 'devices'; };
+    const goIssues = (category, level = '') => { issueFilter.category = category; issueFilter.level = level; location.hash = 'issues'; };
+    async function pageDashboard(put) {
+        const o = await api(forceStats ? '/overview?fresh=1' : '/overview');
+        forceStats = false;
+        window.Dashboard({ h, icon, badge, emptyState, btn, card, kv, table, td, when, ago, goDevices, goIssues, openDevice })(put, o);
+    }
+
+    /* ---------- perangkat ---------- */
+    const STATUS_FILTERS = [['', 'Semua'], ['online', 'Online'], ['offline', 'Offline'], ['unknown', 'Unknown'], ['attention', 'Perlu perhatian']];
+    const deviceQuery = () => new URLSearchParams({ q: filter.q, status: filter.status, page: filter.page, per: filter.per, sort: filter.sort, dir: filter.dir });
+    const reload = () => run(route)();
+
+    const rowActions = (d, e) => menu(e.currentTarget, [
+        { ic: 'eye', label: 'Lihat detail', run: () => openDevice(d.sn) },
+        can('operator') && { ic: 'refresh', label: 'Ambil info terbaru', run: run(async () => { await api('/devices/' + encodeURIComponent(d.sn) + '/info', { method: 'POST' }); toast('Permintaan info masuk antrean.'); }) },
+        can('operator') && { ic: 'template', label: 'Terapkan template', run: run(() => applyTemplate([d.sn])) },
+        can('operator') && { ic: 'power', label: 'Reboot', danger: true, run: () => rebootDialog(d.sn) }
+    ]);
+
+    async function pageDevices(put) {
+        const r = await api('/devices?' + deviceQuery());
+        filter.page = r.page;
+
+        const bulk = h('div', { class: 'bulk' });
+        const syncBulk = () => {
+            bulk.hidden = !selected.size;
+            bulk.replaceChildren(h('b', null, selected.size + ' dipilih'), h('div', { class: 'grow' }),
+                btn('Batal', () => { selected.clear(); reload(); }), btn('Terapkan template', run(() => applyTemplate([...selected])), { kind: 'primary', ic: 'template' }));
+        };
+        syncBulk();
+        const pick = d => !can('operator') ? null : h('input', {
+            type: 'checkbox', checked: selected.has(d.sn), 'aria-label': 'Pilih ' + d.sn,
+            onchange: e => { e.target.checked ? selected.add(d.sn) : selected.delete(d.sn); const tr = e.target.closest('tr'); if (tr) tr.classList.toggle('picked', e.target.checked); syncBulk(); }
+        });
+        const open = d => h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn);
+
+        const search = h('input', { type: 'search', placeholder: 'Cari serial, model, PPPoE, IP, SSID', value: filter.q, 'aria-label': 'Cari perangkat', enterkeyhint: 'search' });
+        const apply = () => { if (search.value.trim() === filter.q) return; filter.q = search.value.trim(); filter.page = 1; reload(); };
+        search.addEventListener('keydown', e => { if (e.key === 'Enter') apply(); });
+        search.addEventListener('search', apply);
+
+        const sortOptions = [['lastInform', 'Terakhir lapor'], ['status', 'Status'], ['sn', 'Serial'], ['model', 'Model'], ...r.columns.map(c => [c.key, c.label])];
+        const sortSelect = h('select', { 'aria-label': 'Urutkan', onchange: e => { filter.sort = e.target.value; filter.page = 1; reload(); } },
+            sortOptions.map(([v, t]) => h('option', { value: v, selected: v === filter.sort }, 'Urut: ' + t)));
+        const toggleDir = () => { filter.dir = filter.dir === 'asc' ? 'desc' : 'asc'; filter.page = 1; reload(); };
+        const sortHead = (key, label, cls = '') => h('th', { scope: 'col', class: cls, 'aria-sort': filter.sort === key ? (filter.dir === 'asc' ? 'ascending' : 'descending') : null },
+            h('button', { type: 'button', onclick: () => { if (filter.sort === key) filter.dir = filter.dir === 'asc' ? 'desc' : 'asc'; else { filter.sort = key; filter.dir = 'asc'; } filter.page = 1; reload(); } },
+                label, filter.sort === key ? icon(filter.dir === 'asc' ? 'up' : 'down', 13) : null));
+
+        const filtered = filter.q || filter.status;
+        const empty = emptyState('router', filtered ? 'Tidak ada perangkat yang cocok' : 'Belum ada perangkat',
+            filtered ? 'Ubah kata kunci atau filter.' : 'Arahkan ACS URL modem ke server ini.',
+            filtered ? btn('Hapus filter', () => { filter.q = ''; filter.status = ''; filter.page = 1; reload(); }) : null);
+
+        let list;
+        if (!r.data.length) list = empty;
+        else if (phone.matches) {
+            list = h('div', { class: 'device-cards' }, r.data.map(d => {
+                const main = ['rx_power', 'pppoe_user'].map(k => r.columns.find(c => c.key === k)).filter(Boolean);
+                const rest = r.columns.filter(c => !main.includes(c));
+                const more = h('div', { class: 'device-more' }, kv([...rest.map(c => [c.label, show(c.type, d.v[c.key])]), ['Terakhir lapor', when(d.lastInform)]]));
+                more.hidden = !expanded.has(d.sn);
+                const toggle = btn(more.hidden ? 'Info lain' : 'Tutup', () => {
+                    more.hidden = !more.hidden;
+                    if (more.hidden) expanded.delete(d.sn); else expanded.add(d.sn);
+                    toggle.querySelector('span').textContent = more.hidden ? 'Info lain' : 'Tutup';
+                    toggle.setAttribute('aria-expanded', String(!more.hidden));
+                });
+                toggle.setAttribute('aria-expanded', String(!more.hidden));
+                return h('article', { class: 'device' },
+                    h('div', { class: 'device-top' }, can('operator') ? h('label', { class: 'tap' }, pick(d)) : null,
+                        h('div', { class: 'grow' }, open(d), h('small', null, d.model || d.manufacturer || '-')), statusBadge(d)),
+                    h('div', { class: 'device-main' }, main.map(c => h('div', null, h('small', null, c.label), h('b', null, show(c.type, d.v[c.key]))))),
+                    more,
+                    h('div', { class: 'device-foot' }, toggle, btn('Detail', () => openDevice(d.sn), { kind: 'primary' }),
+                        h('button', { type: 'button', class: 'btn icon', 'aria-label': 'Aksi ' + d.sn, 'aria-haspopup': 'menu', onclick: e => rowActions(d, e) }, icon('more'))));
+            }));
+        } else {
+            const all = can('operator') ? h('th', { class: 'col-pick' }, h('input', {
+                type: 'checkbox', 'aria-label': 'Pilih semua di halaman ini', checked: r.data.every(d => selected.has(d.sn)),
+                onchange: e => { r.data.forEach(d => e.target.checked ? selected.add(d.sn) : selected.delete(d.sn)); reload(); }
+            })) : null;
+            list = h('div', { class: 'scroll' }, h('table', { class: 'data devices' },
+                h('thead', null, h('tr', null, all, sortHead('status', 'Status'), sortHead('sn', 'Serial number'), sortHead('model', 'Model', 'col-model'),
+                    r.columns.map(c => sortHead(c.key, c.label, 'col-' + c.key)), sortHead('lastInform', 'Terakhir lapor', 'col-last'), h('th', { class: 'col-act' }, h('span', { class: 'sr' }, 'Aksi')))),
+                h('tbody', null, r.data.map(d => h('tr', { class: selected.has(d.sn) ? 'picked' : '' },
+                    can('operator') ? h('td', { class: 'col-pick' }, pick(d)) : null,
+                    h('td', null, statusBadge(d)),
+                    h('td', null, open(d), h('small', { class: 'sub-model' }, d.model || d.manufacturer)),
+                    h('td', { class: 'col-model' }, d.model || d.manufacturer || '-'),
+                    r.columns.map(c => h('td', { class: 'col-' + c.key }, show(c.type, d.v[c.key]))),
+                    h('td', { class: 'col-last' }, h('span', { title: when(d.lastInform) }, ago(d.lastInform))),
+                    h('td', { class: 'col-act' }, h('button', { type: 'button', class: 'btn icon ghost', 'aria-label': 'Aksi ' + d.sn, 'aria-haspopup': 'menu', title: 'Aksi', onclick: e => rowActions(d, e) }, icon('more')))))
+                )));
+        }
+
+        const per = h('select', { 'aria-label': 'Baris per halaman', onchange: e => { filter.per = Number(e.target.value); filter.page = 1; reload(); } },
+            [10, 25, 50, 100].map(n => h('option', { value: n, selected: n === filter.per }, n + ' / halaman')));
+        put(
+            h('div', { class: 'toolbar' },
+                h('div', { class: 'search' }, icon('search', 16), search),
+                h('div', { class: 'sorter' }, sortSelect, iconBtn(filter.dir === 'asc' ? 'up' : 'down', filter.dir === 'asc' ? 'Urutan naik' : 'Urutan turun', toggleDir)),
+                btn('Unduh CSV', run(exportCsv), { ic: 'download' })),
+            chips(STATUS_FILTERS, filter.status, v => { filter.status = v; filter.page = 1; reload(); }, 'Filter status'),
+            bulk,
+            card('', h('div', null, list,
+                h('div', { class: 'pager' }, h('span', null, `${r.total} perangkat · halaman ${r.page} dari ${r.pages}`), h('div', { class: 'grow' }), per,
+                    iconBtn('left', 'Halaman sebelumnya', () => { filter.page--; reload(); }, '', r.page <= 1),
+                    iconBtn('right', 'Halaman berikutnya', () => { filter.page++; reload(); }, '', r.page >= r.pages)))));
+    }
+
+    async function exportCsv() {
+        const e = await api('/export');
+        // awalan rumus dinetralkan agar aman dibuka di Excel
+        const cell = v => { let t = String(v == null ? '' : v); if (/^[=+\-@\t\r]/.test(t) && isNaN(Number(t))) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+        const csv = '﻿' + [e.columns, ...e.rows].map(row => row.map(cell).join(',')).join('\r\n');
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        const a = h('a', { href: url, download: 'perangkat-' + new Date().toISOString().slice(0, 10) + '.csv' });
+        document.body.append(a); a.click(); a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        toast(e.rows.length + ' perangkat diekspor.');
+    }
+
+    /* ---------- detail perangkat ---------- */
+    const openDevice = run(async sn => {
+        const path = '/devices/' + encodeURIComponent(sn);
+        const body = h('div', null, h('div', { class: 'skeleton' }, [1, 2, 3, 4, 5, 6].map(() => h('div', { class: 'sk sk-line' }))));
+        const dlg = dialog(sn, body, null, true);
+        const note = h('p', { class: 'note', role: 'status' });
+        let tab = 'summary', current = null, query = '';
+        const secretTile = v => {
+            if (!v.has) return h('span', { class: 'mut' }, '-');
+            const out = h('span', { class: 'mono' }, '••••••••');
+            return h('span', { class: 'secret' }, out, can('admin') ? btn('Lihat', run(async e => {
+                const label = e.currentTarget.querySelector('span');
+                if (label.textContent === 'Sembunyikan') { out.textContent = '••••••••'; label.textContent = 'Lihat'; return; }
+                out.textContent = (await api(path + '/reveal', { method: 'POST', body: { key: v.key } })).value;
+                label.textContent = 'Sembunyikan';
+            }), { kind: 'sm' }) : null);
+        };
+        const repaint = () => run(async () => paint(await api(path)))();
+        const group = categories => catalog.features(current, x => categories.includes(x.category), repaint);
+        const hostList = d => [
+            d.hostCount != null && d.hosts.length > Number(d.hostCount) ? h('p', { class: 'callout warn' }, `Menurut modem hanya ${d.hostCount} perangkat; sisanya entri lama yang masih tersimpan.`) : null,
+            d.hosts.length ? h('div', { class: 'stack-list' }, d.hosts.map(x => h('div', { class: 'item' },
+                h('div', null, h('b', null, x.HostName || 'Tanpa nama'), h('small', { class: 'mono' }, x.MACAddress || '-')),
+                h('div', { class: 'item-end' }, h('span', { class: 'mono' }, x.IPAddress || '-'), h('small', null, x.InterfaceType === '802.11' ? 'WiFi' : x.InterfaceType || '-')))))
+                : emptyState('wifi', 'Belum ada data perangkat tersambung', 'Tekan "Ambil info terbaru".')
+        ];
+        const wanList = d => d.wans.length ? h('div', { class: 'stack-list' }, d.wans.map(w => h('div', { class: 'item' },
+                h('div', null, h('b', null, w.name || w.kind), ' ', w.management ? badge('warn', 'TR-069') : null,
+                    h('small', null, [w.type, w.service, w.vlan && w.vlan !== '0' ? 'VLAN ' + w.vlan : 'tanpa VLAN', w.username && 'user ' + w.username, w.ip && w.ip !== '0.0.0.0' && w.ip].filter(Boolean).join(' · '))),
+                h('div', { class: 'item-end' }, badge(w.status === 'Connected' ? 'ok' : w.status ? 'bad' : '', w.status || 'Unknown'),
+                    can(w.management ? 'admin' : 'operator') ? btn('Ubah', () => wanDialog(d, w), { kind: 'sm', ic: 'edit' }) : null))))
+                : emptyState('router', 'Belum ada data WAN', 'Tekan "Ambil info terbaru".');
+        const rawList = d => {
+            const list = h('div', { class: 'raw' });
+            const search = h('input', { type: 'search', placeholder: 'Cari nama atau nilai parameter', value: query, 'aria-label': 'Cari parameter' });
+            const draw = () => {
+                query = search.value;
+                const q = query.toLowerCase();
+                const found = d.parameters.filter(([k, v]) => !q || (k + ' ' + v).toLowerCase().includes(q));
+                list.replaceChildren(h('p', { class: 'mut' }, `${found.length} dari ${d.parameters.length} parameter` + (found.length > 300 ? ' (300 pertama; persempit pencarian)' : '')),
+                    kv(found.slice(0, 300).map(([k, v]) => [k.replace('InternetGatewayDevice.', ''), v])));
+            };
+            search.addEventListener('input', draw);
+            draw();
+            return [search, list];
+        };
+        const TABS = {
+            summary: ['Overview', d => [
+                h('div', { class: 'tiles' }, d.virtual.map(v => h('div', { class: 'tile' }, h('span', null, v.label), h('b', null, v.secret ? secretTile(v) : show(v.type, v.value))))),
+                h('h4', null, 'Katalog'), kv([['Vendor', d.vendor.name], ['Model', d.modelInfo ? d.modelInfo.name : 'Belum terdaftar'], ['Status dukungan', d.modelInfo ? d.modelInfo.support : '-']])
+            ]],
+            info: ['Info Perangkat', d => [
+                kv([['Manufacturer', d.manufacturer], ['Model', d.model], ['OUI', d.oui], ['Hardware', d.hardware], ['Software', d.software], ['Status PON', d.ponStatus], ['Status PPPoE', d.pppStatus]]),
+                h('h4', null, 'Parameter perangkat'), group(['device'])
+            ]],
+            wifi: ['WiFi', d => [
+                can('operator') && d.canWifi ? h('div', { class: 'actions' }, btn('Ubah WiFi', () => wifiDialog(d), { ic: 'wifi' })) : null,
+                group(['wifi']), h('h4', null, 'Perangkat tersambung'), hostList(d)
+            ]],
+            wan: ['WAN', d => [wanList(d), h('h4', null, 'Jaringan'), group(['wan', 'network', 'lan'])]],
+            optical: ['Optik & Sinyal', () => group(['optical', 'signal'])],
+            perf: ['Performa', () => group(['performance'])],
+            all: ['Parameter Lanjutan', d => [
+                catalog.features(d, x => (x.custom && x.category === 'custom') || x.category === 'system' || x.category === 'custom', repaint, 'Belum ada parameter custom. Admin menambahkannya di menu Parameter Perangkat.'),
+                h('h4', null, 'Semua parameter yang dilaporkan'), rawList(d)
+            ]],
+            actions: ['Aksi', d => can('operator') ? h('div', { class: 'actions' },
+                btn('Ambil info terbaru', run(fetchInfo), { kind: 'primary', ic: 'refresh' }),
+                btn('Periksa parameter', run(discover), { ic: 'activity' }),
+                d.canWifi ? btn('Ubah WiFi', () => wifiDialog(d), { ic: 'wifi' }) : null,
+                btn('Terapkan template', run(() => applyTemplate([sn])), { ic: 'template' }),
+                btn('Reboot', () => rebootDialog(sn), { kind: 'danger', ic: 'power' }))
+                : emptyState('shield', 'Tidak ada aksi', 'Peran Anda hanya bisa melihat.')]
+        };
+        async function discover() {
+            await api(path + '/discover', { method: 'POST' });
+            note.textContent = 'Memeriksa parameter…';
+            for (let i = 0; i < 36 && dlg.open; i++) {
+                await new Promise(x => setTimeout(x, 5000));
+                const d = await api(path);
+                if (!d.discovery.pending) { note.textContent = 'Pemeriksaan parameter selesai.'; paint(d); return; }
+                if (i === 0) paint(d);
+            }
+            note.textContent = 'Belum selesai; hasil muncul setelah modem melapor.';
+        }
+        function paint(d) {
+            current = d;
+            const content = [
+                h('div', { class: 'detail-head' }, statusBadge(d), h('span', { class: 'mut' }, 'Terakhir lapor ' + when(d.lastInform))),
+                can('operator') ? h('div', { class: 'actions' }, btn('Ambil info terbaru', run(fetchInfo), { kind: 'primary', ic: 'refresh' })) : null,
+                note,
+                catalog.discoveryNote(d, run(discover)),
+                h('div', { class: 'tabs', role: 'tablist' }, Object.entries(TABS).map(([key, [label]]) => h('button', {
+                    type: 'button', class: key === tab ? 'on' : '', role: 'tab', 'aria-selected': String(key === tab), onclick: () => { tab = key; paint(current); }
+                }, label))),
+                h('div', { class: 'tab-body', role: 'tabpanel' }, TABS[tab][1](d))
+            ];
+            const scroll = body.querySelector('.tabs');
+            const left = scroll ? scroll.scrollLeft : 0;
+            body.replaceChildren(...content.filter(Boolean));
+            body.querySelector('.tabs').scrollLeft = left;
+        }
+        async function fetchInfo() {
+            const before = (await api(path)).uptime;
+            const r = await api(path + '/info', { method: 'POST' });
+            note.textContent = r.immediate ? 'Menunggu modem menjawab…' : 'Modem akan menjawab pada laporan berikutnya…';
+            for (let i = 0; i < 24 && dlg.open; i++) {
+                await new Promise(x => setTimeout(x, 5000));
+                const d = await api(path);
+                if (d.uptime !== before) { note.textContent = 'Data terbaru diterima.'; paint(d); return; }
+            }
+            note.textContent = 'Belum ada jawaban dari modem.';
+        }
+        try { paint(await api(path)); } catch (e) { dlg.close(); throw e; }
+    });
+
+    function wanDialog(d, w) {
+        const user = h('input', { value: w.username, autocomplete: 'off', maxlength: 64 });
+        const pass = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 64, placeholder: 'Kosongkan bila tidak diubah' });
+        const choice = () => h('select', null, [['', 'Tidak diubah'], ['true', 'Aktif'], ['false', 'Nonaktif']].map(([v, t]) => h('option', { value: v }, t)));
+        const enable = choice(), nat = choice();
+        const vlan = h('input', { type: 'number', min: 0, max: 4094, value: w.vlan, disabled: !w.hasVlan, inputmode: 'numeric' });
+        const code = h('input', { maxlength: 4, minlength: 4, class: 'mono', autocomplete: 'off', required: w.management });
+        formDialog('Ubah WAN', [h('p', { class: 'mut mono' }, d.sn + ' · ' + (w.name || w.kind)),
+            w.management ? h('p', { class: 'callout bad' }, 'WAN ini dipakai modem untuk terhubung ke ACS. Bila salah, modem putus dari ACS dan harus diperbaiki di lokasi.') : null,
+            w.kind === 'PPPoE' ? [field('Username PPPoE', user), field('Password PPPoE', pass)] : null,
+            field('Status WAN', enable), field('NAT', nat), field('VLAN ID (0 = tanpa tag)', vlan),
+            h('p', { class: 'callout warn' }, 'Status, NAT, dan VLAN dikirim sebagai teks oleh acslite; sebagian modem bisa menolaknya. Cek hasilnya dengan "Ambil info terbaru".'),
+            w.management ? field('Ketik 4 karakter terakhir serial', code) : null],
+        'Kirim ke modem', async close => {
+            await api('/devices/' + encodeURIComponent(d.sn) + '/wan', { method: 'POST', body: { id: w.id, username: w.kind === 'PPPoE' ? user.value : null, password: pass.value, enable: enable.value, nat: nat.value, vlan: vlan.value, confirm: code.value } });
+            close(); toast('Perubahan WAN masuk antrean.');
+        });
+    }
+    function wifiDialog(d) {
+        const ssid = h('input', { value: d.ssid, maxlength: 32, required: true });
+        const pass = h('input', { type: 'password', minlength: 8, maxlength: 63, autocomplete: 'new-password', placeholder: 'Kosongkan bila tidak diubah' });
+        formDialog('Ubah WiFi', [h('p', { class: 'mut mono' }, d.sn), field('Nama WiFi (SSID)', ssid), field('Password baru', pass, '8–63 karakter.'),
+            h('p', { class: 'callout warn' }, 'Perangkat yang tersambung ke WiFi akan terputus.')], 'Kirim ke modem', async close => {
+            await api('/devices/' + encodeURIComponent(d.sn) + '/wifi', { method: 'POST', body: { ssid: ssid.value, password: pass.value } });
+            close(); toast('Perubahan WiFi masuk antrean.');
+        });
+    }
+    function rebootDialog(sn) {
+        const code = h('input', { maxlength: 4, minlength: 4, class: 'mono', autocomplete: 'off', required: true });
+        formDialog('Reboot modem', [h('p', { class: 'callout bad' }, 'Internet pelanggan akan terputus beberapa menit.'),
+            field('Ketik 4 karakter terakhir serial ' + sn, code)], 'Reboot', async close => {
+            await api('/devices/' + encodeURIComponent(sn) + '/reboot', { method: 'POST', body: { confirm: code.value } });
+            close(); toast('Perintah reboot masuk antrean.');
+        }, 'danger solid');
+    }
+
+    /* ---------- kendala ---------- */
+    async function pageIssues(put) {
+        const all = await api('/issues');
+        const count = (key, value) => all.filter(i => i[key] === value).length;
+        const list = all.filter(i => (!issueFilter.level || i.level === issueFilter.level) && (!issueFilter.category || i.category === issueFilter.category));
+        const open = i => h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(i.sn) }, i.sn);
+        put(
+            h('div', { class: 'filters' },
+                chips([['', 'Semua prioritas', all.length], ['bad', 'Tinggi', count('level', 'bad')], ['warn', 'Sedang', count('level', 'warn')]], issueFilter.level, v => { issueFilter.level = v; reload(); }, 'Prioritas'),
+                chips([['', 'Semua kategori'], ...['Koneksi', 'Redaman', 'Suhu', 'Parameter', 'WAN'].map(c => [c, c, count('category', c)])], issueFilter.category, v => { issueFilter.category = v; reload(); }, 'Kategori')),
+            card('', table(['Prioritas', 'Kategori', 'Detail kendala', 'Perangkat', 'PPPoE', 'Terakhir lapor', 'Status'], list.map(i => h('tr', null,
+                td('Prioritas', badge(i.level, i.level === 'bad' ? 'Tinggi' : 'Sedang')), td('Kategori', i.category), td('Detail', i.text),
+                td('Perangkat', open(i), h('small', null, i.model)), td('PPPoE', i.pppoe || '-'),
+                td('Lapor', h('span', { title: when(i.lastInform) }, ago(i.lastInform))), td('Status', badge('', 'Aktif')))),
+            emptyState('check', all.length ? 'Tidak ada kendala pada filter ini' : 'Tidak ada kendala', all.length ? 'Pilih filter lain.' : 'Semua perangkat dalam kondisi normal.'))),
+            h('p', { class: 'hint' }, 'Daftar dihitung dari data terakhir tiap modem. Kendala hilang sendiri setelah kondisinya normal; riwayat penyelesaian tidak disimpan.'));
+    }
+
+    /* ---------- template ---------- */
+    async function applyTemplate(serials) {
+        const list = await api('/templates');
+        if (!list.length) return toast('Belum ada template. Admin membuatnya di menu Template.', 'warn');
+        const pick = h('select', null, list.map(t => h('option', { value: t.id }, t.name + (t.model ? ' — ' + t.model : ''))));
+        const out = h('div', { class: 'stack-list' });
+        let go;
+        const allow = h('input', { type: 'checkbox' });
+        const preview = run(async () => {
+            go.disabled = true;
+            const p = await api(`/templates/${pick.value}/preview`, { method: 'POST', body: { serials } });
+            out.replaceChildren(...p.items.map(i => h('div', { class: 'item col' }, h('b', { class: 'mono' }, i.sn),
+                i.management ? h('small', { class: 'bad' }, 'Mengubah WAN manajemen (TR-069); dilewati kecuali diizinkan admin.') : null,
+                i.skip ? h('small', { class: 'warn' }, 'Dilewati: ' + i.skip)
+                    : h('div', null, Object.entries(i.values).map(([k, v]) => h('small', null, h('span', { class: 'mut' }, k.replace('InternetGatewayDevice.', '') + ' = '), v))))));
+            if (can('admin') && p.items.some(i => i.management)) out.append(check(allow, 'Izinkan mengubah WAN manajemen (berisiko memutus modem)'));
+            go.disabled = !p.items.some(i => !i.skip);
+        });
+        pick.addEventListener('change', preview);
+        dialog(`Terapkan template ke ${serials.length} perangkat`, [field('Template', pick), h('h4', null, 'Pratinjau perubahan'), out], close => {
+            go = btn('Terapkan', run(async () => {
+                go.disabled = true;
+                const r = await api(`/templates/${pick.value}/apply`, { method: 'POST', body: { serials, allowManagement: allow.checked } });
+                out.replaceChildren(...r.results.map(x => h('div', { class: 'item' }, h('b', { class: 'mono' }, x.sn), h('span', null, x.status))));
+                selected.clear();
+                if (currentPage === 'devices') reload();
+            }), { kind: 'primary', disabled: true });
+            return [btn('Tutup', close), go];
+        });
+        preview();
+    }
+
+    const PRESETS = [
+        ['Nama WiFi', 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID', 'MediaTech-{{serial4}}'],
+        ['Password WiFi', 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.KeyPassphrase', ''],
+        ['VLAN WAN bridge', '{wanlink:bridge}X_CT-COM_WANEponLinkConfig.VLANIDMark', ''],
+        ['Mode VLAN (2=tag)', '{wanlink:bridge}X_CT-COM_WANEponLinkConfig.Mode', '2'],
+        ['Aktifkan WAN bridge', '{wan:bridge}Enable', 'true'],
+        ['Username PPPoE', '{wan:route}Username', '']
+    ];
+    async function pageTemplates(put) {
+        const list = await api('/templates');
+        const remove = t => run(async () => {
+            if (!await confirmBox('Hapus template', `Template "${t.name}" akan dihapus permanen.`, 'Hapus')) return;
+            await api('/templates/' + t.id, { method: 'DELETE' }); toast('Template dihapus.'); reload();
+        });
+        put(
+            can('admin') ? h('div', { class: 'toolbar end' }, btn('Template baru', () => editTemplate(), { kind: 'primary', ic: 'plus' })) : null,
+            card('', table(['Nama template', 'Model didukung', 'Parameter', 'Diubah', ...(can('admin') ? ['Aksi'] : [])], list.map(t => h('tr', null,
+                td('Nama', h('b', null, t.name), t.description ? h('small', null, t.description) : null),
+                td('Model', t.model ? badge('blue', t.model) : badge('', 'Semua model')),
+                td('Parameter', t.params.length),
+                td('Diubah', h('span', null, when(t.updatedAt)), h('small', null, t.updatedBy || '')),
+                can('admin') ? td('Aksi', h('div', { class: 'acts' }, btn('Ubah', () => editTemplate(t), { kind: 'sm', ic: 'edit' }), btn('Hapus', remove(t), { kind: 'sm danger', ic: 'trash' }))) : null)),
+            emptyState('template', 'Belum ada template', 'Template berisi sekumpulan parameter yang bisa diterapkan ke banyak modem.', can('admin') ? btn('Buat template', () => editTemplate(), { kind: 'primary', ic: 'plus' }) : null))),
+            h('p', { class: 'hint' }, 'Template hanya diterapkan manual (maksimal 20 perangkat). Path WAN memakai {wan:bridge}, {wan:route}, atau {wan:internet}. Gunakan {{serial}} atau {{serial4}} di nilai. WAN baru tidak bisa dibuat lewat acslite.'));
+    }
+    function editTemplate(t) {
+        const name = h('input', { value: t ? t.name : '', minlength: 3, maxlength: 60, required: true });
+        const desc = h('input', { value: t ? t.description : '', maxlength: 200 });
+        const model = h('input', { value: t ? t.model : '', placeholder: 'Kosong = semua model, mis. F663NV9', maxlength: 60 });
+        const rows = h('div');
+        const addRow = (path = '', value = '') => {
+            const row = h('div', { class: 'prow' }, h('input', { class: 'mono', value: path, placeholder: 'InternetGatewayDevice.…', 'aria-label': 'Path parameter', autocapitalize: 'none' }),
+                h('input', { value, placeholder: 'Nilai', 'aria-label': 'Nilai', autocomplete: 'off' }),
+                iconBtn('trash', 'Hapus baris', () => row.remove(), 'danger'));
+            rows.append(row);
+        };
+        (t ? t.params : []).forEach(p => addRow(p.path, p.value));
+        if (!t) addRow();
+        formDialog(t ? 'Ubah template' : 'Template baru', [field('Nama', name), field('Keterangan', desc), field('Filter model', model),
+            h('h4', null, 'Parameter'), rows,
+            h('div', { class: 'presets' }, btn('Baris', () => addRow(), { kind: 'sm', ic: 'plus' }), PRESETS.map(([label, p, v]) => btn(label, () => addRow(p, v), { kind: 'sm', ic: 'plus' })))],
+        'Simpan', async close => {
+            const list = [...rows.children].map(r => ({ path: r.children[0].value.trim(), value: r.children[1].value })).filter(p => p.path);
+            await api('/templates' + (t ? '/' + t.id : ''), { method: t ? 'PUT' : 'POST', body: { name: name.value, description: desc.value, model: model.value, params: list } });
+            close(); toast('Template disimpan.'); reload();
+        });
+    }
+
+    /* ---------- parameter virtual ---------- */
+    async function pageParams(put) {
+        const r = await api('/vparams');
+        const plain = ({ filled, sample, ...v }) => v;
+        const save = async list => { await api('/vparams', { method: 'PUT', body: { list: list.map(plain) } }); toast('Parameter disimpan.'); reload(); };
+        const edit = v => {
+            const key = h('input', { value: v ? v.key : '', disabled: !!v, maxlength: 30, class: 'mono', placeholder: 'mis. ip_voip', required: true, pattern: '[a-z][a-z0-9_]{1,29}', autocapitalize: 'none' });
+            const label = h('input', { value: v ? v.label : '', maxlength: 40, required: true });
+            const paths = h('textarea', { rows: 5, class: 'mono', spellcheck: 'false', required: true });
+            paths.value = v ? v.paths.join('\n') : '';
+            const type = h('select', null, r.types.map(t => h('option', { value: t, selected: v ? v.type === t : t === 'text' }, TYPE_LABEL[t] || t)));
+            const listed = h('input', { type: 'checkbox', checked: v ? v.list : false });
+            const secret = h('input', { type: 'checkbox', checked: v ? v.secret : false });
+            formDialog(v ? 'Ubah parameter' : 'Parameter baru', [field('Kunci', key, 'Huruf kecil, angka, garis bawah.'), field('Label', label),
+                field('Path (satu per baris, dicoba berurutan)', paths, '* = nomor apa pun. {wan:route}, {wan:internet}, {wan:bridge}, {wan:tr069} memilih WAN otomatis.'),
+                field('Tipe data', type), check(listed, 'Tampilkan sebagai kolom di daftar perangkat'), check(secret, 'Rahasia (hanya admin bisa melihat, tercatat di audit)')],
+            'Simpan', async close => {
+                const item = { key: key.value.trim(), label: label.value, paths: paths.value.split('\n'), type: type.value, list: listed.checked, secret: secret.checked };
+                await save(v ? r.list.map(x => x.key === v.key ? item : x) : [...r.list, item]);
+                close();
+            });
+        };
+        const move = (i, step) => run(async () => { const list = [...r.list]; [list[i], list[i + step]] = [list[i + step], list[i]]; await save(list); });
+        const remove = v => run(async () => {
+            if (!await confirmBox('Hapus parameter', `Parameter "${v.label}" akan dihapus dari panel (data modem tidak berubah).`, 'Hapus')) return;
+            await save(r.list.filter(x => x.key !== v.key));
+        });
+        const reset = run(async () => {
+            if (!await confirmBox('Kembalikan bawaan', 'Perubahan parameter virtual Anda akan hilang.', 'Kembalikan')) return;
+            await api('/vparams', { method: 'DELETE' }); reload();
+        });
+        put(
+            can('admin') ? h('div', { class: 'toolbar end' }, r.custom ? btn('Kembalikan bawaan', reset) : null, btn('Parameter baru', () => edit(), { kind: 'primary', ic: 'plus' })) : null,
+            card('', table(['Nama', 'Path', 'Tipe data', 'Contoh nilai', 'Status', ...(can('admin') ? ['Aksi'] : [])], r.list.map((v, i) => h('tr', null,
+                td('Nama', h('b', null, v.label), h('small', { class: 'mono' }, v.key)),
+                td('Path', h('span', { class: 'mono path', title: v.paths.join('\n') }, v.paths[0].replace('InternetGatewayDevice.', '')), v.paths.length > 1 ? h('small', null, '+' + (v.paths.length - 1) + ' alternatif') : null),
+                td('Tipe', TYPE_LABEL[v.type] || v.type),
+                td('Contoh', v.secret ? h('span', { class: 'mut' }, 'tersembunyi') : show(v.type, v.sample)),
+                td('Status', h('div', { class: 'tags' }, badge(v.filled ? 'ok' : '', v.filled + '/' + r.devices + ' terisi'), v.list ? badge('blue', 'Kolom') : null, v.secret ? badge('warn', 'Rahasia') : null)),
+                can('admin') ? td('Aksi', h('div', { class: 'acts' },
+                    iconBtn('up', 'Naikkan', move(i, -1), 'ghost', i === 0),
+                    iconBtn('down', 'Turunkan', move(i, 1), 'ghost', i === r.list.length - 1),
+                    iconBtn('edit', 'Ubah', () => edit(v)), iconBtn('trash', 'Hapus', remove(v), 'danger'))) : null)), null)));
+    }
+
+    /* ---------- pengguna ---------- */
+    async function pageUsers(put) {
+        const list = await api('/users');
+        const remove = u => run(async () => {
+            if (!await confirmBox('Hapus pengguna', `Pengguna "${u.username}" akan dihapus dan sesinya diputus.`, 'Hapus')) return;
+            await api('/users/' + u.id, { method: 'DELETE' }); toast('Pengguna dihapus.'); reload();
+        });
+        put(
+            h('div', { class: 'toolbar end' }, btn('Tambah pengguna', () => editUser(), { kind: 'primary', ic: 'plus' })),
+            card('', table(['Username', 'Role', 'Tanggal dibuat', 'Aksi'], list.map(u => h('tr', null,
+                td('Username', h('div', { class: 'user' }, h('span', { class: 'avatar' }, u.username.slice(0, 1).toUpperCase()), h('b', null, u.username), u.id === me.id ? badge('', 'Anda') : null)),
+                td('Role', badge(u.role === 'admin' ? 'blue' : u.role === 'operator' ? 'ok' : '', ROLE_SHORT[u.role])),
+                td('Dibuat', h('span', { class: 'mut' }, when(u.createdAt))),
+                td('Aksi', h('div', { class: 'acts' }, btn('Ubah', () => editUser(u), { kind: 'sm', ic: 'edit' }), u.id !== me.id ? btn('Hapus', remove(u), { kind: 'sm danger', ic: 'trash' }) : null)))), null)));
+    }
+    function editUser(u) {
+        const name = h('input', { value: u ? u.username : '', disabled: !!u, autocomplete: 'off', required: true, autocapitalize: 'none' });
+        const role = h('select', null, Object.entries(ROLE_LABEL).map(([v, t]) => h('option', { value: v, selected: u ? u.role === v : v === 'viewer' }, t)));
+        const pass = h('input', { type: 'password', autocomplete: 'new-password', required: !u, minlength: 10, maxlength: 128, placeholder: u ? 'Kosongkan bila tidak direset' : '' });
+        formDialog(u ? 'Ubah pengguna' : 'Tambah pengguna', [field('Username', name), field('Role', role), field('Password', pass, 'Minimal 10 karakter.')], 'Simpan', async close => {
+            await api('/users' + (u ? '/' + u.id : ''), { method: u ? 'PUT' : 'POST', body: { username: name.value, role: role.value, password: pass.value } });
+            if (u && u.id === me.id) me = await api('/me');
+            close(); toast('Pengguna disimpan.'); showApp();
+        });
+    }
+
+    /* ---------- audit ---------- */
+    async function pageAudit(put) {
+        const all = await api('/audit');
+        const timeline = h('div');
+        const draw = () => {
+            const q = auditQuery.toLowerCase();
+            const list = all.filter(a => !q || [a.user, a.action, a.target, a.detail].join(' ').toLowerCase().includes(q));
+            const days = new Map();
+            list.forEach(a => {
+                const day = new Date(a.t).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+                if (!days.has(day)) days.set(day, []);
+                days.get(day).push(a);
+            });
+            timeline.replaceChildren(...(list.length ? [...days].map(([day, items]) => h('div', { class: 'day' }, h('h4', null, day),
+                h('ol', { class: 'timeline' }, items.map(a => h('li', { class: /gagal|hapus|reboot/.test(a.action) ? 'bad' : '' },
+                    h('div', null, h('b', null, a.action), a.target ? h('span', { class: 'mono' }, a.target) : null, a.detail ? h('p', null, a.detail) : null),
+                    h('div', { class: 'meta' }, h('span', null, a.user), h('time', null, new Date(a.t).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }))))))))
+                : [emptyState('history', 'Tidak ada catatan')]));
+        };
+        const search = h('input', { type: 'search', placeholder: 'Cari aktivitas, pengguna, serial', value: auditQuery, 'aria-label': 'Cari log' });
+        search.addEventListener('input', () => { auditQuery = search.value; draw(); });
+        draw();
+        put(h('div', { class: 'toolbar' }, h('div', { class: 'search' }, icon('search', 16), search), h('span', { class: 'mut' }, '300 kejadian terakhir')),
+            card('', h('div', { class: 'pad' }, timeline)));
+    }
+
+    api('/me').then(u => { me = u; showApp(); }).catch(e => { if (e.message !== '401') showLogin(e.message); });
+})();

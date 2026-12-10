@@ -1,0 +1,335 @@
+/**
+ * Uji panel dengan ACS tiruan (tanpa modem, tanpa data asli). Jalankan: node test.js
+ */
+const http = require('http');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const crypto = require('crypto');
+const { spawn } = require('child_process');
+
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'acs-panel-'));
+const pw = () => crypto.randomBytes(9).toString('hex');
+const adminPass = pw(), opPass = pw(), viewPass = pw();
+const salt = crypto.randomBytes(16).toString('hex');
+fs.writeFileSync(path.join(dir, 'users.json'), JSON.stringify([{ id: 'a1', username: 'admin', role: 'admin', salt, hash: crypto.scryptSync(adminPass, Buffer.from(salt, 'hex'), 64).toString('hex'), createdAt: new Date().toISOString() }]));
+
+const W = 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.';
+const device = (sn, model) => ({
+    serial_number: sn, product_class: model, manufacturer: 'UJI', last_inform_time: new Date().toISOString(),
+    connection_request_password: 'RAHASIA-CR', rx_power: '-21', temperature: '50',
+    wifi_services: { a: { ssid_path: W + 'SSID', password_path: W + 'KeyPassphrase' } }, wan_services: {},
+    parameters: { [W + 'SSID']: 'Lama', [W + 'KeyPassphrase']: 'RAHASIA-WIFI' }
+});
+const devices = [device('SN-0000ABCD', 'F663NV9'), device('SN-0000EF01', 'LAIN')];
+const WC = 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.';
+Object.assign(devices[0].parameters, {
+    [WC + '2.WANPPPConnection.1.X_CT-COM_ServiceList']: 'TR069,INTERNET', [WC + '2.WANPPPConnection.1.ConnectionType']: 'IP_Routed', [WC + '2.WANPPPConnection.1.Username']: 'kelola',
+    [WC + '2.X_CT-COM_WANEponLinkConfig.VLANIDMark']: '0',
+    [WC + '3.WANPPPConnection.1.X_CT-COM_ServiceList']: 'INTERNET', [WC + '3.WANPPPConnection.1.ConnectionType']: 'PPPoE_Bridged', [WC + '3.WANPPPConnection.1.Username']: '',
+    [WC + '3.X_CT-COM_WANEponLinkConfig.VLANIDMark']: '115'
+});
+const tasks = [];
+const mock = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    if (req.headers['x-api-key'] !== 'kunci-uji') { res.writeHead(401); return res.end(); }
+    if (u.pathname === '/api/devices') return res.end(JSON.stringify({ data: devices, meta: { total: 2, total_pages: 1 } }));
+    let body = '';
+    req.on('data', c => body += c);
+    req.on('end', () => {
+        if (u.pathname === '/api/tasks') {
+            const t = { sn: u.searchParams.get('sn'), ...JSON.parse(body) };
+            tasks.push(t);
+            const d = devices.find(x => x.serial_number === t.sn);
+            if (d && d.tree && t.name === 'GetParameterValues') { // meniru acslite: hasil digabung, nama tak ada diabaikan
+                for (const n of t.payload.parameter_names) for (const k of Object.keys(d.tree)) if (n.endsWith('.') ? k.startsWith(n) : k === n) d.parameters[k] = d.tree[k];
+                d.last_inform_time = new Date().toISOString();
+            }
+        }
+        res.end('{}');
+    });
+});
+
+const dbText = sql => {
+    const { DatabaseSync } = require('node:sqlite');
+    const d = new DatabaseSync(path.join(dir, 'panel.db'));
+    try { return JSON.stringify(d.prepare(sql).all()); } finally { d.close(); }
+};
+const PORT = 7601;
+let passed = 0, proc;
+const check = (name, ok) => { if (ok) passed++; else process.exitCode = 1; console.log(ok ? '  ok  ' : '  FAIL', name); };
+async function call(p, { method = 'GET', body, cookie, headers = {} } = {}) {
+    const r = await fetch(`http://127.0.0.1:${PORT}${p}`, { method, headers: { 'x-requested-with': 'panel', ...(cookie ? { cookie } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    const text = await r.text();
+    return { status: r.status, text, json: () => JSON.parse(text), cookie: (r.headers.get('set-cookie') || '').split(';')[0], setCookie: r.headers.get('set-cookie') || '' };
+}
+const login = (username, password) => call('/api/login', { method: 'POST', body: { username, password } });
+
+(async () => {
+    await new Promise(r => mock.listen(0, '127.0.0.1', r));
+    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test' } });
+    await new Promise((ok, no) => { proc.stdout.on('data', d => { if (String(d).includes('ACS Panel:')) ok(); }); proc.on('exit', () => no(new Error('server mati'))); proc.stderr.on('data', d => process.stderr.write(d)); });
+
+    check('data lama dipindahkan ke SQLite', fs.existsSync(path.join(dir, 'users.json.imported')) && dbText('SELECT username FROM users').includes('admin'));
+    const viaHost = (host, origin) => new Promise(done => {
+        const body = JSON.stringify({ username: 'admin', password: adminPass });
+        require('http').request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/api/login', headers: { host, origin, 'x-requested-with': 'panel', 'content-length': Buffer.byteLength(body) } }, r => { r.resume(); done({ status: r.statusCode, cookie: String(r.headers['set-cookie']) }); }).end(body);
+    });
+    const dom = await viaHost('acs.contoh.test', 'https://acs.contoh.test');
+    check('domain terdaftar diterima dengan cookie Secure', dom.status === 200 && /; Secure/.test(dom.cookie));
+    check('domain tak dikenal ditolak', (await viaHost('jahat.test', 'https://jahat.test')).status === 421);
+    check('origin http pada domain ditolak', (await viaHost('acs.contoh.test', 'http://acs.contoh.test')).status === 403);
+    check('tanpa login ditolak', (await call('/api/devices')).status === 401);
+    check('password salah ditolak', (await login('admin', 'salah-salah-salah')).status === 401);
+    const a = await login('admin', adminPass);
+    check('login admin, cookie HttpOnly + SameSite', a.status === 200 && /HttpOnly; SameSite=Strict/.test(a.setCookie));
+    const admin = a.cookie;
+
+    const list = await call('/api/devices', { cookie: admin });
+    check('daftar perangkat', list.json().total === 2);
+    const det = await call('/api/devices/SN-0000ABCD', { cookie: admin });
+    check('password perangkat tidak dikirim ke browser', det.status === 200 && !/RAHASIA/.test(det.text + list.text));
+
+    check('tanpa header panel ditolak (CSRF)', (await call('/api/users', { method: 'POST', cookie: admin, headers: { 'x-requested-with': '' }, body: {} })).status === 403);
+    check('Origin asing ditolak', (await call('/api/users', { method: 'POST', cookie: admin, headers: { origin: 'http://evil.test' }, body: {} })).status === 403);
+
+    for (const [n, role, p] of [['op', 'operator', opPass], ['lihat', 'viewer', viewPass]]) {
+        check('tambah pengguna ' + role, (await call('/api/users', { method: 'POST', cookie: admin, body: { username: n + 'user', role, password: p } })).status === 200);
+    }
+    check('password pendek ditolak', (await call('/api/users', { method: 'POST', cookie: admin, body: { username: 'abc', role: 'viewer', password: 'pendek' } })).status === 400);
+    check('admin terakhir tidak bisa diturunkan', (await call('/api/users/a1', { method: 'PUT', cookie: admin, body: { role: 'viewer' } })).status === 400);
+    const op = (await login('opuser', opPass)).cookie;
+    const viewer = (await login('lihatuser', viewPass)).cookie;
+    check('viewer tidak bisa reboot', (await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: viewer, body: { confirm: 'ABCD' } })).status === 403);
+    check('operator tidak bisa kelola pengguna', (await call('/api/users', { cookie: op })).status === 403);
+
+    const tpl = { name: 'WiFi standar', model: 'F663', params: [{ path: W + 'SSID', value: 'MT-{{serial4}}' }, { path: W + 'KeyPassphrase', value: 'sandi-contoh-123' }] };
+    check('operator tidak bisa membuat template', (await call('/api/templates', { method: 'POST', cookie: op, body: tpl })).status === 403);
+    check('template tidak boleh mengubah ACS URL', (await call('/api/templates', { method: 'POST', cookie: admin, body: { name: 'jahat', params: [{ path: 'InternetGatewayDevice.ManagementServer.URL', value: 'x' }] } })).status === 400);
+    const t = (await call('/api/templates', { method: 'POST', cookie: admin, body: tpl })).json();
+    const tl = await call('/api/templates', { cookie: viewer });
+    check('nilai rahasia template disamarkan', !tl.text.includes('sandi-contoh-123'));
+    const kept = await call('/api/templates/' + t.id, { method: 'PUT', cookie: admin, body: { ...tpl, params: tl.json()[0].params } });
+    check('simpan ulang mempertahankan rahasia', kept.status === 200 && dbText('SELECT data FROM templates').includes('sandi-contoh-123'));
+
+    check('template tidak boleh mematikan lapor berkala', (await call('/api/templates', { method: 'POST', cookie: admin, body: { name: 'mati', params: [{ path: 'InternetGatewayDevice.ManagementServer.PeriodicInformEnable', value: '0' }] } })).status === 400);
+    check('URL rusak ditolak rapi', (await call('/api/devices/%E0%A4%A', { cookie: admin })).status === 400);
+
+    const serials = ['SN-0000ABCD', 'SN-0000EF01'];
+    const before = tasks.length;
+    const pre = (await call(`/api/templates/${t.id}/preview`, { method: 'POST', cookie: op, body: { serials } })).json();
+    check('pratinjau tidak mengirim apa pun', tasks.length === before && pre.items[0].values[W + 'SSID'] === 'MT-ABCD' && pre.items[1].skip === 'model tidak cocok');
+    await call(`/api/templates/${t.id}/apply`, { method: 'POST', cookie: op, body: { serials } });
+    check('terapkan hanya ke model yang cocok', tasks.length === before + 1 && tasks.at(-1).sn === 'SN-0000ABCD' && tasks.at(-1).payload.parameters[W + 'KeyPassphrase'] === 'sandi-contoh-123');
+    check('lebih dari 20 perangkat ditolak', (await call(`/api/templates/${t.id}/apply`, { method: 'POST', cookie: op, body: { serials: Array.from({ length: 21 }, (_, i) => 'X' + i) } })).status === 400);
+
+    check('reboot kode salah ditolak', (await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: op, body: { confirm: '0000' } })).status === 400);
+    await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: op, body: { confirm: 'abcd' } });
+    check('reboot terkirim', tasks.at(-1).name === 'Reboot');
+    await call('/api/devices/SN-0000ABCD/wifi', { method: 'POST', cookie: op, body: { ssid: 'Baru', password: 'sandi-wifi-baru' } });
+    check('ubah WiFi terkirim', tasks.at(-1).payload.parameters[W + 'SSID'] === 'Baru');
+
+    const wans = (await call('/api/devices/SN-0000ABCD', { cookie: admin })).json().wans;
+    check('daftar WAN & tanda manajemen', wans.length === 2 && wans[0].management && !wans[1].management && wans[1].vlan === '115');
+    const wanCall = (cookie, body) => call('/api/devices/SN-0000ABCD/wan', { method: 'POST', cookie, body });
+    check('operator ubah VLAN WAN bridge', (await wanCall(op, { id: WC + '3.WANPPPConnection.1.', vlan: '200' })).status === 200 &&
+        tasks.at(-1).payload.parameters[WC + '3.X_CT-COM_WANEponLinkConfig.VLANIDMark'] === '200' && tasks.at(-1).payload.parameters[WC + '3.X_CT-COM_WANEponLinkConfig.Mode'] === '2');
+    check('VLAN di luar rentang ditolak', (await wanCall(op, { id: WC + '3.WANPPPConnection.1.', vlan: '5000' })).status === 400);
+    const mgmt = { id: WC + '2.WANPPPConnection.1.', username: 'baru', password: 'sandi-pppoe-uji' };
+    check('operator tidak bisa ubah WAN manajemen', (await wanCall(op, mgmt)).status === 403);
+    check('admin tanpa kode konfirmasi ditolak', (await wanCall(admin, mgmt)).status === 400);
+    check('admin dengan konfirmasi berhasil', (await wanCall(admin, { ...mgmt, confirm: 'abcd' })).status === 200);
+
+    const wt = (await call('/api/templates', { method: 'POST', cookie: admin, body: { name: 'VLAN bridge', params: [{ path: '{wanlink:bridge}X_CT-COM_WANEponLinkConfig.VLANIDMark', value: '300' }] } })).json();
+    await call(`/api/templates/${wt.id}/apply`, { method: 'POST', cookie: op, body: { serials: ['SN-0000ABCD'] } });
+    check('placeholder WAN diterjemahkan ke WAN bridge', tasks.at(-1).payload.parameters[WC + '3.X_CT-COM_WANEponLinkConfig.VLANIDMark'] === '300');
+    const mt = (await call('/api/templates', { method: 'POST', cookie: admin, body: { name: 'WAN manajemen', params: [{ path: WC + '2.WANPPPConnection.1.Username', value: 'x' }] } })).json();
+    const count = tasks.length;
+    await call(`/api/templates/${mt.id}/apply`, { method: 'POST', cookie: op, body: { serials: ['SN-0000ABCD'], allowManagement: true } });
+    check('template tidak bisa menyentuh WAN manajemen oleh operator', tasks.length === count);
+    await call(`/api/templates/${mt.id}/apply`, { method: 'POST', cookie: admin, body: { serials: ['SN-0000ABCD'] } });
+    check('admin pun harus mengizinkan secara eksplisit', tasks.length === count);
+
+    Object.assign(devices[0].parameters, {
+        [WC + '2.WANPPPConnection.1.Password']: 'sandi-pppoe-rahasia', [WC + '2.WANPPPConnection.1.ExternalIPAddress']: '10.9.8.7', [WC + '2.WANPPPConnection.1.ConnectionStatus']: 'Disconnected',
+        'InternetGatewayDevice.WANDevice.1.X_CT-COM_EponInterfaceConfig.RXPower': '7413', 'InternetGatewayDevice.WANDevice.1.X_CT-COM_EponInterfaceConfig.TransceiverTemperature': '14636',
+        'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.TotalAssociations': '2', 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.5.TotalAssociations': '3'
+    });
+    await new Promise(r => setTimeout(r, 5100)); // cache perangkat
+    const vdet = (await call('/api/devices/SN-0000ABCD', { cookie: admin })).json();
+    const val = k => vdet.virtual.find(v => v.key === k);
+    check('parameter virtual dihitung', val('rx_power').value === -1.3 && val('temperature').value === 57 && val('active_devices').value === 5 && val('ip_tr069').value === '10.9.8.7');
+    check('rahasia hanya penanda', val('pppoe_pass').has === true && val('pppoe_pass').value === null && !JSON.stringify(vdet).includes('sandi-pppoe-rahasia'));
+    const reveal = c => call('/api/devices/SN-0000ABCD/reveal', { method: 'POST', cookie: c, body: { key: 'pppoe_pass' } });
+    check('operator tidak bisa lihat rahasia', (await reveal(op)).status === 403);
+    check('admin bisa lihat rahasia', (await reveal(admin)).json().value === 'sandi-pppoe-rahasia');
+    const dl = (await call('/api/devices', { cookie: admin })).json();
+    check('kolom daftar mengikuti parameter virtual', dl.columns.some(c => c.key === 'rx_power') && !dl.columns.some(c => /pass/.test(c.key)));
+    const exp = await call('/api/export', { cookie: admin });
+    check('ekspor tanpa rahasia', exp.status === 200 && exp.json().rows.length === 2 && !exp.text.includes('sandi-pppoe-rahasia'));
+    check('kendala: WAN putus terdeteksi', (await call('/api/issues', { cookie: admin })).json().some(i => i.sn === 'SN-0000ABCD' && /WAN/.test(i.text)));
+    const base = (await call('/api/vparams', { cookie: admin })).json();
+    const sneaky = { key: 'bocor', label: 'Bocor', paths: [WC + '2.WANPPPConnection.1.Password'], type: 'text', secret: false, list: true };
+    check('operator tidak bisa ubah parameter virtual', (await call('/api/vparams', { method: 'PUT', cookie: op, body: { list: [sneaky] } })).status === 403);
+    check('path tidak valid ditolak', (await call('/api/vparams', { method: 'PUT', cookie: admin, body: { list: [{ ...sneaky, paths: ['/etc/passwd'] }] } })).status === 400);
+    await call('/api/vparams', { method: 'PUT', cookie: admin, body: { list: [...base.list, sneaky] } });
+    const forced = (await call('/api/vparams', { cookie: admin })).json().list.find(v => v.key === 'bocor');
+    check('path rahasia dipaksa jadi rahasia', forced.secret === true && forced.list === false);
+    check('reset ke bawaan', (await call('/api/vparams', { method: 'DELETE', cookie: admin })).status === 200 && (await call('/api/vparams', { cookie: admin })).json().custom === false);
+
+    const st = (await call('/api/status', { cookie: admin })).json();
+    check('status koneksi ACS', st.ok === true && st.devices === 2);
+    check('status perlu login', (await call('/api/status')).status === 401);
+    const asc = (await call('/api/devices?sort=sn&dir=asc', { cookie: admin })).json().data.map(d => d.sn);
+    const desc = (await call('/api/devices?sort=sn&dir=desc', { cookie: admin })).json().data.map(d => d.sn);
+    check('sorting naik dan turun', asc[0] < asc[1] && desc[0] === asc[1]);
+    check('nilai kosong di bawah saat diurutkan', (await call('/api/devices?sort=rx_power&dir=asc', { cookie: admin })).json().data[0].v.rx_power !== null);
+    check('kendala punya kategori', (await call('/api/issues', { cookie: admin })).json().every(i => i.category));
+    check('contoh nilai tanpa rahasia', (await call('/api/vparams', { cookie: admin })).json().list.every(v => !v.secret || v.sample === null));
+    check('berkas ikon tersaji', (await call('/icons.js')).status === 200);
+
+    /* ----- katalog multi-vendor ----- */
+    const IGD = 'InternetGatewayDevice.', INFO = IGD + 'DeviceInfo.';
+    const multi = (sn, manufacturer, model, sw, tree) => {
+        const d = { serial_number: sn, manufacturer, product_class: model, oui: 'AABBCC', last_inform_time: new Date().toISOString(), wifi_services: {}, wan_services: {},
+            parameters: { [INFO + 'SoftwareVersion']: sw, [INFO + 'HardwareVersion']: 'H1' } };
+        d.tree = { ...d.parameters, [INFO + 'UpTime']: '100', ...tree };
+        devices.push(d);
+        return d;
+    };
+    const HW_RX = IGD + 'WANDevice.1.X_VENDORB_Optic.RxLevel', LED = INFO + 'X_VENDORA_Led', KEY = INFO + 'X_VENDORA_AdminKey';
+    multi('SN-ZTE-1111', 'ZTE', 'F663NV9', 'V1', { [W + 'SSID']: 'satu', [LED]: 'on', [KEY]: 'RAHASIA-KUSTOM', [IGD + 'WANDevice.1.WANCommonInterfaceConfig.WANAccessType']: 'EPON' });
+    multi('SN-ZTE-2222', 'ZTE', 'F670L', 'V1', { [W + 'SSID']: 'dua' });
+    multi('SN-HWW-3333', 'HUAWEI', 'HG8245', 'V3', { [W + 'SSID']: 'tiga', [HW_RX]: '-19.5' });
+    multi('SN-UNK-4444', 'ACME', 'XYZ-1', 'V0', {});
+    multi('SN-ZTE-5555', 'ZTE', 'F663NV9', 'V2', { [W + 'SSID']: 'lima' });
+    await new Promise(r => setTimeout(r, 5100));
+
+    const post = (p, body, cookie = admin) => call(p, { method: 'POST', cookie, body });
+    const get = async (p, cookie = admin) => (await call(p, { cookie })).json();
+    const zte = (await post('/api/vendors', { name: 'ZTE', match: 'zte' })).json();
+    const huawei = (await post('/api/vendors', { name: 'Huawei', match: 'huawei' })).json();
+    check('viewer tidak bisa membuat kategori', (await post('/api/vendors', { name: 'Lain' }, viewer)).status === 403);
+    const m663 = (await post('/api/models', { vendorId: zte.id, productClass: 'F663NV9' })).json();
+    check('model ganda ditolak', (await post('/api/models', { vendorId: zte.id, productClass: 'f663nv9' })).status === 409);
+    await post('/api/models', { vendorId: zte.id, productClass: 'F670L' });
+    const mhw = (await post('/api/models', { vendorId: huawei.id, productClass: 'HG8245' })).json();
+    check('kategori yang dipakai tidak bisa dihapus', (await call('/api/vendors/' + zte.id, { method: 'DELETE', cookie: admin })).status === 409);
+
+    const detailOf = sn => get('/api/devices/' + sn);
+    const feat = (d, key) => d.features.find(x => x.key === key);
+    let d1 = await detailOf('SN-ZTE-1111');
+    check('vendor & model dikenali', d1.vendor.name === 'ZTE' && d1.modelInfo.name === 'F663NV9');
+    check('dua model satu vendor', (await detailOf('SN-ZTE-2222')).modelInfo.name === 'F670L');
+    check('vendor kedua', (await detailOf('SN-HWW-3333')).vendor.name === 'Huawei');
+    const unk = await detailOf('SN-UNK-4444');
+    check('model tak dikenal = Generic', unk.vendor.id === 'generic' && unk.modelInfo === null);
+    check('sebelum discovery: belum diketahui, bukan kosong', feat(d1, 'ssid').status === 'unknown');
+
+    const scan = async sn => { const r = await post(`/api/devices/${sn}/discover`, {}, admin); await new Promise(x => setTimeout(x, 400)); return r; };
+    check('viewer tidak bisa discovery', (await post('/api/devices/SN-ZTE-1111/discover', {}, viewer)).status === 403);
+    const sent = tasks.length;
+    check('discovery terkirim', (await scan('SN-ZTE-1111')).status === 200);
+    check('satu cabang per permintaan', tasks.slice(sent).length >= 5 && tasks.slice(sent).every(t => t.name === 'GetParameterValues' && t.payload.parameter_names.length === 1));
+    d1 = await detailOf('SN-ZTE-1111');
+    check('parameter tersedia = supported', feat(d1, 'ssid').status === 'supported' && feat(d1, 'ssid').value === 'satu' && !!d1.discovery.at);
+    check('parameter tak tersedia = unsupported', feat(d1, 'rx_power').status === 'unsupported' && feat(d1, 'rx_power').value === null);
+    check('firmware beda tidak mewarisi hasil', feat(await detailOf('SN-ZTE-5555'), 'rx_power').status === 'unknown');
+
+    const common = { label: 'LED', category: 'system', type: 'text', access: 'rw', paths: [LED] };
+    const led = (await post('/api/registry', { ...common, key: 'led', modelId: m663.id, rules: { options: 'on,off' } })).json();
+    const miss = (await post('/api/registry', { ...common, key: 'tidak_ada', label: 'Tidak ada', modelId: m663.id, paths: [INFO + 'X_TIDAK_ADA'] })).json();
+    await post('/api/registry', { ...common, key: 'admin_key', label: 'Kunci admin', vendorId: zte.id, paths: [KEY], sensitive: true });
+    check('path ACS tidak boleh dibuat baca/tulis', (await post('/api/registry', { ...common, key: 'jahat', paths: [IGD + 'ManagementServer.URL'] })).status === 400);
+    check('parameter custom hanya untuk modelnya', !!feat(await detailOf('SN-ZTE-1111'), 'led') && !feat(await detailOf('SN-ZTE-2222'), 'led'));
+    const write = (id, value, cookie = admin, sn = 'SN-ZTE-1111') => post(`/api/devices/${sn}/param`, { id, value }, cookie);
+    check('custom belum diuji tidak bisa ditulis', (await write(led.id, 'off')).status === 409);
+    check('parameter read-only ditolak', (await write('builtin:uptime', '1')).status === 403);
+
+    const test = async id => { let r = (await post('/api/registry/test', { sn: 'SN-ZTE-1111', id })).json(); for (let i = 0; i < 5 && r.state === 'pending'; i++) { await new Promise(x => setTimeout(x, 300)); r = await get(`/api/registry/test?sn=SN-ZTE-1111&id=${id}`); } return r; };
+    check('uji parameter berhasil', (await test(led.id)).state === 'ok');
+    const failed = await test(miss.id);
+    check('uji parameter gagal memberi alasan', failed.state === 'fail' && /tidak ada/.test(failed.reason));
+    check('hasil gagal ditandai error', feat(await detailOf('SN-ZTE-1111'), 'tidak_ada').status === 'error');
+    check('nilai di luar pilihan ditolak', (await write(led.id, 'kedip')).status === 400);
+    check('tulis read-write berhasil', (await write(led.id, 'off')).status === 200 && tasks.at(-1).name === 'SetParameterValues' && tasks.at(-1).payload.parameters[LED] === 'off');
+    check('viewer tidak bisa menulis', (await write(led.id, 'on', viewer)).status === 403);
+    check('SSID bawaan bisa ditulis', (await write('builtin:ssid', 'Baru-Lagi')).status === 200);
+
+    d1 = await detailOf('SN-ZTE-1111');
+    const secretId = feat(d1, 'admin_key').id;
+    const everywhere = JSON.stringify(d1) + (await call('/api/export', { cookie: admin })).text + (await call('/api/vparams', { cookie: admin })).text;
+    check('parameter sensitif tidak bocor', !everywhere.includes('RAHASIA-KUSTOM') && feat(d1, 'admin_key').has === true);
+    check('admin bisa membuka parameter sensitif', (await post('/api/devices/SN-ZTE-1111/reveal', { param: secretId })).json().value === 'RAHASIA-KUSTOM');
+    await test(secretId);
+    check('tulis parameter sensitif', (await write(secretId, 'sandi-kustom-baru')).status === 200);
+
+    await post('/api/registry', { key: 'rx_power', label: 'RX Vendor B', category: 'optical', type: 'dbm', access: 'ro', vendorId: huawei.id, paths: [HW_RX] });
+    await scan('SN-HWW-3333');
+    const hw = await detailOf('SN-HWW-3333'); // sekaligus menyegarkan cache perangkat
+    const row = (await get('/api/devices?q=SN-HWW-3333')).data[0];
+    check('path vendor dipakai kolom RX tanpa ubah kode', row.v.rx_power === -19.5 && feat(hw, 'rx_power').level === 'vendor');
+    await post('/api/registry', { key: 'rx_power', label: 'RX khusus HG8245', category: 'optical', type: 'dbm', access: 'ro', modelId: mhw.id, paths: [HW_RX] });
+    check('prioritas model di atas vendor', feat(await detailOf('SN-HWW-3333'), 'rx_power').level === 'model');
+
+    const catalog = await get('/api/catalog');
+    check('model tak dikenal muncul untuk didaftarkan', catalog.detected.some(x => x.productClass === 'XYZ-1') && catalog.models.find(m => m.id === m663.id).devices === 3);
+    check('daftar dukungan per model', (await get(`/api/models/${m663.id}/params`)).some(x => x.key === 'ssid' && x.status === 'supported'));
+    check('registry berpaginasi', (await get('/api/registry?page=2')).page === 2 && (await get('/api/registry?q=led')).total === 1);
+    check('auto discovery mati secara bawaan', catalog.autoDiscovery === false);
+
+    /* ----- statistik dashboard ----- */
+    const never = multi('SN-NIL-6666', 'ACME', 'BARU', 'V0', {});
+    never.last_inform_time = '0001-01-01T00:00:00Z';
+    Object.assign(devices.find(d => d.serial_number === 'SN-ZTE-2222'), { rx_power: '-26', temperature: '55' });
+    const over = () => get('/api/overview?fresh=1');
+    let o = await over();
+    check('jumlah status = total perangkat', o.counts.total === devices.length && o.counts.online + o.counts.offline + o.counts.unknown === o.counts.total);
+    check('belum pernah melapor = unknown', o.counts.unknown === 1 && o.conditions.neverReported === 1 && (await get('/api/devices?status=unknown')).total === 1 && (await get('/api/devices?status=offline')).data.every(d => d.seen));
+    check('distribusi vendor dan model = total', [o.vendors, o.models].every(l => l.reduce((n, x) => n + x.count, 0) === o.counts.total) && o.vendors.some(v => v.name === 'ZTE'));
+    check('dashboard tanpa data audit', !('recent' in o) && !/login|lihat rahasia/.test(JSON.stringify(o)));
+    check('parameter bermasalah terhitung', o.conditions.paramProblem >= 1 && o.attention.length <= 8);
+    const warnBefore = o.conditions.rxWarning, critBefore = o.conditions.rxCritical;
+    const m670 = (await get('/api/catalog')).models.find(m => m.productClass === 'F670L');
+    await post('/api/registry', { key: 'rx_power', label: 'RX F670L', category: 'optical', type: 'dbm', access: 'ro', modelId: m670.id, paths: [HW_RX], rules: { min: '-25', max: '-8' } });
+    o = await over();
+    check('ambang RX mengikuti aturan model', o.conditions.rxWarning === warnBefore - 1 && o.conditions.rxCritical === critBefore + 1);
+    await new Promise(r => setTimeout(r, 20));
+    o = await over();
+    check('riwayat berisi pengukuran nyata', o.trend.length >= 2 && o.trend.at(-1).online === o.counts.online);
+    check('status worker apa adanya', !!o.service.startedAt && o.service.autoDiscovery === false);
+
+    /* ----- API integrasi Billing ----- */
+    const BASE_I = '/api/integrations/billing';
+    const bill = async (p, token = 'token-uji-integrasi-billing-0123456789', method = 'GET') => { const r = await fetch(`http://127.0.0.1:${PORT}${BASE_I}${p}`, { method, headers: token ? { Authorization: 'Bearer ' + token } : {} }); return { status: r.status, text: await r.text() }; };
+    check('integrasi: tanpa token ditolak', (await bill('/health', '')).status === 401 && (await bill('/devices', 'salah')).status === 401);
+    check('integrasi: cookie admin bukan token', (await call(BASE_I + '/devices', { cookie: admin })).status === 401);
+    const health = JSON.parse((await bill('/health')).text);
+    check('integrasi: health', health.ok && health.acs.ok && health.devices === devices.length);
+    const page1 = await bill('/devices?per=2');
+    const first = JSON.parse(page1.text);
+    check('integrasi: daftar berhalaman', first.data.length === 2 && first.total === devices.length && first.pages === Math.ceil(devices.length / 2));
+    const all = (await bill('/devices?per=500')).text;
+    check('integrasi: tanpa password atau parameter mentah', !/password|Passphrase|PreSharedKey|rahasia|parameters/i.test(all));
+    check('integrasi: detail dan 404', JSON.parse((await bill('/devices/SN-ZTE-2222')).text).sn === 'SN-ZTE-2222' && (await bill('/devices/TIDAK-ADA')).status === 404);
+    check('integrasi: tulis ditolak', (await bill('/devices', undefined, 'POST')).status === 405);
+
+    const log = await call('/api/audit', { cookie: admin });
+    check('perubahan parameter tercatat tanpa nilai sensitif', /ubah parameter/.test(log.text) && /nilai tidak dicatat/.test(log.text) && !/sandi-kustom-baru|RAHASIA-KUSTOM/.test(log.text));
+    check('audit mencatat aksi tanpa password', /reboot/.test(log.text) && /terapkan template/.test(log.text) && !/sandi-wifi-baru|sandi-contoh|sandi-pppoe|RAHASIA/.test(log.text));
+
+    const opId = (await call('/api/users', { cookie: admin })).json().find(u => u.username === 'opuser').id;
+    await call('/api/users/' + opId, { method: 'DELETE', cookie: admin });
+    check('hapus pengguna memutus sesinya', (await call('/api/me', { cookie: op })).status === 401);
+    for (let i = 0; i < 5; i++) await login('lihatuser', 'salah-salah-salah');
+    check('5x gagal dikunci', (await login('lihatuser', viewPass)).status === 429);
+    await call('/api/logout', { method: 'POST', cookie: admin });
+    check('logout mengakhiri sesi', (await call('/api/me', { cookie: admin })).status === 401);
+})().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {
+    // tunggu server benar-benar berhenti agar file database bisa dihapus
+    if (proc && proc.exitCode === null) { const gone = new Promise(r => proc.once('exit', r)); proc.kill(); await gone; }
+    mock.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+    console.log(`\n${passed} pengujian lolos${process.exitCode ? ' (ADA YANG GAGAL)' : ''}`);
+    setTimeout(() => process.exit(process.exitCode || 0), 200);
+});
