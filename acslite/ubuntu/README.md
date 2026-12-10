@@ -13,6 +13,13 @@ Installer menanyakan akun admin panel, lalu menampilkan ACS URL untuk modem.
 Bila server yang sama menjalankan GenieACS (port 7547): tambahkan `GATE_PORT=7557`.
 Jangan arahkan satu modem ke dua ACS.
 
+## Server dengan aaPanel
+MariaDB bawaan aaPanel yang sudah jalan langsung dipakai; installer menanyakan password root MariaDB
+(aaPanel → Databases → root password).
+
+Subnet modem banyak: isi semua rentang privat, jangan `any`, supaya port ACS tidak terbuka ke internet:
+`MODEM_SUBNET=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10`
+
 ## Buka panel
 Tanpa domain (paling aman):
 ```bash
