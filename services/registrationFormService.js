@@ -908,5 +908,11 @@ module.exports = {
     renderPdfBuffer,
     ensureArchiveTable,
     attachSignature,
-    verifySignature
+    verifySignature,
+    // dipakai juga oleh invoicePdfService
+    generateVerifyCode,
+    formatVerifyCode,
+    maskName,
+    getVerifyBaseUrl,
+    getCompanyProfile
 };

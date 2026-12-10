@@ -1967,6 +1967,8 @@ router.get('/invoices/print/a4/:id', adminAuth, getAppSettings, async (req, res)
             }
         }
 
+        if (await require('../services/invoicePdfService').send(req, res, [invoice])) return;
+
         res.render('admin/billing/print-a4', {
             title: 'Cetak Invoice A4',
             invoice,
@@ -7488,6 +7490,8 @@ router.get('/invoices/bulk/print', adminAuth, getAppSettings, async (req, res) =
             address: invoices[0].customer_address
         };
 
+        if (await require('../services/invoicePdfService').send(req, res, invoices)) return;
+
         res.render('admin/billing/bulk-invoice-print', {
             title: 'Cetak Gabungan Invoice',
             invoices,
@@ -7517,6 +7521,8 @@ router.get('/invoices/:id/print', getAppSettings, async (req, res) => {
                 appSettings: req.appSettings
             });
         }
+
+        if (await require('../services/invoicePdfService').send(req, res, [invoice])) return;
 
         res.render('admin/billing/invoice-print', {
             title: 'Cetak Invoice',

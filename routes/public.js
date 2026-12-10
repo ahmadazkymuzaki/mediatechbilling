@@ -254,6 +254,22 @@ router.get('/verify/registrasi', publicApiRateLimit, async (req, res) => {
     });
 });
 
+router.get('/verify/invoice/:code', publicApiRateLimit, async (req, res) => {
+    let result;
+    try {
+        result = await require('../services/invoicePdfService').verify(req.params.code);
+    } catch (err) {
+        logger.error(`[VERIFY_INVOICE] ${err.message}`);
+        result = { valid: false, reason: 'error' };
+    }
+    const settings = getSettingsWithCache();
+    res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex, nofollow');
+    return res.status(result.valid ? 200 : 404).render('public/verify-invoice', {
+        result,
+        company: settings.company_header || 'MediaTech Digital'
+    });
+});
+
 router.get('/verify/registrasi/:code', publicApiRateLimit, async (req, res) => {
     let result;
     try {

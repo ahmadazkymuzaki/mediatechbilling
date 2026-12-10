@@ -762,6 +762,7 @@ router.get('/invoices/:id/print', ensureCustomerSession, getAppSettings, async (
 
                     const payments = await billingManager.getPayments(id);
 
+                    if (await require('../services/invoicePdfService').send(req, res, [invoice])) return;
                     return res.render('customer/billing/invoice-print', {
                         title: `Print Tagihan ${invoice.invoice_number}`,
                         invoice,
@@ -797,6 +798,7 @@ router.get('/invoices/:id/print', ensureCustomerSession, getAppSettings, async (
 
         const payments = await billingManager.getPayments(id);
 
+        if (await require('../services/invoicePdfService').send(req, res, [invoice])) return;
         res.render('customer/billing/invoice-print', {
             title: `Print Tagihan ${invoice.invoice_number}`,
             invoice,
