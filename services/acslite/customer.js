@@ -7,6 +7,8 @@ const crypto = require('crypto');
 const dbService = require('../dbService');
 const client = require('./client');
 const audit = require('./audit');
+const cache = require('./cache');
+const sync = require('./sync');
 const { ensureSchema } = require('./schema');
 const { getConfig } = require('./config');
 
@@ -31,35 +33,64 @@ async function devicesFor(customerId) {
         JOIN acsl_device d ON d.sn = l.sn WHERE l.customer_id = ? AND d.missing = 0 ORDER BY d.sn`, [customerId]);
 }
 
+const when = (v) => {
+    const d = new Date(v);
+    if (!v || Number.isNaN(d.getTime())) return '-';
+    return d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' WIB';
+};
+
+const STATES = {
+    fresh: { label: 'Data terbaru', message: '' },
+    cached: { label: 'Data tersimpan', message: 'Menampilkan data yang tersimpan di sistem.' },
+    delayed: { label: 'Sinkronisasi tertunda', message: 'Server perangkat sedang tidak terjangkau. Menampilkan data terakhir yang tersimpan.' }
+};
+
+async function stateOf(device) {
+    const last = await sync.last();
+    if (last && !last.ok) return 'delayed';
+    const c = getConfig();
+    const age = Date.now() - new Date(device.synced_at).getTime();
+    return c.ready && !device.missing && age <= 2 * c.syncIntervalMin * 60000 ? 'fresh' : 'cached';
+}
+
 /**
- * Isi kartu "Informasi Perangkat Modem" di portal. Data langsung dari ACS Lite; bila tidak
- * terjangkau dipakai data sinkron terakhir tanpa mengaku online. null = tidak ada yang tertaut.
+ * Isi kartu "Informasi Perangkat Modem" di portal, seluruhnya dari database Billing: dashboard
+ * tidak pernah menunggu ACS Lite. null = belum ada perangkat tertaut yang pernah tersinkron.
  */
 async function portalData(customerId) {
-    if (!getConfig().ready) return null;
     await ensureSchema();
-    const cached = await dbService.dbGet(`SELECT d.* FROM acsl_link l JOIN acsl_device d ON d.sn = l.sn
-        WHERE l.customer_id = ? AND d.missing = 0 ORDER BY d.online DESC, d.sn`, [customerId]);
-    if (!cached) return null;
-    let live = null;
-    try { live = await client.device(cached.sn); } catch (_) { /* pakai cache */ }
-    const d = live || { ...cached, wanIp: cached.wan_ip, lastInform: cached.last_inform, online: false };
+    const d = await dbService.dbGet(`SELECT d.* FROM acsl_link l JOIN acsl_device d ON d.sn = l.sn
+        WHERE l.customer_id = ? ORDER BY d.missing, d.online DESC, d.synced_at DESC, d.sn`, [customerId]);
+    if (!d) return null;
+    const net = (await dbService.dbGet('SELECT * FROM acsl_net WHERE sn = ?', [d.sn])) || {};
+    const radios = await dbService.dbAll('SELECT band, ssid FROM acsl_wifi WHERE sn = ?', [d.sn]);
     const text = (v) => (v === null || v === undefined || v === '' ? '-' : String(v));
-    const users = (d.hosts || []).map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType === '802.11' ? 'WiFi' : h.InterfaceType === 'Ethernet' ? 'LAN' : h.InterfaceType || '' }));
+    let hosts = [];
+    try { hosts = JSON.parse(net.hosts || '[]'); } catch (_) { /* cache rusak: abaikan */ }
+    const users = hosts.map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType === '802.11' ? 'WiFi' : h.InterfaceType === 'Ethernet' ? 'LAN' : h.InterfaceType || '' }));
+    const syncState = await stateOf(d);
+    const band = (b) => text((radios.find((r) => r.band === b) || {}).ssid);
     return {
         deviceFound: true,
-        online: !!d.online,
-        serialNumber: cached.sn,
-        model: text(d.model || cached.model),
+        // status online hanya diklaim bila datanya memang baru
+        online: syncState === 'fresh' && !!d.online,
+        serialNumber: d.sn,
+        macAddress: text(net.mac),
+        model: text(d.model),
         softwareVersion: text(d.software),
-        uptime: text(d.uptime),
+        uptime: text(net.uptime),
         ssid: text(d.ssid),
+        ssid24: band('2.4'),
+        ssid5: band('5'),
         rxPower: text(d.rx),
-        pppoeIP: text(d.wanIp),
-        lastInform: d.lastInform ? new Date(d.lastInform).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '-',
+        pppoeIP: text(d.wan_ip),
+        lastInform: when(d.last_inform),
         totalAssociations: text(d.clients === null || d.clients === undefined ? users.length : d.clients),
         connectedUsers: users,
-        message: live ? '' : 'Server perangkat sedang tidak terjangkau. Menampilkan data terakhir.'
+        syncState,
+        syncLabel: STATES[syncState].label,
+        syncedAt: when(d.synced_at),
+        message: STATES[syncState].message
     };
 }
 
@@ -120,6 +151,7 @@ async function control(req, customer, action, input = {}) {
     try {
         const r = await client.action(device.sn, action, payload, crypto.randomUUID());
         await audit.log(actor, name, { deviceId: device.sn, customerId: customer.id, detail });
+        if (payload.password) await keep(device.sn, payload.password);
         return { immediate: !!(r && r.immediate) };
     } catch (e) {
         await audit.log(actor, name, { deviceId: device.sn, customerId: customer.id, detail, result: 'gagal' });
@@ -127,6 +159,24 @@ async function control(req, customer, action, input = {}) {
     }
 }
 
+/** Perintah sudah terkirim: gagal menyimpan salinan password tidak boleh menggagalkannya. */
+async function keep(sn, password) {
+    try { await cache.rememberPassword(sn, password); } catch (e) { require('../../config/logger').error(`[ACSLITE] password tidak tersimpan: ${e.code || 'error'}`); }
+}
+
+/** Password WiFi tersimpan, dengan kode WhatsApp yang sama seperti tindakan modem. */
+async function reveal(req, customer, input = {}) {
+    await ensureSchema();
+    const rows = await dbService.dbAll('SELECT sn FROM acsl_link WHERE customer_id = ? ORDER BY sn', [customer.id]);
+    const device = input.sn ? rows.find((d) => d.sn === input.sn) : rows.length === 1 && rows[0];
+    if (!device) throw fail('Modem tidak ditemukan.', 404);
+    useCode(customer.id, input.code);
+    const list = await cache.passwords(device.sn, customer.id);
+    await audit.log({ session: { username: 'pelanggan:' + customer.id }, ip: req && req.ip }, 'ACSLITE_CUSTOMER_PASSWORD_VIEW', { deviceId: device.sn, customerId: customer.id });
+    if (!list.length) throw fail('Password belum tersimpan. Ganti password sekali dari halaman ini agar bisa dilihat.', 404);
+    return list;
+}
+
 const reset = () => { codes.clear(); recent.clear(); };
 
-module.exports = { ready, devicesFor, portalData, requestCode, control, reset, validate };
+module.exports = { ready, devicesFor, portalData, requestCode, control, reveal, keep, reset, validate };

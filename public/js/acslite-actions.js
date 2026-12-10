@@ -59,6 +59,22 @@
             });
             box.append(reboot);
         }
+        if (can.wifi) {
+            const shown = el('div', { className: 'small mt-2' });
+            const view = el('button', { type: 'button', className: 'btn btn-sm btn-outline-secondary mt-2 ms-2', textContent: 'Lihat password tersimpan' });
+            view.addEventListener('click', async () => {
+                if (shown.childNodes.length) return shown.replaceChildren();
+                view.disabled = true;
+                try {
+                    const r = await fetch(`/admin/acslite/api/devices/${encodeURIComponent(device.sn)}/password`, { method: 'POST', headers: { Accept: 'application/json' } });
+                    const j = await r.json().catch(() => null);
+                    if (!j || !j.success) throw new Error((j && j.message) || `Permintaan gagal (${r.status}).`);
+                    shown.replaceChildren(...(j.data.length ? j.data.map((p) => el('div', {}, el('span', { textContent: `Wi-Fi ${p.band} GHz: ` }), el('code', { className: 'user-select-all', textContent: p.password })))
+                        : [el('div', { className: 'text-muted', textContent: 'Belum ada password tersimpan. Tersimpan setelah diganti lewat Billing.' })]));
+                } catch (e) { say(e.message, 'danger'); } finally { view.disabled = false; }
+            });
+            box.append(view, shown);
+        }
         box.append(status);
         return box;
     };

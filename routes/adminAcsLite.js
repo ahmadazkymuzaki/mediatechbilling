@@ -13,7 +13,9 @@ const client = require('../services/acslite/client');
 const sync = require('../services/acslite/sync');
 const mapping = require('../services/acslite/mapping');
 const audit = require('../services/acslite/audit');
-const { validate } = require('../services/acslite/customer');
+const { validate, keep } = require('../services/acslite/customer');
+const cache = require('../services/acslite/cache');
+const dbService = require('../services/dbService');
 
 const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
 const writeLimit = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyPrefix: 'acslite-write', message: 'Terlalu banyak aksi. Coba sesaat lagi.' });
@@ -103,6 +105,7 @@ const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, 
     try {
         const r = await client.action(sn, action, payload, require('crypto').randomUUID());
         await audit.log(req, name, entry);
+        if (payload.password) await keep(sn, payload.password);
         return { immediate: !!(r && r.immediate) };
     } catch (e) {
         await audit.log(req, name, { ...entry, result: 'gagal' });
@@ -111,5 +114,14 @@ const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, 
 }));
 modemAction('wifi', 'acs.wifi');
 modemAction('reboot', 'acs.action');
+// password WiFi yang pernah dikirim dari Billing ke modem ini, untuk pemilik yang sekarang
+router.post(`${A}/devices/:sn/password`, adminAuth, requirePerm('acs.wifi'), writeLimit, wrap(async (req) => {
+    const sn = String(req.params.sn);
+    if (!(await mapping.exists(sn))) throw Object.assign(new Error('Perangkat tidak dikenal.'), { status: 404 });
+    const link = await dbService.dbGet('SELECT customer_id FROM acsl_link WHERE sn = ?', [sn]);
+    const list = await cache.passwords(sn, link ? link.customer_id : 0);
+    await audit.log(req, 'ACSLITE_ADMIN_PASSWORD_VIEW', { deviceId: sn, customerId: link ? link.customer_id : null });
+    return list;
+}));
 
 module.exports = router;

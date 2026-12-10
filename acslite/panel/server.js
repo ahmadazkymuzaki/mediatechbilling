@@ -1165,6 +1165,46 @@ async function handle(req, res) {
 const BILLING_TOKEN = process.env.BILLING_API_TOKEN || '';
 const sha = v => crypto.createHash('sha256').update(v).digest();
 let billingWindow = { at: 0, ok: 0, bad: 0 };
+// Informasi tambahan untuk cache Billing. Hanya yang dilaporkan modem; password/kunci TIDAK pernah dibaca di sini.
+function billingExtra(d) {
+    const p = params(d), keys = keysOf(d);
+    const str = v => (v === null || v === undefined ? '' : String(v));
+    const first = re => { for (const k of keys) if (re.test(k) && str(p[k]) !== '' && str(p[k]) !== '0.0.0.0' && str(p[k]) !== '00:00:00:00:00:00') return str(p[k]); return ''; };
+    const radios = {};
+    for (const k of keys) {
+        const m = k.match(/^InternetGatewayDevice\.LANDevice\.1\.WLANConfiguration\.(\d+)\.(SSID|Enable|Channel|Standard|BeaconType|TotalAssociations)$/);
+        if (m) (radios[m[1]] = radios[m[1]] || {})[m[2]] = str(p[k]);
+    }
+    const wifi = Object.entries(radios).filter(([, r]) => r.SSID).sort(([a], [b]) => a - b).map(([index, r]) => {
+        const channel = parseInt(r.Channel, 10) || 0;
+        // channel di atas 14 pasti 5 GHz; tanpa channel dipakai standar, lalu nomor instans (5 ke atas = radio kedua)
+        const five = channel > 14 || (!channel && (/(^|[,/ ])(a|ac)($|[,/ ])/i.test(r.Standard || '') || Number(index) >= 5));
+        return {
+            index: Number(index), band: five ? '5' : '2.4', ssid: r.SSID, enabled: r.Enable === undefined || r.Enable === '' ? null : /^(1|true)$/i.test(r.Enable),
+            channel: channel || null, security: r.BeaconType || '', clients: r.TotalAssociations === undefined || r.TotalAssociations === '' ? null : parseInt(r.TotalAssociations, 10) || 0
+        };
+    });
+    const hosts = {};
+    for (const k of keys) {
+        const m = k.match(/\.Hosts\.Host\.(\d+)\.(HostName|IPAddress|MACAddress|InterfaceType)$/);
+        if (m) (hosts[m[1]] = hosts[m[1]] || {})[m[2]] = str(p[k]);
+    }
+    const txKey = keys.find(k => /(Epon|Gpon|GponInteraf|WANPON)\w*InterfaceConfig\.TXPower$/i.test(k));
+    const txRaw = txKey ? parseFloat(p[txKey]) : NaN;
+    const tx = isNaN(txRaw) || txRaw === 0 ? null : (txKey.includes('X_CT-COM') ? dbm(txRaw) : txRaw);
+    const WANC = '\\.WAN(?:PPP|IP)Connection\\.\\d+\\.';
+    return {
+        deviceId: d.serial_number, oui: d.oui || '',
+        mac: first(/LANEthernetInterfaceConfig\.1\.MACAddress$/) || first(new RegExp(WANC + 'MACAddress$')) || first(/WLANConfiguration\.1\.BSSID$/),
+        lanIp: first(/LANHostConfigManagement\.IPInterface\.1\.IPInterfaceIPAddress$/),
+        gateway: first(new RegExp(WANC + '(DefaultGateway|RemoteIPAddress)$')),
+        dns: first(new RegExp(WANC + 'DNSServers$')),
+        wanStatus: first(/WANPPPConnection\.\d+\.ConnectionStatus$/) || first(/WANIPConnection\.\d+\.ConnectionStatus$/),
+        uptime: str(p[IGD + 'DeviceInfo.UpTime']), cpu: str(p[IGD + 'DeviceInfo.ProcessStatus.CPUUsage']),
+        memTotal: str(p[IGD + 'DeviceInfo.MemoryStatus.Total']), memFree: str(p[IGD + 'DeviceInfo.MemoryStatus.Free']),
+        txPower: tx, wifi, hosts: Object.values(hosts).slice(0, 32)
+    };
+}
 function billingDevice(d) {
     const s = summary(d, []), c = contextOf(d), p = params(d);
     const clients = Object.keys(p).filter(k => /WLANConfiguration\.\d+\.TotalAssociations$/.test(k));
@@ -1176,7 +1216,7 @@ function billingDevice(d) {
         online: s.online, seen: s.seen, lastInform: s.lastInform,
         ip: d.ip_address || '', wanIp: firstOf(d, 'wan_services', 'ip_path') || '', pppoe: s.pppoe || '', ssid: s.ssid || p[IGD + 'LANDevice.1.WLANConfiguration.1.SSID'] || '',
         clients: clients.length ? clients.reduce((n, k) => n + (parseInt(p[k], 10) || 0), 0) : null,
-        rx: s.rx, temp: s.temp, problems: s.problems
+        rx: s.rx, temp: s.temp, problems: s.problems, ...billingExtra(d)
     };
 }
 // token dari UI disimpan sebagai hash di sebelah database akun; BILLING_API_TOKEN tetap berlaku bila diisi

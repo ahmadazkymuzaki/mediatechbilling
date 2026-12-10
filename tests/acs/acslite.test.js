@@ -269,6 +269,31 @@ test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak
     const adminLog = JSON.stringify(await db.dbAll("SELECT * FROM acs_audit_log WHERE action LIKE 'ACSLITE_ADMIN%'"));
     assert.ok(adminLog.includes('DariAdmin') && !adminLog.includes('rahasia-admin-9'));
 
+    // password WiFi: terenkripsi, hanya untuk pemilik, butuh kode
+    const cache = require('../../services/acslite/cache');
+    assert.deepStrictEqual((await cache.passwords('SN-PPPOE', 1)).length, 0); // belum ada kunci saat perintah di atas dikirim
+    process.env.ACSLITE_CACHE_KEY = 'ab'.repeat(32);
+    assert.strictEqual(await cache.rememberPassword('SN-PPPOE', 'sandi-cache-777'), true);
+    const rows = JSON.stringify(await db.dbAll('SELECT * FROM acsl_wifi'));
+    assert.ok(rows.includes('v1:') && !rows.includes('sandi-cache-777'));
+    assert.strictEqual((await cache.passwords('SN-PPPOE', 1))[0].password, 'sandi-cache-777');
+    assert.deepStrictEqual(await cache.passwords('SN-PPPOE', 2), []);
+    process.env.ACSLITE_CACHE_KEY = 'cd'.repeat(32);
+    assert.deepStrictEqual(await cache.passwords('SN-PPPOE', 1), []);
+    process.env.ACSLITE_CACHE_KEY = 'ab'.repeat(32);
+    control.reset();
+    await control.requestCode(budi, send);
+    await assert.rejects(control.reveal(req, budi, { sn: 'SN-SERIAL', code }), /tidak ditemukan/);
+    assert.strictEqual((await control.reveal(req, budi, { code }))[0].password, 'sandi-cache-777');
+    await assert.rejects(control.reveal(req, budi, { code }), /Minta kode/);
+    assert.strictEqual((await admin('SN-PPPOE', 'password', {}, 'viewer')).status, 403);
+    assert.strictEqual((await admin('SN-PPPOE', 'password', {})).data[0].password, 'sandi-cache-777');
+    // modem dipindahkan: pemilik baru tidak melihat password pemilik lama
+    await db.dbRun("UPDATE acsl_link SET customer_id = 6 WHERE sn = 'SN-PPPOE'");
+    assert.deepStrictEqual((await admin('SN-PPPOE', 'password', {})).data, []);
+    await db.dbRun("UPDATE acsl_link SET customer_id = 1 WHERE sn = 'SN-PPPOE'");
+    delete process.env.ACSLITE_CACHE_KEY;
+
     devices[0].wifi_services = {};
     require('../../services/acslite/sync').restart();
     Object.keys(uiSettings).forEach((k) => delete uiSettings[k]);
@@ -287,3 +312,48 @@ test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas',
     assert.strictEqual((await call('/customers/1/devices')).data.devices.length, 1);
     assert.strictEqual((await call('/devices/SN-PPPOE/live')).status, 502);
 });
+
+test('cache permanen: dashboard tetap terisi saat ACS mati; gagal sinkron tidak menghapus; data kosong tidak menimpa', async () => {
+    const control = require('../../services/acslite/customer');
+    const cache = require('../../services/acslite/cache');
+    const sync = require('../../services/acslite/sync');
+    const client = require('../../services/acslite/client');
+    const original = client.devices;
+    const sample = { sn: 'SN-PPPOE', model: 'F670L', online: true, seen: true, lastInform: new Date().toISOString(), ssid: 'Rumah', rx: -20, mac: 'AA:BB:CC:00:11:22', wanIp: '10.1.1.2',
+        wifi: [{ index: 1, band: '2.4', ssid: 'Rumah', enabled: true, channel: 6 }, { index: 2, band: '2.4', ssid: 'Tamu', enabled: false }, { index: 5, band: '5', ssid: 'Rumah-5G', enabled: true, channel: 44 }],
+        hosts: [{ HostName: 'hp', IPAddress: '192.168.1.2', MACAddress: 'x', InterfaceType: '802.11' }] };
+    try {
+        client.devices = async () => ({ data: [sample], pages: 1 });
+        assert.strictEqual((await sync.sync()).synced, 1);
+        assert.strictEqual((await sync.sync()).changed, 0, 'data sama tidak ditulis ulang');
+        let card = await control.portalData(1);
+        assert.deepStrictEqual([card.syncState, card.ssid24, card.ssid5, card.macAddress, card.connectedUsers.length, card.online], ['fresh', 'Rumah', 'Rumah-5G', sample.mac, 1, true]);
+
+        // ACS mati: tidak ada panggilan ke ACS saat membaca kartu
+        client.devices = async () => { throw Object.assign(new Error('ACS Lite tidak bisa dihubungi.'), { status: 503 }); };
+        const asked = client.device;
+        client.device = async () => { throw new Error('dashboard tidak boleh memanggil ACS'); };
+        await assert.rejects(sync.sync(), /tidak bisa dihubungi/);
+        card = await control.portalData(1);
+        client.device = asked;
+        assert.deepStrictEqual([card.syncState, card.ssid24, card.macAddress, card.online], ['delayed', 'Rumah', sample.mac, false]);
+        assert.ok(card.syncedAt !== '-' && /terakhir/.test(card.message));
+
+        // pulih, modem hanya mengirim sebagian: nilai lama dipertahankan, perubahan SSID masuk
+        client.devices = async () => ({ data: [{ sn: 'SN-PPPOE', online: true, seen: true, ssid: 'Baru', wifi: [{ index: 1, band: '2.4', ssid: 'Baru' }] }], pages: 1 });
+        await sync.sync();
+        card = await control.portalData(1);
+        assert.deepStrictEqual([card.syncState, card.ssid24, card.ssid5, card.macAddress, card.model, card.rxPower], ['fresh', 'Baru', 'Rumah-5G', sample.mac, 'F670L', '-20']);
+
+        // ACS menjawab kosong (mis. databasenya hilang): data tersimpan tetap tampil
+        client.devices = async () => ({ data: [], pages: 1 });
+        await sync.sync();
+        card = await control.portalData(1);
+        assert.deepStrictEqual([card.syncState, card.ssid24], ['cached', 'Baru']);
+        assert.strictEqual(await control.portalData(999), null);
+        assert.deepStrictEqual([1, 2, 3, 9].map((n) => sync.nextDelayMin(5, n)), [5, 10, 20, 60]);
+        assert.ok((await sync.last()).ok);
+        assert.deepStrictEqual(await cache.passwords('SN-PPPOE', 2), []);
+    } finally { client.devices = original; }
+});
+

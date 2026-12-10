@@ -1075,6 +1075,7 @@ const modemControl = require('../services/acslite/customer');
 function modemRoute(handler) {
   return async (req, res) => {
     try {
+      res.set('Cache-Control', 'no-store');
       const phone = req.session && req.session.phone;
       if (!phone) return res.status(401).json({ success: false, message: 'Sesi berakhir, silakan masuk lagi.' });
       const customer = await billingManager.getCustomerByPhone(phone);
@@ -1105,6 +1106,7 @@ const modemAction = (action, done) => modemRoute(async (req, customer) => {
 });
 router.post('/api/modem/wifi', modemAction('wifi', 'Perubahan Wi-Fi sudah dikirim ke modem.'));
 router.post('/api/modem/reboot', modemAction('reboot', 'Perintah restart sudah dikirim.'));
+router.post('/api/modem/password', modemRoute(async (req, customer) => ({ passwords: await modemControl.reveal(req, customer, req.body || {}) })));
 
 // POST: Restart device
 router.post('/restart-device', async (req, res) => {

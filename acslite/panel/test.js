@@ -329,6 +329,8 @@ function totp(secret, step) {
     const first = JSON.parse(page1.text);
     check('integrasi: daftar berhalaman', first.data.length === 2 && first.total === devices.length && first.pages === Math.ceil(devices.length / 2));
     const all = (await bill('/devices?per=500')).text;
+    const rinci = JSON.parse((await bill('/devices/SN-ZTE-2222')).text);
+    check('integrasi: data cache ikut dikirim', ['deviceId', 'mac', 'lanIp', 'uptime'].every(k => k in rinci) && Array.isArray(rinci.wifi) && Array.isArray(rinci.hosts));
     check('integrasi: tanpa password atau parameter mentah', !/password|Passphrase|PreSharedKey|rahasia|parameters/i.test(all));
     check('integrasi: detail dan 404', JSON.parse((await bill('/devices/SN-ZTE-2222')).text).sn === 'SN-ZTE-2222' && (await bill('/devices/TIDAK-ADA')).status === 404);
     check('integrasi: tulis ditolak', (await bill('/devices', undefined, 'POST')).status === 405);

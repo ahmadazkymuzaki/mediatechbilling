@@ -38,7 +38,26 @@ const STATEMENTS = [
     result TEXT,
     created_at TEXT DEFAULT (datetime('now','+7 hours'))
 )`,
-`CREATE INDEX IF NOT EXISTS idx_acs_audit_dev ON acs_audit_log(device_id, id)`
+`CREATE INDEX IF NOT EXISTS idx_acs_audit_dev ON acs_audit_log(device_id, id)`,
+// cache permanen data modem (services/acslite/cache.js); PRIMARY KEY sudah menjadi indeks sn
+`CREATE TABLE IF NOT EXISTS acsl_wifi (
+    sn TEXT NOT NULL, band TEXT NOT NULL,
+    ssid TEXT, enabled INTEGER, channel INTEGER, security TEXT, clients INTEGER,
+    password_enc TEXT, password_customer INTEGER, password_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (sn, band)
+)`,
+`CREATE TABLE IF NOT EXISTS acsl_net (
+    sn TEXT PRIMARY KEY,
+    mac TEXT, oui TEXT, lan_ip TEXT, gateway TEXT, dns TEXT, tx REAL, uptime TEXT, cpu TEXT, mem_total TEXT, mem_free TEXT,
+    wan_status TEXT, hosts TEXT,
+    updated_at TEXT NOT NULL
+)`,
+`CREATE TABLE IF NOT EXISTS acsl_sync_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
+    ok INTEGER NOT NULL, devices INTEGER, changed INTEGER, message TEXT
+)`
 ];
 
 function ensureSchema() {

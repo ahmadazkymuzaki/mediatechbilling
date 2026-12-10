@@ -106,13 +106,27 @@
             say(r.message);
         });
 
+        const secrets = el('div', { className: 'small mt-2' });
+        const reveal = button('Lihat password Wi-Fi', 'btn-outline-secondary btn-sm mt-2', async () => {
+            if (secrets.childNodes.length) { secrets.replaceChildren(); return; }
+            if (needCode()) return;
+            const r = await call('/customer/api/modem/password', { sn: device.value, code: code.value });
+            code.value = '';
+            secrets.replaceChildren(...r.passwords.map((p) => el('div', { className: 'border rounded-2 p-2 mb-1' },
+                el('div', { textContent: `Wi-Fi ${p.band} GHz${p.ssid ? ' · ' + p.ssid : ''}` }),
+                el('code', { className: 'fs-6 user-select-all', textContent: p.password }),
+                el('div', { className: 'form-text', textContent: 'Terakhir diganti lewat Billing ' + new Date(p.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) }))));
+        });
+
         box.replaceChildren(
             devices.length > 1 ? field('Modem', device) : device,
             field('Nama Wi-Fi', ssid),
             field('Password baru', password, 'Kosongkan bila tidak diganti. Perangkat Anda perlu disambungkan ulang.'),
-            field('Kode WhatsApp', code, 'Diperlukan untuk menyimpan atau restart.'),
+            field('Kode WhatsApp', code, 'Diperlukan untuk menyimpan, restart, atau melihat password.'),
             send,
             el('div', { className: 'd-grid gap-2 mt-3' }, save, reboot),
+            reveal,
+            secrets,
             status
         );
         if (devices.length === 1) device.hidden = true;
