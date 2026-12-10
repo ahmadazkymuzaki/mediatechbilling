@@ -11,7 +11,8 @@
         el('label', { className: 'form-label small mb-1', htmlFor: input.id, textContent: label }), input,
         hint ? el('div', { className: 'form-text', textContent: hint }) : null);
     const call = async (url, body) => {
-        const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) } : { headers: { Accept: 'application/json' } });
+        const res = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body) } : { headers: { Accept: 'application/json' } })
+            .catch(() => { throw new Error('Tidak bisa menghubungi server. Periksa koneksi lalu coba lagi.'); });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.success) throw new Error(data.message || 'Permintaan gagal. Coba lagi.');
         return data;
@@ -22,8 +23,20 @@
         const ssid = el('input', { id: 'mcSsid', className: 'form-control', maxLength: 32, autocomplete: 'off' });
         const password = el('input', { id: 'mcPass', className: 'form-control', type: 'password', maxLength: 63, autocomplete: 'new-password' });
         const code = el('input', { id: 'mcCode', className: 'form-control', inputMode: 'numeric', maxLength: 6, autocomplete: 'one-time-code' });
-        const status = el('div', { className: 'small mt-2', role: 'status' });
-        const say = (text, bad) => { status.textContent = text; status.className = 'small mt-2 ' + (bad ? 'text-danger' : 'text-success'); };
+        const status = el('div', { className: 'd-none', role: 'status' });
+        // pesan harus langsung terlihat, juga di layar HP yang tertutup menu bawah
+        const say = (text, bad) => {
+            status.textContent = text;
+            status.className = 'alert mt-3 mb-0 py-2 ' + (bad ? 'alert-danger' : 'alert-success');
+            status.scrollIntoView({ block: 'nearest' });
+            status.style.scrollMarginBottom = '90px';
+        };
+        const needCode = () => {
+            if (/^\d{6}$/.test(code.value.trim())) return false;
+            say('Tekan "Kirim kode ke WhatsApp", lalu isi 6 angka kodenya di kolom Kode WhatsApp.', true);
+            code.focus({ preventScroll: true });
+            return true;
+        };
         const showCurrent = () => { const d = devices.find((x) => x.sn === device.value); ssid.value = (d && d.ssid) || ''; };
         device.addEventListener('change', showCurrent);
 
@@ -31,7 +44,12 @@
             const b = el('button', { type: 'button', className: 'btn ' + className, textContent: text });
             b.addEventListener('click', async () => {
                 b.disabled = true;
+                b.setAttribute('aria-busy', 'true');
+                const spinner = el('span', { className: 'spinner-border spinner-border-sm me-2' });
+                b.prepend(spinner);
                 try { await onClick(); } catch (e) { say(e.message, true); }
+                spinner.remove();
+                b.removeAttribute('aria-busy');
                 b.disabled = false;
             });
             return b;
@@ -42,12 +60,20 @@
         });
         const save = button('Simpan Wi-Fi', 'btn-primary', async () => {
             if (password.value && password.value.length < 8) return say('Password minimal 8 karakter.', true);
+            if (needCode()) return;
             const r = await call('/customer/api/modem/wifi', { sn: device.value, ssid: ssid.value, password: password.value, code: code.value });
             password.value = ''; code.value = '';
             say(r.message);
         });
+        // konfirmasi di dalam halaman: dialog confirm() bisa diblokir browser sehingga tombol terlihat mati
+        let armed = 0;
         const reboot = button('Restart modem', 'btn-outline-danger', async () => {
-            if (!confirm('Restart modem sekarang? Internet terputus beberapa menit.')) return;
+            if (needCode()) return;
+            if (Date.now() - armed > 10000) {
+                armed = Date.now();
+                return say('Internet akan terputus beberapa menit. Tekan "Restart modem" sekali lagi untuk melanjutkan.', true);
+            }
+            armed = 0;
             const r = await call('/customer/api/modem/reboot', { sn: device.value, code: code.value });
             code.value = '';
             say(r.message);
