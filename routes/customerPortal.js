@@ -399,7 +399,7 @@ async function getCustomerDeviceData(phone) {
       
       const defaultData = {
         phone: phone,
-        ssid: customer ? `WiFi-${customer.username}` : 'WiFi-Default',
+        ssid: '-',
         status: pppoeActive ? 'Online' : 'Unknown', // MikroTik fallback
         lastInform: '-',
         softwareVersion: '-',
@@ -411,8 +411,8 @@ async function getCustomerDeviceData(phone) {
         billingData: billingData,
         deviceFound: false,
         searchMethod: customer ? 'pppoe_mikrotik_fallback' : 'tag_only',
-        message: pppoeActive ? 'Device terdeteksi Online di MikroTik.' : 
-                (customer ? 'Device ONU tidak ditemukan di ACS. Silakan hubungi teknisi untuk setup device.' :
+        message: pppoeActive ? 'Koneksi internet terdeteksi online.' : 
+                (customer ? 'Informasi modem belum tersedia.' :
                 'Customer tidak terdaftar di sistem billing. Silakan hubungi admin.')
       };
       
