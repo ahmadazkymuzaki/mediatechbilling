@@ -1,5 +1,5 @@
 /**
- * Kirim paket terbaru ke repositori rilis (privat) yang dipakai tombol update di server.
+ * Kirim paket terbaru ke repositori rilis (publik) yang dipakai tombol update di server.
  *   node rilis.js "feat: keterangan perubahan"
  * Sumber tetap di folder ini; repositori rilis hanya berisi hasil paket.js.
  */
@@ -27,7 +27,8 @@ try {
     else {
         // penulis commit mengikuti pengaturan git repositori sumber
         const who = key => execFileSync('git', ['-C', __dirname, 'config', key]).toString().trim();
-        git('-c', 'user.name=' + who('user.name'), '-c', 'user.email=' + who('user.email'), 'commit', '-q', '-m', message);
+        // repositori publik: pakai alamat noreply GitHub, bukan email pribadi
+        git('-c', 'user.name=' + who('user.name'), '-c', 'user.email=' + who('user.name') + '@users.noreply.github.com', 'commit', '-q', '-m', message);
         execFileSync('git', ['-C', dir, 'push', '-q', 'origin', 'HEAD:main'], { stdio: 'inherit' });
         console.log('Terkirim:', git('rev-parse', '--short', 'HEAD'));
     }

@@ -2,7 +2,7 @@
  * Gerbang CWMP: satu-satunya pintu dari jaringan modem ke acslite.
  * Hanya meneruskan POST ke "/" atau "/acs"; /web, /api, dan lainnya ditolak.
  * Autentikasi ONU diperiksa di sini sesuai aturan di cwmp.db (lihat cwmpauth.js). Tanpa aturan: diteruskan apa adanya.
- *   node cwmp-gate.js <IP-LAN-komputer>      mis. node cwmp-gate.js 192.168.80.228
+ *   node cwmp-gate.js <IP-LAN-komputer>      mis. node cwmp-gate.js 192.168.1.10
  */
 const http = require('http');
 const path = require('path');

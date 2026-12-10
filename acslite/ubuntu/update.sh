@@ -18,7 +18,7 @@ status berjalan "Mengambil versi terbaru"
 SRC=$(cat "$CORE/source.path" 2>/dev/null) || gagal "instalasi ini bukan dari git, lihat panduan"
 cd "$SRC"
 git checkout -q main || gagal "folder sumber diubah manual"
-git pull -q --ff-only || gagal "tidak bisa mengambil dari git, cek jaringan dan deploy key"
+git pull -q --ff-only || gagal "tidak bisa mengambil dari git, cek jaringan"
 NEW=$(git rev-parse --short HEAD)
 OLD=$(cat "$DIR/version" 2>/dev/null || true)
 if [ "$NEW" = "$OLD" ]; then status selesai "Sudah versi terbaru ($NEW)"; exit 0; fi

@@ -213,7 +213,7 @@
     async function pageUpdate(put) {
         const s = await api('/update');
         if (!s.ready) {
-            put(card('Pembaruan', emptyState('refresh', 'Tombol pembaruan belum aktif', 'Server ini dipasang dari paket, bukan dari git. Ikuti bagian "Aktifkan tombol update" di panduan.')));
+            put(card('Pembaruan', emptyState('refresh', 'Tombol pembaruan belum aktif', 'Server ini dipasang dari paket, bukan dari git. Ikuti bagian "Ambil dari GitHub" di panduan.')));
             return;
         }
         const busy = s.pending || (s.status && s.status.state === 'berjalan');

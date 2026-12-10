@@ -3,7 +3,7 @@
 ACS TR-069 untuk modem/ONU: server ACS (acslite), gerbang CWMP, dan panel web.
 Bisa dipasang di **Ubuntu 22.04+** (server atau VM) maupun **CT/LXC Proxmox**.
 
-> Repositori ini **privat**: berisi program `acslite` milik pihak ketiga (tanpa source code). Jangan dipublikasikan.
+> `acslite` (folder `build/`) adalah program pihak ketiga tanpa source code, dengan hak milik pembuatnya.
 
 ## Daftar isi
 1. [Kebutuhan](#1-kebutuhan)
@@ -40,21 +40,9 @@ Login `root` dengan password lewat SSH ditolak secara bawaan di Ubuntu. Itu norm
 Cara ini membuat **tombol update** di panel aktif. Semua perintah dijalankan sebagai `root`.
 
 ```bash
-apt update && apt install -y git openssh-client
-ssh-keygen -t ed25519 -f /root/.ssh/mtacs_deploy -N '' -C "acs-$(hostname)"
-cat /root/.ssh/mtacs_deploy.pub
+apt update && apt install -y git
+git clone https://github.com/ahmadazkymuzaki/mediatech-acs.git /opt/mtacs-src
 ```
-
-Salin baris yang muncul, lalu di GitHub buka repositori ini → **Settings → Deploy keys → Add deploy key**.
-Tempel, beri nama, dan **jangan centang** "Allow write access".
-
-```bash
-git clone -c core.sshCommand="ssh -i /root/.ssh/mtacs_deploy -o IdentitiesOnly=yes" \
-  git@github.com:ahmadazkymuzaki/mediatech-acs.git /opt/mtacs-src
-```
-
-Saat ditanya soal sidik jari GitHub, cocokkan dengan
-`SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU` (ED25519), lalu ketik `yes`.
 
 **Tanpa GitHub:** unggah `acs-ubuntu.tar.gz` ke server, lalu
 `cd /root && tar --no-same-owner -xzf acs-ubuntu.tar.gz && cd acs-ubuntu`. Tombol update tidak aktif.
@@ -159,7 +147,7 @@ systemctl start mtacs mtacs-gate mtacs-panel
 | `Akun ini belum punya 2FA` | `mtacs-admin 2fa namauser` |
 | Kode 2FA selalu salah | jam server atau ponsel tidak tepat |
 | Service tidak `active` | `journalctl -u mtacs -u mtacs-gate -u mtacs-panel -e` |
-| Update gagal mengambil dari git | cek internet dan deploy key: `git -C /opt/mtacs-src pull` |
+| Update gagal mengambil dari git | cek internet: `git -C /opt/mtacs-src pull` |
 
 Perintah harian:
 ```bash
