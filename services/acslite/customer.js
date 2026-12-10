@@ -129,4 +129,4 @@ async function control(req, customer, action, input = {}) {
 
 const reset = () => { codes.clear(); recent.clear(); };
 
-module.exports = { ready, devicesFor, portalData, requestCode, control, reset };
+module.exports = { ready, devicesFor, portalData, requestCode, control, reset, validate };

@@ -3,6 +3,7 @@
     'use strict';
     const root = document.getElementById('acslite');
     const canLink = root.dataset.link === '1';
+    const rights = { wifi: root.dataset.wifi === '1', reboot: root.dataset.reboot === '1' };
     const $ = (id) => document.getElementById(id);
     const state = { q: '', filter: '', page: 1, pages: 1 };
 
@@ -59,6 +60,7 @@
             el('td', {}, r.rx === null ? '-' : r.rx + ' dBm'),
             el('td', {}, r.customer_id ? el('a', { href: '/admin/billing/customers/' + encodeURIComponent(r.customer_id) }, r.customer_name) : badge('secondary', 'Belum terhubung')),
             el('td', { class: 'text-end text-nowrap' },
+                (rights.wifi || rights.reboot) && !r.missing ? el('button', { class: 'btn btn-sm btn-primary me-1', onclick: () => openModal('Aksi modem ' + r.sn, el('p', { class: 'small text-muted mb-0' }, r.customer_name || 'Belum terhubung ke pelanggan'), window.acsliteActions(r, rights)) }, 'Aksi') : null,
                 canLink ? el('button', { class: 'btn btn-sm btn-outline-primary me-1', onclick: () => pick(r) }, r.customer_id ? 'Pindahkan' : 'Hubungkan') : null,
                 canLink && r.customer_id ? el('button', { class: 'btn btn-sm btn-outline-danger me-1', onclick: run(() => remove(r)) }, 'Lepas') : null,
                 el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: run(() => showHistory(r)) }, 'Riwayat'))

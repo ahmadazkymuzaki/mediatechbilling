@@ -70,7 +70,7 @@ test.before(async () => {
     fs.writeFileSync(path.join(tmp, 'panel/users.json'), JSON.stringify([{ id: 'u1', username: 'uji', role: 'admin', salt: '00', hash: require('node:crypto').randomBytes(64).toString('hex'), createdAt: new Date().toISOString() }]));
     panel = spawn(process.execPath, [path.join(ROOT, 'acslite/panel/server.js')], {
         stdio: ['ignore', 'ignore', 'inherit'],
-        env: { ...process.env, PANEL_DATA: path.join(tmp, 'panel'), PANEL_PORT: String(PANEL_PORT), ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'uji', BILLING_API_TOKEN: TOKEN }
+        env: { ...process.env, PANEL_DATA: path.join(tmp, 'panel'), PANEL_PORT: String(PANEL_PORT), ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'uji', BILLING_API_TOKEN: TOKEN, PANEL_GAP_MS: '0' }
     });
     for (let i = 0; i < 100; i++) { try { await fetch(`http://127.0.0.1:${PANEL_PORT}/`); break; } catch (_) { await new Promise((r) => setTimeout(r, 100)); } }
 
@@ -254,6 +254,20 @@ test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak
     assert.deepStrictEqual([kartu.deviceFound, kartu.serialNumber], [true, 'SN-PPPOE']);
     assert.ok(Array.isArray(kartu.connectedUsers) && kartu.lastInform !== '-' && kartu.message === '');
     assert.strictEqual(await control.portalData(999), null);
+
+    // aksi dari halaman admin: hanya admin, tervalidasi, password tidak tercatat
+    const admin = (sn, action, body, as) => call(`/devices/${sn}/${action}`, { method: 'POST', body, as });
+    assert.strictEqual((await admin('SN-PPPOE', 'wifi', { ssid: 'x' }, 'viewer')).status, 403);
+    assert.strictEqual((await admin('SN-PPPOE', 'reboot', {}, 'apiToken')).status, 403);
+    assert.strictEqual((await admin('SN-PPPOE', 'reboot', {}, 'kolektor')).status, 401);
+    assert.strictEqual((await admin('TIDAK-ADA', 'reboot', {})).status, 404);
+    assert.strictEqual((await admin('SN-PPPOE', 'wifi', { password: '123' })).status, 400);
+    const count = modemTasks.length;
+    const done = await admin('SN-PPPOE', 'wifi', { ssid: 'DariAdmin', password: 'rahasia-admin-9' });
+    assert.strictEqual(done.status, 200, done.message);
+    assert.deepStrictEqual([modemTasks.length, modemTasks.at(-1).payload.parameters[w + 'SSID']], [count + 1, 'DariAdmin']);
+    const adminLog = JSON.stringify(await db.dbAll("SELECT * FROM acs_audit_log WHERE action LIKE 'ACSLITE_ADMIN%'"));
+    assert.ok(adminLog.includes('DariAdmin') && !adminLog.includes('rahasia-admin-9'));
 
     devices[0].wifi_services = {};
     require('../../services/acslite/sync').restart();

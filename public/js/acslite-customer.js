@@ -1,4 +1,4 @@
-/* Tab "Perangkat ACS" di detail pelanggan. Hanya baca; teks server dimasukkan lewat textContent. */
+/* Tab "Perangkat ACS" di detail pelanggan. Teks server dimasukkan lewat textContent; aksi modem di acslite-actions.js. */
 (() => {
     'use strict';
     const pane = document.getElementById('acslite-pane');
@@ -88,6 +88,7 @@
         const card = el('div', { class: 'border rounded-3 p-3 mb-3' }, note, content,
             el('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, info.ready ? live : null, log,
                 info.canLink ? el('a', { class: 'btn btn-sm btn-outline-secondary', href: '/admin/acslite?q=' + encodeURIComponent(d.sn) }, 'Kelola mapping') : null),
+            info.ready && !d.missing ? window.acsliteActions(d, { wifi: info.canWifi, reboot: info.canReboot }) : null,
             history);
         // langsung ambil detail supaya perangkat terhubung tampil tanpa menekan tombol
         if (info.ready && !d.missing) live.click();

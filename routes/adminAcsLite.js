@@ -12,6 +12,8 @@ const { getConfig } = config;
 const client = require('../services/acslite/client');
 const sync = require('../services/acslite/sync');
 const mapping = require('../services/acslite/mapping');
+const audit = require('../services/acslite/audit');
+const { validate } = require('../services/acslite/customer');
 
 const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
 const writeLimit = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyPrefix: 'acslite-write', message: 'Terlalu banyak aksi. Coba sesaat lagi.' });
@@ -26,6 +28,7 @@ const wrap = (fn) => async (req, res) => {
 const read = [adminAuth, requirePerm('acs.view'), readLimit];
 const write = [adminAuth, requirePerm('acs.link'), writeLimit];
 const A = '/acslite/api';
+const modemRights = (req) => ({ canWifi: can(req, 'acs.wifi'), canReboot: can(req, 'acs.action') });
 
 router.get('/acslite', adminAuth, (req, res) => {
     if (!can(req, 'acs.view')) return res.status(403).render('error', { message: 'Akses ditolak: butuh izin acs.view', error: { status: 403 } });
@@ -34,7 +37,8 @@ router.get('/acslite', adminAuth, (req, res) => {
     const c = getConfig();
     res.render('admin/acslite/index', {
         title: 'ACS Lite', page: 'acslite', settings: getSettingsWithCache(), versionInfo: getVersionInfo(), versionBadge: getVersionBadge(),
-        acslite: { enabled: c.enabled, problem: c.problem, host: c.host }, canLink: can(req, 'acs.link')
+        acslite: { enabled: c.enabled, problem: c.problem, host: c.host }, canLink: can(req, 'acs.link'),
+        ...(c.ready ? modemRights(req) : { canWifi: false, canReboot: false })
     });
 });
 
@@ -70,7 +74,7 @@ router.get(`${A}/customers/:cid/devices`, ...read, wrap(async (req) => {
     if (!c.enabled) return { enabled: false };
     const limit = Date.now() - 3 * c.syncIntervalMin * 60000;
     const devices = (await mapping.forCustomer(req.params.cid)).map((d) => ({ ...d, stale: new Date(d.syncedAt).getTime() < limit }));
-    return { enabled: true, ready: c.ready, canLink: can(req, 'acs.link'), devices };
+    return { enabled: true, ready: c.ready, canLink: can(req, 'acs.link'), ...modemRights(req), devices };
 }));
 router.get(`${A}/devices/:sn/live`, ...read, wrap(async (req) => {
     const sn = String(req.params.sn);
@@ -87,5 +91,25 @@ router.post(`${A}/devices/:sn/link`, ...write, wrap((req) => {
     return mapping.link(req, String(req.params.sn), b.customerId, { move: b.move === true });
 }));
 router.delete(`${A}/devices/:sn/link`, ...write, wrap((req) => mapping.unlink(req, String(req.params.sn))));
+
+// WiFi dan restart oleh admin. Panel ACS Lite tetap yang menentukan apakah Billing boleh mengubah modem.
+const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, adminAuth, requirePerm(perm), writeLimit, wrap(async (req) => {
+    const sn = String(req.params.sn);
+    if (!(await mapping.exists(sn))) throw Object.assign(new Error('Perangkat tidak dikenal.'), { status: 404 });
+    const payload = validate(action, req.body || {});
+    // password sengaja tidak ikut dicatat
+    const entry = { deviceId: sn, detail: action === 'wifi' ? { ssid: payload.ssid || null, passwordChanged: !!payload.password } : null };
+    const name = action === 'wifi' ? 'ACSLITE_ADMIN_WIFI' : 'ACSLITE_ADMIN_REBOOT';
+    try {
+        const r = await client.action(sn, action, payload, require('crypto').randomUUID());
+        await audit.log(req, name, entry);
+        return { immediate: !!(r && r.immediate) };
+    } catch (e) {
+        await audit.log(req, name, { ...entry, result: 'gagal' });
+        throw e;
+    }
+}));
+modemAction('wifi', 'acs.wifi');
+modemAction('reboot', 'acs.action');
 
 module.exports = router;

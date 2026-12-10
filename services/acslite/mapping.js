@@ -122,7 +122,7 @@ async function list({ q, filter, page = 1, pageSize = 25 } = {}) {
     const size = Math.min(Math.max(Number(pageSize) || 25, 5), 100);
     const pages = Math.max(1, Math.ceil(total / size));
     const pg = Math.min(Math.max(Number(page) || 1, 1), pages);
-    const items = await dbService.dbAll(`SELECT d.sn, d.vendor, d.model, d.pppoe, d.online, d.seen, d.last_inform, d.rx, d.missing, d.synced_at,
+    const items = await dbService.dbAll(`SELECT d.sn, d.vendor, d.model, d.pppoe, d.online, d.seen, d.last_inform, d.rx, d.ssid, d.missing, d.synced_at,
         c.id AS customer_id, c.name AS customer_name, l.source AS link_source ${from} ${w} ORDER BY d.sn LIMIT ? OFFSET ?`, [...args, size, (pg - 1) * size]);
     return { items, total, page: pg, pages };
 }
