@@ -242,8 +242,9 @@ test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak
     await new Promise((r) => setTimeout(r, 5100)); // daftar perangkat panel di-cache 5 detik
     const before = modemTasks.length;
     await control.control(req, budi, 'wifi', { ssid: 'RumahBudi', password: 'rahasia-baru-123', code });
-    assert.strictEqual(modemTasks.length, before + 1);
-    assert.deepStrictEqual([modemTasks.at(-1).sn, modemTasks.at(-1).payload.parameters[w + 'SSID']], ['SN-PPPOE', 'RumahBudi']);
+    // tulis, lalu baca balik nama WiFi
+    assert.deepStrictEqual(modemTasks.slice(before).map((t) => t.name), ['SetParameterValues', 'GetParameterValues']);
+    assert.deepStrictEqual([modemTasks.at(-2).sn, modemTasks.at(-2).payload.parameters[w + 'SSID']], ['SN-PPPOE', 'RumahBudi']);
     await assert.rejects(control.control(req, budi, 'reboot', { code }), /Tunggu satu menit/);
     control.reset();
     await assert.rejects(control.control(req, budi, 'reboot', { code }), /Minta kode/);
@@ -265,7 +266,7 @@ test('portal pelanggan: hanya modem sendiri, wajib kode WhatsApp, password tidak
     const count = modemTasks.length;
     const done = await admin('SN-PPPOE', 'wifi', { ssid: 'DariAdmin', password: 'rahasia-admin-9' });
     assert.strictEqual(done.status, 200, done.message);
-    assert.deepStrictEqual([modemTasks.length, modemTasks.at(-1).payload.parameters[w + 'SSID']], [count + 1, 'DariAdmin']);
+    assert.deepStrictEqual([modemTasks.length, modemTasks.at(-2).payload.parameters[w + 'SSID']], [count + 2, 'DariAdmin']);
     const adminLog = JSON.stringify(await db.dbAll("SELECT * FROM acs_audit_log WHERE action LIKE 'ACSLITE_ADMIN%'"));
     assert.ok(adminLog.includes('DariAdmin') && !adminLog.includes('rahasia-admin-9'));
 
@@ -354,6 +355,37 @@ test('cache permanen: dashboard tetap terisi saat ACS mati; gagal sinkron tidak 
         assert.deepStrictEqual([1, 2, 3, 9].map((n) => sync.nextDelayMin(5, n)), [5, 10, 20, 60]);
         assert.ok((await sync.last()).ok);
         assert.deepStrictEqual(await cache.passwords('SN-PPPOE', 2), []);
+    } finally { client.devices = original; }
+});
+
+test('ganti nama WiFi: cache langsung berubah dan tidak ditimpa nilai lama sebelum modem melapor', async () => {
+    const control = require('../../services/acslite/customer');
+    const cache = require('../../services/acslite/cache');
+    const sync = require('../../services/acslite/sync');
+    const client = require('../../services/acslite/client');
+    const original = client.devices;
+    const report = (ssid, five = ssid) => ({ sn: 'SN-PPPOE', online: true, seen: true, ssid, wifi: [{ index: 1, band: '2.4', ssid }, { index: 5, band: '5', ssid: five }] });
+    const names = async () => { const c = await control.portalData(1); return [c.ssid, c.ssid24, c.ssid5, c.pendingBand]; };
+    try {
+        let now = report('Lama');
+        client.devices = async () => ({ data: [now], pages: 1 });
+        await sync.sync();
+        await cache.rememberSsid('SN-PPPOE', 'Satu');
+        assert.deepStrictEqual(await names(), ['Satu', 'Satu', 'Lama', '2.4']);
+        await cache.rememberSsid('SN-PPPOE', 'Dua');
+        await sync.sync(); // modem belum melapor
+        assert.deepStrictEqual(await names(), ['Dua', 'Dua', 'Lama', '2.4']);
+        now = report('Dua', 'Lama');
+        await sync.sync();
+        assert.deepStrictEqual(await names(), ['Dua', 'Dua', 'Lama', '']);
+        await cache.rememberSsid('SN-PPPOE', 'Tiga');
+        now = report('DariModem', 'Lama'); // diganti di tempat lain: laporan modem yang berlaku
+        await sync.sync();
+        assert.deepStrictEqual(await names(), ['DariModem', 'DariModem', 'Lama', '']);
+        await cache.rememberSsid('SN-PPPOE', 'Ditolak');
+        await db.dbRun("UPDATE acsl_pending SET sent_at = '2020-01-01T00:00:00Z'");
+        await sync.sync();
+        assert.deepStrictEqual(await names(), ['DariModem', 'DariModem', 'Lama', '']);
     } finally { client.devices = original; }
 });
 

@@ -277,6 +277,11 @@ function limit(sn) {
     need(scans.size + tests.size < 10, 'Terlalu banyak pemeriksaan berjalan. Coba lagi sebentar.', 429);
     lastSent.set(sn, Date.now());
 }
+// nama WiFi dibaca balik di sesi yang sama, supaya nilai tersimpan di mesin ACS (dan di Billing) ikut yang baru
+async function setWifi(sn, parameters, ssidPath) {
+    await task(sn, 'SetParameterValues', { parameters });
+    if (parameters[ssidPath]) await task(sn, 'GetParameterValues', { parameter_names: [ssidPath] }).catch(() => {});
+}
 async function sendRead(d, names) {
     // satu nama per permintaan: nama yang tidak ada di modem tidak menggagalkan yang lain
     for (const name of names) await task(d.serial_number, 'GetParameterValues', { parameter_names: [name] });
@@ -840,7 +845,7 @@ const routes = [
         need(!pass || (pass.length >= 8 && pass.length <= 63), 'Password WiFi 8–63 karakter.');
         const parameters = { [w.ssid_path]: ssid };
         if (pass && w.password_path) parameters[w.password_path] = pass;
-        await task(d.serial_number, 'SetParameterValues', { parameters });
+        await setWifi(d.serial_number, parameters, w.ssid_path);
         await kick(d.serial_number);
         audit(user.username, 'ubah WiFi', d.serial_number, 'SSID: ' + ssid + (pass ? ', password diganti' : ''));
         return { queued: true };
@@ -1238,7 +1243,7 @@ async function billingWrite(req, res, route, sn, action) {
     const body = await readBody(req);
     const d = await findDevice(sn);
     const parameters = {};
-    let detail = '';
+    let detail = '', ssidPath = '';
     if (action === 'wifi') {
         const w = wifiPaths(d);
         need(w, 'Modem belum melaporkan layanan WiFi. Tekan "Ambil info terbaru" di panel ACS.', 409);
@@ -1247,7 +1252,8 @@ async function billingWrite(req, res, route, sn, action) {
         need(ssid.length <= 32 && !/[\u0000-\u001f]/.test(ssid), 'Nama WiFi 1–32 karakter.');
         need(!pass || /^[\x20-\x7e]{8,63}$/.test(pass), 'Password WiFi 8–63 karakter.');
         need(!pass || w.password_path, 'Password modem ini tidak bisa diganti dari jarak jauh.', 409);
-        if (ssid) parameters[w.ssid_path] = ssid;
+        ssidPath = w.ssid_path;
+        if (ssid) parameters[ssidPath] = ssid;
         if (pass) parameters[w.password_path] = pass;
         detail = [ssid ? 'SSID: ' + ssid : '', pass ? 'password diganti' : ''].filter(Boolean).join(', ');
     }
@@ -1255,7 +1261,7 @@ async function billingWrite(req, res, route, sn, action) {
     billingWrote.set(d.serial_number, Date.now());
     billingDone.set(key, { at: Date.now(), route });
     try {
-        await (action === 'wifi' ? task(d.serial_number, 'SetParameterValues', { parameters }) : task(d.serial_number, 'Reboot', {}));
+        await (action === 'wifi' ? setWifi(d.serial_number, parameters, ssidPath) : task(d.serial_number, 'Reboot', {}));
     } catch (e) {
         billingDone.delete(key);
         billingWrote.delete(d.serial_number);

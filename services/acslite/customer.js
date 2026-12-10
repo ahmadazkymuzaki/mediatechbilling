@@ -69,6 +69,7 @@ async function portalData(customerId) {
     try { hosts = JSON.parse(net.hosts || '[]'); } catch (_) { /* cache rusak: abaikan */ }
     const users = hosts.map((h) => ({ hostname: h.HostName || '', ip: h.IPAddress || '', mac: h.MACAddress || '', iface: h.InterfaceType === '802.11' ? 'WiFi' : h.InterfaceType === 'Ethernet' ? 'LAN' : h.InterfaceType || '' }));
     const syncState = await stateOf(d);
+    const pending = await dbService.dbGet('SELECT band FROM acsl_pending WHERE sn = ?', [d.sn]);
     const band = (b) => text((radios.find((r) => r.band === b) || {}).ssid);
     return {
         deviceFound: true,
@@ -82,6 +83,7 @@ async function portalData(customerId) {
         ssid: text(d.ssid),
         ssid24: band('2.4'),
         ssid5: band('5'),
+        pendingBand: pending ? pending.band : '',
         rxPower: text(d.rx),
         pppoeIP: text(d.wan_ip),
         lastInform: when(d.last_inform),
@@ -151,7 +153,7 @@ async function control(req, customer, action, input = {}) {
     try {
         const r = await client.action(device.sn, action, payload, crypto.randomUUID());
         await audit.log(actor, name, { deviceId: device.sn, customerId: customer.id, detail });
-        if (payload.password) await keep(device.sn, payload.password);
+        await keep(device.sn, payload);
         return { immediate: !!(r && r.immediate) };
     } catch (e) {
         await audit.log(actor, name, { deviceId: device.sn, customerId: customer.id, detail, result: 'gagal' });
@@ -159,9 +161,12 @@ async function control(req, customer, action, input = {}) {
     }
 }
 
-/** Perintah sudah terkirim: gagal menyimpan salinan password tidak boleh menggagalkannya. */
-async function keep(sn, password) {
-    try { await cache.rememberPassword(sn, password); } catch (e) { require('../../config/logger').error(`[ACSLITE] password tidak tersimpan: ${e.code || 'error'}`); }
+/** Perintah sudah terkirim: gagal memperbarui cache tidak boleh menggagalkannya. */
+async function keep(sn, { ssid, password } = {}) {
+    try {
+        if (ssid) await cache.rememberSsid(sn, ssid);
+        if (password) await cache.rememberPassword(sn, password);
+    } catch (e) { require('../../config/logger').error(`[ACSLITE] cache WiFi tidak diperbarui: ${e.code || 'error'}`); }
 }
 
 /** Password WiFi tersimpan, dengan kode WhatsApp yang sama seperti tindakan modem. */

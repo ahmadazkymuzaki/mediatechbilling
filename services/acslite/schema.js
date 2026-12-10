@@ -53,6 +53,10 @@ const STATEMENTS = [
     wan_status TEXT, hosts TEXT,
     updated_at TEXT NOT NULL
 )`,
+// nama WiFi yang sudah dikirim dari Billing tetapi belum dilaporkan balik oleh modem
+`CREATE TABLE IF NOT EXISTS acsl_pending (
+    sn TEXT PRIMARY KEY, band TEXT NOT NULL, ssid TEXT NOT NULL, old TEXT NOT NULL, sent_at TEXT NOT NULL
+)`,
 `CREATE TABLE IF NOT EXISTS acsl_sync_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL, finished_at TEXT NOT NULL,

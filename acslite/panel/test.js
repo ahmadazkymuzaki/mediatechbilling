@@ -146,7 +146,8 @@ function totp(secret, step) {
     await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: op, body: { confirm: 'abcd' } });
     check('reboot terkirim', tasks.at(-1).name === 'Reboot');
     await call('/api/devices/SN-0000ABCD/wifi', { method: 'POST', cookie: op, body: { ssid: 'Baru', password: 'sandi-wifi-baru' } });
-    check('ubah WiFi terkirim', tasks.at(-1).payload.parameters[W + 'SSID'] === 'Baru');
+    check('ubah WiFi terkirim', tasks.at(-2).payload.parameters[W + 'SSID'] === 'Baru');
+    check('nama WiFi dibaca balik', tasks.at(-1).name === 'GetParameterValues' && tasks.at(-1).payload.parameter_names[0] === W + 'SSID');
 
     const wans = (await call('/api/devices/SN-0000ABCD', { cookie: admin })).json().wans;
     check('daftar WAN & tanda manajemen', wans.length === 2 && wans[0].management && !wans[1].management && wans[1].vlan === '115');
@@ -366,7 +367,8 @@ function totp(secret, step) {
     const r2 = await tulis('reboot', 'SN-0000ABCD', {});
     check('reboot dari Billing terkirim sekali walau diulang', r1.status === 200 && r2.json().repeated === true && tasks.length === sebelum + 1 && tasks.at(-1).name === 'Reboot');
     const wifi = await tulis('wifi', 'SN-0000ABCD', { ssid: 'RumahBaru', password: 'sandi-rumah-123' }, 'kunci-idem-0000000003');
-    check('WiFi dari Billing hanya menulis SSID dan password', wifi.status === 200 && Object.keys(tasks.at(-1).payload.parameters).every(k => /WLANConfiguration/.test(k)) && Object.values(tasks.at(-1).payload.parameters).includes('RumahBaru'));
+    const ditulis = tasks.filter(t => t.name === 'SetParameterValues').at(-1).payload.parameters;
+    check('WiFi dari Billing hanya menulis SSID dan password', wifi.status === 200 && Object.keys(ditulis).every(k => /WLANConfiguration/.test(k)) && Object.values(ditulis).includes('RumahBaru'));
     check('password pendek ditolak', (await tulis('wifi', 'SN-0000ABCD', { password: '123' }, 'kunci-idem-0000000004')).status === 400);
     check('tanpa Idempotency-Key ditolak', (await tulis('reboot', 'SN-0000ABCD', {}, '')).status === 400);
     check('tindakan lain tidak tersedia', (await tulis('param', 'SN-0000ABCD', {}, 'kunci-idem-0000000005')).status === 405);
@@ -377,7 +379,8 @@ function totp(secret, step) {
     devices[0].wifi_services = {};
     await new Promise(r => setTimeout(r, 5100)); // daftar perangkat di-cache 5 detik
     const tanpa = await tulis('wifi', 'SN-0000ABCD', { ssid: 'TanpaRingkasan', password: 'sandi-rumah-456' }, 'kunci-idem-0000000006');
-    check('WiFi tetap bisa tanpa wifi_services', tanpa.status === 200 && tasks.at(-1).payload.parameters[W + 'SSID'] === 'TanpaRingkasan' && tasks.at(-1).payload.parameters[W + 'KeyPassphrase'] === 'sandi-rumah-456');
+    const diset = tasks.filter(t => t.name === 'SetParameterValues').at(-1).payload.parameters;
+    check('WiFi tetap bisa tanpa wifi_services', tanpa.status === 200 && diset[W + 'SSID'] === 'TanpaRingkasan' && diset[W + 'KeyPassphrase'] === 'sandi-rumah-456');
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
 

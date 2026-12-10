@@ -91,6 +91,9 @@
             const r = await waiting('Mengirim pengaturan Wi-Fi ke modem…', () => call('/customer/api/modem/wifi', { sn: device.value, ssid: ssid.value, password: password.value, code: code.value }));
             password.value = ''; code.value = '';
             say(r.message);
+            // muat ulang agar nama Wi-Fi di kartu perangkat ikut berubah
+            const current = devices.find((x) => x.sn === device.value);
+            if (ssid.value && current && ssid.value !== current.ssid) location.assign(location.pathname + '?view=modem');
         });
         // konfirmasi di dalam halaman: dialog confirm() bisa diblokir browser sehingga tombol terlihat mati
         let armed = 0;

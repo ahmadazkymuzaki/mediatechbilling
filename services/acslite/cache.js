@@ -51,6 +51,42 @@ function wifiOf(d) {
     return bands;
 }
 
+// selama modem belum melapor, ACS Lite masih memegang nama lama: jangan menimpa yang baru dikirim
+const PENDING_MS = 24 * 60 * 60 * 1000;
+
+/** Hasil: data perangkat yang boleh disimpan, dan apakah penantiannya sudah selesai. */
+function overlay(d, p) {
+    if (Date.now() - new Date(p.sent_at).getTime() > PENDING_MS) return { d, done: true };
+    const radio = (wifiOf(d).get(p.band) || {}).ssid || '';
+    const reported = [d.ssid || '', radio].filter(Boolean);
+    let olds = [];
+    try { olds = JSON.parse(p.old); } catch (_) { /* rusak: terima laporan modem */ }
+    // dikonfirmasi, atau diganti lagi dari tempat lain: laporan ACS yang berlaku
+    if (reported.length && reported.every((v) => v === p.ssid)) return { d, done: true };
+    if (reported.some((v) => v !== p.ssid && !olds.includes(v))) return { d, done: true };
+    const wifi = Array.isArray(d.wifi) ? d.wifi.map((w) => ((w.band === '5' ? '5' : '2.4') === p.band && olds.includes(w.ssid) ? { ...w, ssid: p.ssid } : w)) : d.wifi;
+    return { d: { ...d, ssid: p.ssid, wifi }, done: false };
+}
+
+/** Dipanggil setelah perintah ganti nama WiFi diterima ACS Lite, supaya portal langsung menampilkannya. */
+async function rememberSsid(sn, ssid) {
+    await ensureSchema();
+    const device = await dbService.dbGet('SELECT ssid FROM acsl_device WHERE sn = ?', [sn]);
+    if (!device || !ssid || device.ssid === ssid) return;
+    const radio = await dbService.dbGet("SELECT band FROM acsl_wifi WHERE sn = ? AND ssid = ? ORDER BY band = '2.4' DESC LIMIT 1", [sn, device.ssid]);
+    const before = await dbService.dbGet('SELECT old FROM acsl_pending WHERE sn = ?', [sn]);
+    const band = radio ? radio.band : '2.4', now = new Date().toISOString();
+    let olds = [];
+    try { olds = before ? JSON.parse(before.old) : []; } catch (_) { /* rusak: mulai ulang */ }
+    olds = [...new Set([...olds, device.ssid || ''])].filter((v) => v && v !== ssid);
+    await dbService.dbTransaction(async (tx) => {
+        await upsert(tx, 'acsl_pending', ['sn'], ['band', 'ssid', 'old', 'sent_at'], { sn, band, ssid, old: JSON.stringify(olds), sent_at: now });
+        await tx.run('UPDATE acsl_device SET ssid = ? WHERE sn = ?', [ssid, sn]);
+        await tx.run(`INSERT INTO acsl_wifi (sn, band, ssid, updated_at) VALUES (?,?,?,?)
+            ON CONFLICT(sn, band) DO UPDATE SET ssid=excluded.ssid, updated_at=excluded.updated_at`, [sn, band, ssid, now]);
+    });
+}
+
 const empty = (v) => v === '' || v === null || v === undefined;
 function merge(cols, old, next) {
     const out = {};
@@ -74,9 +110,15 @@ async function store(devices, now) {
     const oldDevices = byKey(await dbService.dbAll('SELECT * FROM acsl_device'), (r) => r.sn);
     const oldNet = byKey(await dbService.dbAll('SELECT * FROM acsl_net'), (r) => r.sn);
     const oldWifi = byKey(await dbService.dbAll('SELECT * FROM acsl_wifi'), (r) => r.sn + '|' + r.band);
+    const pending = byKey(await dbService.dbAll('SELECT * FROM acsl_pending'), (r) => r.sn);
     let changed = 0;
     await dbService.dbTransaction(async (tx) => {
-        for (const d of devices) {
+        for (let d of devices) {
+            if (pending.has(d.sn)) {
+                const held = overlay(d, pending.get(d.sn));
+                d = held.d;
+                if (held.done) await tx.run('DELETE FROM acsl_pending WHERE sn = ?', [d.sn]);
+            }
             const was = oldDevices.get(d.sn), device = merge(DEVICE_COLS, was, fromDevice(d));
             const net = merge(NET_COLS, oldNet.get(d.sn), netOf(d));
             let touched = false;
@@ -132,4 +174,4 @@ async function passwords(sn, customerId) {
         .filter((r) => r.password !== null);
 }
 
-module.exports = { store, rememberPassword, passwords };
+module.exports = { store, rememberSsid, rememberPassword, passwords };

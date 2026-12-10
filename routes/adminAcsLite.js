@@ -151,7 +151,7 @@ const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, 
     try {
         const r = await client.action(sn, action, payload, require('crypto').randomUUID());
         await audit.log(req, name, entry);
-        if (payload.password) await keep(sn, payload.password);
+        await keep(sn, payload);
         return { immediate: !!(r && r.immediate) };
     } catch (e) {
         await audit.log(req, name, { ...entry, result: 'gagal' });
