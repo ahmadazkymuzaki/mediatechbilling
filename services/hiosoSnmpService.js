@@ -3,6 +3,221 @@ const logger = require('../config/logger');
 const crypto = require('crypto');
 const axios = require('axios');
 
+/**
+ * Tabel "All ONU" halaman web OLT Hioso EPON (onuAllPonOnuList.asp): 22 kolom per ONU.
+ * Nilai '--' berarti OLT tidak melaporkan (biasanya ONU offline) dan disimpan sebagai null.
+ * SN: ONU EPON diidentifikasi lewat MAC; OLT tidak menyediakan serial number terpisah.
+ */
+const HIOSO_ONU_FIELDS = 22;
+const HIOSO_OFF_REASONS = ['Other', 'TIMEOUT', 'ONU-init', 'OLT-init', 'RejectByBlackList', 'RejectByWhiteList'];
+
+// Rumus jarak disalin dari JavaScript halaman web OLT (perkiraan, satuan meter)
+function rttToMeters(rtt) {
+    if (!rtt) return null;
+    const d = rtt * 1.6393 - 157;
+    return Math.round(d > 157 ? d - 157 : 1);
+}
+
+// Kolom SNMP OLT Hioso EPON (sysObjectID .25355.4.3), index = 1.<pon>.<onu>
+const EPON_SNMP_BASE = '1.3.6.1.4.1.25355.3.2.6.';
+const EPON_SNMP_COLUMNS = {
+    status: '3.2.1.39', mac: '3.2.1.11', rtt: '3.2.1.25', fw: '3.2.1.9',
+    tx: '14.2.1.4', voltage: '14.2.1.5', bias: '14.2.1.6', temp: '14.2.1.7', rx: '14.2.1.8'
+};
+const EPON_OPTIC_COLUMNS = ['tx', 'voltage', 'bias', 'temp', 'rx'];
+const EPON_PONS = [1, 2, 3, 4];
+const EPON_SNMP_MAX_ONU = 64; // tabel SNMP OLT ini tidak memuat ONU ID di atas 64
+const EPON_SNMP_MAX_PASS = 12;
+const EPON_SNMP_RETRY_DELAY_MS = 3000; // agen SNMP OLT sesekali "sibuk" beberapa detik
+const EPON_SNMP_BUDGET_MS = 150 * 1000;
+
+function formatEponMac(value) {
+    if (!value) return null;
+    const hex = Buffer.isBuffer(value) && value.length === 6 ? value.toString('hex') : String(value).replace(/[\0:\s-]/g, '');
+    return /^[0-9a-f]{12}$/i.test(hex) ? hex.match(/.{2}/g).join(':').toUpperCase() : null;
+}
+
+/**
+ * Baca tabel ONU lewat SNMP. Agen SNMP OLT ini sering menjawab "tidak ada" untuk baris yang sebenarnya ada,
+ * jadi hanya sel yang masih kosong yang dibaca ulang beberapa kali.
+ * @param {Function} get async (oids[]) => varbinds[] | null (null = tidak ada jawaban)
+ * @param {string[]} knownIds index "1.pon.onu" yang sudah pernah terlihat
+ */
+async function collectEponCells(get, knownIds = []) {
+    const cells = {};
+    for (const key of Object.keys(EPON_SNMP_COLUMNS)) cells[key] = {};
+    const allIds = [];
+    for (const pon of EPON_PONS) for (let onu = 1; onu <= EPON_SNMP_MAX_ONU; onu++) allIds.push(`1.${pon}.${onu}`);
+
+    const started = Date.now();
+    const read = async (key, ids) => {
+        for (let i = 0; i < ids.length && Date.now() - started < EPON_SNMP_BUDGET_MS; i += 16) {
+            const part = ids.slice(i, i + 16);
+            const varbinds = await get(part.map(id => `${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS[key]}.${id}`));
+            if (varbinds === null) {
+                if (key === 'status' && i === 0 && Object.keys(cells.status).length === 0) {
+                    throw new Error('SNMP OLT tidak menjawab (periksa SNMP aktif dan community di OLT)');
+                }
+                continue;
+            }
+            varbinds.forEach((vb, j) => { if (!snmp.isVarbindError(vb)) cells[key][part[j]] = vb.value; });
+        }
+    };
+
+    for (let pass = 1; pass <= EPON_SNMP_MAX_PASS && Date.now() - started < EPON_SNMP_BUDGET_MS; pass++) {
+        if (pass > 2) await new Promise(resolve => setTimeout(resolve, EPON_SNMP_RETRY_DELAY_MS));
+        // Lintasan 1-2 menyisir semua index; sesudahnya hanya yang sudah pernah terlihat
+        const wanted = pass <= 2 ? allIds : knownIds.filter(id => allIds.includes(id));
+        await read('status', wanted.filter(id => !(id in cells.status)));
+
+        const found = Object.keys(cells.status);
+        const online = found.filter(id => String(cells.status[id]) === '1');
+        let missing = knownIds.filter(id => allIds.includes(id) && !(id in cells.status)).length;
+        for (const key of Object.keys(EPON_SNMP_COLUMNS).filter(k => k !== 'status')) {
+            const ids = (EPON_OPTIC_COLUMNS.includes(key) ? online : found).filter(id => !(id in cells[key]));
+            if (ids.length) await read(key, ids);
+            missing += ids.filter(id => !(id in cells[key])).length;
+        }
+        if (pass >= 2 && missing === 0) break;
+    }
+    return cells;
+}
+
+const eponIndexId = (index) => {
+    const m = String(index || '').match(/^0\/(\d+):(\d+)$/);
+    return m ? `1.${m[1]}.${m[2]}` : null;
+};
+
+/**
+ * Gabungkan hasil SNMP dengan cache sebelumnya.
+ * - Waktu/alasan putus hanya ada di web: dipertahankan, dan dihapus bila ONU putus lagi (sudah usang).
+ * - ONU yang tidak terbaca SNMP (termasuk ID > 64) tidak dihapus, hanya ditandai stale_since.
+ */
+function buildEponOnus(cells, cachedRows = []) {
+    const cache = new Map(cachedRows.map(r => [r.onu_index, r]));
+    const num = v => {
+        const n = parseFloat(String(v === undefined ? '' : v));
+        return Number.isFinite(n) ? n.toFixed(2) : null;
+    };
+    const keepWeb = prev => ({
+        last_online: prev.olt_last_online, last_offline: prev.olt_last_offline,
+        offline_reason: prev.olt_offline_reason, offline_count: prev.offline_count
+    });
+    const onus = [];
+    const seen = new Set();
+
+    for (const id of Object.keys(cells.status)) {
+        const [, pon, onuNo] = id.split('.');
+        const index = `0/${pon}:${onuNo}`;
+        const cached = cache.get(index);
+        const mac = formatEponMac(cells.mac[id]) || (cached && formatEponMac(cached.mac || cached.sn));
+        if (!mac) continue; // tanpa MAC tidak bisa dikenali; baris cache (bila ada) dipertahankan di bawah
+        seen.add(index);
+
+        // Slot yang sekarang ditempati ONU lain tidak boleh mewarisi data lama
+        const prev = cached && formatEponMac(cached.mac || cached.sn) === mac ? cached : null;
+        const up = String(cells.status[id]) === '1';
+        const wentDown = prev && !up && ['up', 'online'].includes(String(prev.status).toLowerCase());
+        const rtt = parseInt(cells.rtt[id], 10);
+
+        onus.push({
+            index,
+            onu_id: prev ? prev.onu_id : null,
+            name: prev && prev.name ? prev.name : 'Unknown',
+            sn: mac,
+            mac,
+            status: up ? 'Up' : 'Down',
+            fw_version: cells.fw[id] ? String(cells.fw[id]).replace(/\0/g, '') : (prev && prev.fw_version) || null,
+            distance_m: rttToMeters(rtt) || (prev && prev.distance_m) || null,
+            temperature: up ? num(cells.temp[id]) : null,
+            voltage: up ? num(cells.voltage[id]) : null,
+            bias_current: up ? num(cells.bias[id]) : null,
+            tx_power: (up && num(cells.tx[id])) || 'N/A',
+            rx_power: (up && num(cells.rx[id])) || 'N/A',
+            ...(prev && !wentDown ? keepWeb(prev) : {})
+        });
+    }
+
+    for (const row of cachedRows) {
+        if (seen.has(row.onu_index) || !eponIndexId(row.onu_index)) continue;
+        onus.push({
+            index: row.onu_index, onu_id: row.onu_id, name: row.name, sn: row.sn, mac: row.mac, status: row.status,
+            fw_version: row.fw_version, distance_m: row.distance_m, temperature: row.temperature,
+            voltage: row.voltage, bias_current: row.bias_current, tx_power: row.tx_power, rx_power: row.rx_power,
+            ...keepWeb(row),
+            stale_since: row.stale_since || (row.last_updated ? `${String(row.last_updated).replace(' ', 'T')}Z` : new Date().toISOString())
+        });
+    }
+    return onus;
+}
+
+const eponInFlight = new Map(); // satu pembacaan per OLT pada satu waktu
+
+function parseHiosoOnuTable(html) {
+    const match = String(html).match(/var\s+onutable\s*=\s*new\s+Array\(([\s\S]*?)\);/);
+    if (!match) return null;
+    const items = Array.from(match[1].matchAll(/'([^']*)'/g), m => m[1].trim());
+    if (items.length % HIOSO_ONU_FIELDS !== 0) {
+        // Firmware dengan susunan kolom lain: batalkan agar cache tidak ditimpa data yang bergeser
+        throw new Error(`Format tabel ONU tidak dikenali (${items.length} kolom, bukan kelipatan ${HIOSO_ONU_FIELDS})`);
+    }
+
+    const text = v => (v && v !== '--' ? v : null);
+    const int = v => (/^\d+$/.test(v) ? parseInt(v, 10) : null);
+    const onus = [];
+
+    for (let i = 0; i < items.length; i += HIOSO_ONU_FIELDS) {
+        const f = items.slice(i, i + HIOSO_ONU_FIELDS);
+        if (!f[0]) continue;
+        const up = f[3] === 'Up';
+        const mac = f[2].toUpperCase();
+        const rtt = int(f[10]);
+
+        const distance = rttToMeters(rtt);
+
+        let reason = null;
+        if (text(f[17])) {
+            reason = f[21] === '1' ? 'Dying_gasp' : (HIOSO_OFF_REASONS[Number(f[18])] || text(f[18]));
+        }
+
+        onus.push({
+            index: f[0],
+            onu_id: (i / HIOSO_ONU_FIELDS) + 1, // Row index for Web API reboot fallback
+            name: f[1] === 'NA' ? 'Unknown' : f[1],
+            sn: mac, // dipertahankan: kunci pencocokan pelanggan yang sudah ada
+            mac,
+            status: up ? 'Up' : 'Down',
+            fw_version: text(f[4]),
+            distance_m: distance,
+            temperature: text(f[11]),
+            voltage: text(f[12]),
+            bias_current: text(f[13]),
+            tx_power: f[14],
+            rx_power: f[15],
+            last_online: text(f[16]),   // jam internal OLT
+            last_offline: text(f[17]),  // jam internal OLT
+            offline_reason: reason,
+            uptime: f[19],
+            offline_count: int(f[20]),
+            // Hanya Dying_gasp yang merupakan bukti penyebab (dipakai pelacakan status)
+            down_reason: !up && f[21] === '1' ? 'power_down' : null,
+            down_evidence: !up && f[21] === '1' ? 'OLT melaporkan dying-gasp' : null
+        });
+    }
+    return onus;
+}
+
+// GoAhead di OLT Hioso membatasi sesi web. Saat penuh, jeda dulu agar tidak terus memukul OLT.
+const WEB_BUSY_PAUSE_MS = 30 * 60 * 1000;
+const webBusyUntil = new Map(); // "ip:port" -> timestamp
+
+function webBusyError(until) {
+    const jam = new Date(until).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace('.', ':');
+    return new Error(`Sesi web OLT penuh ("Too many connection"). Billing berhenti mencoba OLT ini sampai ${jam} WIB. Tutup halaman web OLT yang terbuka.`);
+}
+
+const isWebBusyPage = (body) => /too many connection/i.test(String(body || ''));
+
 class HiosoSnmpService {
     constructor() {
         // Expanded OID Map for different chipsets / brands
@@ -131,6 +346,31 @@ class HiosoSnmpService {
      * Falls back to Web API for OLTs with limited SNMP (e.g. HA7304)
      * @param {Object} olt 
      */
+    /** OLT Hioso EPON: sync hanya lewat SNMP, tanpa menyentuh web (sesi web OLT terbatas). */
+    async fetchOnusViaHiosoEponSnmp(olt) {
+        const key = `${olt.ip_address}:${olt.snmp_port || 161}`;
+        if (eponInFlight.has(key)) return eponInFlight.get(key);
+
+        const job = (async () => {
+            const cached = olt.id ? await require('./oltService').getOnuCache(olt.id) : [];
+            const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
+                port: olt.snmp_port || 161, timeout: 5000, retries: 2, version: snmp.Version2c
+            });
+            const get = oids => new Promise(resolve => session.get(oids, (err, vbs) => resolve(err ? null : vbs)));
+            try {
+                const cells = await collectEponCells(get, cached.map(r => eponIndexId(r.onu_index)).filter(Boolean));
+                if (Object.keys(cells.status).length === 0) throw new Error('SNMP OLT tidak mengembalikan data ONU');
+                const onus = buildEponOnus(cells, cached);
+                logger.info(`[HIOSO] SNMP sync ${olt.ip_address}: ${onus.length} ONU (${onus.filter(o => o.stale_since).length} dari data sebelumnya)`);
+                return onus;
+            } finally {
+                try { session.close(); } catch (e) {}
+            }
+        })().finally(() => eponInFlight.delete(key));
+        eponInFlight.set(key, job);
+        return job;
+    }
+
     async fetchAllOnus(olt) {
         const brand = olt.brand ? olt.brand.toLowerCase() : '';
         if (brand === 'zte') {
@@ -140,12 +380,15 @@ class HiosoSnmpService {
         }
 
         let session = null;
+        let webAttempted = false;
+        const viaWeb = () => { webAttempted = true; return this.fetchOnusViaWeb(olt); };
         try {
             // 1. Single session for both detection and walks
             const options = { 
                 port: olt.snmp_port || 161, 
+                version: snmp.Version2c,
                 timeout: 3000, // Shorter timeout for initial check
-                retries: 0     // No retries for initial check to fail fast if non-SNMP
+                retries: brand === 'hioso' ? 2 : 0
             };
             session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', options);
             
@@ -154,10 +397,12 @@ class HiosoSnmpService {
             // Close initial short-timeout session
             try { session.close(); } catch(e) {}
 
-            // HA7304 optimization: If model is 25355.4.3, jump directly to Web API
+            // HA7304 / Hioso EPON: hanya SNMP
             if (oidInfo.model.includes('.25355.4.3')) {
-                logger.info(`[HIOSO] Model HA7304 detected, jumping directly to Web API sync...`);
-                return await this.fetchOnusViaWeb(olt);
+                return await this.fetchOnusViaHiosoEponSnmp(olt);
+            }
+            if (brand === 'hioso' && oidInfo.model === 'unknown') {
+                throw new Error('SNMP OLT tidak menjawab (periksa SNMP aktif dan community di OLT)');
             }
 
             // 2. Try SNMP First using a fresh resilient session (5s timeout, 2 retries)
@@ -167,7 +412,6 @@ class HiosoSnmpService {
             }
 
             // 3. Brand specific Fallbacks
-            const brand = olt.brand ? olt.brand.toLowerCase() : '';
             if (brand === 'hsgq') {
                 logger.info(`[HIOSO] SNMP sync failed for HSGQ, attempting Web API...`);
                 return await this.fetchOnusViaHsgqWeb(olt);
@@ -177,10 +421,18 @@ class HiosoSnmpService {
                 return await zteService.fetchAllOnus(olt);
             }
 
-            // 4. Fallback to Web API (Hioso Generic)
+            // Hioso tidak pernah jatuh ke web secara otomatis; web hanya lewat tombol "Ambil dari Web"
+            if (brand === 'hioso') throw new Error('SNMP OLT tidak mengembalikan data ONU');
+
+            // 4. Fallback to Web API
             logger.info(`[HIOSO] SNMP sync returned 0 results, attempting Web API fallback...`);
-            return await this.fetchOnusViaWeb(olt);
+            return await viaWeb();
         } catch (err) {
+            // webAttempted: web sudah dicoba, jangan memukul OLT dua kali
+            if (webAttempted || brand === 'hioso') {
+                if (session) { try { session.close(); } catch (e) {} }
+                throw err;
+            }
             logger.info(`[HIOSO] SNMP check failed (${err.message}), trying Web API fallback...`);
             if (session) { try { session.close(); } catch (e) {} }
             return await this.fetchOnusViaWeb(olt);
@@ -313,6 +565,10 @@ class HiosoSnmpService {
      * Web API / Scraping implementation for Hioso HA7304
      */
     async fetchOnusViaWeb(olt) {
+        const busyKey = `${olt.ip_address}:${olt.web_port || 80}`;
+        const pausedUntil = webBusyUntil.get(busyKey);
+        if (pausedUntil && pausedUntil > Date.now()) throw webBusyError(pausedUntil);
+
         try {
             const axios = require('axios');
             const auth = { 
@@ -324,50 +580,45 @@ class HiosoSnmpService {
             
             logger.info(`[HIOSO] Scraping Web UI for ${olt.ip_address} (HA7304 fallback)...`);
             
-            const res = await axios.get(`${baseUrl}/onuAllPonOnuList.asp`, { 
-                auth, 
+            const getList = () => axios.get(`${baseUrl}/onuAllPonOnuList.asp`, {
+                auth,
                 timeout: 20000,
-                headers: {
-                    'Referer': `${baseUrl}/`
-                }
+                headers: { 'Referer': `${baseUrl}/` }
             });
+            let res;
+            try {
+                res = await getList();
+            } catch (err) {
+                // GoAhead OLT ini kerap menolak (401) permintaan pertama sesi baru walau password benar
+                if (!err.response || err.response.status !== 401) throw err;
+                res = await getList();
+            }
+
+            if (isWebBusyPage(res.data)) {
+                const err = new Error('Too many connection');
+                err.response = { data: res.data };
+                throw err;
+            }
 
             if (res.status !== 200) {
                 throw new Error(`Web UI returned status ${res.status}`);
             }
 
-            // Parse onutable array from HTML
-            const match = res.data.match(/var\s+onutable\s*=\s*new\s+Array\(([\s\S]*?)\);/);
-            if (!match || !match[1]) {
+            const onus = parseHiosoOnuTable(res.data);
+            if (onus === null) {
                 logger.warn(`[HIOSO] onutable array not found in Web UI for ${olt.ip_address}`);
                 return [];
-            }
-
-            const cleanStr = match[1].replace(/\r?\n|\r/g, "").replace(/'/g, "");
-            const items = cleanStr.split(',').map(s => s.trim());
-            
-            const onus = [];
-            const fieldsPerOnu = 22;
-            
-            for (let i = 0; i < items.length; i += fieldsPerOnu) {
-                if (!items[i]) continue;
-                
-                onus.push({
-                    index: items[i],
-                    onu_id: (i / fieldsPerOnu) + 1, // Row index for Web API reboot fallback
-                    name: items[i + 1] === 'NA' ? 'Unknown' : items[i + 1],
-                    sn: items[i + 2],
-                    status: items[i + 3] === 'Up' ? 'Up' : 'Down',
-                    tx_power: items[i + 14],
-                    rx_power: items[i + 15],
-                    uptime: items[i + 19]
-                });
             }
 
             logger.info(`[HIOSO] Web Sync complete. Found ${onus.length} ONUs.`);
             return onus;
 
         } catch (err) {
+            if (err.response && isWebBusyPage(err.response.data)) {
+                const until = Date.now() + WEB_BUSY_PAUSE_MS;
+                webBusyUntil.set(busyKey, until);
+                err = webBusyError(until);
+            }
             logger.error(`[HIOSO] Web API fallback failed for ${olt.ip_address}: ${err.message}`);
             throw err;
         }
@@ -629,3 +880,6 @@ class HiosoSnmpService {
 }
 
 module.exports = new HiosoSnmpService();
+module.exports.parseHiosoOnuTable = parseHiosoOnuTable;
+module.exports.buildEponOnus = buildEponOnus;
+module.exports.collectEponCells = collectEponCells;

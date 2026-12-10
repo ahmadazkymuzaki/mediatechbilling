@@ -183,7 +183,8 @@ router.get('/olt/api/all-onus', async (req, res) => {
         const draw = parseInt(req.query.draw) || 1;
         const start = parseInt(req.query.start) || 0;
         const length = parseInt(req.query.length) || 25;
-        const search = req.query.search ? (req.query.search.value || '') : '';
+        // Express 5 memakai parser query 'simple': kunci DataTables tetap datar (search[value], order[0][column])
+        const search = String(req.query['search[value]'] || '');
         
         // Filter tambahan custom
         const statusFilter = req.query.statusFilter || '';
@@ -193,11 +194,10 @@ router.get('/olt/api/all-onus', async (req, res) => {
         // Deteksi kolom sorting
         let orderColumn = '';
         let orderDir = 'ASC';
-        if (req.query.order && req.query.order[0]) {
-            const colIndex = parseInt(req.query.order[0].column);
+        if (req.query['order[0][column]'] !== undefined) {
             const cols = ['customer_name', 'sn', 'status', 'rx_power', 'onu_index'];
-            orderColumn = cols[colIndex] || '';
-            orderDir = req.query.order[0].dir || 'ASC';
+            orderColumn = cols[parseInt(req.query['order[0][column]'])] || '';
+            orderDir = String(req.query['order[0][dir]'] || 'ASC');
         }
 
         const [recordsTotal, recordsFiltered, onus] = await Promise.all([
@@ -394,7 +394,11 @@ router.post('/olt/api/sync/:id', async (req, res) => {
         const brand = olt.brand ? olt.brand.toLowerCase() : '';
         let onus = [];
 
-        if (brand === 'hioso' || brand === 'hsgq' || brand === 'huawei' || brand === 'zte') {
+        if (req.query.source === 'web') {
+            // Atas permintaan admin saja: waktu/alasan putus dan ONU ID > 64 hanya ada di web OLT
+            if (brand !== 'hioso') return res.status(400).json({ success: false, message: 'Ambil dari Web hanya untuk OLT Hioso' });
+            onus = await hiosoSnmpService.fetchOnusViaWeb(olt);
+        } else if (brand === 'hioso' || brand === 'hsgq' || brand === 'huawei' || brand === 'zte') {
             logger.info(`[SNMP-SYNC] Starting SNMP/Auto sync for OLT ${olt.name} (${olt.ip_address})`);
             onus = await hiosoSnmpService.fetchAllOnus(olt);
         } else {

@@ -9,6 +9,59 @@
 const zteService = require('../../zteService');
 const oltService = require('../../oltService');
 const billingManager = require('../../../config/billing');
+const net = require('net');
+
+// Telnet CLI di adapter ini khusus ZTE. Brand lain (Hioso, HSGQ, dst.) tidak boleh di-login atau diberi perintah ZTE.
+function isZteOlt(oltRecord) {
+    const brand = String((oltRecord && oltRecord.brand) || '').trim();
+    return !brand || /zte/i.test(brand);
+}
+
+// Data ONU brand non-ZTE diisi oleh sync OLT (tiap 10 menit); lebih tua dari ini dianggap basi
+const CACHE_FRESH_MS = 30 * 60 * 1000;
+
+// Buka lalu tutup port web tanpa mengirim request/login (ping tidak dipakai: bisa dijawab perangkat perantara)
+function probeTcp(host, port, ms = 4000) {
+    return new Promise((resolve) => {
+        const started = Date.now();
+        const socket = new net.Socket();
+        const done = (alive) => { socket.destroy(); resolve({ alive, latency_ms: alive ? Date.now() - started : null }); };
+        socket.setTimeout(ms, () => done(false));
+        socket.once('error', () => done(false));
+        socket.connect(port, host, () => done(true));
+    });
+}
+
+/** OLT non-ZTE: cukup cek keterjangkauan; jumlah ONU diambil dari hasil sync terakhir. */
+async function pollNonZteOlt(oltRecord) {
+    const probe = await probeTcp(oltRecord.ip_address, Number(oltRecord.web_port) || 80);
+    let cached = [];
+    try {
+        cached = await oltService.getOnuCache(oltRecord.id) || [];
+    } catch (_) {}
+
+    // last_updated dari SQLite CURRENT_TIMESTAMP (UTC)
+    const newest = cached.reduce((max, o) => Math.max(max, Date.parse(`${String(o.last_updated || '').replace(' ', 'T')}Z`) || 0), 0);
+    const fresh = probe.alive && Date.now() - newest <= CACHE_FRESH_MS;
+    const online = cached.filter((o) => ['up', 'online'].includes(String(o.status || '').toLowerCase())).length;
+
+    return {
+        status: probe.alive ? 'online' : 'offline',
+        identity: oltRecord.name || oltRecord.ip_address,
+        version: oltRecord.brand,
+        uptime: null,
+        latency_ms: probe.latency_ms,
+        onu_total: cached.length || null,
+        onu_online: fresh ? online : null, // Data basi tidak diklaim sebagai kondisi sekarang
+        onu_offline: fresh ? cached.length - online : null,
+        details: {
+            access_method: 'tcp_web_port_and_olt_sync_cache',
+            onu_data_updated_at: newest ? new Date(newest).toISOString() : null,
+            note: fresh ? null : 'Data ONU dari sync OLT belum terbarui.'
+        },
+        error: probe.alive ? null : 'Port web OLT tidak merespons.'
+    };
+}
 
 const ALLOWLIST_OLT_COMMANDS = {
     refresh_onus: { permission: 'noc.olt.onu.view', risk: 'low', requiresApproval: false },
@@ -99,6 +152,10 @@ async function pollOlt(oltRecord) {
             status: 'not_configured',
             error: 'IP OLT ZTE C300 belum dikonfigurasi.'
         };
+    }
+
+    if (!isZteOlt(oltRecord)) {
+        return pollNonZteOlt(oltRecord);
     }
 
     const started = Date.now();
@@ -239,6 +296,9 @@ async function executeAllowlistedOltCommand(oltRecord, commandKey, params = {}) 
         const onuIndex = String(params.onu_index || '').trim();
         if (!/^[a-zA-Z0-9_\-\/:.]{3,64}$/.test(onuIndex)) {
             throw new Error('Format onu_index tidak valid.');
+        }
+        if (!isZteOlt(oltRecord)) {
+            throw new Error(`Reboot lewat NOC hanya didukung untuk OLT ZTE, bukan ${oltRecord.brand}.`);
         }
         const out = await withTimeout(zteService.rebootOnu(oltRecord, onuIndex), 10000, 'Timeout reboot ONU di OLT');
         return { summary: `Perintah reboot ONU ${onuIndex} dikirim ke OLT`, data: out };

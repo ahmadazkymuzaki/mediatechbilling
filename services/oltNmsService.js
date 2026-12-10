@@ -134,8 +134,10 @@ class OltNmsService {
 
             // 1. Jika brand Hioso/HSGQ/V-Sol
             if (olt.brand && ['hioso', 'hsgq', 'v-sol', 'c-data'].includes(olt.brand.toLowerCase())) {
-                const hiosoSnmpService = require('./hiosoSnmpService');
-                const onus = await hiosoSnmpService.fetchAllOnus(olt);
+                // Hioso: pakai hasil sync terakhir; membaca seluruh ONU lewat SNMP butuh 1-2 menit
+                const onus = olt.brand.toLowerCase() === 'hioso'
+                    ? (await oltService.getOnuCache(oltId)).map(o => ({ ...o, index: o.onu_index }))
+                    : await require('./hiosoSnmpService').fetchAllOnus(olt);
                 
                 // Cari ONU yang cocok berdasarkan pon_id dan onu_id atau onu_index
                 const targetIndex = onuIndex ? onuIndex.replace('gpon-onu_', '') : `${ponId}/${onuId}`;

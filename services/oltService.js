@@ -26,8 +26,29 @@ const STATE_COLUMNS = `
                     s.last_downtime_seconds, s.down_reason, s.down_evidence, s.last_valid_rx, s.rx_before_disconnect,
                     s.first_seen_at AS state_first_seen_at`;
 
-function ensureStateTables() {
-    return require('./oltOnuStateService').ensureTables();
+// Kolom detail ONU dari OLT. Hanya ditambahkan (ADD COLUMN), data lama tidak diubah.
+const ONU_DETAIL_COLUMNS = {
+    mac: 'TEXT', distance_m: 'INTEGER', temperature: 'TEXT', voltage: 'TEXT', bias_current: 'TEXT',
+    fw_version: 'TEXT', olt_last_online: 'TEXT', olt_last_offline: 'TEXT', olt_offline_reason: 'TEXT',
+    offline_count: 'INTEGER', stale_since: 'TEXT'
+};
+
+let onuColumnsReady = null;
+function ensureOnuColumns() {
+    if (!onuColumnsReady) {
+        onuColumnsReady = (async () => {
+            const existing = new Set((await dbService.dbAll('PRAGMA table_info(olt_onus)')).map(c => c.name));
+            for (const [name, type] of Object.entries(ONU_DETAIL_COLUMNS)) {
+                if (!existing.has(name)) await dbService.dbRun(`ALTER TABLE olt_onus ADD COLUMN ${name} ${type}`);
+            }
+        })().catch((err) => { onuColumnsReady = null; throw err; });
+    }
+    return onuColumnsReady;
+}
+
+async function ensureStateTables() {
+    await ensureOnuColumns();
+    await require('./oltOnuStateService').ensureTables();
 }
 
 /** Filter penyebab offline: power_down | los | fo_cut_indicated | unknown (hanya ONU yang sedang offline) */
@@ -35,7 +56,8 @@ function reasonFilterSql(reasonFilter, params) {
     const r = String(reasonFilter || '').trim().toLowerCase();
     if (!r) return '';
     const offline = " AND LOWER(o.status) NOT IN ('up','online')";
-    if (r === 'unknown') return offline + " AND COALESCE(s.down_reason, 'unknown') = 'unknown'";
+    if (r === 'unknown') return offline + " AND COALESCE(s.down_reason, 'unknown') = 'unknown' AND COALESCE(o.olt_offline_reason, '') != 'Dying_gasp'";
+    if (r === 'power_down') return offline + " AND (s.down_reason = 'power_down' OR o.olt_offline_reason = 'Dying_gasp')";
     if (['power_down', 'los', 'fo_cut_indicated'].includes(r)) {
         params.push(r);
         return offline + ' AND s.down_reason = ?';
@@ -122,6 +144,7 @@ class OltService {
     }
 
     async _saveOnuCacheTx(oltId, onus) {
+        await ensureOnuColumns();
         return await dbService.dbTransaction(async (db) => {
             // Self-correcting migration: Ensure onu_id column exists
             try {
@@ -167,8 +190,9 @@ class OltService {
             
             // 4. Insert new data
             const sql = `
-                INSERT INTO olt_onus (olt_id, onu_index, onu_id, name, sn, tx_power, rx_power, status, custom_name, customer_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO olt_onus (olt_id, onu_index, onu_id, name, sn, tx_power, rx_power, status, custom_name, customer_id,
+                    mac, distance_m, temperature, voltage, bias_current, fw_version, olt_last_online, olt_last_offline, olt_offline_reason, offline_count, stale_since)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `;
             
             for (const onu of onus) {
@@ -185,7 +209,18 @@ class OltService {
                     onu.rx_power || 'N/A', 
                     onu.status || 'Down',
                     manual.custom_name || null,
-                    manual.customer_id || null
+                    manual.customer_id || null,
+                    onu.mac || null,
+                    onu.distance_m ?? null,
+                    onu.temperature || null,
+                    onu.voltage || null,
+                    onu.bias_current || null,
+                    onu.fw_version || null,
+                    onu.last_online || null,
+                    onu.last_offline || null,
+                    onu.offline_reason || null,
+                    onu.offline_count ?? null,
+                    onu.stale_since || null
                 ]);
             }
 

@@ -40,11 +40,32 @@
         power_down: { label: 'Power Down', cls: 'bg-danger-subtle text-danger border-danger', icon: 'bi-lightning-charge-fill', hint: 'Terindikasi mati listrik (evidence dari OLT)' },
         los: { label: 'LOS', cls: 'bg-warning-subtle text-warning-emphasis border-warning', icon: 'bi-reception-0', hint: 'Loss of Signal (evidence dari OLT)' },
         fo_cut_indicated: { label: 'Indikasi FO Cut', cls: 'bg-warning-subtle text-warning-emphasis border-warning', icon: 'bi-scissors', hint: 'Berdasarkan pola beberapa ONU offline bersamaan, bukan bukti pasti' },
-        unknown: { label: 'Unknown', cls: 'bg-secondary-subtle text-secondary border-secondary', icon: 'bi-question-circle', hint: 'Penyebab tidak dapat dipastikan dari data OLT' }
+        unknown: { label: 'Tidak diketahui', cls: 'bg-secondary-subtle text-secondary border-secondary', icon: 'bi-question-circle', hint: 'Penyebab tidak dapat dipastikan dari data OLT' }
     };
 
+    // Alasan putus yang dilaporkan OLT sendiri (mis. Hioso EPON lewat halaman web)
+    const OLT_REASONS = {
+        'Dying_gasp': 'Dying Gasp (listrik ONU mati)',
+        'TIMEOUT': 'Timeout',
+        'ONU-init': 'Diputus dari sisi ONU',
+        'OLT-init': 'Diputus dari sisi OLT',
+        'Other': 'Lainnya',
+        'RejectByBlackList': 'Ditolak (blacklist)',
+        'RejectByWhiteList': 'Ditolak (whitelist)'
+    };
+    function oltReasonLabel(v) { return OLT_REASONS[v] || v; }
+
     function reasonBadge(row) {
-        if (isOnline(row.status)) return '<span class="text-muted">—</span>';
+        const oltReason = row.olt_offline_reason;
+        if (isOnline(row.status)) {
+            if (!oltReason) return '<span class="text-muted">—</span>';
+            return '<span class="text-muted small" title="Alasan putus terakhir menurut OLT: ' + esc(oltReason) + '">' + esc(oltReasonLabel(oltReason)) + '</span>';
+        }
+        if (oltReason && oltReason !== 'Dying_gasp' && (!row.down_reason || row.down_reason === 'unknown')) {
+            return '<span class="badge border border-opacity-25 rounded-pill px-2 py-1 bg-secondary-subtle text-secondary border-secondary" title="Dilaporkan OLT: ' + esc(oltReason) + '">' +
+                esc(oltReasonLabel(oltReason)) + '</span>';
+        }
+        if (oltReason === 'Dying_gasp') row = Object.assign({}, row, { down_reason: 'power_down' });
         const key = REASONS[row.down_reason] ? row.down_reason : 'unknown';
         const r = REASONS[key];
         let tip = r.hint;
@@ -55,6 +76,11 @@
     }
 
     function lastDisconnect(row) {
+        if (row.olt_last_offline) {
+            return '<span class="small" title="Waktu putus terakhir menurut jam internal OLT' +
+                (row.offline_count != null ? ' • total putus: ' + esc(row.offline_count) : '') + '">' +
+                esc(row.olt_last_offline) + ' <span class="text-muted">(jam OLT)</span></span>';
+        }
         if (row.last_disconnect_at) {
             return '<span class="small" title="Waktu transisi Online → Offline yang teramati polling">' + esc(fmtDateTime(row.last_disconnect_at)) + '</span>';
         }
@@ -78,5 +104,43 @@
         return '<span class="text-muted">—</span>';
     }
 
-    global.OltOnuStatus = { isOnline: isOnline, esc: esc, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration, reasonBadge: reasonBadge, lastDisconnect: lastDisconnect, offlineDuration: offlineDuration, REASONS: REASONS };
+    // Teks kecil di bawah SN: ONU EPON tidak punya SN terpisah, identitasnya MAC
+    function identityNote(row) {
+        if (!row.stale_since) return '';
+        return '<span class="d-block text-warning-emphasis small" title="Tidak terbaca pada sync SNMP terakhir. Status dan nilai ONU ini bukan kondisi terkini.">' +
+            '<i class="bi bi-clock-history me-1"></i>Data lama · ' + esc(fmtDateTime(row.stale_since)) + '</span>';
+    }
+
+    // Satu sel ringkas: penyebab, waktu putus, dan lama offline
+    function disconnectSummary(row) {
+        const offline = !isOnline(row.status);
+        const when = row.olt_last_offline || row.last_disconnect_at;
+        const parts = [];
+        if (offline || row.olt_offline_reason) parts.push('<div>' + reasonBadge(row) + '</div>');
+        if (when) {
+            const text = row.olt_last_offline ? esc(when) + ' (jam OLT)' : esc(fmtDateTime(when));
+            const title = row.offline_count != null ? 'Total putus: ' + esc(row.offline_count) : 'Waktu putus terakhir';
+            parts.push('<div class="small text-muted text-nowrap" title="' + title + '">' + text + '</div>');
+        }
+        if (offline && row.state_since) {
+            const since = parseDate(row.state_since);
+            if (since) parts.push('<div class="small text-nowrap">Offline ' + (row.down_since_exact ? '' : '≥ ') + esc(fmtDuration((Date.now() - since.getTime()) / 1000)) + '</div>');
+        }
+        return parts.length ? parts.join('') : '<span class="text-muted">—</span>';
+    }
+
+    function distance(row) {
+        if (row.distance_m == null) return '<span class="text-muted" title="OLT tidak melaporkan jarak ONU ini">—</span>';
+        return '<span class="small text-nowrap" title="Perkiraan dari RTT (rumus halaman web OLT); untuk ONU offline = nilai terakhir">± ' + esc(row.distance_m) + ' m</span>';
+    }
+
+    // Tx power & suhu modul optik ONU, bila dilaporkan OLT
+    function opticsNote(row) {
+        const parts = [];
+        if (row.mac && row.tx_power && !isNaN(parseFloat(row.tx_power))) parts.push('Tx ' + esc(row.tx_power));
+        if (row.temperature) parts.push(esc(row.temperature) + ' °C');
+        return parts.length ? '<span class="d-block text-muted small text-nowrap mt-1">' + parts.join(' · ') + '</span>' : '';
+    }
+
+    global.OltOnuStatus = { disconnectSummary: disconnectSummary, identityNote: identityNote, distance: distance, opticsNote: opticsNote, isOnline: isOnline, esc: esc, fmtDateTime: fmtDateTime, fmtDuration: fmtDuration, reasonBadge: reasonBadge, lastDisconnect: lastDisconnect, offlineDuration: offlineDuration, REASONS: REASONS };
 })(window);
