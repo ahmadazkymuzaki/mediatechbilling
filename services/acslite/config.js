@@ -2,6 +2,8 @@
  * Konfigurasi integrasi ACS Lite: dari form di halaman ACS Lite, atau environment bila form belum pernah disimpan.
  * Token disimpan lewat penyimpanan rahasia (bukan settings.json) dan tidak pernah dikirim ke browser.
  */
+const { X509Certificate } = require('crypto');
+
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 const on = (v) => v === true || /^(1|true|yes|on)$/i.test(String(v || ''));
 
@@ -34,6 +36,7 @@ function getConfig() {
     const { host, problem } = describe(url, token);
     return {
         enabled, url, token, host, problem, fromUi,
+        ca: fromUi ? String(s.getSetting('acslite_ca', '') || '') : '',
         ready: enabled && !problem,
         timeoutMs: Number(process.env.ACSLITE_TIMEOUT_MS) || 10000,
         syncIntervalMin: Math.max(1, Number((fromUi && s.getSetting('acslite_sync_interval_min', '')) || process.env.ACSLITE_SYNC_INTERVAL_MIN) || 5)
@@ -52,16 +55,21 @@ function candidate(input) {
         if (!same && now.token) throw Object.assign(new Error('Alamat berubah: isi tokennya lagi.'), { status: 400 });
         token = now.token;
     }
+    // sertifikat panel yang dibuat sendiri: dipercaya khusus untuk koneksi ini (bukan mematikan pemeriksaan TLS)
+    const ca = input.ca === undefined ? now.ca : String(input.ca).trim();
+    if (ca) {
+        try { new X509Certificate(ca); } catch (_) { throw Object.assign(new Error('Sertifikat tidak valid. Tempel seluruh isi, dari BEGIN sampai END CERTIFICATE.'), { status: 400 }); }
+    }
     const { host, problem } = describe(url, token);
     if (problem) throw Object.assign(new Error(problem), { status: 400 });
     const interval = Math.min(Math.max(Math.round(Number(input.syncIntervalMin)) || 5, 1), 1440);
-    return { url, token, host, enabled: on(input.enabled), ready: true, timeoutMs: now.timeoutMs, syncIntervalMin: interval, problem: '' };
+    return { url, token, ca, host, enabled: on(input.enabled), ready: true, timeoutMs: now.timeoutMs, syncIntervalMin: interval, problem: '' };
 }
 
 function save(input) {
     const c = candidate(input);
     const s = settings();
-    const values = { acslite_url: c.url, acslite_enabled: c.enabled, acslite_sync_interval_min: c.syncIntervalMin };
+    const values = { acslite_url: c.url, acslite_enabled: c.enabled, acslite_sync_interval_min: c.syncIntervalMin, acslite_ca: c.ca };
     if (c.token !== process.env.ACSLITE_TOKEN || String(input.token || '').trim()) values.acslite_token = c.token;
     for (const [key, value] of Object.entries(values)) {
         if (s.setSetting(key, value) === false) throw Object.assign(new Error('Pengaturan gagal disimpan.'), { status: 500 });

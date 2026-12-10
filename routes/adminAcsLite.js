@@ -41,7 +41,7 @@ router.get('/acslite', adminAuth, (req, res) => {
 // pengaturan integrasi dari UI (admin). Token hanya bisa diganti, tidak pernah dibaca balik.
 router.get(`${A}/config`, ...write, wrap(async () => {
     const c = getConfig();
-    return { enabled: c.enabled, url: c.url, syncIntervalMin: c.syncIntervalMin, tokenSet: !!c.token, fromUi: c.fromUi };
+    return { enabled: c.enabled, url: c.url, syncIntervalMin: c.syncIntervalMin, tokenSet: !!c.token, ca: c.ca, fromUi: c.fromUi };
 }));
 router.post(`${A}/config/test`, ...write, wrap(async (req) => {
     const c = config.candidate(req.body || {});

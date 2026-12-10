@@ -190,6 +190,23 @@ test('pengaturan dari UI: hanya admin, token tidak pernah dibaca balik, alamat b
     Object.keys(uiSettings).forEach((k) => delete uiSettings[k]);
 });
 
+test('sertifikat buatan sendiri: ditolak tanpa sertifikatnya, diterima bila diisi', async (t) => {
+    const key = path.join(tmp, 'tls.key'), crt = path.join(tmp, 'tls.crt');
+    try {
+        require('node:child_process').execFileSync('openssl', ['req', '-x509', '-nodes', '-newkey', 'rsa:2048', '-days', '1', '-keyout', key, '-out', crt, '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1'], { stdio: 'ignore' });
+    } catch (_) { return t.skip('openssl tidak ada'); }
+    const secure = require('node:https').createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(crt) }, (q, r) => { r.setHeader('Content-Type', 'application/json'); r.end('{"ok":true}'); });
+    await new Promise((r) => secure.listen(0, '127.0.0.1', r));
+    t.after(() => secure.close());
+    const config = require('../../services/acslite/config');
+    const client = require('../../services/acslite/client');
+    const url = `https://127.0.0.1:${secure.address().port}`;
+    const input = { url, token: TOKEN, enabled: true };
+    await assert.rejects(client.health(config.candidate({ ...input, ca: '' })), /belum dipercaya/);
+    assert.deepStrictEqual(await client.health(config.candidate({ ...input, ca: fs.readFileSync(crt, 'utf8') })), { ok: true });
+    assert.throws(() => config.candidate({ ...input, ca: 'bukan sertifikat' }), /Sertifikat tidak valid/);
+});
+
 test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas', async () => {
     panel.kill();
     await new Promise((r) => setTimeout(r, 500));
