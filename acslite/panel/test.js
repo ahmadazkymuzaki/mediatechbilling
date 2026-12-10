@@ -318,6 +318,17 @@ const login = (username, password) => call('/api/login', { method: 'POST', body:
     check('perubahan parameter tercatat tanpa nilai sensitif', /ubah parameter/.test(log.text) && /nilai tidak dicatat/.test(log.text) && !/sandi-kustom-baru|RAHASIA-KUSTOM/.test(log.text));
     check('audit mencatat aksi tanpa password', /reboot/.test(log.text) && /terapkan template/.test(log.text) && !/sandi-wifi-baru|sandi-contoh|sandi-pppoe|RAHASIA/.test(log.text));
 
+    const cw = (p, body, cookie = admin) => call('/api/cwmp' + p, { method: body ? 'POST' : 'GET', cookie, body });
+    check('CWMP: hanya admin', (await cw('', undefined, op)).status === 403 && (await cw('/rules', { scope: 'default', key: '', mode: 'amati' }, viewer)).status === 403);
+    check('CWMP: wajib tanpa kredensial ditolak', (await cw('/rules', { scope: 'default', key: '', mode: 'wajib' })).status === 400);
+    check('CWMP: simpan kredensial', (await cw('/creds', { scope: 'device', key: 'SN-0000ABCD', username: 'onu1', password: 'sandi-onu-rahasia' })).status === 200);
+    check('CWMP: uji kredensial', (await cw('/test', { scope: 'device', key: 'SN-0000ABCD', username: 'onu1', password: 'sandi-onu-rahasia' })).json().ok === true);
+    check('CWMP: wajib per perangkat setelah ada kredensial', (await cw('/rules', { scope: 'device', key: 'SN-0000ABCD', mode: 'wajib' })).status === 200);
+    const ov = await cw('');
+    check('CWMP: ringkasan tanpa password atau hash', ov.json().creds.length === 1 && !/sandi-onu|"hash"|"salt"/.test(ov.text));
+    check('CWMP: audit tanpa password', /simpan kredensial CWMP/.test((await call('/api/audit', { cookie: admin })).text) && !/sandi-onu/.test((await call('/api/audit', { cookie: admin })).text));
+    check('CWMP: halaman memuat skrip', (await call('/cwmp.js')).status === 200);
+
     const opId = (await call('/api/users', { cookie: admin })).json().find(u => u.username === 'opuser').id;
     await call('/api/users/' + opId, { method: 'DELETE', cookie: admin });
     check('hapus pengguna memutus sesinya', (await call('/api/me', { cookie: op })).status === 401);

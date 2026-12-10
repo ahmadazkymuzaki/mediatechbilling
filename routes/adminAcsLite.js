@@ -12,6 +12,7 @@ const { getConfig } = require('../services/acslite/config');
 const client = require('../services/acslite/client');
 const sync = require('../services/acslite/sync');
 const mapping = require('../services/acslite/mapping');
+const migration = require('../services/acslite/migration');
 
 const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
 const writeLimit = createRateLimiter({ windowMs: 60 * 1000, max: 30, keyPrefix: 'acslite-write', message: 'Terlalu banyak aksi. Coba sesaat lagi.' });
@@ -48,6 +49,13 @@ router.get(`${A}/status`, ...read, wrap(async () => {
     return { enabled: c.enabled, problem: c.problem, host: c.host, health, error, sync: sync.state, cache: await mapping.summary() };
 }));
 router.post(`${A}/sync`, ...write, wrap(() => sync.sync()));
+// audit migrasi dari GenieACS lama (hanya baca); tidak bergantung pada ACSLITE_ENABLED
+router.get(`${A}/migration-audit`, ...write, wrap(async () => {
+    try { return await migration.audit(); } catch (e) {
+        require('../config/logger').warn(`[ACSLITE] audit migrasi gagal: ${e.message}`);
+        throw Object.assign(new Error('GenieACS lama tidak bisa dibaca. Periksa koneksi dan pengaturannya.'), { status: 502 });
+    }
+}));
 // tab "Perangkat ACS" di detail pelanggan: dari cache, jadi tetap tampil saat ACS Lite mati
 router.get(`${A}/customers/:cid/devices`, ...read, wrap(async (req) => {
     const c = getConfig();

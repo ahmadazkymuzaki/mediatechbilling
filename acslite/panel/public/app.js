@@ -198,6 +198,7 @@
         ['models', 'Model Perangkat', 'viewer', put => catalog.pageModels(put), 'box', 'Multi-vendor'],
         ['registry', 'Parameter Perangkat', 'viewer', put => catalog.pageRegistry(put), 'list', 'Multi-vendor'],
         ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
+        ['cwmp', 'Autentikasi CWMP', 'admin', put => window.CwmpAuth({ h, api, run, toast, btn, card, table, td, field, formDialog, confirmBox, badge, emptyState, reload: () => run(route)(), when }).page(put), 'activity', 'Administrasi'],
         ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi']
     ];
     const collapsedPref = () => { try { return localStorage.getItem('sidebar') === 'collapsed'; } catch { return false; } };

@@ -18,6 +18,8 @@ const FILES = {
     'web/templates/index.html': 'web/templates/index.html',
     'panel/server.js': 'panel/server.js',
     'panel/cwmp-gate.js': 'panel/cwmp-gate.js',
+    'panel/cwmpauth.js': 'panel/cwmpauth.js',
+    'panel/public/cwmp.js': 'panel/public/cwmp.js',
     'panel/vparams.js': 'panel/vparams.js',
     'panel/registry.js': 'panel/registry.js',
     'panel/README.md': 'panel/README.md',

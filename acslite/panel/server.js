@@ -525,6 +525,12 @@ async function snapshot(force) {
 }
 const trend = () => db.prepare('SELECT t, online, offline, unknown FROM history WHERE t > ? ORDER BY t').all(Date.now() - 24 * 3600 * 1000).map(r => ({ ...r }));
 
+/* ---------- autentikasi CWMP ---------- */
+const cwmpStore = require('./cwmpauth').store(process.env.CWMP_DB || path.join(DATA, 'cwmp.db'));
+const cwmpDevices = async () => (await allDevices()).map(d => ({ sn: d.serial_number, model: d.product_class, vendor: d.manufacturer }));
+// pesan dari modul adalah kesalahan isian, bukan kesalahan server
+const cwmpDo = async fn => { try { return await fn(); } catch (e) { if (e.status) throw e; throw new HttpError(400, e.message); } };
+
 /* ---------- template ---------- */
 const maskTemplate = t => ({ ...t, params: t.params.map(p => SECRET.test(p.path) ? { path: p.path, value: MASK } : p) });
 function cleanTemplate(body, previous) {
@@ -577,7 +583,7 @@ const sendJson = (res, status, body, headers = {}) => {
     res.writeHead(status, { ...HEADERS, 'Content-Type': 'application/json; charset=utf-8', ...headers });
     res.end(JSON.stringify(body));
 };
-const STATIC = { '/': ['index.html', 'text/html'], '/icons.js': ['icons.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/dashboard.js': ['dashboard.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'] };
+const STATIC = { '/': ['index.html', 'text/html'], '/icons.js': ['icons.js', 'text/javascript'], '/catalog.js': ['catalog.js', 'text/javascript'], '/dashboard.js': ['dashboard.js', 'text/javascript'], '/cwmp.js': ['cwmp.js', 'text/javascript'], '/app.js': ['app.js', 'text/javascript'], '/app.css': ['app.css', 'text/css'] };
 
 function readBody(req) {
     return new Promise((resolve, reject) => {
@@ -623,6 +629,33 @@ async function login(req, res) {
 
 // [metode, pola, role minimum, handler]
 const routes = [
+    ['GET', /^\/api\/cwmp$/, 'admin', () => cwmpStore.overview()],
+    ['POST', /^\/api\/cwmp\/rules$/, 'admin', ({ body, user }) => cwmpDo(async () => {
+        cwmpStore.setRule(body.scope, body.key, body.mode, user.username, await cwmpDevices());
+        audit(user.username, 'ubah mode autentikasi', String(body.key || body.scope), String(body.mode));
+        return { ok: true };
+    })],
+    ['POST', /^\/api\/cwmp\/rules\/delete$/, 'admin', ({ body, user }) => cwmpDo(() => {
+        cwmpStore.removeRule(body.scope, body.key);
+        audit(user.username, 'hapus mode autentikasi', String(body.key || body.scope));
+        return { ok: true };
+    })],
+    ['POST', /^\/api\/cwmp\/creds$/, 'admin', ({ body, user }) => cwmpDo(async () => {
+        await cwmpStore.saveCred(body.scope, body.key, body.username, body.password, 'diisi ' + user.username);
+        audit(user.username, 'simpan kredensial CWMP', String(body.key || body.scope), 'username: ' + body.username);
+        return { ok: true };
+    })],
+    ['POST', /^\/api\/cwmp\/creds\/delete$/, 'admin', ({ body, user }) => cwmpDo(async () => {
+        cwmpStore.removeCred(body.scope, body.key, await cwmpDevices());
+        audit(user.username, 'hapus kredensial CWMP', String(body.key || body.scope));
+        return { ok: true };
+    })],
+    ['POST', /^\/api\/cwmp\/approve$/, 'admin', ({ body, user }) => cwmpDo(() => {
+        const username = cwmpStore.approve(String(body.sn || ''), 'disetujui ' + user.username);
+        audit(user.username, 'setujui kredensial CWMP', String(body.sn), 'username: ' + username);
+        return { ok: true };
+    })],
+    ['POST', /^\/api\/cwmp\/test$/, 'admin', ({ body }) => cwmpDo(async () => ({ ok: await cwmpStore.test(body.scope, body.key, body.username, body.password) }))],
     ['GET', /^\/api\/me$/, 'viewer', ({ user }) => publicUser(user)],
     ['POST', /^\/api\/me\/password$/, 'viewer', async ({ user, body, req }) => {
         need(scrypt(String(body.current || ''), user.salt) === user.hash, 'Password lama salah.', 403);

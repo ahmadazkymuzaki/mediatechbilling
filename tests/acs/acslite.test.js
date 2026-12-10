@@ -166,6 +166,18 @@ test('tab detail pelanggan: perangkat dari cache, detail langsung tanpa rahasia'
     process.env.ACSLITE_ENABLED = 'true';
 });
 
+test('audit migrasi: dikelompokkan, tidak diketahui = null, password tidak diminta', async () => {
+    const migration = require('../../services/acslite/migration');
+    assert.ok(migration.PROJECTION.every((p) => !/password/i.test(p)));
+    const ms = (u) => ({ URL: { _value: 'http://10.1.1.1:7547/' }, ...(u ? { Username: { _value: u } } : {}) });
+    const item = (sn, u, root = 'InternetGatewayDevice') => ({ _lastInform: new Date().toISOString(), _deviceId: { _SerialNumber: sn, _Manufacturer: 'ZTE', _ProductClass: 'F663' }, [root]: { ManagementServer: ms(u) } });
+    const r = await migration.audit({ listDevices: async () => ({ items: [item('SN-PPPOE', 'acsuser'), item('X2', 'acsuser'), item('X3', '', 'Device')] }) });
+    assert.deepStrictEqual([r.total.devices, r.total.usernameKnown, r.total.usernameUnknown, r.total.inAcsLite], [3, 2, 1, 1]);
+    assert.deepStrictEqual(r.groups.map((g) => [g.username, g.dataModel, g.devices, g.acsHost]), [['acsuser', 'TR-098', 2, '10.1.1.1:7547'], [null, 'TR-181', 1, '10.1.1.1:7547']]);
+    assert.strictEqual((await call('/migration-audit', { as: 'viewer' })).status, 403);
+    assert.strictEqual((await call('/migration-audit', { as: 'apiToken' })).status, 403);
+});
+
 test('ACS Lite mati: data terakhir tetap ada, sinkron gagal dengan pesan jelas', async () => {
     panel.kill();
     await new Promise((r) => setTimeout(r, 500));

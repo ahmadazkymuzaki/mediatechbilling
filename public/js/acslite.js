@@ -126,6 +126,33 @@
                 el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: close }, 'Tutup')))));
     }
 
+    async function migrationAudit() {
+        const button = $('btnAudit');
+        button.disabled = true;
+        $('audit').replaceChildren(el('div', { class: 'text-muted small' }, 'Membaca GenieACS…'));
+        try {
+            const r = await api('/migration-audit');
+            const t = r.total;
+            $('audit').replaceChildren(
+                el('p', { class: 'small mb-2' }, `${t.devices} perangkat · ${t.active24h} aktif 24 jam · username diketahui ${t.usernameKnown} · Unknown ${t.usernameUnknown} · sudah tampil di ACS Lite ${t.inAcsLite}${r.truncated ? ' · hasil terpotong' : ''}`),
+                el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle small mb-0' },
+                    el('thead', {}, el('tr', {}, ...['Vendor / model', 'Data model', 'Username ONU', 'Alamat ACS', 'User Connection Request', 'Perangkat', 'Aktif 24 jam', 'Di ACS Lite'].map((h) => el('th', {}, h)))),
+                    el('tbody', {}, ...r.groups.map((g) => el('tr', {},
+                        el('td', {}, g.model, el('div', { class: 'text-muted' }, g.vendor)),
+                        el('td', {}, g.dataModel),
+                        el('td', {}, g.username ? el('code', {}, g.username) : badge('warning', 'Unknown')),
+                        el('td', {}, g.acsHost || badge('secondary', 'Unknown')),
+                        el('td', {}, g.connectionRequestUser ? 'Ada' : 'Unknown'),
+                        el('td', { title: 'Contoh serial: ' + g.samples.join(', ') }, String(g.devices)),
+                        el('td', {}, String(g.active24h)),
+                        el('td', {}, String(g.inAcsLite))
+                    ))))));
+        } catch (e) {
+            $('audit').replaceChildren(el('div', { class: 'text-danger small' }, e.message));
+        } finally { button.disabled = false; }
+    }
+    $('btnAudit')?.addEventListener('click', migrationAudit);
+
     let timer = null;
     $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run(() => { state.q = $('q').value.trim(); state.page = 1; return loadRows(); }), 300); });
     $('filter').addEventListener('change', run(() => { state.filter = $('filter').value; state.page = 1; return loadRows(); }));
