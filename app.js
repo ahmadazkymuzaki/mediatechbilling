@@ -373,6 +373,7 @@ app.use((req, res, next) => {
             '/admin/network/olt': 'olt_management',
             '/admin/network/olt/all-onus': 'olt_all_onus',
             '/admin/network/unconfigured': 'olt_discovery',
+            '/admin/acslite/audit': 'acslite_audit',
             '/admin/acslite': 'acslite',
             '/admin/hris/attendances': 'hris_attendances',
             '/admin/hris/schedules': 'hris_schedules',

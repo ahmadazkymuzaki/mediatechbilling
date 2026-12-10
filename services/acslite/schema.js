@@ -57,6 +57,24 @@ const STATEMENTS = [
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL, finished_at TEXT NOT NULL,
     ok INTEGER NOT NULL, devices INTEGER, changed INTEGER, message TEXT
+)`,
+// audit pelanggan (services/acslite/customerAudit.js): hasil terkini, riwayat, dan catatan jalannya job
+`CREATE TABLE IF NOT EXISTS acsl_audit (
+    key TEXT PRIMARY KEY,
+    customer_id INTEGER, sn TEXT, status TEXT NOT NULL, billing_sn TEXT, candidates TEXT, reason TEXT,
+    changed_at TEXT NOT NULL, checked_at TEXT NOT NULL
+)`,
+`CREATE INDEX IF NOT EXISTS idx_acsl_audit_status ON acsl_audit(status)`,
+`CREATE INDEX IF NOT EXISTS idx_acsl_audit_customer ON acsl_audit(customer_id)`,
+`CREATE TABLE IF NOT EXISTS acsl_audit_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    customer_id INTEGER, sn_before TEXT, sn_after TEXT, status_before TEXT, status_after TEXT,
+    source TEXT NOT NULL, actor TEXT, created_at TEXT NOT NULL
+)`,
+`CREATE INDEX IF NOT EXISTS idx_acsl_audit_history_customer ON acsl_audit_history(customer_id, id)`,
+`CREATE TABLE IF NOT EXISTS acsl_audit_run (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL, state TEXT NOT NULL, changed INTEGER, message TEXT
 )`
 ];
 

@@ -61,9 +61,14 @@ async function run() {
     }
 }
 
+// audit pelanggan mengikuti setiap sinkron, berhasil atau gagal; kegagalannya tidak menggagalkan sinkron
+async function audit() {
+    try { await require('./customerAudit').run(); } catch (e) { require('../../config/logger').warn(`[ACSLITE-AUDIT] ${e.message}`); }
+}
+
 /** Hanya satu sinkron berjalan pada satu waktu. */
 function sync() {
-    if (!running) running = run().finally(() => { running = null; });
+    if (!running) running = run().finally(async () => { await audit(); running = null; });
     return running;
 }
 
@@ -82,6 +87,7 @@ function schedule(ms, keepAlive) {
     timer = setTimeout(async () => {
         const logger = require('../../config/logger');
         if (getConfig().ready) await sync().catch((e) => logger.warn(`[ACSLITE-SYNC] ${e.message} (coba lagi ${nextDelayMin()} menit)`));
+        else await audit();
         schedule(nextDelayMin() * 60000, keepAlive);
     }, ms);
     if (!keepAlive) timer.unref();

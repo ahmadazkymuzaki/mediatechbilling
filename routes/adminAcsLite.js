@@ -15,6 +15,8 @@ const mapping = require('../services/acslite/mapping');
 const audit = require('../services/acslite/audit');
 const { validate, keep } = require('../services/acslite/customer');
 const cache = require('../services/acslite/cache');
+const customerAudit = require('../services/acslite/customerAudit');
+const { actorFromReq } = require('../services/acslite/auth');
 const dbService = require('../services/dbService');
 
 const readLimit = createRateLimiter({ windowMs: 60 * 1000, max: 240, keyPrefix: 'acslite-read', message: 'Terlalu banyak permintaan.' });
@@ -31,6 +33,50 @@ const read = [adminAuth, requirePerm('acs.view'), readLimit];
 const write = [adminAuth, requirePerm('acs.link'), writeLimit];
 const A = '/acslite/api';
 const modemRights = (req) => ({ canWifi: can(req, 'acs.wifi'), canReboot: can(req, 'acs.action') });
+
+// ---- Audit pelanggan terhadap ACS Lite (services/acslite/customerAudit.js) ----
+router.get('/acslite/audit', adminAuth, (req, res) => {
+    if (!can(req, 'acs.view')) return res.status(403).render('error', { message: 'Akses ditolak: butuh izin acs.view', error: { status: 403 } });
+    const { getSettingsWithCache } = require('../config/settingsManager');
+    const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
+    res.render('admin/acslite/audit', { title: 'Audit Customer ACS Lite', page: 'acslite_audit', settings: getSettingsWithCache(), versionInfo: getVersionInfo(), versionBadge: getVersionBadge(), canLink: can(req, 'acs.link') });
+});
+router.get(`${A}/audit/summary`, ...read, wrap(() => customerAudit.summary()));
+router.get(`${A}/audit/rows`, ...read, wrap((req) => customerAudit.list(req.query)));
+router.get(`${A}/audit/detail`, ...read, wrap((req) => customerAudit.detail(req.query.key)));
+router.post(`${A}/audit/run`, ...write, wrap((req) => customerAudit.run({ source: 'admin', actor: actorFromReq(req).name })));
+router.post(`${A}/audit/link`, ...write, wrap((req) => {
+    const b = req.body || {};
+    return customerAudit.connect(req, b.customerId, b.sn, { move: b.move === true, confirmMismatch: b.confirmMismatch === true });
+}));
+router.post(`${A}/audit/unlink`, ...write, wrap((req) => customerAudit.disconnect(req, (req.body || {}).customerId, (req.body || {}).sn)));
+
+// berisi nomor HP pelanggan: hanya admin
+router.get('/acslite/audit/export', adminAuth, requirePerm('acs.link'), writeLimit, async (req, res) => {
+    try {
+        const ExcelJS = require('exceljs');
+        const columns = [['No', 6], ['ID Customer', 12], ['Nama Customer', 28], ['Username PPPoE', 22], ['Nomor HP', 18], ['SN Modem Billing', 22], ['SN Modem ACS Lite', 22],
+            ['Model Modem', 20], ['Device ID', 22], ['Status Koneksi', 20], ['Keterangan', 52], ['Last Inform', 22], ['Last Audit', 22], ['Area', 18], ['ODP', 18]];
+        // nilai yang diawali = + - @ tidak boleh dibaca Excel sebagai rumus
+        const csv = req.query.format === 'csv';
+        const safe = (v) => (csv && typeof v === 'string' && /^[=+\-@\t\r]/.test(v) ? "'" + v : v ?? '');
+        const when = (v) => (v ? new Date(v).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : '');
+        const rows = (await customerAudit.exportRows(req.query)).map((r, i) => [i + 1, r.customer_id, r.name, r.pppoe_username, r.phone, r.billing_sn, r.acs_sn,
+            r.model, r.acs_sn, r.status, r.reason, when(r.last_inform), when(r.checked_at), r.area, r.odp].map(safe));
+        const book = new ExcelJS.Workbook();
+        const sheet = book.addWorksheet('Audit ACS Lite');
+        sheet.columns = columns.map(([header, width]) => ({ header, width }));
+        sheet.getRow(1).font = { bold: true };
+        sheet.addRows(rows);
+        res.set('Cache-Control', 'no-store');
+        res.attachment(`audit-acslite-${new Date().toISOString().slice(0, 10)}.${csv ? 'csv' : 'xlsx'}`);
+        if (csv) { res.write('\ufeff'); await book.csv.write(res); } else await book.xlsx.write(res);
+        res.end();
+    } catch (e) {
+        require('../config/logger').error(`[ACSLITE-AUDIT] export: ${e.message}`);
+        if (!res.headersSent) res.status(500).send('Export gagal.');
+    }
+});
 
 router.get('/acslite', adminAuth, (req, res) => {
     if (!can(req, 'acs.view')) return res.status(403).render('error', { message: 'Akses ditolak: butuh izin acs.view', error: { status: 403 } });
