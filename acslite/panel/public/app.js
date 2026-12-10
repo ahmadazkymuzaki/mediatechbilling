@@ -170,6 +170,7 @@
         document.title = 'ACS Lite — Network Management';
         const user = h('input', { id: 'u', autocomplete: 'username', required: true, autocapitalize: 'none' });
         const pass = h('input', { id: 'p', type: 'password', autocomplete: 'current-password', required: true });
+        const code = h('input', { id: 'c', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6 });
         const peek = iconBtn('eye', 'Tampilkan password', () => { pass.type = pass.type === 'password' ? 'text' : 'password'; });
         const err = h('div', { class: 'form-error', role: 'alert' }, message || '');
         const submit = h('button', { type: 'submit', class: 'btn primary block' }, h('span', null, 'Masuk'));
@@ -178,11 +179,11 @@
                 e.preventDefault();
                 err.textContent = '';
                 submit.classList.add('loading');
-                try { me = await api('/login', { method: 'POST', body: { username: user.value, password: pass.value } }); showApp(); }
-                catch (x) { err.textContent = x.message; pass.value = ''; submit.classList.remove('loading'); }
+                try { me = await api('/login', { method: 'POST', body: { username: user.value, password: pass.value, code: code.value } }); showApp(); }
+                catch (x) { err.textContent = x.message; pass.value = ''; code.value = ''; submit.classList.remove('loading'); }
             }
         }, h('div', { class: 'login-brand' }, h('span', { class: 'logo' }, icon('router', 22)), h('div', null, h('h1', null, 'ACS Lite'), h('p', null, 'Modern Network Management'))),
-        field('Username', user), field('Password', h('span', { class: 'input-group' }, pass, peek)), submit, err,
+        field('Username', user), field('Password', h('span', { class: 'input-group' }, pass, peek)), field('Kode 2FA', code, 'Diisi bila panel dibuka lewat alamat IP atau domain.'), submit, err,
         h('p', { class: 'login-foot' }, 'MediaTech Digital'))));
         user.focus();
     }
@@ -209,6 +210,27 @@
             h('div', { class: 'acts' }, btn(s.set ? 'Buat token baru' : 'Buat token', create, { kind: 'primary', ic: 'plus' }), s.set ? btn('Cabut', revoke, { kind: 'danger', ic: 'trash' }) : null),
             shown)));
     }
+    async function pageUpdate(put) {
+        const s = await api('/update');
+        if (!s.ready) {
+            put(card('Pembaruan', emptyState('refresh', 'Tombol pembaruan belum aktif', 'Server ini dipasang dari paket, bukan dari git. Ikuti bagian "Aktifkan tombol update" di panduan.')));
+            return;
+        }
+        const busy = s.pending || (s.status && s.status.state === 'berjalan');
+        const start = run(async () => {
+            if (!await confirmBox('Perbarui ACS Lite', 'Layanan berhenti sebentar selama pemasangan dan Anda perlu masuk lagi. Data dicadangkan lebih dulu.', 'Perbarui')) return;
+            await api('/update', { method: 'POST' });
+            toast('Pembaruan dimulai.');
+            run(route)();
+        });
+        const shown = put(card('Pembaruan', h('div', { class: 'billing-token' },
+            h('p', null, 'Versi terpasang: ' + s.version),
+            s.status ? h('p', null, s.status.message + ' (' + when(s.status.at) + ')') : null,
+            h('div', { class: 'acts' }, btn(busy ? 'Sedang memperbarui' : 'Perbarui sekarang', start, { kind: 'primary', ic: 'refresh', disabled: busy })),
+            s.log ? h('pre', { class: 'update-log' }, s.log) : null)));
+        // selama pemasangan panel dimulai ulang; muat ulang sampai kembali
+        if (busy && shown) setTimeout(() => { if (me && currentPage === 'update') run(route)(); }, 5000);
+    }
     const PAGES = [
         ['dashboard', 'Dashboard', 'viewer', pageDashboard, 'dashboard', 'Pantau'],
         ['devices', 'Perangkat', 'viewer', pageDevices, 'router', 'Pantau'],
@@ -221,7 +243,8 @@
         ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
         ['cwmp', 'Autentikasi CWMP', 'admin', put => window.CwmpAuth({ h, api, run, toast, btn, card, table, td, field, formDialog, confirmBox, badge, emptyState, reload: () => run(route)(), when }).page(put), 'activity', 'Administrasi'],
         ['billing', 'Integrasi Billing', 'admin', pageBilling, 'activity', 'Administrasi'],
-        ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi']
+        ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi'],
+        ['update', 'Pembaruan', 'admin', pageUpdate, 'refresh', 'Administrasi']
     ];
     const collapsedPref = () => { try { return localStorage.getItem('sidebar') === 'collapsed'; } catch { return false; } };
 

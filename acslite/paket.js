@@ -13,6 +13,8 @@ const FILES = {
     'install.sh': 'ubuntu/install.sh',
     'README.md': 'ubuntu/README.md',
     'nginx-panel.conf.contoh': 'ubuntu/nginx-panel.conf.contoh',
+    'buka-panel.sh': 'ubuntu/buka-panel.sh',
+    'update.sh': 'ubuntu/update.sh',
     'build/acs-linux-amd64': 'build/acs-linux-amd64',
     'build/acs-linux-arm64': 'build/acs-linux-arm64',
     'web/templates/index.html': 'web/templates/index.html',
@@ -40,6 +42,9 @@ for (const [to, from] of Object.entries(FILES)) {
     if (/\.(sh|contoh)$/.test(to)) data = Buffer.from(data.toString('utf8').replace(/\r\n/g, '\n'));
     fs.writeFileSync(dest, data);
 }
-execFileSync('tar', ['-czf', 'acs-ubuntu.tar.gz', 'acs-ubuntu'], { cwd: root });
+// pemilik file di arsip dijadikan root: uid Windows tidak bisa dipasang di CT/LXC (tar gagal)
+const gnu = execFileSync('tar', ['--version']).toString().includes('GNU');
+const owner = gnu ? ['--owner=0', '--group=0', '--numeric-owner'] : ['--uid', '0', '--gid', '0', '--uname', 'root', '--gname', 'root'];
+execFileSync('tar', [...owner, '-czf', 'acs-ubuntu.tar.gz', 'acs-ubuntu'], { cwd: root });
 const size = (fs.statSync(path.join(root, 'acs-ubuntu.tar.gz')).size / 1048576).toFixed(1);
 console.log(`Folder : ${out}\nArsip  : ${out}.tar.gz (${size} MB, ${Object.keys(FILES).length} berkas)`);

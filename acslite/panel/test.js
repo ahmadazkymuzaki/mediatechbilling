@@ -65,18 +65,37 @@ async function call(p, { method = 'GET', body, cookie, headers = {} } = {}) {
 }
 const login = (username, password) => call('/api/login', { method: 'POST', body: { username, password } });
 
+// implementasi TOTP tersendiri, dicek dengan vektor uji RFC 6238
+function totp(secret, step) {
+    let n = 0n;
+    for (const c of secret) n = n * 32n + BigInt('ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c));
+    const key = Buffer.from(n.toString(16).padStart(secret.length * 5 / 4, '0'), 'hex');
+    const msg = Buffer.alloc(8);
+    msg.writeBigUInt64BE(BigInt(step));
+    const mac = require('crypto').createHmac('sha1', key).update(msg).digest();
+    return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+
 (async () => {
+    check('TOTP sesuai RFC 6238', totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1) === '287082');
+    fs.mkdirSync(path.join(dir, 'update', 'minta'), { recursive: true });
     await new Promise(r => mock.listen(0, '127.0.0.1', r));
-    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test' } });
+    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test', UPDATE_DIR: path.join(dir, 'update') } });
     await new Promise((ok, no) => { proc.stdout.on('data', d => { if (String(d).includes('ACS Panel:')) ok(); }); proc.on('exit', () => no(new Error('server mati'))); proc.stderr.on('data', d => process.stderr.write(d)); });
 
     check('data lama dipindahkan ke SQLite', fs.existsSync(path.join(dir, 'users.json.imported')) && dbText('SELECT username FROM users').includes('admin'));
-    const viaHost = (host, origin) => new Promise(done => {
-        const body = JSON.stringify({ username: 'admin', password: adminPass });
-        require('http').request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/api/login', headers: { host, origin, 'x-requested-with': 'panel', 'content-length': Buffer.byteLength(body) } }, r => { r.resume(); done({ status: r.statusCode, cookie: String(r.headers['set-cookie']) }); }).end(body);
+    const viaHost = (host, origin, extra = {}, headers = {}) => new Promise(done => {
+        const body = JSON.stringify({ username: 'admin', password: adminPass, ...extra });
+        require('http').request({ host: '127.0.0.1', port: PORT, method: 'POST', path: '/api/login', headers: { ...headers, host, origin, 'x-requested-with': 'panel', 'content-length': Buffer.byteLength(body) } }, r => { r.resume(); done({ status: r.statusCode, cookie: String(r.headers['set-cookie']) }); }).end(body);
     });
-    const dom = await viaHost('acs.contoh.test', 'https://acs.contoh.test');
-    check('domain terdaftar diterima dengan cookie Secure', dom.status === 200 && /; Secure/.test(dom.cookie));
+    check('lewat domain tanpa 2FA ditolak', (await viaHost('acs.contoh.test', 'https://acs.contoh.test')).status === 403);
+    const kunci = require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'server.js'), '2fa', 'admin'], { env: { ...process.env, PANEL_DATA: dir } }).toString().match(/^ {4}([A-Z2-7 ]+)$/m)[1].replace(/ /g, '');
+    const kode = totp(kunci, Math.floor(Date.now() / 30000));
+    const dom = await viaHost('acs.contoh.test', 'https://acs.contoh.test', { code: kode });
+    check('domain terdaftar + 2FA diterima dengan cookie Secure', dom.status === 200 && /; Secure/.test(dom.cookie));
+    check('kode 2FA tidak bisa dipakai ulang', (await viaHost('acs.contoh.test', 'https://acs.contoh.test', { code: kode })).status === 401);
+    check('lewat domain tanpa kode ditolak', (await viaHost('acs.contoh.test', 'https://acs.contoh.test')).status === 401);
+    check('lewat proxy tidak boleh mengaku localhost', (await viaHost('127.0.0.1:' + PORT, 'http://127.0.0.1:' + PORT, {}, { 'x-real-ip': '203.0.113.9' })).status === 421);
     check('domain tak dikenal ditolak', (await viaHost('jahat.test', 'https://jahat.test')).status === 421);
     check('origin http pada domain ditolak', (await viaHost('acs.contoh.test', 'http://acs.contoh.test')).status === 403);
     check('tanpa login ditolak', (await call('/api/devices')).status === 401);
@@ -343,6 +362,13 @@ const login = (username, password) => call('/api/login', { method: 'POST', body:
     check('hapus pengguna memutus sesinya', (await call('/api/me', { cookie: op })).status === 401);
     for (let i = 0; i < 5; i++) await login('lihatuser', 'salah-salah-salah');
     check('5x gagal dikunci', (await login('lihatuser', viewPass)).status === 429);
+    const upd = (method, cookie) => call('/api/update', { method, cookie });
+    check('pembaruan belum aktif sebelum dipasang dari git', (await upd('GET', admin)).json().ready === false && (await upd('POST', admin)).status === 503);
+    fs.writeFileSync(path.join(dir, 'update', 'version'), 'abc1234\n');
+    check('pembaruan hanya untuk admin', (await upd('POST', viewer)).status === 403 && (await upd('POST')).status === 401);
+    check('admin meminta pembaruan', (await upd('POST', admin)).status === 200 && fs.existsSync(path.join(dir, 'update', 'minta', 'update')));
+    check('permintaan pembaruan ganda ditolak', (await upd('POST', admin)).status === 409);
+    check('versi terpasang tampil', (await upd('GET', admin)).json().version === 'abc1234');
     await call('/api/logout', { method: 'POST', cookie: admin });
     check('logout mengakhiri sesi', (await call('/api/me', { cookie: admin })).status === 401);
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {

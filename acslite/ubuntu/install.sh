@@ -43,14 +43,14 @@ CIDR='([0-9]{1,3}\.){3}[0-9]{1,3}(/([0-9]|[12][0-9]|3[0-2]))?'
 [[ $LISTEN_IP =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] || die "LISTEN_IP tidak valid"
 for p in "$GATE_PORT" "$ACS_PORT" "$PANEL_PORT"; do [[ $p =~ ^[0-9]{2,5}$ ]] || die "port tidak valid: $p"; done
 [ "$GATE_PORT" != "$ACS_PORT" ] && [ "$GATE_PORT" != "$PANEL_PORT" ] && [ "$ACS_PORT" != "$PANEL_PORT" ] || die "ketiga port harus berbeda"
-[[ -z $PANEL_DOMAIN || $PANEL_DOMAIN =~ ^[a-z0-9.-]+$ ]] || die "PANEL_DOMAIN tidak valid"
+[[ -z $PANEL_DOMAIN || $PANEL_DOMAIN =~ ^[a-z0-9.-]+(:[0-9]{2,5})?(,[a-z0-9.-]+(:[0-9]{2,5})?)*$ ]] || die "PANEL_DOMAIN tidak valid"
 
 case $(uname -m) in
     x86_64) BIN=build/acs-linux-amd64; NODE_ARCH=x64 ;;
     aarch64) BIN=build/acs-linux-arm64; NODE_ARCH=arm64 ;;
     *) die "arsitektur tidak didukung: $(uname -m)" ;;
 esac
-for f in "$BIN" web/templates/index.html panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/public/cwmp.js panel/public/app.js panel/public/catalog.js panel/public/dashboard.js panel/public/icons.js; do
+for f in update.sh "$BIN" web/templates/index.html panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/public/cwmp.js panel/public/app.js panel/public/catalog.js panel/public/dashboard.js panel/public/icons.js; do
     [ -f "$f" ] || die "file tidak ada di paket: $f"
 done
 
@@ -61,6 +61,8 @@ DATA=/var/lib/$NAME-panel
 # aturan autentikasi ONU: dibaca gerbang, diubah panel; terpisah dari akun panel
 CWMP_DIR=/var/lib/$NAME-cwmp
 CWMP_GROUP=$NAME-cwmp
+# status pembaruan ditulis root; panel hanya boleh menaruh permintaan di minta/
+UPDATE_DIR=/var/lib/$NAME-update
 PUSER=${NAME}panel
 
 info "Paket sistem"
@@ -101,28 +103,31 @@ if ! node_ok; then
 fi
 
 info "Database"
-# Database yang sudah jalan (mis. MariaDB bawaan aaPanel) dipakai apa adanya; systemctl hanya bila belum jalan
-db_ok() { mariadb -uroot -e 'select 1' >/dev/null 2>&1; }
-if ! db_ok; then
-    [ -n "$(ss -ltnH 'sport = :3306')" ] || systemctl enable --now mariadb >/dev/null 2>&1 || die "MariaDB tidak bisa dijalankan"
-    if ! db_ok; then
-        [ -t 0 ] || die "tidak bisa masuk MariaDB sebagai root. Pakai: sudo MYSQL_PWD=... ./install.sh"
-        read -rsp "Password root MariaDB: " MYSQL_PWD; echo; export MYSQL_PWD
-        db_ok || die "password root MariaDB salah"
-    fi
-fi
 umask 077
 if [ -f "$CORE/.env" ]; then
+    # pembaruan: cukup akun database milik ACS sendiri, jadi bisa jalan tanpa password root
     DB_DSN=$(sed -n 's/^DB_DSN=//p' "$CORE/.env")
     API_KEY=$(sed -n 's/^API_KEY=//p' "$CORE/.env")
+    DB_PW=${DB_DSN#*:}
+    DB_PW=${DB_PW%%@*}
     BACKUP=/var/backups/$NAME/$(date +%Y%m%d-%H%M%S)
     mkdir -p "$BACKUP"
     DUMP=$(command -v mariadb-dump || command -v mysqldump || echo /www/server/mysql/bin/mariadb-dump)
-    "$DUMP" -uroot "$NAME" > "$BACKUP/acs.sql"
+    MYSQL_PWD="$DB_PW" "$DUMP" -h127.0.0.1 -u"$NAME" --single-transaction --no-tablespaces "$NAME" > "$BACKUP/acs.sql" || die "cadangan database gagal"
     cp -a "$CORE/.env" "$BACKUP/core.env"
     [ -d "$DATA" ] && cp -a "$DATA" "$BACKUP/panel-data"
     info "Cadangan: $BACKUP"
 else
+    # Database yang sudah jalan (mis. MariaDB bawaan aaPanel) dipakai apa adanya; systemctl hanya bila belum jalan
+    db_ok() { mariadb -uroot -e 'select 1' >/dev/null 2>&1; }
+    if ! db_ok; then
+        [ -n "$(ss -ltnH 'sport = :3306')" ] || systemctl enable --now mariadb >/dev/null 2>&1 || die "MariaDB tidak bisa dijalankan"
+        if ! db_ok; then
+            [ -t 0 ] || die "tidak bisa masuk MariaDB sebagai root. Pakai: sudo MYSQL_PWD=... ./install.sh"
+            read -rsp "Password root MariaDB: " MYSQL_PWD; echo; export MYSQL_PWD
+            db_ok || die "password root MariaDB salah"
+        fi
+    fi
     [ -z "$(mariadb -uroot -N -e "show databases like '$NAME'")" ] || die "database '$NAME' sudah ada dan bukan hasil installer ini. Pakai NAME=lain."
     rand() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
     DB_PASS=$(rand)
@@ -145,6 +150,8 @@ install -d -m 755 "$CORE" "$CORE/web" "$CORE/web/templates" "$PANEL" "$PANEL/pub
 install -d -m 700 -o "$PUSER" -g "$PUSER" "$DATA"
 getent group "$CWMP_GROUP" >/dev/null || groupadd --system "$CWMP_GROUP"
 id "$NAME-gate" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$NAME-gate"
+# "mtacs-admin" berjalan lewat runuser (tanpa SupplementaryGroups): berkas WAL buatan gerbang harus bisa dibukanya
+usermod -aG "$CWMP_GROUP" "$PUSER"
 install -d -m 2770 -o "$PUSER" -g "$CWMP_GROUP" "$CWMP_DIR"
 # SQLite membuat berkas 0644; disiapkan 0660 supaya gerbang dan panel sama-sama bisa menulis
 [ -f "$CWMP_DIR/cwmp.db" ] || install -m 660 -o "$PUSER" -g "$CWMP_GROUP" /dev/null "$CWMP_DIR/cwmp.db"
@@ -152,6 +159,12 @@ install -m 755 "$BIN" "$CORE/acs"
 install -m 644 web/templates/index.html "$CORE/web/templates/index.html"
 install -m 644 panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/README.md "$PANEL/"
 install -m 644 panel/public/* "$PANEL/public/"
+
+install -d -m 755 -o root -g root "$UPDATE_DIR"
+install -d -m 770 -o root -g "$PUSER" "$UPDATE_DIR/minta"
+install -m 755 update.sh "$CORE/update.sh"
+# tombol pembaruan hanya aktif bila dipasang dari clone git
+if [ -d .git ]; then pwd > "$CORE/source.path"; else rm -f "$CORE/source.path"; fi
 
 write_env() { # berkas grup isi
     (umask 077; printf '%s\n' "$3" > "$1.new")
@@ -164,6 +177,7 @@ DB_DSN=$DB_DSN
 API_KEY=$API_KEY"
 write_env "$PANEL/.env" "$PUSER" "PANEL_PORT=$PANEL_PORT
 PANEL_DATA=$DATA
+UPDATE_DIR=$UPDATE_DIR
 CWMP_DB=$CWMP_DIR/cwmp.db
 ACS_UPSTREAM=http://127.0.0.1:$ACS_PORT
 ACS_API_KEY=$API_KEY
@@ -282,23 +296,57 @@ ExecStart=$NODE_DIR/bin/node $PANEL/server.js
 Restart=always
 RestartSec=5
 $HARDEN
-ReadWritePaths=$DATA $CWMP_DIR
+ReadWritePaths=$DATA $CWMP_DIR $UPDATE_DIR/minta
 
 [Install]
 WantedBy=multi-user.target
 EOF
 
+cat > "/etc/systemd/system/$NAME-update.service" <<EOF
+[Unit]
+Description=Pembaruan ACS ($NAME)
+
+[Service]
+Type=oneshot
+Environment=HOME=/root NAME=$NAME
+ExecStart=/bin/bash $CORE/update.sh
+TimeoutStartSec=900
+EOF
+
+cat > "/etc/systemd/system/$NAME-update.path" <<EOF
+[Unit]
+Description=Menunggu tombol pembaruan ($NAME)
+
+[Path]
+PathExists=$UPDATE_DIR/minta/update
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+cat > "/usr/local/bin/$NAME-update" <<EOF
+#!/bin/sh
+# Ambil versi terbaru dari git lalu pasang
+[ "\$(id -u)" = 0 ] || { echo "jalankan dengan sudo"; exit 1; }
+systemctl start $NAME-update.service
+r=\$?
+cat $UPDATE_DIR/log
+exit \$r
+EOF
+chmod 755 "/usr/local/bin/$NAME-update"
+
 cat > "/usr/local/bin/$NAME-admin" <<EOF
 #!/bin/sh
-# Buat atau reset akun admin panel
+# Tanpa argumen: buat/reset admin. "2fa <username>": buat kunci 2FA
 [ "\$(id -u)" = 0 ] || { echo "jalankan dengan sudo"; exit 1; }
-cd $PANEL && exec runuser -u $PUSER -- $NODE_DIR/bin/node server.js add-admin
+cd $PANEL && exec runuser -u $PUSER -- $NODE_DIR/bin/node server.js "\${1:-add-admin}" \${2:+"\$2"}
 EOF
 chmod 755 "/usr/local/bin/$NAME-admin"
 
 systemctl daemon-reload
 systemctl enable "$NAME-firewall" "$NAME" "$NAME-gate" "$NAME-panel" >/dev/null 2>&1
 systemctl restart "$NAME-firewall"
+if [ -f "$CORE/source.path" ]; then systemctl enable --now "$NAME-update.path" >/dev/null 2>&1; else systemctl disable --now "$NAME-update.path" >/dev/null 2>&1 || true; fi
 systemctl restart "$NAME" "$NAME-gate"
 
 count_users() {
@@ -338,3 +386,4 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: activ
     echo "ufw aktif: izinkan modem dengan  ufw allow from <subnet> to any port $GATE_PORT proto tcp"
 fi
 [ $STATUS = 0 ] || die "ada service yang tidak jalan; cek: journalctl -u <nama> -e"
+if [ -f "$CORE/source.path" ]; then git rev-parse --short HEAD > "$UPDATE_DIR/version"; else echo "paket $(date +%F)" > "$UPDATE_DIR/version"; fi

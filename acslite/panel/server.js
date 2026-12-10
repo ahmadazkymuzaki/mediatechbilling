@@ -1,6 +1,7 @@
 /**
  * ACS Panel — manajemen ringan di atas acslite (tanpa dependensi, Node 18+).
  *   node server.js add-admin   -> buat / reset akun admin
+ *   node server.js 2fa <user>  -> buat / ganti kunci 2FA
  *   node server.js             -> jalankan di http://localhost:7548/
  *   node server.js init-env    -> buat file .env berisi API key (dibaca dari WSL)
  * Butuh Node 22.13+ (SQLite bawaan). Konfigurasi dibaca dari .env di folder ini.
@@ -49,6 +50,9 @@ db.exec(`
     CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS audit (id INTEGER PRIMARY KEY AUTOINCREMENT, t TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL);
 `);
+for (const col of ['totp TEXT', 'totp_last INTEGER NOT NULL DEFAULT 0']) {
+    if (!db.prepare('PRAGMA table_info(users)').all().some(c => c.name === col.split(' ')[0])) db.exec('ALTER TABLE users ADD COLUMN ' + col);
+}
 try { fs.chmodSync(path.join(DATA, 'panel.db'), 0o600); } catch { /* Windows */ }
 const cat = reg.store(db);
 
@@ -60,8 +64,8 @@ const users = () => db.prepare('SELECT * FROM users ORDER BY createdAt').all().m
 function saveUsers(list) {
     transaction(() => {
         db.exec('DELETE FROM users');
-        const q = db.prepare('INSERT INTO users (id, username, role, salt, hash, createdAt) VALUES (?, ?, ?, ?, ?, ?)');
-        for (const u of list) q.run(u.id, u.username, u.role, u.salt, u.hash, u.createdAt);
+        const q = db.prepare('INSERT INTO users (id, username, role, salt, hash, createdAt, totp, totp_last) VALUES (?, ?, ?, ?, ?, ?, ?, ?)');
+        for (const u of list) q.run(u.id, u.username, u.role, u.salt, u.hash, u.createdAt, u.totp || null, u.totp_last || 0);
     });
 }
 const templates = () => db.prepare('SELECT data FROM templates ORDER BY rowid').all().map(r => JSON.parse(r.data));
@@ -108,6 +112,22 @@ const scrypt = (pw, salt) => crypto.scryptSync(pw, Buffer.from(salt, 'hex'), 64)
 function newSecret(password) {
     const salt = crypto.randomBytes(16).toString('hex');
     return { salt, hash: scrypt(password, salt) };
+}
+/* ---------- 2FA (TOTP, RFC 6238): wajib bila panel diakses lewat IP/domain ---------- */
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+const newTotp = () => Array.from(crypto.randomBytes(32), b => B32[b & 31]).join('');
+function totpAt(secret, step) {
+    const bits = [...secret].map(c => B32.indexOf(c).toString(2).padStart(5, '0')).join('');
+    const key = Buffer.from(bits.match(/.{8}/g).map(b => parseInt(b, 2)));
+    const msg = Buffer.alloc(8);
+    msg.writeBigUInt64BE(BigInt(step));
+    const mac = crypto.createHmac('sha1', key).update(msg).digest();
+    return String((mac.readUInt32BE(mac[19] & 15) & 0x7fffffff) % 1000000).padStart(6, '0');
+}
+// langkah waktu yang cocok (toleransi 30 detik); kode yang sudah dipakai tidak berlaku lagi
+function totpStep(u, code) {
+    const now = Math.floor(Date.now() / 30000);
+    return [now - 1, now, now + 1].find(s => s > (u.totp_last || 0) && crypto.timingSafeEqual(sha(code), sha(totpAt(u.totp, s)))) || 0;
 }
 const publicUser = u => ({ id: u.id, username: u.username, role: u.role, createdAt: u.createdAt });
 
@@ -574,7 +594,7 @@ async function planApply(id, serials) {
 
 /* ---------- HTTP ---------- */
 const sessions = new Map(); // token -> { uid, last }
-const attempts = new Map(); // username -> { count, until }
+const attempts = new Map(); // alamat atau alamat|username -> { count, until }
 const HEADERS = {
     'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
@@ -605,26 +625,50 @@ function currentUser(req) {
 const dropSessions = (uid, keep) => { for (const [k, s] of sessions) if (s.uid === uid && k !== keep) sessions.delete(k); };
 
 async function login(req, res) {
-    const { username = '', password = '' } = await readBody(req);
+    const { username = '', password = '', code = '' } = await readBody(req);
     const key = String(username).toLowerCase().slice(0, 64);
-    const a = attempts.get(key) || { count: 0, until: 0 };
-    need(Date.now() >= a.until, 'Terlalu banyak percobaan. Coba lagi beberapa menit.', 429);
+    const remote = EXTRA_HOSTS.includes(req.headers.host);
+    const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress).slice(0, 45);
+    // dikunci per alamat, supaya penyerang tidak bisa mengunci akun admin dari tempat lain
+    const limits = [[ip + '|' + key, 5], [ip, 20]];
+    need(limits.every(([k]) => Date.now() >= (attempts.get(k)?.until || 0)), 'Terlalu banyak percobaan. Coba lagi beberapa menit.', 429);
     const u = users().find(x => x.username.toLowerCase() === key);
     const given = Buffer.from(scrypt(String(password).slice(0, 128), u ? u.salt : '00'), 'hex'); // waktu sama walau user tidak ada
     const ok = u && crypto.timingSafeEqual(given, Buffer.from(u.hash, 'hex'));
-    if (!ok) {
-        a.count++;
-        if (a.count >= 5) { a.count = 0; a.until = Date.now() + 5 * 60 * 1000; }
-        if (attempts.size > 1000) attempts.clear();
-        attempts.set(key, a);
-        audit(key, 'login gagal');
-        throw new HttpError(401, 'Username atau password salah.');
+    if (ok && remote && !u.totp) {
+        audit(u.username, 'login ditolak', ip, 'belum ada 2FA');
+        throw new HttpError(403, 'Akun ini belum punya 2FA. Di server jalankan: mtacs-admin 2fa ' + u.username);
     }
-    attempts.delete(key);
+    const step = ok && remote ? totpStep(u, String(code).trim()) : 0;
+    if (!ok || (remote && !step)) {
+        if (attempts.size > 1000) attempts.clear();
+        for (const [k, max] of limits) {
+            const a = attempts.get(k) || { count: 0, until: 0 };
+            if (++a.count >= max) { a.count = 0; a.until = Date.now() + 5 * 60 * 1000; }
+            attempts.set(k, a);
+        }
+        audit(key, 'login gagal', ip);
+        throw new HttpError(401, remote ? 'Username, password, atau kode salah.' : 'Username atau password salah.');
+    }
+    attempts.delete(limits[0][0]);
+    if (step) db.prepare('UPDATE users SET totp_last = ? WHERE id = ?').run(step, u.id);
     const token = crypto.randomBytes(32).toString('hex');
     sessions.set(token, { uid: u.id, last: Date.now(), born: Date.now() });
-    audit(u.username, 'login');
+    audit(u.username, 'login', ip);
     sendJson(res, 200, publicUser(u), { 'Set-Cookie': `panel_session=${token}; HttpOnly; SameSite=Strict; Path=/${secureFlag(req)}` });
+}
+
+/* ---------- pembaruan ---------- */
+// Panel hanya menaruh berkas permintaan; yang mengambil dan memasang adalah service root (update.sh)
+const UPDATE_DIR = process.env.UPDATE_DIR || '';
+const updateFile = name => { try { return fs.readFileSync(path.join(UPDATE_DIR, name), 'utf8'); } catch { return ''; } };
+function updateInfo() {
+    const version = UPDATE_DIR ? updateFile('version').trim() : '';
+    // dipasang dari paket (bukan git): tidak ada yang bisa diambil
+    if (!version || version.startsWith('paket') || !fs.existsSync(path.join(UPDATE_DIR, 'minta'))) return { ready: false };
+    let status = null;
+    try { status = JSON.parse(updateFile('status.json')); } catch { /* belum pernah */ }
+    return { ready: true, version, status, pending: fs.existsSync(path.join(UPDATE_DIR, 'minta', 'update')), log: updateFile('log').slice(-4000) };
 }
 
 // [metode, pola, role minimum, handler]
@@ -639,6 +683,15 @@ const routes = [
     ['POST', /^\/api\/billing-token\/revoke$/, 'admin', ({ user }) => {
         fs.rmSync(BILLING_FILE, { force: true });
         audit(user.username, 'cabut token integrasi Billing');
+        return { ok: true };
+    }],
+    ['GET', /^\/api\/update$/, 'admin', () => updateInfo()],
+    ['POST', /^\/api\/update$/, 'admin', ({ user }) => {
+        const info = updateInfo();
+        need(info.ready, 'Tombol pembaruan belum aktif di server ini.', 503);
+        need(!info.pending, 'Pembaruan sudah diminta.', 409);
+        fs.writeFileSync(path.join(UPDATE_DIR, 'minta', 'update'), '');
+        audit(user.username, 'minta pembaruan', info.version);
         return { ok: true };
     }],
     ['GET', /^\/api\/cwmp$/, 'admin', () => cwmpStore.overview()],
@@ -1054,7 +1107,8 @@ function saveParam(id, body, user, old) {
 
 async function handle(req, res) {
     const local = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
-    need(local.includes(req.headers.host) || EXTRA_HOSTS.includes(req.headers.host), 'Host tidak dikenal.', 421); // cegah DNS rebinding
+    // X-Real-IP diisi reverse proxy: permintaan dari luar tidak boleh mengaku localhost (yang tanpa 2FA)
+    need(EXTRA_HOSTS.includes(req.headers.host) || (req.headers['x-real-ip'] === undefined && local.includes(req.headers.host)), 'Host tidak dikenal.', 421); // cegah DNS rebinding
     const origins = [...local.map(h => 'http://' + h), ...EXTRA_HOSTS.map(h => 'https://' + h)];
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'GET' && STATIC[url.pathname]) {
@@ -1162,10 +1216,22 @@ async function addAdmin() {
         checkUsername(username); checkPassword(password); need(password === again, 'Password tidak sama.');
     } catch (e) { console.error(e.message); process.exit(1); }
     const list = users(), old = list.find(u => u.username.toLowerCase() === username.toLowerCase());
-    const u = { id: old ? old.id : crypto.randomUUID(), username, role: 'admin', ...newSecret(password), createdAt: old ? old.createdAt : new Date().toISOString() };
+    const u = { id: old ? old.id : crypto.randomUUID(), username, role: 'admin', ...newSecret(password), createdAt: old ? old.createdAt : new Date().toISOString(), totp: (old && old.totp) || newTotp(), totp_last: 0 };
     saveUsers([...list.filter(x => x.id !== u.id), u]);
     audit('(konsol)', 'buat/reset admin', username);
     console.log('Tersimpan.');
+    showTotp(u);
+}
+
+const showTotp = u => console.log(`\nKunci 2FA akun "${u.username}" (dipakai bila panel dibuka lewat IP/domain):\n\n    ${u.totp.match(/.{4}/g).join(' ')}\n\nGoogle Authenticator > + > Masukkan kunci penyiapan > jenis "Berdasarkan waktu". Jangan dibagikan.`);
+
+function resetTotp(name) {
+    const list = users(), u = list.find(x => x.username.toLowerCase() === String(name || '').toLowerCase());
+    if (!u) { console.error('Pengguna tidak ditemukan. Pakai: node server.js 2fa <username>'); process.exit(1); }
+    Object.assign(u, { totp: newTotp(), totp_last: 0 });
+    saveUsers(list);
+    audit('(konsol)', 'buat/reset 2FA', u.username);
+    showTotp(u);
 }
 
 function initEnv() {
@@ -1176,6 +1242,7 @@ function initEnv() {
 }
 
 if (process.argv[2] === 'add-admin') addAdmin();
+else if (process.argv[2] === '2fa') resetTotp(process.argv[3]);
 else if (process.argv[2] === 'init-env') initEnv();
 else {
     importOldUser();
