@@ -1,8 +1,13 @@
-const sqlite3 = require('sqlite3').verbose();
-const path = require('path');
+const dbService = require('../services/dbService');
+const { localDate } = require('../utils/billingPeriod');
+const { invalidSetting } = require('../utils/hrisRules');
 
-const dbPath = path.join(__dirname, '../data/billing.db');
-const db = new sqlite3.Database(dbPath);
+// Koneksi bersama (menghormati DB_PATH); diambil saat dipakai
+const db = {
+    all: (...args) => dbService.getDb().all(...args),
+    get: (...args) => dbService.getDb().get(...args),
+    run: (...args) => dbService.getDb().run(...args)
+};
 
 // ==== SCHEDULES ====
 
@@ -56,8 +61,9 @@ exports.deleteSchedule = (req, res) => {
 
 // ==== PAYROLLS ====
 
-exports.getPayrolls = (req, res) => {
-    db.all("SELECT id, name, phone as username FROM technicians", [], (err, employees) => {
+exports.getPayrolls = async (req, res) => {
+    const allowance = await dbService.dbGet("SELECT setting_value FROM hris_settings WHERE setting_key = 'base_allowance'").catch(() => null);
+    db.all("SELECT id, name, phone as username, base_salary FROM technicians WHERE is_active = 1 ORDER BY name", [], (err, employees) => {
         if (err) return res.status(500).send("Error fetching employees");
 
         const sql = `
@@ -72,6 +78,9 @@ exports.getPayrolls = (req, res) => {
                 title: 'Sistem Penggajian',
                 employees: employees || [],
                 payrolls: payrolls || [],
+                defaultAllowance: Number(allowance?.setting_value) || 0,
+                today: localDate(new Date()),
+                result: String(req.query?.result || ''),
                 path: req.originalUrl
             });
         });
@@ -80,11 +89,15 @@ exports.getPayrolls = (req, res) => {
 
 exports.generatePayroll = (req, res) => {
     const { user_id, month, year, allowance, deduction } = req.body;
+    const back = (result) => res.redirect(`/admin/hris/payrolls?result=${result}`);
+    const valid = Number(user_id) > 0 && Number.isInteger(Number(month)) && month >= 1 && month <= 12
+        && Number(year) >= 2000 && Number(year) <= 2100 && Number(allowance || 0) >= 0 && Number(deduction || 0) >= 0;
+    if (!valid) return back('invalid');
     
     // First, verify if payroll already exists
     db.get("SELECT id FROM payrolls WHERE user_id = ? AND month = ? AND year = ?", [user_id, month, year], (err, existing) => {
         if (existing) {
-            return res.status(400).send("Gaji untuk bulan ini sudah digenerate!");
+            return back('exists');
         }
 
         // Fetch HRIS settings (specifically late_penalty)
@@ -119,6 +132,7 @@ exports.generatePayroll = (req, res) => {
                     const autoTelatDeduction = lateCount * latePenalty;
                     const totalDeduction = parsedDeduction + autoTelatDeduction;
                     const net_salary = base_salary + parsedAllowance - totalDeduction;
+                    if (net_salary < 0) return back('negative');
 
                     const sqlInsert = `
                         INSERT INTO payrolls (user_id, month, year, basic_salary, allowance, deduction, net_salary, status)
@@ -126,7 +140,7 @@ exports.generatePayroll = (req, res) => {
                     `;
                     db.run(sqlInsert, [user_id, month, year, base_salary, parsedAllowance, totalDeduction, net_salary], function(err) {
                         if(err) return res.status(500).send("Gagal generate gaji: " + err.message);
-                        res.redirect('/admin/hris/payrolls');
+                        back('ok');
                     });
                 });
             });
@@ -172,67 +186,73 @@ exports.printSlip = (req, res) => {
 
 // ==== ATTENDANCES ====
 
-exports.getAttendances = (req, res) => {
-    const sql = `
-        SELECT a.*, COALESCE(t.name, 'Unknown') as employee_name
-        FROM attendances a
-        LEFT JOIN technicians t ON a.user_id = t.id
-        ORDER BY a.date DESC, a.clock_in DESC
-    `;
-    
-    db.all(sql, [], (err, attendances) => {
-        if (err) return res.status(500).send("Error fetching attendances: " + err.message);
+exports.getAttendances = async (req, res) => {
+    try {
+        const month = /^\d{4}-(0[1-9]|1[0-2])$|^all$/.test(req.query?.month || '') ? req.query.month : localDate(new Date()).slice(0, 7);
+        const where = month === 'all' ? '' : 'WHERE substr(a.date, 1, 7) = ?';
+        const attendances = await dbService.dbAll(`SELECT a.*, COALESCE(t.name, 'Unknown') as employee_name
+            FROM attendances a LEFT JOIN technicians t ON a.user_id = t.id ${where}
+            ORDER BY a.date DESC, a.clock_in DESC`, month === 'all' ? [] : [month]);
+        const recap = new Map();
+        for (const row of attendances) {
+            const item = recap.get(row.user_id) || { name: row.employee_name, total: 0, late: 0, open: 0 };
+            item.total += 1;
+            if (String(row.status).toLowerCase() === 'telat') item.late += 1;
+            if (!row.clock_out) item.open += 1;
+            recap.set(row.user_id, item);
+        }
         res.render('admin/hris/attendances', {
             title: 'Data Absensi Harian',
-            attendances: attendances || [],
+            attendances,
+            recap: [...recap.values()].sort((x, y) => x.name.localeCompare(y.name)),
+            month,
             page: 'hris_attendances',
             path: req.originalUrl
         });
-    });
+    } catch (err) {
+        require('../config/logger').error(`[HRIS] absensi: ${err.message}`);
+        res.status(500).send('Gagal memuat data absensi');
+    }
 };
 
 // ==== SETTINGS ====
 
-exports.getSettings = (req, res) => {
-    // Seed missing defaults for attendance configuration
-    const seedSql = `
-    INSERT OR IGNORE INTO hris_settings (setting_key, setting_value, description) VALUES 
-    ('office_latitude', '-6.1753924', 'Latitude Titik Pusat Kantor (Presensi)'),
-    ('office_longitude', '106.8271528', 'Longitude Titik Pusat Kantor (Presensi)'),
-    ('max_attendance_radius', '100', 'Radius Maksimal Presensi (Meter)');
-    `;
-    
-    db.run(seedSql, (err) => {
-        if (err) console.error("Error seeding HRIS settings:", err);
-        
-        db.all("SELECT * FROM hris_settings", [], (err, settings) => {
-            if (err) return res.status(500).send("Gagal ambil data pengaturan");
-            
-            res.render('admin/hris/settings', {
-                title: 'Konfigurasi HRIS',
-                settings: settings || [],
-                path: req.originalUrl
-            });
+exports.getSettings = async (req, res) => {
+    try {
+        // Isi nilai bawaan yang belum ada; nilai yang sudah disimpan tidak ditimpa
+        await dbService.dbRun(`INSERT OR IGNORE INTO hris_settings (setting_key, setting_value, description) VALUES
+            ('office_latitude', '-6.1753924', 'Latitude Titik Pusat Kantor (Presensi)'),
+            ('office_longitude', '106.8271528', 'Longitude Titik Pusat Kantor (Presensi)'),
+            ('max_attendance_radius', '100', 'Radius Maksimal Presensi (Meter)'),
+            ('work_start_time', '', 'Jam masuk kantor (kosong = keterlambatan tidak dinilai)'),
+            ('late_tolerance_minutes', '15', 'Toleransi keterlambatan (menit)')`);
+        res.render('admin/hris/settings', {
+            title: 'Konfigurasi HRIS',
+            settings: await dbService.dbAll('SELECT * FROM hris_settings'),
+            saved: req.query?.saved === '1',
+            invalid: String(req.query?.invalid || ''),
+            path: req.originalUrl
         });
-    });
+    } catch (err) {
+        require('../config/logger').error(`[HRIS] pengaturan: ${err.message}`);
+        res.status(500).send('Gagal ambil data pengaturan');
+    }
 };
 
-exports.updateSettings = (req, res) => {
-    const { settings } = req.body; // Expecting an object { key: value }
-    
-    if(!settings) return res.redirect('/admin/hris/settings');
-
-    const keys = Object.keys(settings);
-    let completed = 0;
-    
-    keys.forEach(key => {
-        db.run("UPDATE hris_settings SET setting_value = ? WHERE setting_key = ?", [settings[key], key], (err) => {
-            completed++;
-            if(completed === keys.length) {
-                res.redirect('/admin/hris/settings');
-            }
-        });
-    });
+exports.updateSettings = async (req, res) => {
+    const { settings } = req.body; // { key: value }
+    if (!settings) return res.redirect('/admin/hris/settings');
+    const invalid = invalidSetting(settings);
+    if (invalid) return res.redirect(`/admin/hris/settings?invalid=${encodeURIComponent(invalid)}`);
+    try {
+        for (const [key, value] of Object.entries(settings)) {
+            await dbService.dbRun('UPDATE hris_settings SET setting_value = ? WHERE setting_key = ?', [String(value).trim(), key]);
+        }
+        res.redirect('/admin/hris/settings?saved=1');
+    } catch (err) {
+        require('../config/logger').error(`[HRIS] simpan pengaturan: ${err.message}`);
+        res.status(500).send('Gagal menyimpan pengaturan');
+    }
 };
 
 exports.deleteAttendance = (req, res) => {

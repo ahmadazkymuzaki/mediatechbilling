@@ -1,19 +1,32 @@
+<%
+    const values = Object.fromEntries(settings.map((s) => [s.setting_key, s]));
+    const fields = {
+        office_latitude: { label: 'Latitude kantor', col: 'col-md-4', pattern: '-?[0-9]+(\\.[0-9]+)?', mode: 'text', hint: 'Contoh -7.545461 (pakai titik)' },
+        office_longitude: { label: 'Longitude kantor', col: 'col-md-4', pattern: '-?[0-9]+(\\.[0-9]+)?', mode: 'text', hint: 'Contoh 110.123456 (pakai titik)' },
+        max_attendance_radius: { label: 'Radius absen', col: 'col-md-4', pattern: '[0-9]+', mode: 'numeric', suffix: 'meter', hint: 'Jarak maksimal teknisi dari kantor' },
+        late_penalty: { label: 'Denda keterlambatan', col: 'col-md-6', pattern: '[0-9]+', mode: 'numeric', prefix: 'Rp', hint: 'Per satu kali terlambat' },
+        base_allowance: { label: 'Tunjangan dasar', col: 'col-md-6', pattern: '[0-9]+', mode: 'numeric', prefix: 'Rp', hint: 'Isian awal tunjangan saat membuat gaji' },
+        work_start_time: { label: 'Jam masuk kantor', col: 'col-md-6', type: 'time', optional: true, hint: 'Kosongkan bila keterlambatan tidak dinilai. Jadwal shift hari itu didahulukan.' },
+        late_tolerance_minutes: { label: 'Toleransi terlambat', col: 'col-md-6', pattern: '[0-9]+', mode: 'numeric', suffix: 'menit', hint: 'Lewat dari ini dicatat Telat' }
+    };
+    const groups = [
+        { title: 'Lokasi Absensi', note: 'Clock In dan Clock Out hanya diterima di dalam radius dari titik ini.', icon: 'bi-geo-alt', tone: 'is-location', keys: ['office_latitude', 'office_longitude', 'max_attendance_radius'] },
+        { title: 'Jam Kerja', note: 'Menentukan status Hadir atau Telat saat Clock In.', icon: 'bi-clock', tone: 'is-other', keys: ['work_start_time', 'late_tolerance_minutes'] },
+        { title: 'Penggajian', note: 'Dipakai untuk slip gaji yang dibuat setelah disimpan; slip lama tidak berubah.', icon: 'bi-cash-stack', tone: 'is-payroll', keys: ['late_penalty', 'base_allowance'] },
+        { title: 'Lainnya', note: 'Parameter tambahan.', icon: 'bi-sliders', tone: 'is-other', keys: settings.map((s) => s.setting_key).filter((key) => !fields[key]) }
+    ];
+%>
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><%= title %></title>
-    
-    <!-- Fonts -->
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- CSS Libraries -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    
-    <!-- Custom Styles -->
     <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/admin-hris.css" rel="stylesheet">
 </head>
 
 <body>
@@ -21,108 +34,94 @@
 
     <main class="main-content">
         <%- include('../partials/header') %>
-        
-        <div class="d-flex justify-content-between align-items-center mb-4 mt-2">
-            <div>
-                <h3 class="fw-extrabold text-main mb-1">Konfigurasi HRIS</h3>
-                <p class="text-secondary mb-0">Kelola parameter otomatisasi penggajian dan sistem kerja</p>
-            </div>
-            <a href="/admin/hris/payrolls" class="btn btn-light-action border shadow-sm">
-                <i class="bi bi-arrow-left me-1"></i> Kembali ke Payroll
-            </a>
-        </div>
 
-        <div class="row">
-            <div class="col-lg-8">
-                <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg); border-radius: 20px;">
-                    <div class="card-header bg-transparent border-0 pt-4 px-4">
-                        <h5 class="fw-bold text-main mb-0"><i class="bi bi-sliders2-vertical text-primary me-2"></i>Parameter Penggajian</h5>
-                    </div>
-                    <div class="card-body p-4">
-                        <form action="/admin/hris/settings" method="POST">
-                            <div class="row g-4">
-                                <% settings.forEach(s => { %>
-                                    <div class="col-md-12">
-                                        <div class="p-3 rounded-4 border bg-light bg-opacity-10">
-                                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                                <label class="form-label text-main fw-bold mb-0">
-                                                    <%= s.setting_key.replace(/_/g, ' ').toUpperCase() %>
-                                                </label>
-                                                <span class="badge bg-primary bg-opacity-10 text-primary border border-primary border-opacity-25 rounded-pill px-3">
-                                                    Global Config
-                                                </span>
-                                            </div>
-                                            <p class="text-secondary small mb-3"><%= s.description %></p>
-                                            
-                                            <div class="input-group">
-                                                <% if(s.setting_key.includes('penalty') || s.setting_key.includes('allowance')) { %>
-                                                    <span class="input-group-text border-0 bg-white bg-opacity-5 text-muted px-3">Rp</span>
-                                                <% } %>
-                                                <input type="text" 
-                                                       name="settings[<%= s.setting_key %>]" 
-                                                       class="form-control border-0 bg-white bg-opacity-10 text-main fw-bold py-2 px-3" 
-                                                       value="<%= s.setting_value %>"
-                                                       required>
-                                            </div>
+        <div class="hris-page">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 mt-2">
+                <div>
+                    <h4 class="fw-bold mb-1">Konfigurasi HRIS</h4>
+                    <p class="text-muted mb-0">Lokasi absensi dan parameter penggajian</p>
+                </div>
+                <a href="/admin/hris/attendances" class="btn btn-outline-secondary"><i class="bi bi-calendar-check me-1"></i>Data Absensi</a>
+            </div>
+
+            <% if (locals.saved) { %>
+                <div class="alert alert-success py-2"><i class="bi bi-check-circle me-1"></i>Konfigurasi tersimpan.</div>
+            <% } else if (locals.invalid) { %>
+                <div class="alert alert-danger py-2"><i class="bi bi-exclamation-triangle me-1"></i>Belum disimpan: nilai <strong><%= (fields[invalid] && fields[invalid].label) || invalid %></strong> tidak valid.</div>
+            <% } %>
+
+            <form action="/admin/hris/settings" method="POST">
+                <% groups.forEach((group) => { const keys = group.keys.filter((key) => values[key]); if (!keys.length) return; %>
+                    <div class="card shadow-sm hris-card">
+                        <div class="hris-card-head">
+                            <span class="hris-icon <%= group.tone %>"><i class="bi <%= group.icon %>"></i></span>
+                            <div>
+                                <h6 class="fw-bold mb-0"><%= group.title %></h6>
+                                <div class="small text-muted"><%= group.note %></div>
+                            </div>
+                        </div>
+                        <div class="hris-card-body">
+                            <div class="row g-3">
+                                <% keys.forEach((key) => { const field = fields[key] || { label: key.replace(/_/g, ' '), col: 'col-md-6', mode: 'text', hint: values[key].description }; %>
+                                    <div class="<%= field.col %>">
+                                        <label class="form-label" for="hris_<%= key %>"><%= field.label %></label>
+                                        <div class="input-group">
+                                            <% if (field.prefix) { %><span class="input-group-text"><%= field.prefix %></span><% } %>
+                                            <input type="<%= field.type || 'text' %>" class="form-control" id="hris_<%= key %>" name="settings[<%= key %>]" value="<%= values[key].setting_value %>"
+                                                   inputmode="<%= field.mode === 'numeric' ? 'numeric' : 'text' %>" <% if (field.pattern) { %>pattern="<%= field.pattern %>"<% } %> <%= field.optional ? '' : 'required' %>>
+                                            <% if (field.suffix) { %><span class="input-group-text"><%= field.suffix %></span><% } %>
                                         </div>
+                                        <div class="form-text"><%= field.hint || '' %></div>
                                     </div>
                                 <% }) %>
                             </div>
+                            <% if (group.tone === 'is-location') { %>
+                                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                                    <button type="button" class="btn btn-sm btn-outline-primary" id="useMyLocation"><i class="bi bi-crosshair me-1"></i>Pakai lokasi saya sekarang</button>
+                                    <a class="btn btn-sm btn-outline-secondary" id="openMap" target="_blank" rel="noopener" href="#"><i class="bi bi-map me-1"></i>Cek di Google Maps</a>
+                                    <span class="small text-muted" id="locationStatus"></span>
+                                </div>
+                            <% } %>
+                        </div>
+                    </div>
+                <% }) %>
 
-                            <div class="mt-5 text-end">
-                                <button type="reset" class="btn btn-light-action rounded-pill px-4 me-2">Reset</button>
-                                <button type="submit" class="btn btn-primary rounded-pill px-5 fw-bold shadow">
-                                    <i class="bi bi-cloud-arrow-up-fill me-2"></i> Simpan Konfigurasi
-                                </button>
-                            </div>
-                        </form>
-                    </div>
+                <div class="hris-actions mb-4">
+                    <button type="reset" class="btn btn-outline-secondary">Batalkan perubahan</button>
+                    <button type="submit" class="btn btn-primary px-4"><i class="bi bi-check2 me-1"></i>Simpan Konfigurasi</button>
                 </div>
-
-                <!-- Info Box -->
-                <div class="alert alert-primary bg-primary bg-opacity-10 border-0 rounded-4 p-4 mt-4 animate-fade-up">
-                    <div class="d-flex gap-3">
-                        <div class="bg-primary text-white rounded-circle p-2 flex-shrink-0 d-flex align-items-center justify-content-center" style="width: 40px; height: 40px;">
-                            <i class="bi bi-info-circle-fill fs-5"></i>
-                        </div>
-                        <div>
-                            <h6 class="fw-bold mb-1">Informasi Sistem Otomatis</h6>
-                            <p class="mb-0 small opacity-75">
-                                Perubahan pada parameter ini akan berdampak pada **seluruh kalkulasi gaji baru** yang dijalankan setelah setting disimpan. Data gaji yang sudah terbit (slip lama) tidak akan berubah kecuali Anda menghapusnya dan men-generate ulang.
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            <div class="col-lg-4">
-                <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg); border-radius: 20px;">
-                    <div class="card-header bg-transparent border-0 pt-4 px-4 text-center">
-                        <div class="mx-auto bg-success bg-opacity-10 rounded-circle d-flex align-items-center justify-content-center mb-3" style="width: 60px; height: 60px;">
-                            <i class="bi bi-shield-lock-fill text-success fs-3"></i>
-                        </div>
-                        <h6 class="fw-bold text-main mb-1">Keamanan Data</h6>
-                        <p class="text-secondary small mb-0">Hanya Super Admin yang dapat mengubah pengaturan ini.</p>
-                    </div>
-                    <div class="card-body p-4">
-                        <div class="small text-muted mb-4">
-                            Konfigurasi ini mengontrol algoritma perhitungan denda dan insentif yang digunakan oleh AI dalam menentukan <strong>Net Salary</strong> teknisi.
-                        </div>
-                        <hr class="opacity-10">
-                        <div class="d-grid">
-                            <button class="btn btn-outline-secondary btn-sm rounded-pill" disabled>
-                                <i class="bi bi-journal-text me-1"></i> Lihat Log Perubahan
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </div>
+            </form>
         </div>
     </main>
 
-    <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/admin-main.js"></script>
+    <script>
+    (() => {
+        const lat = document.getElementById('hris_office_latitude');
+        const lng = document.getElementById('hris_office_longitude');
+        const status = document.getElementById('locationStatus');
+        const map = document.getElementById('openMap');
+        if (!lat || !lng || !map) return;
+
+        const updateMap = () => { map.href = `https://www.google.com/maps?q=${encodeURIComponent(lat.value)},${encodeURIComponent(lng.value)}`; };
+        lat.addEventListener('input', updateMap);
+        lng.addEventListener('input', updateMap);
+        lat.form.addEventListener('reset', () => setTimeout(updateMap));
+        updateMap();
+
+        document.getElementById('useMyLocation').addEventListener('click', () => {
+            if (!navigator.geolocation) { status.textContent = 'Browser ini tidak mendukung lokasi.'; return; }
+            status.textContent = 'Mencari lokasi…';
+            navigator.geolocation.getCurrentPosition((position) => {
+                lat.value = position.coords.latitude.toFixed(6);
+                lng.value = position.coords.longitude.toFixed(6);
+                updateMap();
+                status.textContent = `Terisi (akurasi ±${Math.round(position.coords.accuracy)} m). Klik Simpan Konfigurasi.`;
+            }, () => { status.textContent = 'Lokasi tidak bisa diambil. Izinkan akses lokasi di browser.'; }, { enableHighAccuracy: true, timeout: 15000 });
+        });
+    })();
+    </script>
 </body>
 </html>

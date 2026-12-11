@@ -31,6 +31,19 @@
             </div>
         </div>
 
+        <%
+            const messages = {
+                ok: ['success', 'Gaji berhasil dibuat.'],
+                exists: ['warning', 'Gaji karyawan ini untuk bulan tersebut sudah dibuat. Hapus dulu bila ingin menghitung ulang.'],
+                negative: ['danger', 'Potongan lebih besar daripada gaji dan tunjangan, jadi gaji tidak dibuat.'],
+                invalid: ['danger', 'Data tidak lengkap atau angkanya tidak valid.']
+            };
+        %>
+        <% if (messages[locals.result]) { %><div class="alert alert-<%= messages[result][0] %> py-2"><%= messages[result][1] %></div><% } %>
+        <% if (employees.some((e) => !Number(e.base_salary))) { %>
+            <div class="alert alert-warning py-2 small"><i class="bi bi-info-circle me-1"></i>Gaji pokok belum diisi untuk: <%= employees.filter((e) => !Number(e.base_salary)).map((e) => e.name).join(', ') %>. Isi di menu <strong>Pengguna &amp; Role</strong>.</div>
+        <% } %>
+
         <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg);">
             <div class="card-body p-0">
                 <div class="table-responsive">
@@ -110,14 +123,14 @@
                                 <select name="user_id" class="form-select shadow-sm fw-bold border-2" required style="background: var(--input-bg);">
                                     <option value="">-- Pilih Karyawan --</option>
                                     <% employees.forEach(e => { %>
-                                        <option value="<%= e.id %>"><%= e.name %> (@<%= e.username %>)</option>
+                                        <option value="<%= e.id %>"><%= e.name %> (@<%= e.username %>) - Rp <%= Number(e.base_salary || 0).toLocaleString('id-ID') %></option>
                                     <% }) %>
                                 </select>
                             </div>
                             
                             <div class="col-md-6">
                                 <label class="form-label text-secondary small fw-bold">PILIH BULAN *</label>
-                                <% const currentMonth = new Date().getMonth() + 1; %>
+                                <% const currentMonth = Number((locals.today || new Date().toISOString()).slice(5, 7)); %>
                                 <select name="month" class="form-select shadow-sm fw-bold" required style="background: var(--input-bg);">
                                     <% for(let m=1; m<=12; m++) { %>
                                         <option value="<%= m %>" <%= m === currentMonth ? 'selected' : '' %>>Bulan Ke-<%= m %></option>
@@ -131,12 +144,12 @@
 
                             <div class="col-md-6">
                                 <label class="form-label text-success small fw-bold">BONUS / TUNJANGAN TAMBAHAN (Rp)</label>
-                                <input type="number" name="allowance" class="form-control shadow-sm fw-bold text-success" value="0" style="background: var(--input-bg);">
+                                <input type="number" min="0" name="allowance" class="form-control shadow-sm fw-bold text-success" value="<%= locals.defaultAllowance || 0 %>" style="background: var(--input-bg);">
                             </div>
 
                             <div class="col-md-6">
                                 <label class="form-label text-danger small fw-bold">POTONGAN KHUSUS (Rp)</label>
-                                <input type="number" name="deduction" class="form-control shadow-sm fw-bold text-danger" value="0" style="background: var(--input-bg);">
+                                <input type="number" min="0" name="deduction" class="form-control shadow-sm fw-bold text-danger" value="0" style="background: var(--input-bg);">
                             </div>
                         </div>
                     </div>

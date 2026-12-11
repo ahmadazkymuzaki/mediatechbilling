@@ -3,6 +3,7 @@ const dbService = require('../services/dbService');
 const face = require('../services/faceVerifyService');
 const attendancePhoto = require('../utils/attendancePhoto');
 const { localDate } = require('../utils/billingPeriod');
+const { lateMinutes, isOvernight } = require('../utils/hrisRules');
 const logger = require('../config/logger');
 
 // Helper to fetch dynamic office settings
@@ -21,10 +22,27 @@ async function getHrisSettings() {
 
 const todayAttendance = (userId) => dbService.dbGet('SELECT * FROM attendances WHERE user_id = ? AND date = ?', [userId, localDate(new Date())]);
 
+// Absensi yang sedang berjalan: milik hari ini, atau shift malam kemarin yang belum ditutup
+async function currentAttendance(userId) {
+    const today = await todayAttendance(userId);
+    if (today) return today;
+    const open = await dbService.dbGet('SELECT * FROM attendances WHERE user_id = ? AND clock_out IS NULL ORDER BY clock_in DESC LIMIT 1', [userId]);
+    return isOvernight(open, new Date()) ? open : undefined;
+}
+
+const todaySchedule = (userId) => dbService.dbGet('SELECT shift, assigned_area FROM schedules WHERE user_id = ? AND date = ? ORDER BY id DESC LIMIT 1', [userId, localDate(new Date())]).catch(() => undefined);
+
+async function lateToday(userId, now) {
+    const rows = await dbService.dbAll("SELECT setting_key, setting_value FROM hris_settings WHERE setting_key IN ('work_start_time', 'late_tolerance_minutes')").catch(() => []);
+    const value = Object.fromEntries(rows.map((r) => [r.setting_key, r.setting_value]));
+    const schedule = await todaySchedule(userId);
+    return lateMinutes(now, { workStart: value.work_start_time, tolerance: value.late_tolerance_minutes, shift: schedule?.shift });
+}
+
 exports.renderAttendancePage = async (req, res) => {
     try {
         // Identitas selalu dari sesi teknisi yang login
-        const attendance = await todayAttendance(req.technician.id);
+        const attendance = await currentAttendance(req.technician.id);
         if (attendance && attendance.clock_out) return res.redirect('/employee/history');
         const settings = await getHrisSettings();
         res.render('employee/attendance', {
@@ -34,6 +52,7 @@ exports.renderAttendancePage = async (req, res) => {
             userName: req.technician.name,
             technician: req.technician,
             faceEnrolled: !!(await face.descriptorsOf(req.technician.id)),
+            schedule: await todaySchedule(req.technician.id),
             attendance: attendance // undefined if not clocked in
         });
     } catch (error) {
@@ -92,13 +111,15 @@ exports.clockIn = async (req, res) => {
         const score = await face.verify(userId, { photo: base64Photo, turnPhoto, challengeId });
 
         const filename = await attendancePhoto.save(userId, Buffer.from(matches[1], 'base64'));
-        const date = localDate(new Date());
+        const now = new Date();
+        const date = localDate(now);
+        const late = await lateToday(userId, now);
         const inserted = await dbService.dbRun(`INSERT INTO attendances (user_id, date, clock_in, photo_in, lat_in, lng_in, status)
-            SELECT ?, ?, ?, ?, ?, ?, 'Hadir' WHERE NOT EXISTS (SELECT 1 FROM attendances WHERE user_id = ? AND date = ?)`,
-            [userId, date, new Date().toISOString(), filename, lat, lng, userId, date]);
+            SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM attendances WHERE user_id = ? AND date = ?)`,
+            [userId, date, now.toISOString(), filename, lat, lng, late ? 'Telat' : 'Hadir', userId, date]);
         if (!inserted.changes) return res.status(400).json({ success: false, message: 'Anda sudah melakukan Clock In hari ini.' });
         await recordFace(inserted.lastID ?? inserted.id, 'in', score);
-        res.json({ success: true, message: 'Berhasil Clock In', distance: location.distance, faceVerified: score !== null });
+        res.json({ success: true, message: late ? `Berhasil Clock In (terlambat ${late} menit)` : 'Berhasil Clock In', distance: location.distance, faceVerified: score !== null });
     } catch (error) {
         sendError(res, error, 'Gagal mencatat presensi');
     }
@@ -113,7 +134,7 @@ exports.clockOut = async (req, res) => {
         if (location.distance > location.max) {
             return res.status(403).json({ success: false, message: `Gagal Clock Out: Anda berada ${location.distance} meter dari kantor (max ${location.max}m).` });
         }
-        const attendance = await todayAttendance(userId);
+        const attendance = await currentAttendance(userId);
         if (!attendance || attendance.clock_out) return res.status(400).json({ success: false, message: 'Belum Clock In hari ini atau sudah Clock Out' });
         const score = await face.verify(userId, { photo: base64Photo, turnPhoto, challengeId });
         await dbService.dbRun('UPDATE attendances SET clock_out = ? WHERE id = ? AND clock_out IS NULL', [new Date().toISOString(), attendance.id]);
