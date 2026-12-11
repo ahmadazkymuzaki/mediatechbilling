@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/admin-style.css">
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        <div class="mb-3 mt-2">
+            <h4 class="fw-bold mb-1"><%= title %></h4>
+            <p class="text-muted mb-0">Saat pelanggan PPPoE diisolir, HP-nya memunculkan notif "Login ke jaringan" yang berisi tagihan dan QRIS.</p>
+        </div>
+
+        <div class="alert <%= config.enabled ? 'alert-success' : 'alert-secondary' %> py-2">
+            <i class="bi <%= config.enabled ? 'bi-check-circle' : 'bi-pause-circle' %> me-1"></i>
+            <%= config.enabled ? 'Aturan sudah dikirim ke MikroTik.' : 'Belum dipasang.' %> Profil PPPoE isolir: <strong><%= profile %></strong>
+        </div>
+
+        <details class="card shadow-sm mb-3">
+            <summary class="card-body py-2 fw-bold" style="cursor: pointer;"><i class="bi bi-book me-1"></i>Panduan pemakaian (baca dulu)</summary>
+            <div class="card-body pt-0 small">
+                <h6 class="fw-bold">Pilih modenya</h6>
+                <ul>
+                    <li><strong>Pengingat (disarankan untuk mulai):</strong> internet pelanggan isolir tetap jalan tetapi dilambatkan, dan notif login muncul terus sampai dibayar.</li>
+                    <li><strong>Blokir:</strong> pelanggan isolir hanya bisa membuka halaman tagihan dan situs di daftar izin.</li>
+                </ul>
+                <h6 class="fw-bold">Syarat</h6>
+                <ul>
+                    <li>Server billing dan MikroTik satu jaringan lokal, tanpa NAT di antaranya. VPS di internet tidak bisa mengenali pelanggan.</li>
+                    <li>Server bisa membalas ke IP isolir lewat MikroTik. Bila gateway server bukan MikroTik, tambahkan rute ke rentang IP isolir.</li>
+                    <li>Port aplikasi (<code><%= config.appPort %></code>) dan port pengalih (<code><%= config.redirectPort %></code>) dibuka di firewall server.</li>
+                    <li>MikroTik sudah ditambahkan di menu router dengan akses API, dan internet pelanggan sudah di-NAT (masquerade).</li>
+                    <li>Tripay aktif di menu Payment Gateway supaya QRIS tampil.</li>
+                    <li>Profil isolir bernama <code><%= profile %></code>. Bila belum ada atau belum punya IP, dibuat otomatis dari isian "Pengaturan server".</li>
+                </ul>
+                <h6 class="fw-bold">Memasang mode pengingat</h6>
+                <ol>
+                    <li>Backup MikroTik: <code>/system backup save name=sebelum-pengingat</code></li>
+                    <li>Di "Pengaturan server" pilih router, isi IP lokal server billing dan kedua port. Gateway dan rentang IP isolir biarkan bila tidak bentrok.</li>
+                    <li>Isi kecepatan (contoh <code>3M/3M</code>), lalu klik <strong>Aktifkan pengingat</strong>. Berlaku ke semua pelanggan isolir sekaligus.</li>
+                    <li>Isolir satu pelanggan tes, putuskan sesinya di <strong>PPP &rarr; Active</strong>, matikan data seluler HP, lalu sambungkan WiFi.</li>
+                    <li>Pastikan notif login muncul, nama dan nominal cocok, dan speedtest sesuai batas.</li>
+                </ol>
+                <h6 class="fw-bold">Memasang mode blokir</h6>
+                <ul>
+                    <li><strong>Router belum punya aturan isolir:</strong> klik "Simpan &amp; lihat script" untuk memeriksa, lalu "Kirim ke MikroTik".</li>
+                    <li><strong>Router sudah punya aturan isolir:</strong> cukup "Kirim daftar izin" supaya m-banking tetap bisa dibuka.</li>
+                    <li><strong>Dari mode pengingat:</strong> "Kembali ke blokir" menyalakan lagi aturan blokir lama. Bila router tadinya tidak punya aturan blokir, tidak ada yang diblokir sampai Anda memasangnya.</li>
+                </ul>
+                <h6 class="fw-bold">Yang dibuat di router</h6>
+                <p>Aturan berkomentar <code>MTD-INGAT</code>, <code>MTD-ISOLIR</code> atau <code>MTD-BANK</code>, queue <code>mtd-isolir-up</code> / <code>mtd-isolir-down</code>, dan bila perlu pool <code>mtd-isolir</code>. Aturan lama hanya dimatikan, tidak dihapus.</p>
+                <h6 class="fw-bold">Bila ada masalah</h6>
+                <ul class="mb-0">
+                    <li><strong>Notif tidak muncul:</strong> matikan data seluler, sambungkan ulang WiFi, dan cek port pengalih di firewall server.</li>
+                    <li><strong>Notif muncul tetapi halaman kosong:</strong> cek port aplikasi dan rute balik server ke IP isolir.</li>
+                    <li><strong>Kecepatan tidak terbatas:</strong> cek <strong>Queues &rarr; Queue Tree</strong>; angka Bytes harus bertambah. Putuskan sesi pelanggan supaya koneksi lama terputus.</li>
+                    <li><strong>QRIS tidak tampil:</strong> Tripay belum aktif, atau tagihan lebih dari satu bulan (pelanggan memilih lewat tombol bayar).</li>
+                    <li><strong>HP lebih memilih data seluler:</strong> wajar selama notif login belum selesai; pelanggan bisa memilih tetap memakai WiFi itu.</li>
+                </ul>
+            </div>
+        </details>
+
+        <div class="card shadow-sm mb-3 border-primary">
+            <div class="card-body">
+                <h6 class="fw-bold mb-1"><i class="bi bi-bell me-1"></i>Mode pengingat (tanpa blokir)
+                    <span class="badge <%= config.reminder ? 'bg-success' : 'bg-secondary' %> ms-1"><%= config.reminder ? 'Aktif' : 'Tidak aktif' %></span></h6>
+                <p class="small text-muted">Internet pelanggan isolir tetap jalan tetapi dilambatkan, dan notif login ke halaman tagihan muncul terus sampai dibayar. Memakai isian "Pengaturan server" di bawah.</p>
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-3">
+                        <label class="form-label small" for="reminderRate">Kecepatan per pelanggan (upload/download)</label>
+                        <input class="form-control" id="reminderRate" name="reminderRate" form="portalForm" value="<%= config.reminderRate %>">
+                    </div>
+                    <div class="col-sm-9 d-flex flex-wrap gap-2 justify-content-sm-end">
+                        <button type="button" class="btn btn-primary" id="reminderButton"><i class="bi bi-bell me-1"></i>Aktifkan pengingat</button>
+                        <button type="button" class="btn btn-outline-danger" id="reminderOffButton">Kembali ke blokir</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card shadow-sm mb-3">
+            <div class="card-body">
+                <h6 class="fw-bold mb-1"><i class="bi bi-bank me-1"></i>Situs yang tetap boleh dibuka (m-banking &amp; e-wallet)</h6>
+                <p class="small text-muted">Satu domain per baris. Hanya menambah daftar izin; aturan isolir yang sudah ada di router tidak diubah. Jangan masukkan Google atau Apple, karena notif login jadi tidak muncul.</p>
+                <textarea class="form-control font-monospace small" id="allowDomains" name="allowDomains" form="portalForm" rows="8"><%= config.allowDomains %></textarea>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-success" id="allowButton"><i class="bi bi-send-check me-1"></i>Kirim daftar izin</button>
+                    <button type="button" class="btn btn-outline-danger ms-auto" id="allowRemoveButton"><i class="bi bi-trash me-1"></i>Hapus daftar izin</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="portalMessage" class="alert d-none"></div>
+
+        <h6 class="fw-bold mt-4">Pengaturan server</h6>
+        <p class="small text-muted">Dipakai mode pengingat dan mode blokir. Tombol di formulir ini hanya untuk memasang mode blokir di router yang belum punya aturan isolir.</p>
+        <form id="portalForm" class="card shadow-sm mb-3">
+            <div class="card-body">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label" for="routerId">Router</label>
+                        <select class="form-select" id="routerId" name="routerId">
+                            <% routers.forEach((r) => { %><option value="<%= r.id %>" <%= String(r.id) === String(config.routerId) ? 'selected' : '' %>><%= r.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label" for="billingIp">IP lokal server billing</label>
+                        <input class="form-control" id="billingIp" name="billingIp" value="<%= config.billingIp %>" placeholder="192.168.1.10" required>
+                        <div class="form-text">IP yang bisa dijangkau MikroTik, bukan domain.</div>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="appPort">Port aplikasi</label>
+                        <input class="form-control" id="appPort" name="appPort" value="<%= config.appPort %>" inputmode="numeric" required>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label" for="redirectPort">Port pengalih</label>
+                        <input class="form-control" id="redirectPort" name="redirectPort" value="<%= config.redirectPort %>" inputmode="numeric" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="gateway">Gateway isolir</label>
+                        <input class="form-control" id="gateway" name="gateway" value="<%= config.gateway %>" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="poolStart">IP isolir awal</label>
+                        <input class="form-control" id="poolStart" name="poolStart" value="<%= config.poolStart %>" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="poolEnd">IP isolir akhir</label>
+                        <input class="form-control" id="poolEnd" name="poolEnd" value="<%= config.poolEnd %>" required>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label" for="rate">Batas kecepatan (mode blokir)</label>
+                        <input class="form-control" id="rate" name="rate" value="<%= config.rate %>" required>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="submit" class="btn btn-outline-primary"><i class="bi bi-code-slash me-1"></i>Simpan &amp; lihat script</button>
+                    <button type="button" class="btn btn-primary" id="applyButton"><i class="bi bi-send me-1"></i>Kirim ke MikroTik</button>
+                    <button type="button" class="btn btn-outline-danger ms-auto" id="removeButton"><i class="bi bi-trash me-1"></i>Hapus aturan</button>
+                </div>
+            </div>
+        </form>
+
+        <div class="card shadow-sm d-none" id="scriptCard">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <strong>Script MikroTik</strong>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="copyScript"><i class="bi bi-clipboard me-1"></i>Salin</button>
+            </div>
+            <pre class="m-0 p-3 small" id="scriptText" style="max-height: 420px; overflow: auto; white-space: pre-wrap;"></pre>
+        </div>
+
+        <% if (config.previousProfile) { %>
+            <p class="small text-muted mt-3">Isi profil <%= profile %> sebelum diubah: local-address <code><%= config.previousProfile['local-address'] || '-' %></code>, remote-address <code><%= config.previousProfile['remote-address'] || '-' %></code>, rate-limit <code><%= config.previousProfile['rate-limit'] || '-' %></code>.</p>
+        <% } %>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+    (() => {
+        const form = document.getElementById('portalForm');
+        const message = document.getElementById('portalMessage');
+        const show = (type, text) => { message.className = `alert alert-${type}`; message.textContent = text; };
+
+        async function run(button, url, onSuccess) {
+            button.disabled = true;
+            show('info', 'Memproses…');
+            try {
+                const response = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify(Object.fromEntries(new FormData(form)))
+                });
+                const data = await response.json();
+                if (!data.success) return show('danger', data.message || 'Gagal.');
+                onSuccess(data);
+            } catch (_) {
+                show('danger', 'Tidak bisa terhubung ke server.');
+            } finally {
+                button.disabled = false;
+            }
+        }
+
+        form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            run(event.submitter, '/admin/isolir-portal/script', (data) => {
+                message.classList.add('d-none');
+                document.getElementById('scriptText').textContent = data.script;
+                document.getElementById('scriptCard').classList.remove('d-none');
+            });
+        });
+        document.getElementById('applyButton').addEventListener('click', (event) => {
+            if (!form.reportValidity()) return;
+            if (!confirm('Kirim aturan isolir ke MikroTik sekarang? Profil PPPoE isolir akan diubah.')) return;
+            run(event.currentTarget, '/admin/isolir-portal/apply', (data) => show('success', data.message));
+        });
+        document.getElementById('removeButton').addEventListener('click', (event) => {
+            if (!confirm('Hapus semua aturan isolir (MTD-ISOLIR) dari MikroTik?')) return;
+            run(event.currentTarget, '/admin/isolir-portal/remove', (data) => show('success', data.message));
+        });
+        document.getElementById('allowButton').addEventListener('click', (event) => {
+            if (!confirm('Tambahkan daftar izin ke MikroTik sekarang?')) return;
+            run(event.currentTarget, '/admin/isolir-portal/allow', (data) => show('success', data.message));
+        });
+        document.getElementById('allowRemoveButton').addEventListener('click', (event) => {
+            if (!confirm('Hapus daftar izin (MTD-BANK) dari MikroTik?')) return;
+            run(event.currentTarget, '/admin/isolir-portal/allow/remove', (data) => show('success', data.message));
+        });
+        document.getElementById('reminderButton').addEventListener('click', (event) => {
+            if (!confirm('Aktifkan mode pengingat? Aturan blokir isolir di MikroTik akan dimatikan.')) return;
+            run(event.currentTarget, '/admin/isolir-portal/reminder', (data) => show('success', data.message));
+        });
+        document.getElementById('reminderOffButton').addEventListener('click', (event) => {
+            if (!confirm('Kembalikan ke mode blokir?')) return;
+            run(event.currentTarget, '/admin/isolir-portal/reminder/off', (data) => show('success', data.message));
+        });
+        document.getElementById('copyScript').addEventListener('click', async () => {
+            await navigator.clipboard?.writeText(document.getElementById('scriptText').textContent);
+            show('success', 'Script disalin.');
+        });
+    })();
+    </script>
+</body>
+</html>

@@ -919,6 +919,9 @@ app.use('/cashier', noCache, cashierDashboardRouter);
 const adminCashiersRouter = require('./routes/adminCashiers');
 app.use('/admin/cashiers', noCache, blockTechnicianAccess, adminAuth, adminCashiersRouter);
 
+// Admin: portal isolir PPPoE (aturan MikroTik)
+app.use('/admin/isolir-portal', noCache, blockTechnicianAccess, adminAuth, require('./routes/adminIsolirPortal'));
+
 // Halaman Isolir - menampilkan info dari settings.json dan auto-resolve nama
 app.get('/isolir', async (req, res) => {
     try {
@@ -981,33 +984,6 @@ app.get('/isolir', async (req, res) => {
             }
         }
 
-        // 3. Fallback: Deteksi via query params (pppoe/username/phone)
-        if (!customerName || customerId === 0) {
-            const qUser = (req.query.pppoe || req.query.username || '').toString().trim();
-            if (qUser) {
-                try {
-                    const c = await billingManager.getCustomerByPPPoE(qUser);
-                    if (c && c.name) {
-                        customerName = c.name;
-                        customerId = c.id;
-                    }
-                } catch { }
-            }
-        }
-
-        if (!customerName || customerId === 0) {
-            const qPhone = (req.query.phone || req.query.nohp || '').toString().trim();
-            if (qPhone) {
-                try {
-                    const c = await billingManager.getCustomerByPhone(qPhone);
-                    if (c && c.name) {
-                        customerName = c.name;
-                        customerId = c.id;
-                    }
-                } catch { }
-            }
-        }
-
         if (!customerName) customerName = 'Pelanggan';
 
         // Logo path dari settings.json
@@ -1020,6 +996,7 @@ app.get('/isolir', async (req, res) => {
         // 4. Cari tagihan terakhir yang belum dibayar (untuk Quick Pay)
         let lastInvoiceNumber = null;
         let hasUnpaidInvoice = false;
+        let qris = null;
         if (customerId !== 0) {
             try {
                 const invoices = await billingManager.getInvoicesByCustomer(customerId);
@@ -1029,12 +1006,16 @@ app.get('/isolir', async (req, res) => {
                     lastInvoiceNumber = unpaid[0].invoice_number;
                     hasUnpaidInvoice = true;
                 }
+                // Satu tagihan: QRIS langsung tampil. Lebih dari satu: pelanggan memilih di Quick Pay.
+                if (unpaid.length === 1) qris = await require('./services/isolirQris').qrisFor(unpaid[0]);
             } catch (e) {
                 console.error('Error fetching invoices for isolir:', e);
             }
         }
 
         res.render('customer/dashboard/isolir', {
+            reminderActive: !!require('./services/isolirPortal').config().reminder,
+            qris,
             companyHeader,
             adminWA,
             adminDisplay,
@@ -1240,6 +1221,8 @@ function startServer(portToUse) {
 
     // Hanya gunakan port dari settings.json, tidak ada fallback
     try {
+        // Pengalih halaman isolir (hanya aktif bila portal isolir sudah dipasang)
+        require('./services/isolirPortal').startRedirect().catch((error) => logger.error(`[ISOLIR] ${error.message}`));
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);
             logger.info(`ðŸŒ Web Portal tersedia di: http://localhost:${port}`);

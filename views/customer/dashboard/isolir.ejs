@@ -25,6 +25,8 @@
       
       <!-- Header -->
       <div class="text-center mb-4">
+        <% const adaQr = typeof qris !== 'undefined' && qris; %>
+        <% if (!adaQr) { %>
         <div class="icon-wrapper">
           <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <line x1="2" y1="2" x2="22" y2="22"></line>
@@ -33,14 +35,32 @@
             <path d="M10.66 5c4.01-.36 8.14.9 11.34 3.82"></path>
           </svg>
         </div>
+        <% } %>
         <div class="badge mb-3">
           <div class="badge-dot"></div> Isolir Aktif
         </div>
         <h1 class="fw-700">Akses Internet Dibatasi</h1>
-        <% if (logoPath) { %>
+        <% if (logoPath && !adaQr) { %>
           <img class="logo animate-up delay-1" src="<%= logoPath %>" alt="Logo <%= companyHeader %>" />
         <% } %>
       </div>
+
+      <% if (!adaQr && typeof reminderActive !== 'undefined' && reminderActive) { %>
+      <div class="inner-card mb-3 text-center">
+        <p class="text-muted mb-0" style="font-size: 0.85rem;">Kecepatan internet dikurangi sampai tagihan dibayar.</p>
+      </div>
+      <% } %>
+
+      <% if (typeof qris !== 'undefined' && qris) { %>
+      <div class="inner-card mb-3 text-center">
+        <p class="text-muted mb-1" style="font-size: 0.85rem;">Halo, <%= customerName %> · Tagihan <%= qris.invoiceNumber %></p>
+        <h2 class="fw-700 mb-2">Rp <%= qris.amount.toLocaleString('id-ID') %></h2>
+        <div style="background: #fff; padding: 10px; border-radius: 8px; border: 1px solid var(--cp-border); display: inline-block;">
+          <img src="<%= qris.url %>" alt="QRIS tagihan <%= qris.invoiceNumber %>" style="width: 240px; max-width: 100%; height: auto; display: block;">
+        </div>
+        <p class="text-muted mt-2" style="font-size: 0.8rem;">QRIS ShopeePay, bisa dibayar dari m-banking atau e-wallet apa pun. Scan dari HP lain, atau screenshot lalu unggah di aplikasi.<% if (qris.expiresAt) { %> Berlaku sampai <%= new Date(qris.expiresAt).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) %> WIB.<% } %></p>
+      </div>
+      <% } %>
 
       <!-- Welcome & Reason -->
       <div class="inner-card mb-3 animate-up delay-1">
@@ -69,7 +89,8 @@
         <div class="inner-card">
           <p class="text-muted mb-2" style="font-size: 0.8rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.05em;">Aksi Cepat</p>
           <div class="d-flex gap-2">
-            <% if (hasUnpaidInvoice && lastInvoiceNumber) { %>
+            <% if (adaQr) { %>
+            <% } else if (hasUnpaidInvoice && lastInvoiceNumber) { %>
               <a href="/quickpay/direct/<%= lastInvoiceNumber %>" class="btn-wa" style="background: #0b5ed7; flex: 1.5; border: 1px solid #0b5ed7;">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-3"></path><line x1="3" y1="10" x2="21" y2="10"></line></svg>
                 <span>Bayar Cepat (QRIS)</span>
@@ -90,71 +111,6 @@
               <span>Admin</span>
             </a>
           </div>
-        </div>
-      </div>
-
-      <%
-        const pa = (typeof paymentAccounts !== 'undefined' && paymentAccounts) ? paymentAccounts : {};
-        const bt = pa.bank_transfer || {};
-        const bankName = bt.bank_name || 'Bank BRI';
-        const accNumber = bt.account_number || '682201036927535';
-        const accHolder = bt.account_name || 'AHMAD AZKY MUZAKI';
-        const qrisImgUrl = pa.qris_image || pa.qris_url || '';
-        const quickPayHref = (hasUnpaidInvoice && lastInvoiceNumber)
-            ? ('/quickpay/direct/' + lastInvoiceNumber)
-            : (customerId && customerId !== 0 ? ('/pay?id=' + customerId) : '/pay');
-      %>
-      <!-- Payment Section -->
-      <div class="mb-4 animate-up delay-3">
-        <h3 class="fw-700 mb-3 d-flex align-center gap-2">
-          <svg width="20" height="20" style="color: var(--cp-primary)" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="1" y="4" width="22" height="16" rx="2" ry="2"></rect><line x1="1" y1="10" x2="23" y2="10"></line></svg>
-          Informasi Pembayaran Resmi
-        </h3>
-        <div class="grid-2">
-          
-          <!-- Transfer Bank -->
-          <div class="inner-card">
-            <h3 class="fw-600 mb-3" style="font-size: 0.95rem;">Transfer Rekening Bank</h3>
-            <p class="text-muted mb-1" style="font-size: 0.85rem;"><%= bankName %></p>
-            <div class="copy-box">
-              <code><%= accNumber %></code>
-              <button class="btn-copy" onclick="copyToClipboard('<%= accNumber %>', this)" title="Salin Nomor Rekening">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-              </button>
-            </div>
-            <p class="fw-600 mt-2" style="font-size: 0.88rem;">a.n. <%= accHolder %></p>
-          </div>
-
-          <!-- QRIS / Online Payment -->
-          <div class="inner-card d-flex flex-col">
-            <div class="d-flex align-center gap-2 mb-2">
-              <svg width="20" height="20" style="color: #059669" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><rect x="7" y="7" width="3" height="3"></rect><rect x="14" y="7" width="3" height="3"></rect><rect x="7" y="14" width="3" height="3"></rect><rect x="14" y="14" width="3" height="3"></rect></svg>
-              <h3 class="fw-600 mb-0" style="font-size: 0.95rem;">Pembayaran Otomatis (QRIS / VA)</h3>
-            </div>
-            <p class="text-muted mb-3" style="font-size: 0.85rem;">Bayar tagihan secara instan agar koneksi internet Anda dipulihkan otomatis oleh sistem.</p>
-            <% if (qrisImgUrl) { %>
-              <div class="text-center mt-auto">
-                <div style="background: white; padding: 10px; border-radius: 8px; border: 1px solid var(--cp-border); display: inline-block;">
-                  <div class="qris-wrapper" onclick="openModal('<%= qrisImgUrl %>')" title="Klik untuk memperbesar">
-                    <img src="<%= qrisImgUrl %>" alt="Kode QRIS Pembayaran" style="width: 130px; height: 130px; object-fit: contain; display: block;">
-                    <div class="qris-overlay">
-                      <span style="font-size: 0.75rem; font-weight: 600;">Perbesar</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            <% } else { %>
-              <div class="mt-auto d-flex flex-col gap-2">
-                <a href="<%= quickPayHref %>" class="btn-wa" style="background: var(--cp-primary); border-color: var(--cp-primary); width: 100%;">
-                  <span>Buka Halaman Pembayaran Online</span>
-                </a>
-                <a href="/customer/login" class="btn-wa" style="background: #ffffff; border-color: var(--cp-border-strong); color: var(--cp-ink); width: 100%;">
-                  <span>Masuk ke Portal Pelanggan</span>
-                </a>
-              </div>
-            <% } %>
-          </div>
-
         </div>
       </div>
 
