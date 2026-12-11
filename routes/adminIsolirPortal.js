@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const portal = require('../services/isolirPortal');
 const stage = require('../services/isolirStage');
+const upstream = require('../services/upstreamAlert');
 const dbService = require('../services/dbService');
 const logger = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
@@ -31,6 +32,7 @@ router.get('/', async (req, res) => {
         title: 'Portal Isolir PPPoE', page: 'isolir_portal', path: req.originalUrl,
         config: portal.config(), routers, profile: getSetting('isolir_profile', 'isolir'),
         promo: portal.promo(),
+        upstream: upstream.status(),
         views: await require('../services/isolirViews').list().catch(() => [])
     });
 });
@@ -121,5 +123,34 @@ router.post('/promo', handle(async (req) => {
     portal.savePromo(value);
     return { message: value.enabled ? 'Banner disimpan dan tampil di halaman isolir.' : 'Banner disimpan, tetapi belum ditampilkan (kotak "Tampilkan" belum dicentang).' };
 }));
+
+// Pengumuman gangguan upstream (iForte down, trafik pindah ke jalur cadangan)
+router.post('/gangguan', handle(async (req) => {
+    const value = upstream.validate(req.body);
+    upstream.save({ ...upstream.config(), ...value });
+    return { message: value.mode === 'auto' ? 'Pengaturan disimpan. Pemantauan otomatis aktif: dicek tiap 30 detik.' : 'Pengaturan disimpan. Pemantauan otomatis mati.' };
+}));
+
+router.post('/gangguan/on', handle(async () => {
+    const cfg = upstream.config();
+    if (!cfg.routerId) throw Object.assign(new Error('Simpan pengaturan (pilih router) dulu.'), { status: 400 });
+    upstream.save({ ...cfg, forced: true });
+    try {
+        await upstream.activate(await connectTo(cfg.routerId), 'manual');
+    } catch (error) {
+        upstream.save({ ...upstream.config(), forced: false });
+        throw error;
+    }
+    return { message: 'Pengumuman dinyalakan manual. Pelanggan yang membuka situs HTTP akan melihatnya sekali per interval.' };
+}));
+
+router.post('/gangguan/off', handle(async () => {
+    const cfg = upstream.config();
+    const conn = cfg.routerId ? await connectTo(cfg.routerId).catch(() => null) : null;
+    const removed = await upstream.deactivate(conn);
+    return { message: conn ? `Pengumuman dimatikan. ${removed} aturan dihapus dari router.` : 'Pengumuman dimatikan di billing, tetapi router tidak terjangkau: hapus aturan berkomentar MTD-GANGGUAN secara manual.' };
+}));
+
+router.get('/gangguan/status', handle(async () => ({ status: upstream.status() })));
 
 module.exports = router;

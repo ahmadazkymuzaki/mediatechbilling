@@ -134,6 +134,79 @@
             </div>
         </div>
 
+        <div class="card shadow-sm mb-3" id="upstreamCard">
+            <div class="card-body">
+                <h6 class="fw-bold mb-1"><i class="bi bi-broadcast-pin me-1"></i>Pengumuman gangguan upstream</h6>
+                <p class="small text-muted">Bila jalur utama (mis. iForte) mati dan trafik pindah ke jalur cadangan, pelanggan diberi pengumuman otomatis: HTTP port 80 dialihkan sekali per interval. Tidak mengubah rute internet. Server billing perlu membuka port pengumuman di firewall.</p>
+                <% const up = upstream.config; const upLive = upstream; %>
+                <div class="alert alert-<%= up.active ? 'warning' : 'secondary' %> py-2 small" id="upstreamState">
+                    <% if (up.active) { %><strong>Pengumuman AKTIF</strong> (<%= up.reason === 'manual' ? 'manual' : up.reason === 'down' ? 'semua jalur mati' : 'jalur cadangan' %>)<% } else { %>Pengumuman tidak aktif<% } %>
+                    <% if (upLive.checkedAt) { %> &middot; cek terakhir: rute aktif <%= upLive.state === 'normal' ? 'utama' : upLive.state === 'backup' ? 'cadangan' : upLive.state === 'down' ? 'tidak ada' : '-' %> (<%= upLive.gateway || '-' %>)<% } %>
+                    <% if (upLive.error) { %> &middot; <span class="text-danger"><%= upLive.error %></span><% } %>
+                </div>
+                <div class="row g-2">
+                    <div class="col-md-4">
+                        <label class="form-label small" for="upRouter">Router</label>
+                        <select class="form-select" id="upRouter" name="routerId" form="upForm">
+                            <option value="">Pilih router</option>
+                            <% routers.forEach((r) => { %><option value="<%= r.id %>" <%= String(up.routerId) === String(r.id) ? 'selected' : '' %>><%= r.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small" for="upGw">Gateway utama (iForte)</label>
+                        <input class="form-control" id="upGw" name="primaryGateway" form="upForm" value="<%= up.primaryGateway %>" placeholder="223.25.110.133">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small" for="upList">Daftar IP pelanggan</label>
+                        <input class="form-control" id="upList" name="sourceList" form="upForm" value="<%= up.sourceList %>" maxlength="40">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small" for="upBilling">IP server billing</label>
+                        <input class="form-control" id="upBilling" name="billingIp" form="upForm" value="<%= up.billingIp || config.billingIp %>">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small" for="upPort">Port pengumuman</label>
+                        <input class="form-control" id="upPort" name="announcePort" form="upForm" value="<%= up.announcePort %>" inputmode="numeric">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small" for="upRepeat">Ulangi (menit)</label>
+                        <input class="form-control" id="upRepeat" name="repeatMinutes" form="upForm" value="<%= up.repeatMinutes %>" inputmode="numeric">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small" for="upFail">Cek gagal</label>
+                        <input class="form-control" id="upFail" name="failThreshold" form="upForm" value="<%= up.failThreshold %>" inputmode="numeric">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small" for="upOk">Cek pulih</label>
+                        <input class="form-control" id="upOk" name="recoverThreshold" form="upForm" value="<%= up.recoverThreshold %>" inputmode="numeric">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small" for="upTitle">Judul</label>
+                        <input class="form-control" id="upTitle" name="title" form="upForm" maxlength="80" value="<%= up.title %>">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small" for="upBackup">Teks saat pindah ke jalur cadangan</label>
+                        <textarea class="form-control" id="upBackup" name="textBackup" form="upForm" rows="3" maxlength="400"><%= up.textBackup %></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small" for="upDown">Teks saat semua jalur mati</label>
+                        <textarea class="form-control" id="upDown" name="textDown" form="upForm" rows="3" maxlength="400"><%= up.textDown %></textarea>
+                    </div>
+                </div>
+                <form id="upForm" class="d-none"></form>
+                <div class="form-check form-switch mt-3">
+                    <input class="form-check-input" type="checkbox" id="upAuto" <%= up.mode === 'auto' ? 'checked' : '' %>>
+                    <label class="form-check-label" for="upAuto">Pantau otomatis (cek tiap 30 detik; menyala setelah beberapa cek gagal berturut-turut)</label>
+                </div>
+                <div class="d-flex flex-wrap gap-2 mt-3">
+                    <button type="button" class="btn btn-primary" id="upSave"><i class="bi bi-save me-1"></i>Simpan</button>
+                    <button type="button" class="btn btn-warning" id="upOn">Nyalakan sekarang</button>
+                    <button type="button" class="btn btn-outline-secondary" id="upOff">Matikan</button>
+                    <a class="btn btn-outline-primary" href="/pengumuman-gangguan" target="_blank" rel="noopener">Lihat halaman</a>
+                </div>
+            </div>
+        </div>
+
         <div class="card shadow-sm mb-3">
             <div class="card-body">
                 <h6 class="fw-bold mb-1"><i class="bi bi-bank me-1"></i>Situs yang tetap boleh dibuka (m-banking &amp; e-wallet)</h6>
@@ -304,6 +377,23 @@
             if (!confirm('Matikan blokir bertahap?')) return;
             run(event.currentTarget, '/admin/isolir-portal/stage/off', (data) => show('success', data.message));
         });
+        const upBody = () => ({ ...Object.fromEntries(new FormData(document.getElementById('upForm'))), mode: document.getElementById('upAuto').checked ? 'auto' : 'off' });
+        async function upPost(button, url, body) {
+            button.disabled = true;
+            show('info', 'Memproses…');
+            try {
+                const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(body || {}) });
+                const data = await response.json();
+                show(data.success ? 'success' : 'danger', data.message || (data.success ? 'Berhasil.' : 'Gagal.'));
+                if (data.success && url !== '/admin/isolir-portal/gangguan') setTimeout(() => location.reload(), 1200);
+            } catch (_) { show('danger', 'Tidak bisa terhubung ke server.'); } finally { button.disabled = false; }
+        }
+        document.getElementById('upSave').addEventListener('click', (e) => upPost(e.currentTarget, '/admin/isolir-portal/gangguan', upBody()));
+        document.getElementById('upOn').addEventListener('click', (e) => {
+            if (!confirm('Nyalakan pengumuman sekarang? Pelanggan yang membuka situs HTTP akan dialihkan ke halaman pengumuman (sekali per interval).')) return;
+            upPost(e.currentTarget, '/admin/isolir-portal/gangguan/on');
+        });
+        document.getElementById('upOff').addEventListener('click', (e) => upPost(e.currentTarget, '/admin/isolir-portal/gangguan/off'));
         document.getElementById('promoButtonSave').addEventListener('click', (event) => {
             run(event.currentTarget, '/admin/isolir-portal/promo', (data) => show('success', data.message));
         });

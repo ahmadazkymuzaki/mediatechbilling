@@ -921,6 +921,17 @@ app.use('/cashier', noCache, cashierDashboardRouter);
 const adminCashiersRouter = require('./routes/adminCashiers');
 app.use('/admin/cashiers', noCache, blockTechnicianAccess, adminAuth, adminCashiersRouter);
 
+// Halaman pengumuman gangguan upstream (publik, tanpa data pelanggan)
+app.get('/pengumuman-gangguan', (req, res) => {
+    const alert = require('./services/upstreamAlert').config();
+    res.set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, nofollow' });
+    res.render('customer/dashboard/gangguan', {
+        active: !!alert.active, down: alert.reason === 'down', title: alert.title,
+        text: alert.reason === 'down' ? alert.textDown : alert.textBackup, since: alert.since,
+        companyHeader: getSetting('company_header', 'MediaTech Digital'), adminWA: String(getSetting('admins.0', '') || '').replace(/\D/g, '')
+    });
+});
+
 // Admin: portal isolir PPPoE (aturan MikroTik)
 app.use('/admin/isolir-portal', noCache, blockTechnicianAccess, adminAuth, require('./routes/adminIsolirPortal'));
 
@@ -1231,6 +1242,7 @@ function startServer(portToUse) {
         // Pengalih halaman isolir (hanya aktif bila portal isolir sudah dipasang)
         require('./services/isolirPortal').startRedirect().catch((error) => logger.error(`[ISOLIR] ${error.message}`));
         require('./services/isolirStage').start();
+        require('./services/upstreamAlert').start();
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);
             logger.info(`ðŸŒ Web Portal tersedia di: http://localhost:${port}`);
