@@ -1021,8 +1021,8 @@ class AgentManager {
     async createAdminNotification(type, title, message, agentId = null) {
         return new Promise((resolve, reject) => {
             const sql = `
-                INSERT INTO admin_notifications (type, title, message, agent_id, status, created_at)
-                VALUES (?, ?, ?, ?, 'unread', (datetime('now', '+7 hours')))
+                INSERT INTO admin_notifications (type, title, message, agent_id, status)
+                VALUES (?, ?, ?, ?, 'unread')
             `;
             this.db.run(sql, [type, title, message, agentId], (err) => {
                 if (err) {
