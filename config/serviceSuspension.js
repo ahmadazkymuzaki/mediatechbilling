@@ -6,6 +6,7 @@ const staticIPSuspension = require('./staticIPSuspension');
 const { dbGet } = require('../services/dbService');
 const mikrotik = require('./mikrotik'); // Import the whole module to use exported functions
 const customerConnections = require('../services/customerConnections');
+const billingDayShift = require('../services/billingDayShift');
 
 class ServiceSuspensionManager {
     constructor() {
@@ -470,6 +471,9 @@ class ServiceSuspensionManager {
                 logger.warn(`Customer ${customer.username} has no PPPoE username or static IP, trying WAN enable method`);
             }
 
+
+            // Harus sebelum status menjadi aktif: aturannya hanya untuk yang sedang diisolir.
+            results.billingDay = await billingDayShift.afterRestore(customer.id);
 
             // Modem tambahan ikut dibuka
             results.extra = await customerConnections.apply(customer, 'restore', reason);
