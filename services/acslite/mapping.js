@@ -130,6 +130,17 @@ async function list({ q, filter, status, page = 1, pageSize = 25 } = {}) {
     return { items, total, page: pg, pages, counts };
 }
 
+/** Perangkat terhubung milik pelanggan aktif di area tertentu (portal teknisi), dari cache. Tanpa password. */
+async function listForAreas(areaIds = []) {
+    await ensureSchema();
+    const ids = areaIds.map(Number).filter(Number.isInteger);
+    if (!ids.length) return [];
+    return dbService.dbAll(`SELECT d.sn, d.vendor, d.model, d.pppoe, d.online, d.last_inform, d.rx, d.ssid, d.clients,
+        c.id AS customer_id, c.name AS customer_name, c.address AS customer_address, c.pppoe_username
+        FROM acsl_link l JOIN acsl_device d ON d.sn = l.sn JOIN customers c ON c.id = l.customer_id
+        WHERE d.missing = 0 AND LOWER(COALESCE(c.status, 'active')) = 'active' AND c.coverage_area_id IN (${ids.map(() => '?').join(',')}) ORDER BY d.online DESC, c.name`, ids);
+}
+
 /** Perangkat milik satu pelanggan, dari cache. */
 async function forCustomer(customerId) {
     await ensureSchema();
@@ -169,4 +180,4 @@ async function searchCustomers(q, limit = 10) {
         WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?`, [like, like, like, like, Math.min(limit, 25)]);
 }
 
-module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, dashboardCounts, forCustomer, exists };
+module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, dashboardCounts, forCustomer, listForAreas, exists };

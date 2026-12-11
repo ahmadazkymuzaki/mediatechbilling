@@ -346,7 +346,8 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
         // 2. Get Customers in those areas
         const allCustomers = await billingManager.getCustomers();
         const myCustomers = assignedAreaIds.length > 0 
-            ? allCustomers.filter(c => assignedAreaIds.includes(c.coverage_area_id))
+            // hanya pelanggan aktif; yang isolir/nonaktif memang tidak tersambung
+            ? allCustomers.filter(c => assignedAreaIds.includes(c.coverage_area_id) && String(c.status || 'active').toLowerCase() === 'active')
             : [];
         
         // 3. Get Realtime data from MikroTik
@@ -396,15 +397,19 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
                 }
             });
 
-            // Sort: Online first
-            combinedData.sort((a, b) => (a.status === 'online' ? -1 : 1));
+            // Online dulu, lalu nama pelanggan
+            combinedData.sort((a, b) => (a.status === b.status
+                ? String(a.customer_name).localeCompare(String(b.customer_name))
+                : (a.status === 'online' ? -1 : 1)));
 
             res.json({
                 success: true,
                 data: combinedData,
                 count: combinedData.length,
                 onlineCount,
-                offlineCount
+                offlineCount,
+                noArea: assignedAreaIds.length === 0,
+                unreachable: result.unreachable || []
             });
         } else {
             logger.error(`[Technician PPPoE API] MikroTik API Error: ${result.message}`);
@@ -2602,6 +2607,37 @@ router.get('/mobile/monitoring', technicianAuth, async (req, res) => {
 // API: Monitoring data untuk teknisi
 router.get('/api/monitoring-data', technicianAuth, async (req, res) => {
     try {
+        // Bila ACS Lite sudah tersinkron, tampilkan pelanggan yang terhubung di area teknisi
+        const acsLite = require('../services/acslite/mapping');
+        const acsSummary = await acsLite.summary();
+        if (acsSummary && acsSummary.total > 0) {
+            const areaIds = req.technician.area_ids || [];
+            const devices = (await acsLite.listForAreas(areaIds)).map((row) => ({
+                _id: row.sn,
+                id: row.sn,
+                serialNumber: row.sn,
+                model: [row.vendor, row.model].filter(Boolean).join(' ') || 'N/A',
+                status: row.online ? 'Online' : 'Offline',
+                isOnline: !!row.online,
+                lastInform: row.last_inform,
+                pppoeUsername: row.pppoe || row.pppoe_username || '-',
+                rxPower: row.rx ?? 'N/A',
+                ssid: row.ssid || '-',
+                userConnected: row.clients ?? 0,
+                customerName: row.customer_name,
+                customerAddress: row.customer_address || ''
+            }));
+            const online = devices.filter((d) => d.isOnline).length;
+            return res.json({
+                success: true,
+                source: 'acslite',
+                noArea: areaIds.length === 0,
+                syncedAt: acsSummary.synced_at,
+                devices,
+                statistics: { total: devices.length, online, offline: devices.length - online }
+            });
+        }
+
         const { getDevicesCached } = require('../services/modem');
         const devicesRaw = await getDevicesCached();
 

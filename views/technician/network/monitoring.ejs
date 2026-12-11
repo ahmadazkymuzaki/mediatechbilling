@@ -298,6 +298,8 @@
             <p class="text-muted small mb-0">Pantau koneksi perangkat pelanggan</p>
         </div>
 
+        <div id="acsNotice" class="alert alert-warning small d-none" role="alert"></div>
+
         <!-- Statistics Cards -->
         <div class="stats-grid">
             <div class="stat-box">
@@ -370,7 +372,7 @@
                     <thead>
                         <tr>
                             <th data-priority="1">No</th>
-                            <th data-priority="1">Username PPPoE</th>
+                            <th data-priority="1">Pelanggan / PPPoE</th>
                             <th data-priority="2">Status</th>
                             <th data-priority="3">Redaman</th>
                             <th data-priority="4">User Aktif</th>
@@ -490,6 +492,11 @@
                     window.currentDevices = data.devices; 
                     updateDeviceTable(data.devices);
                     updateLastUpdateTime();
+                    const notice = document.getElementById('acsNotice');
+                    notice.textContent = data.noArea
+                        ? 'Akun Anda belum punya area penugasan, jadi belum ada pelanggan yang ditampilkan. Minta admin menambahkan area ke akun teknisi ini.'
+                        : (data.source === 'acslite' && !data.devices.length ? 'Belum ada pelanggan di area Anda yang terhubung ke ACS Lite. Admin bisa menautkannya di menu ACS Lite.' : '');
+                    notice.classList.toggle('d-none', !notice.textContent);
                 } else {
                     showError('Gagal memuat data perangkat');
                 }
@@ -506,6 +513,10 @@
             document.getElementById('offlineDevices').textContent = stats.offline || 0;
         }
         
+        const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        // id dipakai di dalam atribut onclick, jadi dibatasi karakternya
+        const safeId = (value) => String(value ?? '').replace(/[^A-Za-z0-9._%:-]/g, '');
+
         function updateDeviceTable(devices) {
             const tbody = document.getElementById('deviceTableBody');
             tbody.innerHTML = '';
@@ -533,18 +544,18 @@
             
             row.innerHTML = `
                 <td class="text-muted">${index + 1}</td>
-                <td class="fw-bold text-dark">${device.pppoeUsername || device.username || '-'}</td>
+                <td>${device.customerName ? `<div class="fw-bold text-dark">${esc(device.customerName)}</div><div class="small text-muted">${esc(device.pppoeUsername)}</div>` : `<span class="fw-bold text-dark">${esc(device.pppoeUsername || device.username || '-')}</span>`}</td>
                 <td>${statusBadge}</td>
-                <td><span class="badge bg-light text-dark border fw-bold">${rxPower}</span></td>
-                <td class="fw-bold text-center">${device.userConnected || '0'}</td>
+                <td><span class="badge bg-light text-dark border fw-bold">${esc(rxPower)}</span></td>
+                <td class="fw-bold text-center">${esc(device.userConnected || '0')}</td>
                 <td>
                     <div class="d-flex gap-2 justify-content-end">
-                        <button class="action-btn btn-view" onclick="showDeviceDetails('${device._id || device.id}')" title="Detail Info">
+                        <button class="action-btn btn-view" onclick="showDeviceDetails('${safeId(device._id || device.id)}')" title="Detail Info">
                             <i class="bi bi-info-lg"></i>
                         </button>
-                        <button class="action-btn btn-ping" onclick="pingDevice('${device._id || device.id}')" title="Ping Router">
+                        ${device.customerName ? '' : `<button class="action-btn btn-ping" onclick="pingDevice('${safeId(device._id || device.id)}')" title="Ping Router">
                             <i class="bi bi-wifi"></i>
-                        </button>
+                        </button>`}
                     </div>
                 </td>
             `;
@@ -552,7 +563,7 @@
         }
         
         function showDeviceDetails(deviceId) {
-            const device = window.currentDevices?.find(d => (d._id === deviceId || d.id === deviceId));
+            const device = window.currentDevices?.find(d => safeId(d._id || d.id) === deviceId);
             if (!device) return;
             
             const isOnline = device.isOnline || device.status === 'Online';
@@ -563,28 +574,29 @@
                     <div class="d-inline-flex align-items-center justify-content-center rounded-circle mb-3" style="width: 60px; height: 60px; background: var(--primary-light); color: var(--primary-color);">
                         <i class="bi bi-router fs-2"></i>
                     </div>
-                    <h6 class="fw-bold mb-1">${device.model || 'Unknown Model'}</h6>
+                    <h6 class="fw-bold mb-1">${esc(device.model || 'Unknown Model')}</h6>
                     ${statusBadge}
                 </div>
                 
                 <ul class="list-group list-group-flush small border rounded-3">
+                    ${device.customerName ? `<li class="list-group-item px-3 py-2"><span class="text-muted d-block">Pelanggan</span><span class="fw-bold">${esc(device.customerName)}</span><span class="d-block text-muted">${esc(device.customerAddress)}</span></li>` : ''}
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">Device ID</span><span class="fw-bold">${device._id || device.id || '-'}</span>
+                        <span class="text-muted">Device ID</span><span class="fw-bold">${esc(device._id || device.id || '-')}</span>
                     </li>
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">Serial Number</span><span class="fw-bold font-monospace">${device.serialNumber || '-'}</span>
+                        <span class="text-muted">Serial Number</span><span class="fw-bold font-monospace">${esc(device.serialNumber || '-')}</span>
                     </li>
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">PPPoE Username</span><span class="fw-bold text-primary">${device.pppoeUsername || device.username || '-'}</span>
+                        <span class="text-muted">PPPoE Username</span><span class="fw-bold text-primary">${esc(device.pppoeUsername || device.username || '-')}</span>
                     </li>
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">SSID WiFi</span><span class="fw-bold">${device.ssid || '-'}</span>
+                        <span class="text-muted">SSID WiFi</span><span class="fw-bold">${esc(device.ssid || '-')}</span>
                     </li>
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">Signal (RX Power)</span><span class="badge bg-light text-dark border">${device.rxPower || '-'} dBm</span>
+                        <span class="text-muted">Signal (RX Power)</span><span class="badge bg-light text-dark border">${esc(device.rxPower || '-')} dBm</span>
                     </li>
                     <li class="list-group-item px-3 py-2 d-flex justify-content-between">
-                        <span class="text-muted">Koneksi Aktif</span><span class="fw-bold">${device.userConnected || '0'} Perangkat</span>
+                        <span class="text-muted">Koneksi Aktif</span><span class="fw-bold">${esc(device.userConnected || '0')} Perangkat</span>
                     </li>
                     <li class="list-group-item px-3 py-2 bg-light border-0">
                         <span class="text-muted d-block mb-1">Update Terakhir:</span>

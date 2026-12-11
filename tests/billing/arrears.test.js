@@ -60,7 +60,12 @@ test.before(async () => {
     await new Promise((r) => server.once('listening', r));
     base = `http://127.0.0.1:${server.address().port}/pay`;
 });
-test.after(() => server.close());
+// Tutup dengan rapi: keluar paksa saat query masih berjalan membuat Node di Windows crash (libuv async.c).
+test.after(async () => {
+    server.closeAllConnections();
+    await new Promise((r) => server.close(r));
+    await new Promise((r) => setTimeout(r, 1500));
+});
 const post = (url, body) => fetch(base + url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }).then((r) => r.json());
 
 test('nominal: satu bulan, semua, dan tunggakan yang sudah dibayar tidak ditagih lagi', async () => {

@@ -192,12 +192,14 @@
             </div>
         </div>
 
+        <div id="pppoeNotice" class="alert alert-warning small d-none" role="alert"></div>
+
         <!-- Summary Statistics -->
         <div class="row g-3 mb-4">
             <div class="col-6 col-md-3">
-                <div class="card border-0 shadow-sm p-3 mb-0 h-100 bg-primary text-white">
-                    <div class="small fw-bold text-uppercase mb-1 opacity-75">Tersambung</div>
-                    <div class="h3 fw-800 mb-0" id="statOnlineCount">0</div>
+                <div class="card border-0 shadow-sm p-3 mb-0 h-100">
+                    <div class="text-muted small fw-bold text-uppercase mb-1">Tersambung</div>
+                    <div class="h3 fw-800 mb-0 text-success" id="statOnlineCount">0</div>
                 </div>
             </div>
             <div class="col-6 col-md-3">
@@ -303,7 +305,7 @@
             pppoeTable = $('#pppoeTable').DataTable({
                 responsive: true,
                 pageLength: 25,
-                order: [[1, 'asc'], [4, 'desc']], // Sort by Status (Online first) then Uptime
+                order: [[1, 'desc']], // 'online' sebelum 'offline'
                 language: {
                     search: "Cari:",
                     lengthMenu: "Tampilkan _MENU_",
@@ -330,16 +332,31 @@
                     document.getElementById('statOfflineCount').textContent = result.offlineCount || 0;
                     document.getElementById('statTotalClients').textContent = `${result.count || 0} Total`;
                     document.getElementById('statLastUpdate').textContent = new Date().toLocaleTimeString('id-ID');
+                    if (result.noArea) {
+                        showNotice('Akun Anda belum punya area penugasan, jadi belum ada pelanggan yang ditampilkan. Minta admin menambahkan area ke akun teknisi ini.');
+                    } else if (result.unreachable && result.unreachable.length) {
+                        showNotice(`Router ${result.unreachable.join(', ')} tidak bisa dihubungi. Status Offline di bawah belum tentu benar.`);
+                    } else {
+                        showNotice('');
+                    }
                 } else {
-                    console.error('Error:', result.message);
+                    showNotice(result.message || 'Gagal mengambil data PPPoE.');
                 }
             } catch (error) {
-                console.error('Connection error:', error);
+                showNotice('Tidak bisa terhubung ke server. Coba muat ulang halaman.');
             } finally {
                 hideLoading();
             }
         }
         
+        function showNotice(message) {
+            const box = document.getElementById('pppoeNotice');
+            box.textContent = message;
+            box.classList.toggle('d-none', !message);
+        }
+
+        const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
         function updateTable(data) {
             pppoeTable.clear();
             
@@ -349,12 +366,12 @@
                     : `<span class="badge badge-offline">Offline</span>`;
 
                 pppoeTable.row.add([
-                    `<div class="fw-bold text-dark">${item.customer_name}</div><div class="small text-muted">${item.customer_address || '-'}</div>`,
+                    `<div class="fw-bold text-dark">${esc(item.customer_name)}</div><div class="small text-muted">${esc(item.customer_address || '-')}</div>`,
                     item.status, // Hidden status column for filtering
-                    `<span class="badge badge-pppoe">${item.name}</span> <div class="mt-1">${statusBadge}</div>`,
-                    `<code class="badge badge-ip">${item.address || '-'}</code>`,
-                    item.status === 'online' ? `<span class="badge badge-uptime"><i class="bi bi-clock-history me-1"></i>${item.uptime}</span>` : `<span class="text-muted small">-</span>`,
-                    `<span class="small fw-medium">${item.router_name || '-'}</span>`
+                    `<span class="badge badge-pppoe">${esc(item.name)}</span> <div class="mt-1">${statusBadge}</div>`,
+                    `<code class="badge badge-ip">${esc(item.address || '-')}</code>`,
+                    item.status === 'online' ? `<span class="badge badge-uptime"><i class="bi bi-clock-history me-1"></i>${esc(item.uptime)}</span>` : `<span class="text-muted small">-</span>`,
+                    `<span class="small fw-medium">${esc(item.router_name || '-')}</span>`
                 ]);
             });
             

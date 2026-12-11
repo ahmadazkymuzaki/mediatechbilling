@@ -1066,11 +1066,12 @@ async function getActivePPPoEConnections(routerConfig = null) {
         // Multi-router support
         const activeRouters = routerConfig ? [routerConfig] : await dbAll('SELECT * FROM routers WHERE is_active = 1');
         const allConnections = [];
+        const unreachable = [];
 
         for (const router of activeRouters) {
             try {
                 const conn = await getMikrotikConnection(router);
-                if (!conn) continue;
+                if (!conn) { unreachable.push(router.name); continue; }
 
                 const pppConnections = await conn.write('/ppp/active/print', ['=.proplist=.id,name,service,caller-id,address,uptime']);
                 if (pppConnections && Array.isArray(pppConnections)) {
@@ -1081,6 +1082,7 @@ async function getActivePPPoEConnections(routerConfig = null) {
                     })));
                 }
             } catch (err) {
+                unreachable.push(router.name);
                 logger.error(`Error fetching active connections from router ${router.name}: ${err.message}`);
             }
         }
@@ -1088,7 +1090,8 @@ async function getActivePPPoEConnections(routerConfig = null) {
         const result = {
             success: true,
             message: `Ditemukan ${allConnections.length} koneksi PPPoE aktif`,
-            data: allConnections
+            data: allConnections,
+            unreachable
         };
 
         // Cache for 30 seconds
