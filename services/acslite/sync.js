@@ -52,6 +52,7 @@ async function run() {
         state.count = devices.length;
         failures = 0;
         // hanya setelah sinkron berhasil: ACS yang mati tidak boleh dianggap semua modem mati
+        await require('./acsUrl').track().catch((e) => require('../../config/logger').warn(`[ACSLITE-URL] ${e.message}`));
         if (devices.length) await require('./alerts').check().catch((e) => require('../../config/logger').warn(`[ACSLITE-ALERT] ${e.message}`));
         return { synced: devices.length, changed };
     } catch (e) {

@@ -110,6 +110,8 @@ async function store(devices, now) {
     const oldDevices = byKey(await dbService.dbAll('SELECT * FROM acsl_device'), (r) => r.sn);
     const oldNet = byKey(await dbService.dbAll('SELECT * FROM acsl_net'), (r) => r.sn);
     const oldWifi = byKey(await dbService.dbAll('SELECT * FROM acsl_wifi'), (r) => r.sn + '|' + r.band);
+    const intervals = byKey(await dbService.dbAll('SELECT * FROM acsl_interval'), (r) => r.sn);
+    const urls = byKey(await dbService.dbAll('SELECT * FROM acsl_url'), (r) => r.sn);
     const pending = byKey(await dbService.dbAll('SELECT * FROM acsl_pending'), (r) => r.sn);
     let changed = 0;
     await dbService.dbTransaction(async (tx) => {
@@ -134,6 +136,16 @@ async function store(devices, now) {
                 const before = oldWifi.get(d.sn + '|' + band), next = merge(WIFI_COLS, before, radio);
                 if (!differs(WIFI_COLS, before, next)) continue;
                 await upsert(tx, 'acsl_wifi', ['sn', 'band'], [...WIFI_COLS, 'updated_at'], { ...next, sn: d.sn, band, updated_at: now });
+                touched = true;
+            }
+            const seconds = num(d.informInterval);
+            if (seconds > 0 && (!intervals.get(d.sn) || intervals.get(d.sn).seconds !== seconds)) {
+                await upsert(tx, 'acsl_interval', ['sn'], ['seconds'], { sn: d.sn, seconds });
+                touched = true;
+            }
+            const url = text(d.acsUrl, 200);
+            if (url && (!urls.get(d.sn) || urls.get(d.sn).url !== url)) {
+                await upsert(tx, 'acsl_url', ['sn'], ['url'], { sn: d.sn, url });
                 touched = true;
             }
             if (touched) changed++;

@@ -387,6 +387,38 @@ function totp(secret, step) {
     check('summon dari Billing memanggil tanpa membuat tugas', s1.status === 200 && typeof s1.json().answered === 'boolean' && typeof s1.json().rejected === 'boolean' && tasks.length === jumlah);
     check('summon tanpa token ditolak', (await panggil('SN-0000ABCD', 'salah')).status === 401);
     check('summon perangkat tak dikenal', (await panggil('TIDAK-ADA')).status === 404);
+    const jeda = (seconds, token = made) => call('/api/integrations/billing/inform-interval', { method: 'POST', body: { seconds }, headers: { authorization: 'Bearer ' + token } });
+    check('jeda lapor di luar batas ditolak', (await jeda(5)).status === 400);
+    check('token env tidak boleh mengubah jeda lapor', (await jeda(300, 'token-uji-integrasi-billing-0123456789')).status === 403);
+    const awal = tasks.length;
+    const j = await jeda(300);
+    const baru = tasks.slice(awal);
+    check('jeda lapor semua modem: hanya satu parameter', j.status === 200 && j.json().queued > 0 && j.json().failed === 0 && baru.length === j.json().queued * 2
+        && baru.every(t => Object.keys(t.payload.parameters || {}).concat(t.payload.parameter_names || []).join() === 'InternetGatewayDevice.ManagementServer.PeriodicInformInterval'));
+    const asli = { ...devices[0].parameters }, lapor = devices[0].last_inform_time;
+    devices[0].last_inform_time = new Date(Date.now() - 3600 * 1000).toISOString();
+    devices[0].parameters['InternetGatewayDevice.ManagementServer.PeriodicInformInterval'] = '43200';
+    await new Promise(r => setTimeout(r, 5100));
+    const dua = await call('/api/integrations/billing/devices/' + devices[0].serial_number, { headers: { authorization: 'Bearer ' + made } });
+    check('modem berjeda 12 jam tetap online setelah 1 jam', dua.json().online === true && dua.json().informInterval === 43200);
+    devices[0].parameters = asli;
+    devices[0].last_inform_time = lapor;
+    const acs = (path, body, token = made) => call('/api/integrations/billing/acs-url' + path, { method: body ? 'POST' : 'GET', body, headers: { authorization: 'Bearer ' + token } });
+    const tujuan = (await acs('')).json().url;
+    check('tujuan URL ACS ditentukan panel: alamat lokal', /^http:\/\/(10|192\.168|172\.)[\d.]*:7547\/$/.test(tujuan));
+    const MS = 'InternetGatewayDevice.ManagementServer.URL', simpan = { ...devices[0].parameters };
+    devices[0].parameters[MS] = 'http://admin:rahasia-url@203.0.113.9:7547/';
+    await new Promise(r => setTimeout(r, 5100));
+    check('baca URL butuh izin tulis', (await acs('/read', {}, 'token-uji-integrasi-billing-0123456789')).status === 403);
+    check('URL dilaporkan tanpa kredensial', (await call('/api/integrations/billing/devices/' + devices[0].serial_number, { headers: { authorization: 'Bearer ' + made } })).json().acsUrl === 'http://203.0.113.9:7547/');
+    const n = tasks.length;
+    const pindah = await acs('/move', { serials: [devices[0].serial_number, 'TIDAK-ADA'], url: 'http://penyerang.example/' });
+    const tulisUrl = tasks.slice(n).filter(t => t.name === 'SetParameterValues');
+    check('pindah URL: hanya ke alamat panel, alamat dari pemanggil diabaikan', pindah.status === 200 && tulisUrl.length === 1 && Object.keys(tulisUrl[0].payload.parameters).join() === MS && tulisUrl[0].payload.parameters[MS] === tujuan);
+    check('modem tanpa URL diketahui dilewati', pindah.json().results.map(r => r.status).join() === 'queued,skipped');
+    check('pindah URL dibatasi 10', (await acs('/move', { serials: Array.from({ length: 11 }, (_, i) => 'x' + i) })).status === 400);
+    check('audit pindah URL tanpa password', !JSON.stringify((await call('/api/audit', { cookie: admin })).json()).includes('rahasia-url'));
+    devices[0].parameters = simpan;
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
 

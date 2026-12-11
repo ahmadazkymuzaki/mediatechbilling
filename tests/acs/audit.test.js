@@ -95,6 +95,69 @@ test('notifikasi: hanya perubahan, tanpa banjir di awal, dicoba lagi bila gagal,
     }
 });
 
+test('pindah URL ACS: satu uji dulu, berhasil setelah dua laporan, berhenti bila hilang', async () => {
+    const urls = require('../../services/acslite/acsUrl');
+    const original = { acsTarget: client.acsTarget, acsMove: client.acsMove };
+    const target = 'http://192.168.50.11:7547/', sent = [];
+    client.acsTarget = async () => ({ url: target });
+    client.acsMove = async (serials) => { sent.push(serials); return { results: serials.map((sn) => ({ sn, status: 'queued' })) }; };
+    const at = (min) => new Date(Date.now() + min * 60000).toISOString();
+    try {
+        await require('../../services/acslite/schema').ensureSchema();
+        for (const sn of ['U1', 'U2', 'U3', 'LOKAL', 'LAMBAT']) {
+            await db.dbRun('INSERT INTO acsl_device (sn, seen, online, last_inform, missing, synced_at) VALUES (?,1,1,?,0,?)', [sn, at(-3), 'x']);
+            await db.dbRun('INSERT INTO acsl_url (sn, url) VALUES (?,?)', [sn, sn === 'LOKAL' ? target : 'http://203.0.113.9:7547/']);
+            await db.dbRun('INSERT INTO acsl_interval (sn, seconds) VALUES (?,?)', [sn, sn === 'LAMBAT' ? 43200 : 300]);
+        }
+        let o = await urls.overview();
+        assert.deepStrictEqual([o.local, o.other, o.readyCount, o.slow, o.batch], [1, 4, 3, 1, 1]);
+        assert.deepStrictEqual(await urls.move('admin1'), { queued: 1, skipped: 0 });
+        assert.deepStrictEqual(sent[0], ['U1']);
+        await assert.rejects(urls.move('admin1'), /Menunggu/);
+        const state = async (sn) => (await db.dbGet('SELECT state FROM acsl_move WHERE sn = ?', [sn])).state;
+        const inform = async (sn, min) => { await db.dbRun('UPDATE acsl_device SET last_inform = ? WHERE sn = ?', [at(min), sn]); await urls.track(); };
+        await inform('U1', 1); // laporan yang menerima perintah: belum membuktikan apa pun
+        assert.strictEqual(await state('U1'), 'waiting');
+        await db.dbRun("UPDATE acsl_url SET url = ? WHERE sn = 'U1'", [target]);
+        await inform('U1', 6);
+        assert.strictEqual(await state('U1'), 'ok');
+        o = await urls.overview();
+        assert.deepStrictEqual([o.moved, o.batch, o.blocked], [1, 10, '']);
+        assert.deepStrictEqual(await urls.move('admin1'), { queued: 2, skipped: 0 });
+        await urls.track(new Date(Date.now() + 3 * 3600000)); // tidak ada yang melapor lagi
+        assert.deepStrictEqual([await state('U2'), await state('U3')], ['lost', 'lost']);
+        await assert.rejects(urls.move('admin1'), /tidak kembali/);
+        await assert.rejects(urls.dismiss('U1'), /tidak sedang bermasalah/);
+        // modem yang ternyata kembali dipulihkan sendiri; yang melapor dengan URL lama = ditolak
+        await db.dbRun("UPDATE acsl_url SET url = ? WHERE sn = 'U2'", [target]);
+        await inform('U2', 1); await inform('U2', 6);
+        await inform('U3', 1); await inform('U3', 6);
+        assert.deepStrictEqual([await state('U2'), await state('U3')], ['ok', 'rejected']);
+        await urls.dismiss('U3');
+        assert.strictEqual((await urls.overview()).blocked, '');
+    } finally {
+        Object.assign(client, original);
+        for (const t of ['acsl_device', 'acsl_url', 'acsl_interval', 'acsl_move']) await db.dbRun(`DELETE FROM ${t}`);
+    }
+});
+
+test('batas down mengikuti jeda lapor modem', async () => {
+    const alerts = require('../../services/acslite/alerts');
+    const config = require('../../services/acslite/config');
+    config.useStore({ getSetting: (k, d) => d, setSetting: () => true });
+    const hoursAgo = (h) => new Date(Date.now() - h * 3600000).toISOString();
+    await db.dbRun("INSERT INTO acsl_device (sn, seen, online, last_inform, missing, synced_at) VALUES ('J1',1,1,?,0,'x')", [hoursAgo(1)]);
+    await db.dbRun("INSERT INTO acsl_interval (sn, seconds) VALUES ('J1', 43200)");
+    try {
+        await alerts.check();
+        assert.strictEqual((await db.dbGet("SELECT down FROM acsl_alert WHERE sn = 'J1'")).down, 0);
+        await db.dbRun("UPDATE acsl_device SET last_inform = ? WHERE sn = 'J1'", [hoursAgo(25)]);
+        assert.deepStrictEqual(await alerts.check(), { down: 1, up: 0 });
+    } finally {
+        for (const t of ['acsl_device', 'acsl_alert', 'acsl_interval']) await db.dbRun(`DELETE FROM ${t}`);
+    }
+});
+
 test('summon: aktif bila menjawab atau PPPoE hidup; 401 tidak mengalahkan PPPoE mati', async () => {
     const summon = require('../../services/acslite/summon').summon;
     const original = { action: client.action, device: client.device };

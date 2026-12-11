@@ -378,10 +378,14 @@ function health(d, rx, temp, online) {
     if (online) for (const w of wanList(d)) if (/INTERNET/i.test(w.service) && w.status && w.status !== 'Connected') add('WAN', 'bad', `WAN ${w.name || w.kind}: ${w.status}`, w.status);
     return list;
 }
+// modem yang melapor tiap 12 jam tidak boleh dianggap offline setelah 30 menit: tunggu dua kali jeda lapornya
+const INTERVAL = IGD + 'ManagementServer.PeriodicInformInterval';
+const intervalOf = d => Math.max(parseInt(params(d)[INTERVAL], 10) || 0, 0);
+const offlineAfter = d => Math.max(30 * 60, 2 * intervalOf(d) + 300) * 1000;
 function summary(d, columns = vparams().filter(v => v.list)) {
     const rx = rxOf(d), temp = parseFloat(d.temperature) || null;
     const seen = new Date(d.last_inform_time).getFullYear() > 2000; // belum pernah melapor = status tidak diketahui
-    const online = seen && Date.now() - new Date(d.last_inform_time).getTime() < 30 * 60 * 1000;
+    const online = seen && Date.now() - new Date(d.last_inform_time).getTime() < offlineAfter(d);
     // sumber PPPoE disamakan dengan kolom daftar perangkat (Kendala dan Dashboard)
     const user = virtualValues(d, vparams().filter(v => v.key === 'pppoe_user' && !v.secret))[0];
     const problems = health(d, rx, temp, online);
@@ -1221,7 +1225,7 @@ function billingDevice(d) {
         online: s.online, seen: s.seen, lastInform: s.lastInform,
         ip: d.ip_address || '', wanIp: firstOf(d, 'wan_services', 'ip_path') || '', pppoe: s.pppoe || '', ssid: s.ssid || p[IGD + 'LANDevice.1.WLANConfiguration.1.SSID'] || '',
         clients: clients.length ? clients.reduce((n, k) => n + (parseInt(p[k], 10) || 0), 0) : null,
-        rx: s.rx, temp: s.temp, problems: s.problems, ...billingExtra(d)
+        rx: s.rx, temp: s.temp, problems: s.problems, informInterval: intervalOf(d), acsUrl: String(params(d)[ACS_URL] || '').replace(/\/\/[^/@]*@/, '//'), ...billingExtra(d)
     };
 }
 // token dari UI disimpan sebagai hash di sebelah database akun; BILLING_API_TOKEN tetap berlaku bila diisi
@@ -1242,6 +1246,76 @@ async function billingSummon(res, sn) {
         rejected = !r.ok && /\b401\b/.test(await r.text());
     } catch { /* tidak menjawab */ }
     return sendJson(res, 200, { answered, rejected });
+}
+
+// Pemindahan URL ACS ke alamat lokal server ini. Billing tidak bisa menentukan alamatnya: token yang bocor
+// tidak boleh bisa mengalihkan modem ke server lain.
+const ACS_URL = IGD + 'ManagementServer.URL';
+const MOVE_MAX = 10;
+function lanUrl() {
+    if (process.env.ACS_LAN_URL) return process.env.ACS_LAN_URL;
+    const ip = Object.values(require('os').networkInterfaces()).flat()
+        .find(a => a && a.family === 'IPv4' && !a.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address));
+    need(ip, 'Alamat jaringan lokal server ACS tidak ditemukan. Isi ACS_LAN_URL.', 409);
+    return 'http://' + ip.address + ':7547/';
+}
+const isTr098 = d => Object.keys(params(d)).some(k => k.startsWith(IGD));
+async function billingAcsRead(res) {
+    const list = (await allDevices(true)).filter(isTr098);
+    let queued = 0;
+    for (let i = 0; i < list.length; i += 10) {
+        await Promise.all(list.slice(i, i + 10).map(d => task(d.serial_number, 'GetParameterValues', { parameter_names: [ACS_URL] }).then(() => { queued++; }, () => {})));
+    }
+    audit('(billing)', 'baca URL ACS semua modem', '-', 'antre ' + queued);
+    return sendJson(res, 200, { queued });
+}
+async function billingAcsMove(req, res) {
+    const body = await readBody(req);
+    const serials = Array.isArray(body.serials) ? [...new Set(body.serials.map(String))] : [];
+    need(serials.length >= 1 && serials.length <= MOVE_MAX, `Pilih 1–${MOVE_MAX} modem.`);
+    const url = lanUrl(), results = [];
+    for (const sn of serials) {
+        const d = (await allDevices()).find(x => x.serial_number === sn);
+        const from = d ? String(params(d)[ACS_URL] || '') : '';
+        // URL yang sekarang harus sudah diketahui, supaya bisa dicatat sebelum diubah
+        if (!d || !from || from === url) { results.push({ sn, status: 'skipped' }); continue; }
+        try {
+            await task(sn, 'SetParameterValues', { parameters: { [ACS_URL]: url } });
+            await task(sn, 'GetParameterValues', { parameter_names: [ACS_URL] }).catch(() => {});
+            await kick(sn);
+            audit('(billing)', 'pindahkan URL ACS', sn, from.replace(/\/\/[^/@]*@/, '//') + ' -> ' + url);
+            results.push({ sn, status: 'queued' });
+        } catch { results.push({ sn, status: 'failed' }); }
+    }
+    return sendJson(res, 200, { url, results });
+}
+
+// satu-satunya perubahan massal dari Billing: jeda lapor berkala, tidak ada parameter lain
+let intervalRunning = false;
+async function billingInterval(req, res) {
+    const body = await readBody(req);
+    const seconds = Number(body.seconds);
+    need(Number.isInteger(seconds) && seconds >= 300 && seconds <= 86400, 'Jeda lapor 300–86400 detik.');
+    need(!intervalRunning, 'Perubahan jeda lapor sebelumnya masih berjalan.', 409);
+    intervalRunning = true;
+    try {
+        const all = await allDevices(true);
+        // hanya modem TR-098 yang nilainya belum sama
+        const list = all.filter(d => Object.keys(params(d)).some(k => k.startsWith(IGD)) && intervalOf(d) !== seconds);
+        let queued = 0, failed = 0;
+        for (let i = 0; i < list.length; i += 10) {
+            await Promise.all(list.slice(i, i + 10).map(async d => {
+                try {
+                    // tanpa memanggil modem: diterapkan saat laporan berikutnya
+                    await task(d.serial_number, 'SetParameterValues', { parameters: { [INTERVAL]: String(seconds) } });
+                    await task(d.serial_number, 'GetParameterValues', { parameter_names: [INTERVAL] }).catch(() => {});
+                    queued++;
+                } catch { failed++; }
+            }));
+        }
+        audit('(billing)', 'ubah jeda lapor semua modem', '-', seconds + ' dtk, antre ' + queued + ', gagal ' + failed);
+        return sendJson(res, 200, { queued, failed, skipped: all.length - list.length });
+    } finally { intervalRunning = false; }
 }
 
 const billingDone = new Map(); // Idempotency-Key -> { at, route }
@@ -1312,6 +1386,16 @@ async function billingApi(req, res, url) {
         let target;
         try { target = decodeURIComponent(act[1]); } catch { throw new HttpError(400, 'URL tidak valid.'); }
         return billingWrite(req, res, route, target, act[2]);
+    }
+    if (req.method === 'POST' && route === '/inform-interval') {
+        need(mayWrite, 'Billing belum diizinkan mengubah modem. Aktifkan di panel ACS: Integrasi Billing.', 403);
+        return billingInterval(req, res);
+    }
+    if (route === '/acs-url' && req.method === 'GET') return sendJson(res, 200, { url: lanUrl() });
+    if (route === '/acs-url/read' || route === '/acs-url/move') {
+        need(req.method === 'POST', 'Metode tidak didukung.', 405);
+        need(mayWrite, 'Billing belum diizinkan mengubah modem. Aktifkan di panel ACS: Integrasi Billing.', 403);
+        return route === '/acs-url/read' ? billingAcsRead(res) : billingAcsMove(req, res);
     }
     const call = req.method === 'POST' && route.match(/^\/devices\/([^/]+)\/summon$/);
     if (call) {

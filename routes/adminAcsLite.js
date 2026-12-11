@@ -90,6 +90,37 @@ router.get('/acslite', adminAuth, (req, res) => {
     });
 });
 
+// jeda lapor semua modem sekaligus
+router.post(`${A}/inform-interval`, adminAuth, requirePerm('acs.action'), writeLimit, wrap(async (req) => {
+    const seconds = Number((req.body || {}).seconds);
+    if (!Number.isInteger(seconds) || seconds < 300 || seconds > 86400) throw Object.assign(new Error('Jeda lapor 300–86400 detik.'), { status: 400 });
+    const result = await client.informInterval(seconds);
+    await audit.log(req, 'ACSLITE_INFORM_INTERVAL', { detail: { seconds, queued: result.queued, failed: result.failed } });
+    return result;
+}));
+
+// ---- URL ACS di modem -> alamat lokal, bertahap ----
+const acsUrl = require('../services/acslite/acsUrl');
+const urlRights = [adminAuth, requirePerm('acs.action'), writeLimit];
+router.get(`${A}/acs-url`, adminAuth, requirePerm('acs.action'), readLimit, wrap(() => acsUrl.overview()));
+router.post(`${A}/acs-url/read`, ...urlRights, wrap(async (req) => {
+    const r = await acsUrl.read();
+    await audit.log(req, 'ACSLITE_URL_READ', { detail: { queued: r.queued } });
+    return r;
+}));
+router.post(`${A}/acs-url/move`, ...urlRights, wrap(async (req) => {
+    const sn = String((req.body || {}).sn || '');
+    const r = await acsUrl.move(actorFromReq(req).name, sn);
+    await audit.log(req, 'ACSLITE_URL_MOVE', { deviceId: sn || null, detail: r });
+    return r;
+}));
+router.post(`${A}/acs-url/dismiss`, ...urlRights, wrap(async (req) => {
+    const sn = String((req.body || {}).sn || '');
+    await acsUrl.dismiss(sn);
+    await audit.log(req, 'ACSLITE_URL_DISMISS', { deviceId: sn });
+    return { ok: true };
+}));
+
 // ---- Notifikasi Telegram modem down/up ----
 const alerts = require('../services/acslite/alerts');
 router.get(`${A}/alerts`, ...write, wrap(async () => alerts.settings()));

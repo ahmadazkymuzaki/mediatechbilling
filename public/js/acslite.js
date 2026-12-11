@@ -185,6 +185,68 @@
     $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run(() => { state.q = $('q').value.trim(); state.page = 1; return loadRows(); }), 300); });
     $('filter').addEventListener('change', run(() => { state.filter = $('filter').value; state.page = 1; return loadRows(); }));
     $('statusFilter').addEventListener('change', run(() => { state.status = $('statusFilter').value; state.page = 1; return loadRows(); }));
+    if ($('urlCard')) {
+        const say = (message, kind = 'muted') => { $('urlResult').textContent = message; $('urlResult').className = `mb-2 text-${kind}`; };
+        const STATE = { waiting: ['warning', 'menunggu laporan'], ok: ['success', 'berhasil'], lost: ['danger', 'tidak kembali'], rejected: ['danger', 'ditolak modem'] };
+        const send = async (button, fn) => {
+            button.disabled = true;
+            say('Mengirim…');
+            try { say(await fn(), 'success'); await load(); } catch (e) { say(e.message, 'danger'); button.disabled = false; }
+        };
+        const move = (button, sn, question) => {
+            if (!confirm(question)) return;
+            send(button, async () => {
+                const r = await api('/acs-url/move', { method: 'POST', body: sn ? { sn } : {} });
+                return `${r.queued} modem masuk antrean, ${r.skipped} dilewati. Tunggu sampai statusnya "berhasil".`;
+            });
+        };
+        async function load() {
+            const o = await api('/acs-url');
+            $('urlSummary').textContent = `Tujuan: ${o.target} · sudah lokal: ${o.local} · masih alamat lain: ${o.other} (siap dipindah: ${o.readyCount}) · belum diketahui: ${o.unknown} · berhasil dipindah: ${o.moved}` +
+                (o.slow ? ` · ${o.slow} belum bisa karena jeda lapor di atas 15 menit` : '');
+            const button = $('urlMove'), n = Math.min(o.batch, o.readyCount);
+            button.textContent = o.moved ? `Pindahkan ${n} modem berikutnya` : 'Pindahkan 1 modem uji';
+            button.disabled = !!o.blocked || !o.readyCount;
+            button.onclick = () => move(button, '', `Ubah URL ACS ${n} modem ke ${o.target}? Modem yang tidak bisa menjangkau alamat itu harus dibuka manual.`);
+            if (o.blocked) say(o.blocked, 'danger');
+            const cell = (...kids) => el('td', {}, ...kids);
+            const moves = o.moves.map((m) => el('tr', {},
+                cell(m.name || m.sn), cell(m.old_url), cell(badge(...STATE[m.state])),
+                cell(m.state === 'lost' || m.state === 'rejected' ? el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: run(async () => {
+                    if (!confirm(`Tandai ${m.name || m.sn} sudah ditangani?`)) return;
+                    await api('/acs-url/dismiss', { method: 'POST', body: { sn: m.sn } });
+                    say('');
+                    await load();
+                }) }, 'Sudah ditangani') : null)));
+            // satu per satu: admin bisa memilih sendiri modem uji yang dekat dengannya
+            const ready = o.blocked ? [] : o.ready.map((r) => el('tr', {},
+                cell(r.name || r.sn), cell(r.url), cell(badge('secondary', 'siap')),
+                cell(el('button', { class: 'btn btn-sm btn-outline-primary', onclick: (ev) => move(ev.currentTarget, r.sn, `Ubah URL ACS modem ${r.name || r.sn} ke ${o.target}?`) }, 'Pindahkan ini'))));
+            $('urlRows').replaceChildren(...moves, ...ready);
+        }
+        $('urlCard').addEventListener('toggle', () => { if ($('urlCard').open) load().catch((e) => { $('urlSummary').textContent = e.message; }); });
+        $('urlRead').addEventListener('click', () => send($('urlRead'), async () => {
+            const r = await api('/acs-url/read', { method: 'POST', body: {} });
+            $('urlRead').disabled = false;
+            return `${r.queued} modem diminta melaporkan URL-nya. Hasil muncul setelah mereka melapor dan Anda menekan Sinkronkan.`;
+        }));
+    }
+
+    $('intervalForm')?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const seconds = Number($('intervalSeconds').value), button = e.target.querySelector('button'), out = $('intervalResult');
+        if (!confirm(`Ubah jeda lapor SEMUA modem menjadi ${seconds} detik?`)) return;
+        button.disabled = true;
+        out.className = 'col-12 small text-muted';
+        out.textContent = 'Memasukkan ke antrean… jangan tutup halaman ini.';
+        try {
+            const r = await api('/inform-interval', { method: 'POST', body: { seconds } });
+            out.className = 'col-12 small text-success';
+            out.textContent = `${r.queued} modem masuk antrean, ${r.skipped} dilewati (sudah sama atau tidak didukung), ${r.failed} gagal.`;
+        } catch (err) { out.className = 'col-12 small text-danger'; out.textContent = err.message; }
+        button.disabled = false;
+    });
+
     if ($('alerts')) {
         const result = (message, bad) => { $('alertResult').textContent = message; $('alertResult').className = 'small ' + (bad ? 'text-danger' : 'text-success'); };
         const show = (a) => {

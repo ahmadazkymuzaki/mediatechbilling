@@ -57,6 +57,18 @@ const STATEMENTS = [
 `CREATE TABLE IF NOT EXISTS acsl_pending (
     sn TEXT PRIMARY KEY, band TEXT NOT NULL, ssid TEXT NOT NULL, old TEXT NOT NULL, sent_at TEXT NOT NULL
 )`,
+// URL ACS yang dilaporkan modem, dan pemindahannya ke alamat lokal (services/acslite/acsUrl.js)
+`CREATE TABLE IF NOT EXISTS acsl_url (
+    sn TEXT PRIMARY KEY, url TEXT NOT NULL
+)`,
+`CREATE TABLE IF NOT EXISTS acsl_move (
+    sn TEXT PRIMARY KEY, old_url TEXT NOT NULL, new_url TEXT NOT NULL, sent_at TEXT NOT NULL,
+    first_inform TEXT, state TEXT NOT NULL, actor TEXT
+)`,
+// jeda lapor berkala tiap modem (detik), menentukan kapan dianggap down
+`CREATE TABLE IF NOT EXISTS acsl_interval (
+    sn TEXT PRIMARY KEY, seconds INTEGER NOT NULL
+)`,
 // keadaan down/up terakhir yang sudah diberitahukan (services/acslite/alerts.js)
 `CREATE TABLE IF NOT EXISTS acsl_alert (
     sn TEXT PRIMARY KEY, down INTEGER NOT NULL, since TEXT

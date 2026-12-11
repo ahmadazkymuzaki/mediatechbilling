@@ -49,7 +49,8 @@ const block = (title, rows, extra) => (rows.length ? [`${title}: ${rows.length} 
 async function check(now = new Date()) {
     await ensureSchema();
     const s = settings();
-    const rows = await dbService.dbAll(`SELECT d.sn, d.pppoe, d.last_inform, c.name, o.name AS odp FROM acsl_device d
+    const rows = await dbService.dbAll(`SELECT d.sn, d.pppoe, d.last_inform, i.seconds, c.name, o.name AS odp FROM acsl_device d
+        LEFT JOIN acsl_interval i ON i.sn = d.sn
         LEFT JOIN acsl_link l ON l.sn = d.sn LEFT JOIN customers c ON c.id = l.customer_id LEFT JOIN odps o ON o.id = c.odp_id
         WHERE d.missing = 0 AND d.seen = 1`);
     const old = new Map((await dbService.dbAll('SELECT * FROM acsl_alert')).map((r) => [r.sn, r]));
@@ -57,7 +58,9 @@ async function check(now = new Date()) {
     for (const r of rows) {
         const last = new Date(r.last_inform).getTime();
         if (!last) continue;
-        const isDown = now.getTime() - last > s.minutes * 60000 ? 1 : 0, was = old.get(r.sn);
+        // modem berjeda lapor panjang diberi waktu dua kali jedanya
+        const limit = Math.max(s.minutes, r.seconds ? Math.ceil(r.seconds / 30) + 5 : 0);
+        const isDown = now.getTime() - last > limit * 60000 ? 1 : 0, was = old.get(r.sn);
         if (was && was.down === isDown) continue;
         changes.push([r.sn, isDown, isDown ? r.last_inform : now.toISOString()]);
         // perangkat yang baru dikenal hanya dicatat, supaya pemakaian pertama tidak membanjiri chat

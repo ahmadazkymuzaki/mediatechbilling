@@ -43,7 +43,30 @@ async function action(sn, name, body, key, c = getConfig()) {
     }
 }
 
+/** Perubahan massal; panel hanya menerima operasi yang ada di daftarnya. */
+async function post(path, body, c = getConfig()) {
+    if (!c.ready) throw fail(c.problem || 'Integrasi ACS Lite belum diaktifkan.', 503);
+    try {
+        const r = await axios.post(c.url + '/api/integrations/billing' + path, body, {
+            ...(c.ca ? { httpsAgent: new https.Agent({ ca: c.ca }) } : {}),
+            timeout: 180000, maxRedirects: 0, headers: { Authorization: 'Bearer ' + c.token }
+        });
+        return r.data;
+    } catch (e) {
+        if (!e.response) throw fail('Server modem tidak menjawab. Perintah mungkin masih berjalan; cek audit di panel ACS.', 502);
+        const status = e.response.status;
+        if (status === 404 || status === 405) throw fail('Panel ACS Lite perlu diperbarui.', 409);
+        if (status === 403) throw fail('Billing belum diizinkan mengubah modem. Aktifkan di panel ACS: Integrasi Billing.', 403);
+        if ((status === 400 || status === 409) && e.response.data && e.response.data.error) throw fail(String(e.response.data.error), status);
+        throw fail(`ACS Lite menjawab ${status}.`, 502);
+    }
+}
+
 module.exports = {
+    informInterval: (seconds) => post('/inform-interval', { seconds }),
+    acsTarget: () => get('/acs-url'),
+    acsRead: () => post('/acs-url/read', {}),
+    acsMove: (serials) => post('/acs-url/move', { serials }),
     action,
     health: (config) => get('/health', undefined, config),
     devices: (page, per = 500) => get('/devices', { page, per }),
