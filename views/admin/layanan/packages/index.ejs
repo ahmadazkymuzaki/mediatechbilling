@@ -16,6 +16,7 @@
     <!-- Custom Styles -->
     
     <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/admin-tables.css" rel="stylesheet">
     <style>
         /* Mobile: baris paket dua kolom (label di atas nilai) agar ringkas & mudah dibaca */
         @media (max-width: 767.98px) {
@@ -72,138 +73,90 @@
         </div>
 
 
+        <%
+            const list = packages || [];
+            const finalPrice = (item) => Math.round(Number(item.price) * (1 + (item.tax_rate === 0 ? 0 : (item.tax_rate || 11)) / 100));
+            const rupiah = (value) => 'Rp ' + Number(value).toLocaleString('id-ID');
+            const prices = list.map(finalPrice);
+        %>
+        <div class="adm-kpis animate-fade">
+            <div class="adm-kpi">
+                <div class="adm-kpi-icon bg-primary-subtle text-primary"><i class="bi bi-box-seam"></i></div>
+                <div class="adm-kpi-body"><div class="adm-kpi-label">Total paket</div><div class="adm-kpi-value"><%= list.length %></div></div>
+            </div>
+            <div class="adm-kpi">
+                <div class="adm-kpi-icon bg-success-subtle text-success"><i class="bi bi-cash-stack"></i></div>
+                <div class="adm-kpi-body"><div class="adm-kpi-label">Harga mulai</div><div class="adm-kpi-value"><%= prices.length ? rupiah(Math.min(...prices)) : '-' %></div></div>
+            </div>
+            <div class="adm-kpi">
+                <div class="adm-kpi-icon bg-info-subtle text-info"><i class="bi bi-globe"></i></div>
+                <div class="adm-kpi-body"><div class="adm-kpi-label">Tampil di landing</div><div class="adm-kpi-value"><%= list.filter(item => item.is_public == 1).length %></div></div>
+            </div>
+        </div>
+
         <!-- Data Table Section -->
-        <div class="card animate-fade" style="animation-delay: 0.2s;">
-            <div class="card-body p-0 pb-3">
-                <div class="table-responsive border-0 rounded-0 mx-3 mt-3">
-                    <table id="packagesTable" class="table table-custom w-100 mb-0">
+        <div class="adm-panel animate-fade" style="animation-delay: 0.2s;">
+            <div class="adm-toolbar">
+                <div class="adm-search">
+                    <i class="bi bi-search"></i>
+                    <input type="search" id="packageSearch" class="form-control" placeholder="Cari nama paket, profile, atau router" aria-label="Cari nama paket, profile, atau router">
+                </div>
+            </div>
+            <div class="table-responsive">
+                    <table id="packagesTable" class="table table-custom adm-table w-100 mb-0">
                         <thead>
                             <tr>
-                                <th class="ps-4" style="width: 40px;">
-                                    <div class="form-check m-0">
-                                        <input class="form-check-input border-secondary shadow-sm form-check-input-lg" type="checkbox" id="selectAllPackages" style="cursor:pointer; transform: scale(1.2);">
-                                    </div>
-                                </th>
-                                <th>Nama Paket</th>
-                                <th>Kecepatan</th>
-                                <th>Harga Dasar</th>
-                                <th>PPN</th>
-                                <th>Harga Final</th>
-                                <th>Profile PPPoE</th>
-                                <th>MikroTik Router</th>
-                                <th>Status</th>
-                                <th class="text-end pe-4">Aksi</th>
+                                <th class="adm-check"><input class="form-check-input" type="checkbox" id="selectAllPackages" aria-label="Pilih semua" style="cursor:pointer;"></th>
+                                <th>Paket</th>
+                                <th>Harga</th>
+                                <th>Profile &amp; Router</th>
+                                <th>Tampil di</th>
+                                <th class="text-end">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <% if (packages && packages.length > 0) { %>
-                                <% packages.forEach(function(package) { %>
-                                    <tr>
-                                        <td class="ps-4">
-                                            <div class="form-check m-0">
-                                                <input class="form-check-input border-secondary shadow-sm package-checkbox" type="checkbox" value="<%= package.id %>" style="cursor:pointer; transform: scale(1.2);">
-                                            </div>
-                                        </td>
-                                        <td data-label="Nama Paket" class="ps-md-2">
-                                            <div class="d-flex align-items-center">
-                                                <% if (package.image_filename) { %>
-                                                    <img src="/img/packages/<%= package.image_filename %>" alt="" class="rounded-3 shadow-sm me-3" style="width: 48px; height: 48px; object-fit: cover;">
-                                                <% } else { %>
-                                                    <div class="rounded-3 shadow-sm bg-light me-3 d-flex align-items-center justify-content-center" style="width: 48px; height: 48px; border: 1px solid var(--card-border);">
-                                                        <i class="bi bi-box-seam text-primary fs-4"></i>
-                                                    </div>
-                                                <% } %>
-                                                <div>
-                                                    <span class="fw-bold text-white d-block" style="font-size: 1.05rem; text-shadow: var(--text-shadow);"><%= package.name %></span>
-                                                    <small class="text-muted text-truncate d-block" style="max-width: 200px;"><%= package.description || 'Tidak ada deskripsi' %></small>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td data-label="Kecepatan">
-                                            <span class="badge bg-slate-subtle text-secondary border border-light px-3 py-2"><i class="bi bi-speedometer2 me-1 text-primary"></i> <%= package.speed %></span>
-                                        </td>
-                                        <td data-label="Harga Dasar" class="fw-medium text-white">
-                                            Rp <%= parseFloat(package.price).toLocaleString('id-ID') %>
-                                        </td>
-                                        <td data-label="PPN">
-                                            <% if (package.tax_rate === 0) { %>
-                                                <span class="badge bg-light text-muted border px-2 py-1">0%</span>
-                                            <% } else if (package.tax_rate) { %>
-                                                <span class="badge bg-warning-subtle text-warning px-2 py-1"><%= package.tax_rate.toFixed(2) %>%</span>
-                                            <% } else { %>
-                                                <span class="badge bg-warning-subtle text-warning px-2 py-1">11.00%</span>
-                                            <% } %>
-                                        </td>
-                                        <td data-label="Harga Final">
-                                            <span class="fw-bold text-success fs-6" style="text-shadow: 0 0 10px rgba(16,185,129,0.4);">
-                                                <% if (package.tax_rate === 0) { %>
-                                                    Rp <%= parseFloat(package.price).toLocaleString('id-ID') %>
-                                                <% } else if (package.tax_rate) { %>
-                                                    Rp <%= ((parseFloat(package.price) * (1 + package.tax_rate / 100)).toFixed(0)).toLocaleString('id-ID') %>
-                                                <% } else { %>
-                                                    Rp <%= ((parseFloat(package.price) * 1.11).toFixed(0)).toLocaleString('id-ID') %>
-                                                <% } %>
-                                            </span>
-                                        </td>
-                                        <td data-label="PPPoE Profile">
-                                            <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-2 py-1"><i class="bi bi-person-badge text-info me-1"></i><%= package.pppoe_profile || 'default' %></span>
-                                        </td>
-                                        <td data-label="MikroTik Router">
-                                            <% if (package.router_id) { %>
-                                                <% const router = routers.find(r => r.id == package.router_id); %>
-                                                <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-2 py-1">
-                                                    <i class="bi bi-router text-primary me-1"></i><%= router ? router.name : 'Unknown' %>
-                                                </span>
-                                            <% } else { %>
-                                                <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-2 py-1">
-                                                    <i class="bi bi-hdd-network text-secondary me-1"></i>Default
-                                                </span>
-                                            <% } %>
-                                        </td>
-                                        <td data-label="Status">
-                                            <div class="d-flex flex-column gap-1">
-                                                <span class="badge bg-success-subtle text-success border border-success border-opacity-25 px-2 py-1"><i class="bi bi-check-circle-fill me-1"></i>Aktif</span>
-                                                <div class="d-flex flex-wrap gap-1 mt-1">
-                                                    <% if (package.is_public == 1) { %>
-                                                        <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-1 py-0.5" style="font-size: 0.7rem;" title="Tampil di Landing Page"><i class="bi bi-globe me-1"></i>Landing</span>
-                                                    <% } else { %>
-                                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-1 py-0.5" style="font-size: 0.7rem;" title="Sembunyi dari Landing Page"><i class="bi bi-eye-slash me-1"></i>Landing</span>
-                                                    <% } %>
-                                                    
-                                                    <% if (package.show_on_customer == 1) { %>
-                                                        <span class="badge bg-info-subtle text-info border border-info border-opacity-25 px-1 py-0.5" style="font-size: 0.7rem;" title="Tampil di Dashboard Customer"><i class="bi bi-person-check me-1"></i>Customer</span>
-                                                    <% } else { %>
-                                                        <span class="badge bg-secondary-subtle text-secondary border border-secondary border-opacity-25 px-1 py-0.5" style="font-size: 0.7rem;" title="Sembunyi dari Dashboard Customer"><i class="bi bi-person-exclamation me-1"></i>Customer</span>
-                                                    <% } %>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td class="text-end pe-md-4" data-label="Aksi">
-                                            <div class="btn-group shadow-sm" role="group">
-                                                <button class="btn btn-sm btn-light border text-info" onclick="viewPackage('<%= package.id %>')" title="Lihat">
-                                                    <i class="bi bi-eye"></i> <span class="d-md-none ms-1">Detail</span>
-                                                </button>
-                                                <button class="btn btn-sm btn-light border text-primary" onclick="editPackage('<%= package.id %>')" title="Edit">
-                                                    <i class="bi bi-pencil-square"></i> <span class="d-md-none ms-1">Edit</span>
-                                                </button>
-                                                <button class="btn btn-sm btn-light border text-danger" onclick="deletePackage('<%= package.id %>')" title="Hapus">
-                                                    <i class="bi bi-trash"></i> <span class="d-md-none ms-1">Hapus</span>
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                <% }); %>
-                            <% } else { %>
+                            <% list.forEach(function(package) { %>
+                                <% const router = package.router_id ? routers.find(r => r.id == package.router_id) : null; %>
+                                <% const tax = package.tax_rate === 0 ? 0 : (package.tax_rate || 11); %>
                                 <tr>
-                                    <td colspan="9" class="text-center py-5 text-muted">
-                                        <i class="bi bi-box-seam display-4 d-block mb-3 opacity-50"></i>
-                                        Belum ada data paket internet.
+                                    <td class="adm-check"><input class="form-check-input package-checkbox" type="checkbox" value="<%= package.id %>" style="cursor:pointer;"></td>
+                                    <td data-label="Nama Paket">
+                                        <div class="adm-item">
+                                            <% if (package.image_filename) { %>
+                                                <img src="/img/packages/<%= package.image_filename %>" alt="" class="adm-thumb">
+                                            <% } else { %>
+                                                <span class="adm-thumb"><i class="bi bi-box-seam"></i></span>
+                                            <% } %>
+                                            <div>
+                                                <span class="adm-name"><%= package.name %></span>
+                                                <span class="adm-tag is-primary mt-1"><i class="bi bi-speedometer2"></i><%= package.speed %></span>
+                                                <% if (package.description) { %><span class="adm-sub"><%= package.description %></span><% } %>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td data-label="Harga" data-order="<%= finalPrice(package) %>">
+                                        <span class="adm-name adm-price text-nowrap"><%= rupiah(finalPrice(package)) %></span>
+                                        <span class="adm-sub text-nowrap"><% if (tax) { %>Dasar <%= rupiah(package.price) %> + PPN <%= tax %>%<% } else { %>Tanpa PPN<% } %></span>
+                                    </td>
+                                    <td data-label="Profile &amp; Router">
+                                        <span class="adm-tag is-info"><i class="bi bi-person-badge"></i><%= package.pppoe_profile || 'default' %></span>
+                                        <span class="adm-sub mt-1"><i class="bi bi-router me-1"></i><%= package.router_id ? (router ? router.name : 'Unknown') : 'Default' %></span>
+                                    </td>
+                                    <td data-label="Tampil di">
+                                        <span class="adm-tag <%= package.is_public == 1 ? 'is-on' : '' %>" title="<%= package.is_public == 1 ? 'Tampil' : 'Sembunyi' %> di Landing Page"><i class="bi bi-<%= package.is_public == 1 ? 'globe' : 'eye-slash' %>"></i>Landing</span>
+                                        <span class="adm-tag <%= package.show_on_customer == 1 ? 'is-on' : '' %>" title="<%= package.show_on_customer == 1 ? 'Tampil' : 'Sembunyi' %> di Dashboard Customer"><i class="bi bi-<%= package.show_on_customer == 1 ? 'person-check' : 'eye-slash' %>"></i>Pelanggan</span>
+                                    </td>
+                                    <td class="text-end" data-label="Aksi">
+                                        <div class="adm-actions">
+                                            <button type="button" class="btn btn-light border text-info" onclick="viewPackage('<%= package.id %>')" title="Lihat" aria-label="Lihat"><i class="bi bi-eye"></i></button>
+                                            <button type="button" class="btn btn-light border text-primary" onclick="editPackage('<%= package.id %>')" title="Edit" aria-label="Edit"><i class="bi bi-pencil-square"></i></button>
+                                            <button type="button" class="btn btn-light border text-danger" onclick="deletePackage('<%= package.id %>')" title="Hapus" aria-label="Hapus"><i class="bi bi-trash"></i></button>
+                                        </div>
                                     </td>
                                 </tr>
-                            <% } %>
+                            <% }); %>
                         </tbody>
                     </table>
-                </div>
             </div>
         </div>
     </main>
@@ -491,21 +444,18 @@
         $(document).ready(function () {
             // DataTables Modern Config - wrapped in try/catch to prevent form logic from breaking if DataTables errors
             try {
-                $('#packagesTable').DataTable({
+                const table = $('#packagesTable').DataTable({
                     language: {
                         url: 'https://cdn.datatables.net/plug-ins/1.13.6/i18n/id.json',
-                        search: "",
-                        searchPlaceholder: "Cari paket..."
+                        emptyTable: 'Belum ada data paket internet.'
                     },
                     pageLength: 10,
                     lengthMenu: [10, 25, 50, 100],
-                    dom: "<'row mb-3'<'col-sm-12 col-md-6'l><'col-sm-12 col-md-6 d-flex justify-content-md-end'f>>" +
-                         "<'row'<'col-sm-12'tr>>" +
-                         "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>",
-                    initComplete: function() {
-                        $('.dataTables_filter input').css('width', '250px');
-                    }
+                    dom: "t<'d-flex flex-wrap justify-content-between align-items-center gap-2'lip>",
+                    order: [[1, 'asc']],
+                    columnDefs: [{ targets: [0, -1], orderable: false }],
                 });
+                $('#packageSearch').on('input', function () { table.search(this.value).draw(); });
             } catch(e) {
                 console.warn('DataTables init error (non-fatal):', e.message);
             }
