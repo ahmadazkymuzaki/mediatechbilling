@@ -554,10 +554,10 @@ router.post('/send-email-otp', actionLimiter({ actionType: 'OTP_SEND', portal: '
   try {
     const email = await emailSecondFactor(req);
     if (!email) return res.json({ success: false, message: 'Email OTP tidak tersedia untuk akun ini.' });
-    const sent = await require('../services/email/otp').emailCode({ template: 'otp_login', purpose: 'admin_2fa', role: 'admin', accountId: req.session.tempAdminId, email, ip: resolveTrustedClientIp(req), length: 6, req });
+    const sent = await require('../services/email/otp').emailCode({ template: 'otp_login', purpose: 'admin_2fa', role: 'admin', accountId: req.session.tempAdminId, email, ip: resolveTrustedClientIp(req), length: 6, req, background: true });
     res.json(sent.ok
-      ? { success: true, message: 'Kode dikirim ke email terverifikasi Anda.' }
-      : { success: false, message: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+      ? { success: true, message: 'Kode sedang dikirim ke email terverifikasi Anda (bisa sampai 1 menit).' }
+      : { success: false, message: sent.error || 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
   } catch (e) {
     console.error('Email OTP admin gagal:', e.message);
     res.json({ success: false, message: 'Email OTP belum dapat dikirim.' });

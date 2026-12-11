@@ -12,7 +12,7 @@ const stub = (rel, exports) => { const file = require.resolve(rel); require.cach
 const events = [];
 stub('../../services/auditService', { logSecurityEvent: async (req, event, role, id, details) => events.push({ event, role, id, details }) });
 
-const { dbGet, dbRun } = require('../../services/dbService');
+const { dbGet, dbRun, dbAll } = require('../../services/dbService');
 const settings = require('../../services/email/settings');
 const sender = require('../../services/email/sender');
 const otp = require('../../services/email/otp');
@@ -149,4 +149,36 @@ test('email terverifikasi tersimpan per peran dan bisa diganti', async () => {
     assert.strictEqual((await otp.getVerified('customer', 9)).email, 'baru@contoh.test');
     assert.strictEqual(await otp.getVerified('technician', 9), undefined);
     assert.ok(events.some((e) => e.event === 'EMAIL_CHANGED' && !e.details.includes('baru@')));
+});
+
+test('latar belakang: tidak menunggu server email; kode lama tidak hidup lagi; gagal tidak memasang jeda', async () => {
+    const pending = [];
+    const slow = (accountId) => otp.issue({ purpose: 'login', role: 'customer', accountId, target: 'x@contoh.test', background: true,
+        deliver: (code) => new Promise((done) => pending.push({ code, done })) });
+    const status = async (accountId) => (await dbAll('SELECT status FROM email_otps WHERE account_id = ? ORDER BY id', [String(accountId)])).map((r) => r.status);
+    const until = async (cond) => { for (let i = 0; i < 200 && !(await cond()); i++) await new Promise((r) => setTimeout(r, 5)); };
+
+    assert.strictEqual((await slow(20)).queued, true); // kembali walau pengiriman belum selesai
+    await until(() => pending.length === 1);
+    assert.strictEqual((await slow(20)).reused, true); // klik ulang tidak mengirim lagi
+    assert.strictEqual((await check(20, pending[0].code)).ok, false);
+
+    await age(20, 61 * 1000);
+    await slow(20);
+    await until(() => pending.length === 2);
+    pending[1].done({ ok: true });
+    pending[0].done({ ok: true }); // pengiriman lama selesai belakangan
+    await until(async () => (await status(20)).includes('sent'));
+    await new Promise((r) => setTimeout(r, 50));
+    assert.deepStrictEqual(await status(20), ['replaced', 'sent']);
+    assert.strictEqual((await check(20, pending[1].code)).ok, true);
+
+    await slow(21);
+    await until(() => pending.length === 3);
+    pending[2].done({ ok: false, error: 'x' });
+    await until(async () => (await status(21))[0] === 'failed');
+    assert.strictEqual((await slow(21)).queued, true);
+    await until(() => pending.length === 4);
+    pending[3].done({ ok: true });
+    await until(async () => (await status(21)).includes('sent'));
 });

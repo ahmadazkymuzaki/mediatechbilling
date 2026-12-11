@@ -470,12 +470,12 @@ router.post('/request-email-otp',
         if (!phone) return res.redirect('/technician/login');
         const account = await emailTechnician(phone);
         if (account) {
-            const sent = await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'technician', accountId: account.technician.id, email: account.email, ip: resolveTrustedClientIp(req), req });
-            if (sent.reason === 'delivery') return emailPage(res, { error: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+            // Tidak menunggu server email: halaman kode langsung tampil.
+            await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'technician', accountId: account.technician.id, email: account.email, ip: resolveTrustedClientIp(req), req, background: true });
         }
         await regenerateSession(req);
         req.session.pendingTechnicianPhone = phone;
-        await emailPage(res, { step: 'otp', via: 'email', phone, success: 'Jika nomor ini memiliki email terverifikasi, kode sudah dikirim ke email tersebut.' });
+        await emailPage(res, { step: 'otp', via: 'email', phone, success: 'Jika nomor ini memiliki email terverifikasi, kode sedang dikirim ke email tersebut (bisa sampai 1 menit).' });
     } catch (error) {
         logger.error('Email OTP teknisi gagal:', error.message);
         res.redirect('/technician/login');

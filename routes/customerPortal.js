@@ -897,7 +897,7 @@ async function finishOtpLogin(req, res, { normalizedPhone, method, endpoint, req
 
 // ---- Email OTP: cadangan bila OTP WhatsApp tidak bisa dipakai (services/email) ----
 const emailOtp = require('../services/email/otp');
-const EMAIL_GENERIC = 'Jika nomor ini memiliki email terverifikasi, kode sudah dikirim ke email tersebut.';
+const EMAIL_GENERIC = 'Jika nomor ini memiliki email terverifikasi, kode sedang dikirim ke email tersebut (bisa sampai 1 menit).';
 
 const emailLoginReady = async () => getBooleanSetting('customerPortalOtp', false) && emailOtp.available('customer');
 
@@ -924,10 +924,8 @@ router.post('/login/email',
       if (!/^\+?[0-9]{8,15}$/.test(phone)) return res.status(400).json({ success: false, message: 'Nomor HP tidak valid.' });
       const account = await emailAccount(phone);
       if (account) {
-        const sent = await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'customer', accountId: account.id, email: account.email, ip: resolveTrustedClientIp(req), req });
-        if (sent.reason === 'delivery') {
-          return res.status(503).json({ success: false, message: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
-        }
+        // Tidak menunggu server email: halaman kode langsung tampil.
+        await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'customer', accountId: account.id, email: account.email, ip: resolveTrustedClientIp(req), req, background: true });
       }
       return res.json({ success: true, message: EMAIL_GENERIC, redirect: `/customer/otp?via=email&phone=${encodeURIComponent(phone)}` });
     } catch (e) {

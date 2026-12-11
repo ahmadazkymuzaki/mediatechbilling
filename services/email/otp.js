@@ -46,15 +46,17 @@ function locked(key, task) {
 /**
  * Terbitkan dan kirim satu kode. `deliver(code, minutes)` mengembalikan {ok, error}.
  * Selama masa tunggu, permintaan ulang memakai kode yang sudah terkirim (tidak mengirim lagi).
+ * background=true: langsung kembali tanpa menunggu server email (dipakai saat login); kegagalan
+ * hanya tercatat di riwayat pengiriman dan log keamanan, dan tidak memasang masa tunggu.
  */
-function issue({ purpose, role, accountId, target, ip = '', deliver, req, length }) {
+function issue({ purpose, role, accountId, target, ip = '', deliver, req, length, background = false }) {
     const id = String(accountId);
     return locked(`${role}:${id}:${purpose}`, async () => {
         await ensureSchema();
         const cfg = (await settings.get()).otp;
         const now = Date.now();
         const live = await dbGet(`SELECT created_at FROM email_otps WHERE purpose = ? AND role = ? AND account_id = ? AND target = ?
-            AND status = 'sent' AND expires_at > ? ORDER BY id DESC LIMIT 1`, [purpose, role, id, target, now]);
+            AND status IN ('sent','pending') AND expires_at > ? ORDER BY id DESC LIMIT 1`, [purpose, role, id, target, now]);
         if (live && now - live.created_at < cfg.cooldownSeconds * 1000) {
             return { ok: true, reused: true, retryAfter: Math.ceil((live.created_at + cfg.cooldownSeconds * 1000 - now) / 1000) };
         }
@@ -75,11 +77,20 @@ function issue({ purpose, role, accountId, target, ip = '', deliver, req, length
             [purpose, role, id, target, hash(purpose, role, id, code), ip, now, now + cfg.ttlMinutes * 60 * 1000]);
         await audit(req, 'EMAIL_OTP_REQUESTED', role, id, `Permintaan kode ${purpose}`);
 
-        let sent;
-        try { sent = await deliver(code, cfg.ttlMinutes); } catch (_) { sent = { ok: false, error: 'Pengiriman gagal.' }; }
-        await dbRun('UPDATE email_otps SET status = ? WHERE id = ?', [sent.ok ? 'sent' : 'failed', row.lastID]);
-        await dbRun('DELETE FROM email_otps WHERE created_at < ?', [now - 2 * 86400 * 1000]);
-        await audit(req, sent.ok ? 'EMAIL_OTP_SENT' : 'EMAIL_OTP_SEND_FAILED', role, id, sent.ok ? `Kode ${purpose} terkirim` : `Kode ${purpose} gagal: ${sent.error}`);
+        const finish = async () => {
+            let result;
+            try { result = await deliver(code, cfg.ttlMinutes); } catch (_) { result = { ok: false, error: 'Pengiriman gagal.' }; }
+            // Hanya baris yang masih menunggu: kode yang sudah diganti tidak boleh hidup lagi.
+            await dbRun("UPDATE email_otps SET status = ? WHERE id = ? AND status = 'pending'", [result.ok ? 'sent' : 'failed', row.lastID]);
+            await dbRun('DELETE FROM email_otps WHERE created_at < ?', [now - 2 * 86400 * 1000]);
+            await audit(req, result.ok ? 'EMAIL_OTP_SENT' : 'EMAIL_OTP_SEND_FAILED', role, id, result.ok ? `Kode ${purpose} terkirim` : `Kode ${purpose} gagal: ${result.error}`);
+            return result;
+        };
+        if (background) {
+            finish().catch((e) => console.error('[EMAIL-OTP] pengiriman latar belakang gagal:', e.message));
+            return { ok: true, queued: true, retryAfter: cfg.cooldownSeconds };
+        }
+        const sent = await finish();
         return sent.ok ? { ok: true, retryAfter: cfg.cooldownSeconds } : { ok: false, reason: 'delivery', error: sent.error };
     });
 }
