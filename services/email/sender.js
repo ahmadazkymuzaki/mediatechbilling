@@ -41,8 +41,9 @@ function transport(s) {
         requireTLS: s.smtp.security === 'starttls', // tidak pernah turun ke teks biasa
         auth: { user: s.smtp.user, pass: settings.password(s) },
         connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
+        // Titan bisa menunda salam pembuka lebih dari 20 detik setelah tersambung.
+        greetingTimeout: 40000,
+        socketTimeout: 40000,
     });
 }
 
