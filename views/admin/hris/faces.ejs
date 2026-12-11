@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %></title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css">
+    <link rel="stylesheet" href="/css/admin-style.css">
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <%- include('../partials/header') %>
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4 mt-2">
+            <div>
+                <h4 class="fw-bold mb-1"><%= title %></h4>
+                <p class="text-muted mb-0">Teknisi yang sudah terdaftar wajib verifikasi wajah saat Clock In dan Clock Out.</p>
+            </div>
+            <a href="/admin/hris/attendances" class="btn btn-outline-secondary"><i class="bi bi-arrow-left me-1"></i>Data Absensi</a>
+        </div>
+
+        <div class="card">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="bg-light">
+                        <tr><th class="ps-4">Teknisi</th><th>Status</th><th>Didaftarkan</th><th class="text-end pe-4">Aksi</th></tr>
+                    </thead>
+                    <tbody>
+                        <% if (!technicians.length) { %>
+                            <tr><td colspan="4" class="text-center text-muted py-4">Belum ada teknisi aktif</td></tr>
+                        <% } %>
+                        <% technicians.forEach((t) => { %>
+                            <tr>
+                                <td class="ps-4 fw-medium"><%= t.name %></td>
+                                <td>
+                                    <% if (t.updated_at) { %><span class="badge bg-success">Terdaftar</span>
+                                    <% } else { %><span class="badge bg-secondary">Belum</span><% } %>
+                                </td>
+                                <td class="small text-muted"><%= t.updated_at ? t.updated_at + ' oleh ' + (t.enrolled_by || '-') : '-' %></td>
+                                <td class="text-end pe-4">
+                                    <button type="button" class="btn btn-sm btn-primary face-enroll" data-id="<%= t.id %>" data-name="<%= t.name %>">
+                                        <i class="bi bi-camera me-1"></i><%= t.updated_at ? 'Daftar ulang' : 'Daftar wajah' %>
+                                    </button>
+                                    <% if (t.updated_at) { %>
+                                        <button type="button" class="btn btn-sm btn-outline-danger face-delete" data-id="<%= t.id %>" data-name="<%= t.name %>" aria-label="Hapus data wajah"><i class="bi bi-trash"></i></button>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }) %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <div class="modal fade" id="faceModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <div class="modal-content border-0 shadow">
+                    <div class="modal-header">
+                        <h6 class="modal-title fw-bold" id="faceModalTitle">Daftar wajah</h6>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                    </div>
+                    <div class="modal-body">
+                        <video id="faceVideo" autoplay playsinline muted class="w-100 rounded bg-dark" style="transform: scaleX(-1); max-height: 320px;"></video>
+                        <p class="small text-muted my-2">Hadapkan wajah lurus ke kamera di tempat terang, tanpa masker atau helm. Atau unggah foto wajah:</p>
+                        <input type="file" id="faceFile" class="form-control form-control-sm" accept="image/jpeg,image/png">
+                        <div class="form-check mt-3">
+                            <input class="form-check-input" type="checkbox" id="faceConsent">
+                            <label class="form-check-label small" for="faceConsent">Teknisi sudah menyetujui data wajahnya dipakai untuk absensi.</label>
+                        </div>
+                        <div id="faceMessage" class="alert alert-danger small mt-3 mb-0 d-none"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <button type="button" class="btn btn-primary" id="faceSave"><i class="bi bi-check2 me-1"></i>Ambil &amp; simpan</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+    (() => {
+        const modalEl = document.getElementById('faceModal');
+        const video = document.getElementById('faceVideo');
+        const fileInput = document.getElementById('faceFile');
+        const message = document.getElementById('faceMessage');
+        const saveButton = document.getElementById('faceSave');
+        let technicianId = null;
+        let stream = null;
+
+        const showMessage = (text) => { message.textContent = text; message.classList.toggle('d-none', !text); };
+        const stopCamera = () => { if (stream) stream.getTracks().forEach((track) => track.stop()); stream = null; };
+
+        // Kecilkan ke maks. 960px supaya unggahan ringan
+        function toJpeg(source, width, height) {
+            const scale = Math.min(1, 960 / Math.max(width, height));
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(width * scale);
+            canvas.height = Math.round(height * scale);
+            canvas.getContext('2d').drawImage(source, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.85);
+        }
+
+        async function currentPhoto() {
+            const file = fileInput.files[0];
+            if (file) {
+                const image = await createImageBitmap(file);
+                return toJpeg(image, image.width, image.height);
+            }
+            if (!video.videoWidth) throw new Error('Kamera belum siap. Izinkan akses kamera atau unggah foto.');
+            return toJpeg(video, video.videoWidth, video.videoHeight);
+        }
+
+        document.querySelectorAll('.face-enroll').forEach((button) => button.addEventListener('click', async () => {
+            technicianId = button.dataset.id;
+            document.getElementById('faceModalTitle').textContent = `Daftar wajah: ${button.dataset.name}`;
+            document.getElementById('faceConsent').checked = false;
+            fileInput.value = '';
+            showMessage('');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' } });
+                video.srcObject = stream;
+            } catch (_) {
+                showMessage('Kamera tidak bisa dibuka. Unggah foto wajah sebagai gantinya.');
+            }
+        }));
+        modalEl.addEventListener('hidden.bs.modal', stopCamera);
+
+        saveButton.addEventListener('click', async () => {
+            if (!document.getElementById('faceConsent').checked) return showMessage('Centang persetujuan teknisi terlebih dahulu.');
+            saveButton.disabled = true;
+            showMessage('');
+            try {
+                const response = await fetch(`/admin/hris/faces/${technicianId}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+                    body: JSON.stringify({ consent: true, photos: [await currentPhoto()] })
+                });
+                const data = await response.json();
+                if (!data.success) return showMessage(data.message || 'Gagal mendaftarkan wajah.');
+                location.reload();
+            } catch (error) {
+                showMessage(error.message || 'Terjadi kesalahan.');
+            } finally {
+                saveButton.disabled = false;
+            }
+        });
+
+        document.querySelectorAll('.face-delete').forEach((button) => button.addEventListener('click', async () => {
+            if (!confirm(`Hapus data wajah ${button.dataset.name}? Absensinya tidak lagi diverifikasi wajah.`)) return;
+            const response = await fetch(`/admin/hris/faces/${button.dataset.id}/delete`, { method: 'POST', headers: { Accept: 'application/json' } });
+            if (response.ok) location.reload(); else alert('Gagal menghapus data wajah.');
+        }));
+    })();
+    </script>
+</body>
+</html>

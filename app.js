@@ -204,6 +204,9 @@ const sensitivePaths = [
 // Apply protection to all sensitive paths
 app.use(sensitivePaths, protectSensitiveFiles);
 
+// Foto absensi lama masih berada di public/uploads; tidak boleh dibuka langsung (lihat utils/attendancePhoto)
+app.use(['/uploads/attendances', '/public/uploads/attendances'], (req, res) => res.status(404).send('Tidak ditemukan'));
+
 // Serve sensitive folders from private location (STRICTLY AFTER protection)
 app.use('/uploads/ktp', express.static(path.join(__dirname, 'private_uploads/ktp')));
 app.use('/uploads/ktp_temp', express.static(path.join(__dirname, 'private_uploads/ktp_temp')));

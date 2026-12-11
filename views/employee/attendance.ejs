@@ -46,8 +46,14 @@
                 </div>
             <% } %>
 
+            <% if (locals.faceEnrolled) { %>
+                <div class="alert alert-success py-2 px-3 small mb-3"><i class="bi bi-person-check-fill me-1"></i>Verifikasi wajah aktif. Setelah foto pertama, ikuti perintah menoleh.</div>
+            <% } else { %>
+                <div class="alert alert-warning py-2 px-3 small mb-3"><i class="bi bi-person-exclamation me-1"></i>Wajah Anda belum didaftarkan, jadi absen belum diverifikasi. Minta admin mendaftarkannya.</div>
+            <% } %>
+
             <div class="position-relative mb-3">
-                <video id="camera-feed" autoplay playsinline></video>
+                <video id="camera-feed" autoplay playsinline muted style="transform: scaleX(-1);"></video>
                 <canvas id="photo-canvas" style="display: none;"></canvas>
 
                 <div id="location-status" class="alert alert-secondary mt-3 mb-0 small py-2 px-3">
@@ -71,7 +77,6 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script>
-        const USER_ID = parseInt('<%= typeof userId !== "undefined" && userId ? userId : 1 %>', 10);
         const video = document.getElementById('camera-feed');
         const canvas = document.getElementById('photo-canvas');
         let currentLat = null;
@@ -106,31 +111,59 @@
             }
         }
 
+        function capture() {
+            const scale = Math.min(1, 960 / Math.max(video.videoWidth, video.videoHeight));
+            canvas.width = Math.round(video.videoWidth * scale);
+            canvas.height = Math.round(video.videoHeight * scale);
+            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+            return canvas.toDataURL('image/jpeg', 0.85);
+        }
+
+        // Perintah tampil di atas, kamera tetap terlihat
+        function countdown(text, ms) {
+            return Swal.fire({ toast: true, position: 'top', title: text, timer: ms, timerProgressBar: true, showConfirmButton: false });
+        }
+
         async function handleClock(type) {
             if (!currentLat || !currentLng) {
                 return Swal.fire('Tunggu', 'Lokasi GPS belum terkunci, harap tunggu sebentar.', 'warning');
             }
 
-            canvas.width = video.videoWidth || 640;
-            canvas.height = video.videoHeight || 480;
-            canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-            const base64Photo = canvas.toDataURL('image/jpeg', 0.8);
-
-            Swal.fire({
-                title: 'Memproses...',
-                text: 'Mencatat presensi & memverifikasi jarak lokasi.',
-                allowOutsideClick: false,
-                didOpen: () => Swal.showLoading()
-            });
+            if (!video.videoWidth) {
+                return Swal.fire('Tunggu', 'Kamera belum siap.', 'warning');
+            }
 
             try {
+                const check = await (await fetch('/employee/api/face-challenge', { method: 'POST', headers: { Accept: 'application/json' } })).json();
+                if (!check.success) return Swal.fire('Gagal', check.message, 'error');
+
+                let base64Photo;
+                let turnPhoto;
+                if (check.enrolled) {
+                    const side = check.challenge.direction === 'left' ? 'KIRI' : 'KANAN';
+                    await countdown('Hadap lurus ke kamera', 2000);
+                    base64Photo = capture();
+                    await countdown(`Sekarang tengok ke ${side}`, 3000);
+                    turnPhoto = capture();
+                } else {
+                    base64Photo = capture();
+                }
+
+                Swal.fire({
+                    title: 'Memproses...',
+                    text: check.enrolled ? 'Memeriksa wajah dan lokasi.' : 'Mencatat presensi dan memeriksa lokasi.',
+                    allowOutsideClick: false,
+                    didOpen: () => Swal.showLoading()
+                });
+
                 const url = type === 'in' ? '/employee/api/clock-in' : '/employee/api/clock-out';
                 const response = await fetch(url, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({
-                        user_id: USER_ID,
                         base64Photo,
+                        turnPhoto,
+                        challengeId: check.challenge?.id,
                         lat: currentLat,
                         lng: currentLng
                     })
