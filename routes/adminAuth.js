@@ -372,7 +372,8 @@ router.get('/verify-2fa', (req, res) => {
   if (!req.session.tempAdminId && !req.session.tempNocId) {
     return res.redirect('/admin/login');
   }
-  res.render('admin/dashboard/verify-2fa', { error: null });
+  emailSecondFactor(req).then((email) => res.render('admin/dashboard/verify-2fa', { error: null, emailOtpOn: Boolean(email) }))
+    .catch(() => res.render('admin/dashboard/verify-2fa', { error: null, emailOtpOn: false }));
 });
 
 // GET: Setup 2FA - Halaman pengaturan (NEVER leaks existing encrypted two_factor_secret to frontend!)
@@ -540,6 +541,29 @@ router.post('/send-wa-otp', actionLimiter({ actionType: 'OTP_SEND', portal: 'adm
   });
 });
 
+// Email sebagai pilihan faktor kedua: hanya akun admin yang sudah lolos password,
+// punya email terverifikasi, dan portal admin diizinkan di pengaturan Email OTP.
+async function emailSecondFactor(req) {
+  if (req.session?.tempAuthRole !== 'admin' || !req.session.tempAdminId) return null;
+  const emailOtp = require('../services/email/otp');
+  if (!(await emailOtp.available('admin'))) return null;
+  return (await emailOtp.getVerified('admin', req.session.tempAdminId))?.email || null;
+}
+
+router.post('/send-email-otp', actionLimiter({ actionType: 'OTP_SEND', portal: 'admin', targetField: 'tempAdminUser', maxPerTarget: 4, maxPerIp: 10 }), otpRateLimit, async (req, res) => {
+  try {
+    const email = await emailSecondFactor(req);
+    if (!email) return res.json({ success: false, message: 'Email OTP tidak tersedia untuk akun ini.' });
+    const sent = await require('../services/email/otp').emailCode({ template: 'otp_login', purpose: 'admin_2fa', role: 'admin', accountId: req.session.tempAdminId, email, ip: resolveTrustedClientIp(req), length: 6, req });
+    res.json(sent.ok
+      ? { success: true, message: 'Kode dikirim ke email terverifikasi Anda.' }
+      : { success: false, message: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+  } catch (e) {
+    console.error('Email OTP admin gagal:', e.message);
+    res.json({ success: false, message: 'Email OTP belum dapat dikirim.' });
+  }
+});
+
 // POST: Verifikasi 2FA (Google Auth / WhatsApp — mendukung Admin maupun NOC)
 router.post('/verify-2fa', (req, res, next) => { req.body = req.body || {}; req.body.username = req.session?.tempAdminUser || ''; next(); }, authGate('admin'), otpRateLimit, (req, res) => {
   const { code, method } = req.body;
@@ -622,7 +646,15 @@ router.post('/verify-2fa', (req, res, next) => { req.body = req.body || {}; req.
 
     const redirectAfter2FA = isNoc ? '/noc/dashboard' : '/admin/dashboard';
 
-    if (method === 'google') {
+    if (method === 'email') {
+      if (!(await emailSecondFactor(req))) return res.json({ success: false, message: 'Email OTP tidak tersedia untuk akun ini.' });
+      const result = await require('../services/email/otp').verify({ purpose: 'admin_2fa', role: 'admin', accountId: targetId, code, req });
+      if (result.ok) {
+        await complete2FALogin();
+        return res.json({ success: true, redirect: redirectAfter2FA });
+      }
+      return fail2fa('Kode email salah atau sudah kedaluwarsa.', 'Kode email salah');
+    } else if (method === 'google') {
       try {
         const secretPlain = decryptSecuritySecret(user.two_factor_secret);
         const isValid = secretPlain ? verifySync({ token: String(code || '').trim(), secret: secretPlain }).valid : false;

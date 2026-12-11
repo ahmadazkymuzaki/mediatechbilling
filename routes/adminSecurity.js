@@ -472,4 +472,6 @@ router.post('/admins/delete/:id', adminAuth, requireInteractiveAdmin, async (req
     }
 });
 
+router.requireInteractiveAdmin = requireInteractiveAdmin;
+router.requireSecurityManagePermission = requireSecurityManagePermission;
 module.exports = router;

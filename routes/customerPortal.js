@@ -557,9 +557,10 @@ async function updatePasswordOptimized(phone, newPassword) {
 }
 
 // GET: Login page
-router.get('/login', (req, res) => {
+router.get('/login', async (req, res) => {
   const settings = getSettingsWithCache();
-  res.render('customer/auth/login', { settings, error: null });
+  const emailOtpOn = await emailLoginReady().catch(() => false);
+  res.render('customer/auth/login', { settings, error: null, emailOtpOn });
 });
 
 // GET: Base customer portal - redirect appropriately
@@ -841,11 +842,198 @@ router.post('/login', (req, res, next) => {
   }
 });
 
+// Pembuatan sesi setelah OTP benar (WhatsApp maupun Email).
+async function finishOtpLogin(req, res, { normalizedPhone, method, endpoint, requestId, reqStart, ip_address, user_agent, verifyDurationMs, maskedUser }) {
+    await loginSucceeded(req, { portal: 'customer', rawUsername: normalizedPhone, method });
+    await regenerateSession(req);
+    req.session.phone = normalizedPhone;
+    req.session.customer_phone = normalizedPhone;
+
+    const token = signPortalJwt({ phone: normalizedPhone }, 'customer', { expiresIn: '14d' });
+    res.cookie('customer_token', token, {
+        maxAge: 14 * 24 * 60 * 60 * 1000,
+        httpOnly: true,
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+        sameSite: 'lax',
+        path: '/'
+    });
+
+    let customerName = normalizedPhone;
+    let customerId = normalizedPhone;
+    let dbDurationMs = null;
+    try {
+      const lookup = await findCustomerForAuth(normalizedPhone);
+      dbDurationMs = lookup.durationMs;
+      if (lookup.customer) {
+        req.session.customer_username = lookup.customer.username;
+        customerName = lookup.customer.name || lookup.customer.username;
+        customerId = lookup.customer.id;
+      } else {
+        req.session.customer_username = `temp_${normalizedPhone}`;
+      }
+    } catch (_) {
+      req.session.customer_username = `temp_${normalizedPhone}`;
+    }
+
+    const saveRes = await saveSession(req);
+
+    authHistoryService.logLogin({
+        user_id: customerId, user_type: 'customer', username: customerName,
+        ip_address, user_agent, status: 'success'
+    }).catch(() => {});
+
+    logCustomerAuthEvent({
+        requestId, endpoint, stage: 'complete', httpStatus: 200,
+        dbDurationMs, verifyDurationMs, totalDurationMs: Date.now() - reqStart,
+        sessionStatus: saveRes.saved ? 'saved' : `save_warn:${saveRes.reason}`,
+        tokenStatus: 'issued', maskedUser, clientIp: ip_address
+    });
+
+    if (wantsJson(req)) {
+      return res.json({ success: true, message: 'OTP Berhasil', redirect: '/customer/dashboard', token: token });
+    }
+    return res.redirect('/customer/dashboard');
+}
+
+// ---- Email OTP: cadangan bila OTP WhatsApp tidak bisa dipakai (services/email) ----
+const emailOtp = require('../services/email/otp');
+const EMAIL_GENERIC = 'Jika nomor ini memiliki email terverifikasi, kode sudah dikirim ke email tersebut.';
+
+const emailLoginReady = async () => getBooleanSetting('customerPortalOtp', false) && emailOtp.available('customer');
+
+/** Akun dan email terverifikasinya; email hanya berlaku selama nomor HP akun belum berganti. */
+async function emailAccount(normalizedPhone) {
+  const { customer } = await findCustomerForAuth(normalizedPhone);
+  if (!customer) return null;
+  const verified = await emailOtp.getVerified('customer', customer.id);
+  const row = await billingManager.getCustomerById(customer.id);
+  if (!verified || !row || normalizePhone(row.phone) !== verified.phone) return null;
+  return { id: customer.id, email: verified.email };
+}
+
+router.post('/login/email',
+  (req, res, next) => { req.body = req.body || {}; req.body.phone = normalizePhone(req.body.phone || ''); next(); },
+  actionLimiter({ actionType: 'OTP_SEND', portal: 'customer', targetField: 'phone', policyKeys: { target: 'otpSendMaxPerTarget' }, maxPerIp: 40 }),
+  authGate('customer', { usernameField: 'phone' }),
+  async (req, res) => {
+    const phone = req.body.phone;
+    try {
+      if (!(await emailLoginReady())) {
+        return res.status(409).json({ success: false, message: 'Email OTP sedang tidak tersedia. Gunakan WhatsApp.' });
+      }
+      if (!/^\+?[0-9]{8,15}$/.test(phone)) return res.status(400).json({ success: false, message: 'Nomor HP tidak valid.' });
+      const account = await emailAccount(phone);
+      if (account) {
+        const sent = await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'customer', accountId: account.id, email: account.email, ip: resolveTrustedClientIp(req), req });
+        if (sent.reason === 'delivery') {
+          return res.status(503).json({ success: false, message: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+        }
+      }
+      return res.json({ success: true, message: EMAIL_GENERIC, redirect: `/customer/otp?via=email&phone=${encodeURIComponent(phone)}` });
+    } catch (e) {
+      console.error('[EMAIL-OTP] permintaan gagal:', e.message);
+      return res.status(500).json({ success: false, message: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+    }
+  });
+
+router.post('/otp/email',
+  (req, res, next) => { req.body = req.body || {}; req.body.phone = normalizePhone(req.body.phone || ''); next(); },
+  actionLimiter({ actionType: 'OTP_VERIFY', portal: 'customer', targetField: 'phone', maxPerTarget: 12, maxPerIp: 60 }),
+  authGate('customer', { usernameField: 'phone' }),
+  async (req, res) => {
+    const reqStart = Date.now();
+    const requestId = req.requestId || crypto.randomUUID();
+    const normalizedPhone = req.body.phone;
+    const ip_address = resolveTrustedClientIp(req);
+    const user_agent = req.headers['user-agent'];
+    const settings = getSettingsWithCache();
+    const page = (status, error) => res.status(status).render('customer/auth/otp', { phone: normalizedPhone, via: 'email', error, otp_length: res.locals.emailOtpLength || 6, settings });
+    try {
+      res.locals.emailOtpLength = (await require('../services/email/settings').get()).otp.length;
+      if (!(await emailLoginReady())) return page(409, 'Email OTP sedang tidak tersedia. Gunakan WhatsApp.');
+      const account = await emailAccount(normalizedPhone);
+      const result = account && await emailOtp.verify({ purpose: 'login', role: 'customer', accountId: account.id, code: req.body.otp, req });
+      if (!result?.ok) {
+        await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'Email OTP salah' });
+        authHistoryService.logLogin({ user_id: normalizedPhone, user_type: 'customer', username: normalizedPhone, ip_address, user_agent, status: 'failed', message: 'Email OTP salah' }).catch(() => {});
+        return page(200, 'Kode salah atau sudah kedaluwarsa.');
+      }
+      return await finishOtpLogin(req, res, { normalizedPhone, method: 'email_otp', endpoint: 'POST /customer/otp/email', requestId, reqStart, ip_address, user_agent, verifyDurationMs: 0, maskedUser: maskIdentifier(normalizedPhone) });
+    } catch (e) {
+      console.error('[EMAIL-OTP] verifikasi gagal:', e.message);
+      return page(500, 'Terjadi kesalahan saat verifikasi. Coba lagi.');
+    }
+  });
+
+// Email akun pelanggan: butuh kode WhatsApp (pemilik nomor) dan kode di email baru.
+function emailRoute(handler) {
+  return async (req, res) => {
+    try {
+      res.set('Cache-Control', 'no-store');
+      const phone = req.session && req.session.phone;
+      if (!phone) return res.status(401).json({ success: false, message: 'Sesi berakhir, silakan masuk lagi.' });
+      const customer = await billingManager.getCustomerByPhone(phone);
+      if (!customer) return res.status(404).json({ success: false, message: 'Data pelanggan tidak ditemukan.' });
+      res.json({ success: true, ...(await handler(req, customer)) });
+    } catch (e) {
+      if (!e.status) console.error('[EMAIL-OTP]', e.message);
+      res.status(e.status || 500).json({ success: false, message: e.status ? e.message : 'Terjadi kesalahan. Coba lagi.' });
+    }
+  };
+}
+const fail = (status, message) => Object.assign(new Error(message), { status });
+
+router.get('/api/email', emailRoute(async (req, customer) => {
+  const verified = await emailOtp.getVerified('customer', customer.id);
+  return { available: await emailOtp.available('customer'), verified: verified ? verified.email : null };
+}));
+
+const newEmail = async (req) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  if (!require('../services/email/settings').isEmail(email)) throw fail(400, 'Alamat email tidak valid.');
+  if (!(await emailOtp.available('customer'))) throw fail(409, 'Verifikasi email belum diaktifkan admin.');
+  return email;
+};
+
+router.post('/api/email/request', publicApiRateLimit, emailRoute(async (req, customer) => {
+  const email = await newEmail(req);
+  const ip = resolveTrustedClientIp(req);
+  const jid = toWhatsAppJid(customer.phone);
+  const wa = await emailOtp.issue({
+    purpose: 'email_owner', role: 'customer', accountId: customer.id, target: normalizePhone(customer.phone), ip, req,
+    deliver: async (code, minutes) => ({ ok: Boolean(jid && await sendMessage(jid,
+      `🔐 *KODE PERUBAHAN EMAIL*\n\nKode Anda: *${code}*\nBerlaku ${minutes} menit. Jangan bagikan kepada siapa pun.`,
+      { kind: 'otp', priority: 0 })), error: 'WhatsApp tidak tersedia' }),
+  });
+  if (!wa.ok) throw fail(wa.reason === 'limit' ? 429 : 503, wa.reason === 'limit' ? wa.error : 'Kode WhatsApp belum dapat dikirim. Coba lagi nanti.');
+  const current = await emailOtp.getVerified('customer', customer.id);
+  const sent = await emailOtp.emailCode({ template: current ? 'change_email' : 'verify_email', purpose: 'email_set', role: 'customer', accountId: customer.id, email, ip, req });
+  if (!sent.ok) throw fail(sent.reason === 'limit' ? 429 : 503, sent.reason === 'limit' ? sent.error : 'Email belum dapat dikirim. Periksa alamatnya lalu coba lagi.');
+  return { message: 'Kode dikirim ke WhatsApp Anda dan ke email baru.' };
+}));
+
+router.post('/api/email/confirm', publicApiRateLimit, emailRoute(async (req, customer) => {
+  const email = await newEmail(req);
+  const check = (purpose, code, consume) => emailOtp.verify({ purpose, role: 'customer', accountId: customer.id, code, consume, req });
+  const owner = await check('email_owner', req.body?.waCode, false);
+  const mailbox = await check('email_set', req.body?.code, false);
+  if (!owner.ok || !mailbox.ok || mailbox.target !== email || owner.target !== normalizePhone(customer.phone)) {
+    throw fail(400, 'Kode salah atau sudah kedaluwarsa.');
+  }
+  await check('email_owner', req.body.waCode, true);
+  if (!(await check('email_set', req.body.code, true)).ok) throw fail(400, 'Kode sudah dipakai.');
+  await emailOtp.setVerified('customer', customer.id, email, normalizePhone(customer.phone), req);
+  await require('../services/dbService').dbRun('UPDATE customers SET email = ? WHERE id = ?', [email, customer.id]);
+  return { message: 'Email berhasil diverifikasi.', verified: email };
+}));
+
 // GET: Halaman OTP
-router.get('/otp', (req, res) => {
+router.get('/otp', async (req, res) => {
   const { phone } = req.query;
   const settings = getSettingsWithCache();
-  res.render('customer/auth/otp', { phone: normalizePhone(phone), error: null, otp_length: settings.otp_length || 6, settings });
+  const email = req.query.via === 'email' ? await require('../services/email/settings').get().catch(() => null) : null;
+  const emailOtpOn = await emailLoginReady().catch(() => false);
+  res.render('customer/auth/otp', { phone: normalizePhone(phone), emailOtpOn, via: email ? 'email' : null, error: null, otp_length: email ? email.otp.length : settings.otp_length || 6, settings });
 });
 
 // POST: Verifikasi OTP
@@ -913,55 +1101,7 @@ router.post('/otp',
 
     // Sukses login: hapus OTP & regenerate session ID
     otpStore.delete(normalizedPhone);
-    await loginSucceeded(req, { portal: 'customer', rawUsername: normalizedPhone, method: 'whatsapp_otp' });
-    await regenerateSession(req);
-    req.session.phone = normalizedPhone;
-    req.session.customer_phone = normalizedPhone;
-
-    const token = signPortalJwt({ phone: normalizedPhone }, 'customer', { expiresIn: '14d' });
-    res.cookie('customer_token', token, {
-        maxAge: 14 * 24 * 60 * 60 * 1000,
-        httpOnly: true,
-        secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
-        sameSite: 'lax',
-        path: '/'
-    });
-
-    let customerName = normalizedPhone;
-    let customerId = normalizedPhone;
-    let dbDurationMs = null;
-    try {
-      const lookup = await findCustomerForAuth(normalizedPhone);
-      dbDurationMs = lookup.durationMs;
-      if (lookup.customer) {
-        req.session.customer_username = lookup.customer.username;
-        customerName = lookup.customer.name || lookup.customer.username;
-        customerId = lookup.customer.id;
-      } else {
-        req.session.customer_username = `temp_${normalizedPhone}`;
-      }
-    } catch (_) {
-      req.session.customer_username = `temp_${normalizedPhone}`;
-    }
-
-    const saveRes = await saveSession(req);
-
-    authHistoryService.logLogin({
-        user_id: customerId, user_type: 'customer', username: customerName,
-        ip_address, user_agent, status: 'success'
-    }).catch(() => {});
-
-    logCustomerAuthEvent({
-        requestId, endpoint: 'POST /customer/otp', stage: 'complete', httpStatus: 200,
-        dbDurationMs, verifyDurationMs, totalDurationMs: Date.now() - reqStart,
-        sessionStatus: saveRes.saved ? 'saved' : `save_warn:${saveRes.reason}`,
-        tokenStatus: 'issued', maskedUser, clientIp: ip_address
-    });
-
-    if (wantsJson(req)) {
-      return res.json({ success: true, message: 'OTP Berhasil', redirect: '/customer/dashboard', token: token });
-    }
-    return res.redirect('/customer/dashboard');
+    return await finishOtpLogin(req, res, { normalizedPhone, method: 'whatsapp_otp', endpoint: 'POST /customer/otp', requestId, reqStart, ip_address, user_agent, verifyDurationMs, maskedUser });
   } catch (err) {
     logCustomerAuthEvent({
         requestId, endpoint: 'POST /customer/otp', stage: 'otp_exception', httpStatus: 500,

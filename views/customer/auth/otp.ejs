@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verifikasi OTP WhatsApp | MediaTech Digital</title>
+    <title>Verifikasi OTP <%= typeof via !== 'undefined' && via === 'email' ? 'Email' : 'WhatsApp' %> | MediaTech Digital</title>
 
     <link rel="manifest" href="/manifest.webmanifest">
     <meta name="theme-color" content="#0b1220">
@@ -69,7 +69,8 @@
                 </div>
 
                 <h2 class="login-heading">Masukkan Kode OTP</h2>
-                <p class="login-subheading">Periksa pesan masuk pada aplikasi WhatsApp Anda dan ketik kode verifikasi di bawah ini.</p>
+                <% const byEmail = typeof via !== 'undefined' && via === 'email'; %>
+                <p class="login-subheading"><%= byEmail ? 'Jika nomor ini memiliki email terverifikasi, kode sudah dikirim ke email tersebut. Periksa juga folder spam.' : 'Periksa pesan masuk pada aplikasi WhatsApp Anda dan ketik kode verifikasi di bawah ini.' %></p>
 
                 <% if (typeof error !== 'undefined' && error) { %>
                     <div class="alert alert-danger rounded-2 mb-3 py-2 px-3 d-flex align-items-center gap-2 small fw-600" role="alert">
@@ -80,15 +81,15 @@
 
                 <div class="setting-list-item mb-4" style="background:var(--cp-primary-soft);border-color:var(--cp-primary-border);">
                     <div class="setting-icon" style="color:var(--cp-primary);border-color:var(--cp-primary-border);">
-                        <i class="bi bi-whatsapp"></i>
+                        <i class="bi <%= byEmail ? 'bi-envelope' : 'bi-whatsapp' %>"></i>
                     </div>
                     <div class="setting-content">
-                        <div class="setting-label">Nomor Tujuan Pengiriman</div>
+                        <div class="setting-label"><%= byEmail ? 'Kode dikirim ke email akun nomor' : 'Nomor Tujuan Pengiriman' %></div>
                         <div class="setting-value font-monospace">+<%= String(phone || '').replace(/^\+/, '') %></div>
                     </div>
                 </div>
 
-                <form method="POST" action="/customer/otp" id="otpForm">
+                <form method="POST" action="<%= byEmail ? '/customer/otp/email' : '/customer/otp' %>" id="otpForm">
                     <input type="hidden" name="phone" value="<%= phone %>">
 
                     <div class="mb-4">
@@ -115,6 +116,15 @@
                     </button>
                 </form>
 
+                <% if (byEmail || (typeof emailOtpOn !== 'undefined' && emailOtpOn)) { %>
+                    <div class="text-center mt-3">
+                        <button type="button" class="btn btn-link btn-sm text-decoration-none fw-semibold" id="emailSend" data-phone="<%= phone %>" data-wait="<%= byEmail ? 60 : 0 %>">
+                            <%= byEmail ? 'Kirim ulang email' : 'Tidak menerima WhatsApp? Kirim lewat Email' %>
+                        </button>
+                        <div class="small text-muted" id="emailNote" role="status"></div>
+                    </div>
+                <% } %>
+
                 <div class="text-center mt-3">
                     <a href="/customer/login" class="link-item small">
                         <i class="bi bi-arrow-left me-1"></i>Kembali &amp; ganti nomor WhatsApp
@@ -135,6 +145,32 @@
         if (otpInput) {
             otpInput.addEventListener('input', function() {
                 this.value = this.value.replace(/[^0-9]/g, '');
+            });
+        }
+        const emailSend = document.getElementById('emailSend');
+        if (emailSend) {
+            const label = emailSend.textContent.trim();
+            const countdown = (seconds) => {
+                if (seconds <= 0) { emailSend.disabled = false; emailSend.textContent = label; return; }
+                emailSend.disabled = true;
+                emailSend.textContent = 'Kirim ulang email dalam ' + seconds + ' detik';
+                setTimeout(() => countdown(seconds - 1), 1000);
+            };
+            countdown(Number(emailSend.dataset.wait));
+            emailSend.addEventListener('click', async () => {
+                const note = document.getElementById('emailNote');
+                emailSend.disabled = true;
+                emailSend.textContent = 'Mengirim email...';
+                const res = await fetch('/customer/login/email', { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ phone: emailSend.dataset.phone }) }).catch(() => null);
+                const data = res ? await res.json().catch(() => ({})) : {};
+                if (res && res.ok && data.success) {
+                    if (location.search.includes('via=email')) { note.textContent = data.message; countdown(60); }
+                    else location.href = data.redirect;
+                    return;
+                }
+                note.textContent = data.message || 'Email OTP belum dapat dikirim. Coba lagi.';
+                emailSend.disabled = false;
+                emailSend.textContent = label;
             });
         }
         const otpForm = document.getElementById('otpForm');

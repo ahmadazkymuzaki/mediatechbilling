@@ -275,7 +275,8 @@ function technicianAuth(req, res, next) {
  */
 
 // GET: Halaman login teknisi
-router.get('/login', (req, res) => {
+router.get('/login', async (req, res) => {
+    const emailOtpOn = await require('../services/email/otp').available('technician').catch(() => false);
     const settings = {
         company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
         footer_info: getSetting('footer_info', 'Portal Teknisi'),
@@ -285,6 +286,7 @@ router.get('/login', (req, res) => {
     };
 
     res.render('technician/auth/technicianLogin', { 
+        emailOtpOn,
         error: null, 
         success: null,
         step: 'phone',
@@ -404,6 +406,106 @@ router.post('/request-otp',
 });
 
 // POST: Verify OTP dan login
+// Pembuatan sesi teknisi setelah OTP benar (WhatsApp maupun Email).
+async function finishTechnicianLogin(req, res, { technician, phone, method, ip_address, user_agent }) {
+    // Regenerate session ID before creating authenticated technician session
+    await regenerateSession(req);
+    const session = await authManager.createTechnicianSession(technician, req);
+    req.session.technicianSessionId = session.sessionId;
+    req.session.pendingTechnicianPhone = null;
+
+    // --- SET PERSISTENT COOKIE ---
+    res.cookie('technician_token', session.sessionId, {
+        maxAge: 14 * 24 * 60 * 60 * 1000, // 14 days
+        httpOnly: true,
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+        sameSite: 'lax',
+        path: '/'
+    });
+
+    // Log success
+    await loginSucceeded(req, { portal: 'technician', rawUsername: phone, method });
+    await authHistoryService.logLogin({
+        user_id: technician.id,
+        user_type: 'technician',
+        username: technician.name,
+        ip_address,
+        user_agent,
+        status: 'success'
+    });
+
+    // Log aktivitas login
+    await authManager.logActivity(technician.id, 'login', 'Login ke portal teknisi', {
+        ip: resolveTrustedClientIp(req),
+        userAgent: req.get('User-Agent')
+    });
+
+    logger.info(`Technician logged in: ${technician.name} (${technician.phone})`);
+    
+    res.redirect('/technician/dashboard');
+}
+
+// ---- Email OTP: cadangan bila OTP WhatsApp tidak bisa dipakai (services/email) ----
+const emailOtp = require('../services/email/otp');
+
+const emailPage = async (res, extra) => res.render('technician/auth/technicianLogin', {
+    error: null, success: null, step: 'phone', phone: null, emailOtpOn: true,
+    settings: { company_header: getSetting('company_header', 'MEDIATECH DIGITAL'), otp_length: (await require('../services/email/settings').get()).otp.length, customerPortalOtp: true },
+    versionInfo: getVersionInfo(), versionBadge: getVersionBadge(), ...extra
+});
+
+async function emailTechnician(phone) {
+    const technician = await authManager.isValidTechnician(phone);
+    const verified = technician && await emailOtp.getVerified('technician', technician.id);
+    return verified && normalizePhone(technician.phone) === verified.phone ? { technician, email: verified.email } : null;
+}
+
+router.post('/request-email-otp',
+    actionLimiter({ actionType: 'OTP_SEND', portal: 'technician', targetField: 'phone', policyKeys: { target: 'otpSendMaxPerTarget' }, maxPerIp: 15 }),
+    authGate('technician', { usernameField: 'phone' }),
+    async (req, res) => {
+    try {
+        if (!(await emailOtp.available('technician'))) return res.redirect('/technician/login');
+        const phone = normalizePhone(req.body.phone || '');
+        if (!phone) return res.redirect('/technician/login');
+        const account = await emailTechnician(phone);
+        if (account) {
+            const sent = await emailOtp.emailCode({ template: 'otp_login', purpose: 'login', role: 'technician', accountId: account.technician.id, email: account.email, ip: resolveTrustedClientIp(req), req });
+            if (sent.reason === 'delivery') return emailPage(res, { error: 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.' });
+        }
+        await regenerateSession(req);
+        req.session.pendingTechnicianPhone = phone;
+        await emailPage(res, { step: 'otp', via: 'email', phone, success: 'Jika nomor ini memiliki email terverifikasi, kode sudah dikirim ke email tersebut.' });
+    } catch (error) {
+        logger.error('Email OTP teknisi gagal:', error.message);
+        res.redirect('/technician/login');
+    }
+});
+
+router.post('/verify-email-otp',
+    (req, res, next) => { req.body = req.body || {}; req.body.phone = req.session?.pendingTechnicianPhone || ''; next(); },
+    actionLimiter({ actionType: 'OTP_VERIFY', portal: 'technician', targetField: 'phone', maxPerTarget: 10, maxPerIp: 30 }),
+    authGate('technician', { usernameField: 'phone' }),
+    async (req, res) => {
+    const ip_address = resolveTrustedClientIp(req);
+    const user_agent = req.headers['user-agent'];
+    try {
+        const phone = req.session.pendingTechnicianPhone;
+        if (!phone || !req.body.otp_code || !(await emailOtp.available('technician'))) return res.redirect('/technician/login');
+        const account = await emailTechnician(phone);
+        const result = account && await emailOtp.verify({ purpose: 'login', role: 'technician', accountId: account.technician.id, code: req.body.otp_code, req });
+        if (!result?.ok) {
+            await loginFailed(req, { portal: 'technician', rawUsername: phone, reason: 'Email OTP teknisi salah' });
+            await authHistoryService.logLogin({ user_id: phone, user_type: 'technician', username: phone, ip_address, user_agent, status: 'failed', message: 'Email OTP salah' });
+            return emailPage(res, { step: 'otp', via: 'email', phone, error: 'Kode salah atau sudah kedaluwarsa.' });
+        }
+        await finishTechnicianLogin(req, res, { technician: account.technician, phone, method: 'email_otp', ip_address, user_agent });
+    } catch (error) {
+        logger.error('Verifikasi Email OTP teknisi gagal:', error.message);
+        res.redirect('/technician/login');
+    }
+});
+
 router.post('/verify-otp',
     (req, res, next) => { req.body = req.body || {}; req.body.phone = req.session?.pendingTechnicianPhone || ''; next(); },
     actionLimiter({ actionType: 'OTP_VERIFY', portal: 'technician', targetField: 'phone', maxPerTarget: 10, maxPerIp: 30 }),
@@ -470,41 +572,7 @@ router.post('/verify-otp',
             return res.redirect('/technician/login');
         }
 
-        // Regenerate session ID before creating authenticated technician session
-        await regenerateSession(req);
-        const session = await authManager.createTechnicianSession(technician, req);
-        req.session.technicianSessionId = session.sessionId;
-        req.session.pendingTechnicianPhone = null;
-
-        // --- SET PERSISTENT COOKIE ---
-        res.cookie('technician_token', session.sessionId, {
-            maxAge: 14 * 24 * 60 * 60 * 1000, // 14 days
-            httpOnly: true,
-            secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
-            sameSite: 'lax',
-            path: '/'
-        });
-
-        // Log success
-        await loginSucceeded(req, { portal: 'technician', rawUsername: phone, method: 'whatsapp_otp' });
-        await authHistoryService.logLogin({
-            user_id: technician.id,
-            user_type: 'technician',
-            username: technician.name,
-            ip_address,
-            user_agent,
-            status: 'success'
-        });
-
-        // Log aktivitas login
-        await authManager.logActivity(technician.id, 'login', 'Login ke portal teknisi', {
-            ip: resolveTrustedClientIp(req),
-            userAgent: req.get('User-Agent')
-        });
-
-        logger.info(`Technician logged in: ${technician.name} (${technician.phone})`);
-        
-        res.redirect('/technician/dashboard');
+        await finishTechnicianLogin(req, res, { technician, phone, method: 'whatsapp_otp', ip_address, user_agent });
 
     } catch (error) {
         logger.error('Error verifying OTP:', error);

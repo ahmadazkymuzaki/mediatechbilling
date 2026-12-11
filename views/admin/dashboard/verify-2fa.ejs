@@ -205,6 +205,11 @@
                         <button type="button" class="btn-whatsapp" id="sendWaOtpBtn">
                             <i class="bi bi-whatsapp"></i> Kirim OTP via WhatsApp
                         </button>
+                        <% if (typeof emailOtpOn !== 'undefined' && emailOtpOn) { %>
+                            <button type="button" class="btn btn-outline-primary fw-semibold" id="sendEmailOtpBtn">
+                                <i class="bi bi-envelope"></i> Kirim OTP via Email
+                            </button>
+                        <% } %>
                         <button type="button" class="btn btn-sm btn-link text-decoration-none fw-semibold text-secondary" id="toggleRecoveryModeBtn">
                             <i class="bi bi-key me-1"></i> Gunakan Kode Pemulihan (Recovery Code)
                         </button>
@@ -333,6 +338,22 @@
                         $("#verifyBtn").prop('disabled', false).html('<span class="btn-text">VERIFIKASI <i class="bi bi-arrow-right ms-2"></i></span>');
                     }
                 });
+            });
+
+            $("#sendEmailOtpBtn").on("click", function() {
+                const $btn = $(this).prop('disabled', true);
+                $.ajax({ url: '/admin/send-email-otp', method: 'POST' })
+                    .done(function(response) {
+                        if (!response.success) return showToast('error', 'Gagal', response.message);
+                        showToast('success', 'Terkirim', response.message);
+                        $("#verifyMethod").val('email');
+                        $("#verifyTitle").text("Verifikasi Email");
+                        $("#verifySub").html("Masukkan 6 digit kode yang dikirim ke <strong>email</strong> Anda.");
+                        $(".otp-field").val('').first().focus();
+                        $("#fallbackSection").hide();
+                    })
+                    .fail(function(xhr) { showToast('error', 'Error', xhr.responseJSON?.message || 'Terjadi kesalahan sistem.'); })
+                    .always(function() { $btn.prop('disabled', false); });
             });
 
             $("#sendWaOtpBtn").on("click", function() {

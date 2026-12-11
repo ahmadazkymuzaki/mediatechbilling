@@ -84,6 +84,11 @@
                         <button type="submit" class="mt-auth-btn-primary mt-1">
                             Kirim Kode OTP <i class="bi bi-arrow-right ms-1"></i>
                         </button>
+                        <% if (typeof emailOtpOn !== 'undefined' && emailOtpOn) { %>
+                            <button type="submit" class="btn btn-outline-primary w-100 mt-2 py-2 fw-semibold" formaction="/technician/request-email-otp">
+                                <i class="bi bi-envelope me-2"></i>Kirim OTP melalui Email
+                            </button>
+                        <% } %>
                     </form>
 
                     <%- include('../../partials/auth-google-btn', { portal: 'technician', dividerText: 'Atau masuk melalui' }) %>
@@ -98,7 +103,7 @@
                     <div class="mt-auth-card__header">
                         <div class="mt-auth-portal-badge">Verifikasi Keamanan</div>
                         <h2 class="mt-auth-heading">Masukkan Kode OTP</h2>
-                        <p class="mt-auth-subheading">Masukkan <%= otpLen %> digit kode yang kami kirimkan ke WhatsApp Anda.</p>
+                        <p class="mt-auth-subheading">Masukkan <%= otpLen %> digit kode yang kami kirimkan ke <%= typeof via !== 'undefined' && via === 'email' ? 'email terverifikasi Anda' : 'WhatsApp Anda' %>.</p>
                     </div>
 
                     <div class="mt-auth-otp-info">
@@ -106,7 +111,7 @@
                         <span>Kode dikirim ke <strong><%= typeof phone !== 'undefined' && phone ? phone : '' %></strong></span>
                     </div>
 
-                    <form method="POST" action="/technician/verify-otp" id="otpForm">
+                    <form method="POST" action="<%= typeof via !== 'undefined' && via === 'email' ? '/technician/verify-email-otp' : '/technician/verify-otp' %>" id="otpForm">
                         <div class="mt-auth-otp-group">
                             <% for (let i = 0; i < otpLen; i++) { %>
                                 <input type="text" class="mt-auth-otp-box otp-input" maxlength="1" data-index="<%= i %>" inputmode="numeric" pattern="[0-9]" required>
@@ -184,7 +189,7 @@
         const countdownEl = document.getElementById('countdown');
 
         let countdownInterval;
-        let countdownTime = <%= typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
+        let countdownTime = <%= typeof via !== 'undefined' && via === 'email' ? 60 : typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
 
         if (otpInputs.length > 0) {
             setTimeout(() => {
@@ -223,7 +228,7 @@
 
         function startCountdown() {
             resendBtn.disabled = true;
-            countdownTime = <%= typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
+            countdownTime = <%= typeof via !== 'undefined' && via === 'email' ? 60 : typeof settings !== 'undefined' && settings && settings.otp_expiry_minutes ? parseInt(settings.otp_expiry_minutes, 10) * 60 : 300 %>;
 
             clearInterval(countdownInterval);
             countdownInterval = setInterval(() => {
@@ -245,6 +250,12 @@
         }
 
         function resendOTP() {
+            if (<%= typeof via !== 'undefined' && via === 'email' ? 'true' : 'false' %>) {
+                const form = document.getElementById('phoneForm');
+                form.action = '/technician/request-email-otp';
+                form.submit();
+                return;
+            }
             const phoneStr = '<%= typeof phone !== 'undefined' && phone ? phone : '' %>';
             if (!phoneStr) return;
 

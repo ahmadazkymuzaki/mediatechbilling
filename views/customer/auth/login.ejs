@@ -76,7 +76,7 @@
 
                     <button type="submit" class="mt-auth-btn-primary mt-1" id="loginBtn">
                         <span class="btn-text">
-                            <%= otpEnabled ? 'Kirim Kode OTP' : 'Masuk ke Portal' %>
+                            <%= otpEnabled ? (typeof emailOtpOn !== 'undefined' && emailOtpOn ? 'Kirim OTP melalui WhatsApp' : 'Kirim Kode OTP') : 'Masuk ke Portal' %>
                             <i class="bi bi-arrow-right ms-1"></i>
                         </span>
                         <span class="btn-loading" style="display:none;align-items:center;gap:8px;">
@@ -85,6 +85,12 @@
                         </span>
                     </button>
                 </form>
+
+                <% if (typeof emailOtpOn !== 'undefined' && emailOtpOn) { %>
+                    <button type="button" class="btn btn-outline-primary w-100 mt-2 py-2 fw-semibold" id="emailOtpBtn">
+                        <i class="bi bi-envelope me-2"></i><span>Kirim OTP melalui Email</span>
+                    </button>
+                <% } %>
 
                 <%- include('../../partials/auth-google-btn', { portal: 'customer', dividerText: 'Atau masuk melalui' }) %>
 
@@ -113,20 +119,39 @@
             }
         }
 
-        $('#loginForm').on('submit', function(e) {
-            e.preventDefault();
+        function readPhone() {
             let phone = $('#phone').val();
             if (window.MTBPhone && window.MTBPhone.getInstance('#phone')) {
                 const check = window.MTBPhone.validate('#phone', { showUI: true });
                 if (!check.valid) {
                     showToast('error', 'Format Nomor Belum Sesuai', check.message || 'Periksa kembali nomor WhatsApp Anda.');
-                    return;
+                    return null;
                 }
                 phone = check.e164;
             } else if (!String(phone || '').replace(/[\s\-]/g, '').match(/^\+?[0-9]{8,15}$/)) {
                 showToast('error', 'Format Nomor Belum Sesuai', 'Nomor WhatsApp harus terdiri dari 8–15 digit angka.');
-                return;
+                return null;
             }
+            return phone;
+        }
+
+        $('#emailOtpBtn').on('click', function() {
+            const phone = readPhone();
+            if (!phone) return;
+            const $btn = $(this).prop('disabled', true);
+            $btn.find('span').text('Mengirim email...');
+            $.ajax({ url: '/customer/login/email', method: 'POST', timeout: 30000, headers: { 'Accept': 'application/json' }, data: { phone } })
+                .done(function(r) { window.location.href = r.redirect; })
+                .fail(function(xhr) {
+                    showToast('error', 'Email OTP', (xhr.responseJSON && xhr.responseJSON.message) || 'Email OTP belum dapat dikirim. Silakan coba kembali atau gunakan WhatsApp.');
+                    $btn.prop('disabled', false).find('span').text('Kirim OTP melalui Email');
+                });
+        });
+
+        $('#loginForm').on('submit', function(e) {
+            e.preventDefault();
+            const phone = readPhone();
+            if (!phone) return;
 
             const $btn = $('#loginBtn');
             const $btnText = $btn.find('.btn-text');

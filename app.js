@@ -410,6 +410,7 @@ app.use((req, res, next) => {
             '/admin/agents': 'agents',
             '/admin/security/admins': 'admins',
             '/admin/security': 'security',
+            '/admin/email': 'email',
             '/admin/cache': 'cache',
             '/admin/update': 'update',
             '/admin/apk-builder': 'apk_builder',
@@ -678,6 +679,8 @@ app.use('/admin', blockTechnicianAccess, adminAuth, adminMutasiRouter);
 // Import dan gunakan route adminSecurity
 const adminSecurityRouter = require('./routes/adminSecurity');
 app.use('/admin/security', noCache, blockTechnicianAccess, adminAuth, adminSecurityRouter);
+// System Management → Email & SMTP Settings
+app.use('/admin/email', noCache, blockTechnicianAccess, adminAuth, require('./routes/adminEmail'));
 
 // Import dan gunakan route Centralized User Management (/admin/users)
 const adminUsersRouter = require('./routes/adminUsers');
