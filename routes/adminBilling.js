@@ -6306,6 +6306,8 @@ router.get('/customers/:identifier', getAppSettings, async (req, res) => {
 // MUTASI PAKET - API Endpoints
 // ============================================================
 
+router.use('/customers/:id/modems', adminAuth, require('./adminCustomerModems'));
+
 // POST: Proses mutasi paket pelanggan
 router.post('/customers/:id/mutate-package', adminAuth, async (req, res) => {
     try {

@@ -5,6 +5,7 @@ const { getSetting } = require('./settingsManager');
 const staticIPSuspension = require('./staticIPSuspension');
 const { dbGet } = require('../services/dbService');
 const mikrotik = require('./mikrotik'); // Import the whole module to use exported functions
+const customerConnections = require('../services/customerConnections');
 
 class ServiceSuspensionManager {
     constructor() {
@@ -167,6 +168,8 @@ class ServiceSuspensionManager {
                 logger.warn(`Customer ${customer.username} has no PPPoE username or static IP: tidak ada isolir otomatis di jaringan, tindak lanjuti manual`);
             }
 
+            // Modem tambahan (akun PPPoE lain milik pelanggan yang sama)
+            results.extra = await customerConnections.apply(customer, 'suspend', reason, { ensureProfile: (rc) => this.ensureIsolirProfile(rc) });
 
             // 3. Update status di billing database
             try {
@@ -326,6 +329,9 @@ class ServiceSuspensionManager {
                 }
             }
 
+            // Modem tambahan ikut dinonaktifkan
+            results.extra = await customerConnections.apply(customer, 'deactivate', reason);
+
             // 3. Update status di billing database
             try {
                 if (customer.id) {
@@ -464,6 +470,9 @@ class ServiceSuspensionManager {
                 logger.warn(`Customer ${customer.username} has no PPPoE username or static IP, trying WAN enable method`);
             }
 
+
+            // Modem tambahan ikut dibuka
+            results.extra = await customerConnections.apply(customer, 'restore', reason);
 
             // 3. Update status di billing database
             try {

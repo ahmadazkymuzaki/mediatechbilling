@@ -110,6 +110,11 @@ async function scanPppoe(routerId = null) {
             }
         });
 
+        // Akun modem tambahan pelanggan bukan akun liar.
+        (await require('./customerConnections').usernames()).forEach(name => {
+            if (mtMap.has(name)) processedMtNames.add(name);
+        });
+
         // 4. Identify Illegal/Orphaned (In MT but not in Billing)
         pppSecrets.forEach(s => {
             if (!processedMtNames.has(s.name)) {
@@ -212,7 +217,11 @@ async function createMissing(missing, routerId = null) {
 async function disableIllegal(illegal, routerId = null) {
     const results = { success: 0, failed: 0, errors: [] };
     
+    // Pengaman: daftar dari browser bisa sudah usang, modem tambahan tidak boleh dimatikan.
+    const extra = new Set((await require('./customerConnections').usernames()).map(n => n.toLowerCase()));
+
     for (const item of illegal) {
+        if (extra.has(String(item.name || '').toLowerCase())) continue;
         try {
             const itemRouterId = item.router_id || routerId;
             let itemRouterConfig = null;
