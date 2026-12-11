@@ -12,10 +12,6 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
     
-    <!-- Libraries for Export -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
-
     <!-- Custom Styles -->
     <link href="/css/admin-style.css" rel="stylesheet">
 
@@ -211,6 +207,9 @@
                 font-size: 0.7rem !important;
             }
         }
+        /* Header punya animasi (stacking context sendiri): angkat di atas kartu agar menu dropdown tidak tertutup */
+        .customer-detail-header { position: relative; z-index: 30; }
+        .customer-detail-header .dropdown-menu { z-index: 1050; min-width: 12rem; }
     </style>
 </head>
 
@@ -222,7 +221,7 @@
         <div class="container-fluid py-4">
             
             <!-- Header & Validations -->
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
+            <div class="customer-detail-header d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s;">
                 <div>
                     <nav aria-label="breadcrumb">
                         <ol class="breadcrumb mb-1">
@@ -243,8 +242,9 @@
                             <i class="bi bi-download"></i> Export
                         </button>
                         <ul class="dropdown-menu shadow-lg border-0 mt-2" style="background-color: var(--card-bg); border-radius: 12px;">
-                            <li><a class="dropdown-item fw-medium py-2" href="#" onclick="exportToPDF()"><i class="bi bi-file-earmark-pdf text-danger me-2"></i> Export PDF</a></li>
-                            <li><a class="dropdown-item fw-medium py-2" href="#" onclick="exportToExcel()"><i class="bi bi-file-earmark-excel text-success me-2"></i> Export Excel</a></li>
+                            <li><a class="dropdown-item fw-medium py-2" href="/admin/billing/customers/<%= customer.id %>/summary.pdf"><i class="bi bi-file-earmark-pdf text-danger me-2"></i> Ringkasan PDF</a></li>
+                            <li><a class="dropdown-item fw-medium py-2" href="/admin/billing/customers/<%= customer.id %>/summary.pdf?inline=1" target="_blank" rel="noopener"><i class="bi bi-printer me-2"></i> Buka &amp; Cetak</a></li>
+                            <li><a class="dropdown-item fw-medium py-2" href="/admin/billing/customers/<%= customer.id %>/summary.xlsx"><i class="bi bi-file-earmark-excel text-success me-2"></i> Ringkasan Excel</a></li>
                         </ul>
                     </div>
  
@@ -1312,104 +1312,6 @@
                 <% } %>
                 alert(message);
             <% } %>
-        }
-
-        function exportToExcel() {
-            const customerName = "<%= customer.name %>";
-            // 1. Data Detail Pelanggan
-            const customerData = [
-                ["Data Pelanggan", "Keterangan"],
-                ["Nama Lengkap", customerName],
-                ["Username", "<%= customer.username || '-' %>"],
-                ["Status Akun", "<%= customer.status %>"],
-                ["Tanggal Bergabung", "<%= customer.created_at ? new Date(customer.created_at).toLocaleDateString('id-ID') : '-' %>"],
-                ["Tanggal Tagihan (Siklus)", "<%= customer.billing_day || 1 %>"],
-                ["Nomor Telepon", "<%= customer.phone %>"],
-                ["Email", "<%= customer.email || '-' %>"],
-                ["Alamat", "<%= customer.address || '-' %>"],
-                ["Paket Langganan", "<%= customer.package_name || '-' %>"],
-                ["Harga Paket", "Rp <%= customer.package_price ? parseFloat(customer.package_price).toLocaleString('id-ID') : '0' %>"],
-                ["PPPoE Username", "<%= customer.pppoe_username || '-' %>"],
-                ["PPPoE Profile", "<%= customer.pppoe_profile || 'default' %>"]
-            ];
-
-            const wsCustomer = XLSX.utils.aoa_to_sheet(customerData);
-            
-            // Atur lebar kolom untuk Sheet Customer
-            wsCustomer['!cols'] = [{ wch: 25 }, { wch: 50 }];
-
-            // 2. Data Riwayat Tagihan (Tarik dari EJS loop)
-            const invoicesData = [
-                ["No. Invoice", "Periode", "Jumlah Tagihan", "Status", "Jatuh Tempo"]
-            ];
-
-            <% if (invoices && invoices.length > 0) { %>
-                <% invoices.forEach(inv => { %>
-                    invoicesData.push([
-                        "<%= inv.invoice_number %>",
-                        "<%= new Date(inv.created_at).toLocaleDateString('id-ID', {month: 'long', year: 'numeric'}) %>",
-                        "Rp <%= parseFloat(inv.amount).toLocaleString('id-ID') %>",
-                        "<%= inv.status === 'paid' ? 'Lunas' : 'Belum Bayar' %>",
-                        "<%= inv.due_date ? new Date(inv.due_date).toLocaleDateString('id-ID') : '-' %>"
-                    ]);
-                <% }); %>
-            <% } else { %>
-                invoicesData.push(["-", "-", "-", "-", "-"]);
-            <% } %>
-
-            const wsInvoices = XLSX.utils.aoa_to_sheet(invoicesData);
-            
-            // Atur lebar kolom untuk Sheet Invoices
-            wsInvoices['!cols'] = [{ wch: 15 }, { wch: 20 }, { wch: 20 }, { wch: 15 }, { wch: 20 }];
-
-            // 3. Buat Workbook dan gabungkan Sheet
-            const wb = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(wb, wsCustomer, "Data Pelanggan");
-            XLSX.utils.book_append_sheet(wb, wsInvoices, "Riwayat Tagihan");
-
-            // 4. Download File
-            const safeName = customerName.replace(/\s+/g, '_');
-            const fileName = `Detail_Pelanggan_${safeName}.xlsx`;
-            XLSX.writeFile(wb, fileName);
-        }
-
-        function exportToPDF() {
-            const customerName = "<%= customer.name %>";
-            const safeName = customerName.replace(/\s+/g, '_');
-            // Sembunyikan elemen-elemen tombol / aksi yang memiliki class "no-print"
-            const elementsToHide = document.querySelectorAll('.no-print');
-            elementsToHide.forEach(el => el.style.display = 'none');
-
-            // Ambil kontainer yang ingin dicetak
-            const element = document.getElementById('export-container');
-            const fileName = `Detail_Pelanggan_${safeName}.pdf`;
-
-            // Agar background render benar saat mode gelap, ubah bg PDF
-            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
-            const bgColor = currentTheme === 'light' ? '#f4f7fe' : '#0f172a';
-
-            // Override style sebelum print
-            const originalBg = element.style.backgroundColor;
-            element.style.backgroundColor = bgColor;
-            element.style.padding = '20px'; // Give it some breathing room in PDF
-
-            // Konfigurasi html2pdf
-            const opt = {
-                margin:       15,
-                filename:     fileName,
-                image:        { type: 'jpeg', quality: 0.98 },
-                html2canvas:  { scale: 2, useCORS: true, letterRendering: true, backgroundColor: bgColor },
-                jsPDF:        { unit: 'mm', format: 'a4', orientation: 'portrait' }
-            };
-
-            // Proses export
-            html2pdf().set(opt).from(element).save().then(() => {
-                // Tampilkan kembali tombol / aksi setelah PDF selesai di-download
-                elementsToHide.forEach(el => el.style.display = '');
-                // Kembalikan style
-                element.style.backgroundColor = originalBg;
-                element.style.padding = '';
-            });
         }
 
         function viewKtpFull(src) {

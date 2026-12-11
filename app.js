@@ -534,6 +534,8 @@ const adminBillingRouter = require('./routes/adminBilling');
 // Formulir Pendaftaran Pelanggan (PDF) - admin (harus sebelum adminBillingRouter)
 const registrationFormRoutes = require('./routes/registrationForm');
 app.use('/admin/billing', noCache, blockTechnicianAccess, adminAuth, registrationFormRoutes.adminRouter);
+// Ringkasan 1 pelanggan (PDF/Excel) dari server
+app.use('/admin/billing', noCache, blockTechnicianAccess, adminAuth, require('./routes/adminCustomerSummary'));
 // Export Migrasi Pelanggan ke Megadata (terproteksi admin)
 const megadataMigrationRouter = require('./routes/megadataMigration');
 app.use('/admin/billing/megadata-migration', noCache, blockTechnicianAccess, adminAuth, megadataMigrationRouter);
