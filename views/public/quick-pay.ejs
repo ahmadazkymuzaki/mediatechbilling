@@ -187,6 +187,7 @@
         <div id="stepResults" style="display:none;">
             <div id="customerInfo" class="mb-3" style="background: #f1f5f9; padding: 12px; border-radius: 12px;"></div>
             <p class="small fw-bold mb-2">Pilih Tagihan:</p>
+            <p id="orderHint" class="small text-muted mb-2" style="display:none;">Bayar semua sekaligus, atau satu bulan dulu mulai dari yang paling lama.</p>
             <div id="invoiceList" class="mb-4"></div>
             <button onclick="backToSearch()" class="btn w-100" style="background:#f1f5f9; color:#475569; font-size: 14px;">Kembali Cari</button>
         </div>
@@ -243,7 +244,13 @@
     const isCNA = /CaptiveNetwork|FBAN|FBAV|Instagram|MicroMessenger/i.test(navigator.userAgent) || 
                   (navigator.userAgent.includes('Android') && navigator.userAgent.includes('Version/'));
 
-    <% if (customerId) { %>
+    <% if (typeof prefill !== 'undefined' && prefill) { %>
+        window.onload = () => {
+            if (isCNA) document.getElementById('cnaWarning').style.display = 'block';
+            const bill = <%- JSON.stringify(prefill).replace(/</g, '\\u003c') %>;
+            renderInvoices(bill.customer, bill.invoices, bill.total);
+        };
+    <% } else if (customerId) { %>
         window.onload = () => {
             if (isCNA) document.getElementById('cnaWarning').style.display = 'block';
             searchInvoices();
@@ -286,7 +293,7 @@
             const data = await res.json();
             
             if (data.success && data.invoices.length > 0) {
-                renderInvoices(data.customer, data.invoices);
+                renderInvoices(data.customer, data.invoices, data.total);
             } else {
                 alert(data.message || 'Tagihan tidak ditemukan atau sudah lunas.');
             }
@@ -304,29 +311,43 @@
         return months[date.getMonth()] + ' ' + date.getFullYear();
     }
 
-    function renderInvoices(customer, invoices) {
+    function renderInvoices(customer, invoices, total) {
         document.getElementById('stepSearch').style.display = 'none';
         document.getElementById('stepResults').style.display = 'block';
-        
+
         const info = document.getElementById('customerInfo');
         info.innerHTML = `<div class="fw-bold">${customer.name}</div><div class="small text-muted">ID: ${customer.id}</div>`;
-        
+
         const list = document.getElementById('invoiceList');
         list.innerHTML = '';
-        invoices.forEach(inv => {
+        const several = invoices.length > 1;
+        document.getElementById('orderHint').style.display = several ? 'block' : 'none';
+
+        const addItem = (title, note, amount, choice) => {
             const div = document.createElement('div');
             div.className = 'invoice-item';
             div.innerHTML = `
                 <div class="d-flex justify-between align-center">
                     <div>
-                        <div class="fw-bold">Bulan ${getMonthName(inv.due_date)}</div>
-                        <div class="small text-muted">${inv.status.toUpperCase()}</div>
+                        <div class="fw-bold">${title}</div>
+                        <div class="small text-muted">${note}</div>
                     </div>
-                    <div class="fw-bold text-primary">Rp ${inv.amount.toLocaleString('id-ID')}</div>
+                    <div class="fw-bold text-primary">Rp ${amount.toLocaleString('id-ID')}</div>
                 </div>
             `;
-            div.onclick = () => selectInvoice(inv, div);
+            if (choice) div.onclick = () => selectInvoice(choice, div);
+            else { div.style.opacity = '.55'; div.style.cursor = 'not-allowed'; }
             list.appendChild(div);
+        };
+
+        if (several) {
+            const newest = invoices[invoices.length - 1];
+            addItem('Bayar semua', `${invoices.length} bulan sekaligus`, total, { id: newest.id, amount: total, scope: 'all' });
+        }
+        invoices.forEach((inv, index) => {
+            const note = index === 0 ? (several ? 'Paling lama, bisa dibayar sendiri' : 'Belum dibayar') : 'Dibayar setelah bulan sebelumnya';
+            addItem(`Bulan ${getMonthName(inv.due_date)}`, note, inv.amount,
+                index === 0 ? { id: inv.id, amount: inv.amount, scope: 'single' } : null);
         });
     }
 
@@ -334,6 +355,7 @@
         document.querySelectorAll('.invoice-item').forEach(x => x.classList.remove('selected'));
         el.classList.add('selected');
         selectedInvoice = inv;
+        document.getElementById('manualDetails').style.display = 'none';
         loadMethods();
     }
 
@@ -401,17 +423,19 @@
             const res = await fetch('/pay/generate-unique-code', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ invoice_id: selectedInvoice.id })
+                body: JSON.stringify({ invoice_id: selectedInvoice.id, scope: selectedInvoice.scope })
             });
             const data = await res.json();
             if (data.success) {
                 uniqueCode = data.unique_code;
-                const total = selectedInvoice.amount + uniqueCode;
+                const total = data.total;
                 document.getElementById('displayTotal').innerText = 'Rp ' + total.toLocaleString('id-ID');
                 document.getElementById('displayUniqueCode').innerText = uniqueCode;
                 document.getElementById('manualDetails').style.display = 'block';
                 if (isCNA) document.getElementById('cnaManualWarning').style.display = 'block';
                 document.getElementById('manualDetails').scrollIntoView({ behavior: 'smooth' });
+            } else {
+                alert(data.message || 'Gagal memuat rincian manual');
             }
         } catch (e) {
             alert('Gagal memuat rincian manual');
@@ -430,6 +454,7 @@
 
         const formData = new FormData();
         formData.append('invoice_id', selectedInvoice.id);
+        formData.append('scope', selectedInvoice.scope);
         formData.append('payment_proof', file);
 
         toggleLoading(true);
@@ -477,7 +502,8 @@
                 body: JSON.stringify({ 
                     invoice_id: selectedInvoice.id,
                     gateway: 'tripay', 
-                    method: method
+                    method: method,
+                    scope: selectedInvoice.scope
                 })
             });
             const data = await res.json();

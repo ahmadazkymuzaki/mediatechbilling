@@ -1,3 +1,4 @@
+const invoiceBalance = require('../services/invoiceBalance');
 const express = require('express');
 const router = express.Router();
 const billingManager = require('../config/billing');
@@ -84,12 +85,21 @@ router.post('/create', publicApiRateLimit, async (req, res) => {
         // In production mode, Tripay doesn't have minimum amount restriction
 
         const { method } = req.body;
+        // Quick Pay mengirim scope: satu bulan (tertua) atau semua tagihan terbuka
+        const scope = ['single', 'all'].includes(req.body.scope) ? req.body.scope : null;
+        if (scope) {
+            const open = await invoiceBalance.openInvoices(billingManager.db, invoice.customer_id);
+            const anchor = scope === 'all' ? open[open.length - 1] : open[0];
+            if (!anchor || anchor.id !== invoice.id) {
+                return res.status(409).json({ success: false, message: 'Daftar tagihan berubah. Silakan cek tagihan lagi.' });
+            }
+        }
         let result;
 
         if (method && method !== 'all') {
-            result = await billingManager.createOnlinePaymentWithMethod(invoice_id, gateway, method);
+            result = await billingManager.createOnlinePaymentWithMethod(invoice_id, gateway, method, 'invoice', null, null, scope);
         } else {
-            result = await billingManager.createOnlinePayment(invoice_id, gateway);
+            result = await billingManager.createOnlinePayment(invoice_id, gateway, scope);
         }
         
         res.json({
@@ -287,7 +297,7 @@ router.post('/manual-process', adminAuth, async (req, res) => {
         }
 
         // Process payment via Waterfall
-        const totalAmount = invoice.amount + (invoice.arrears_amount || 0);
+        const totalAmount = await invoiceBalance.payable(billingManager.db, invoice);
 
         const result = await billingManager.processWaterfallPayment({
             customerId: invoice.customer_id,

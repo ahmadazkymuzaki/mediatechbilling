@@ -1,3 +1,4 @@
+const invoiceBalance = require('../services/invoiceBalance');
 const express = require('express');
 const router = express.Router();
 const path = require('path');
@@ -3906,7 +3907,7 @@ router.get('/auto-invoice/preview', async (req, res) => {
             const priceWithTax = billingManager.calculatePriceWithTax(basePrice, taxRate);
 
             // Calculate arrears
-            const arrears = await billingManager.getCustomerArrears(customer.id);
+            const arrears = invoiceBalance.arrearsNoteEnabled() ? await billingManager.getCustomerArrears(customer.id) : 0;
 
             customersNeedingInvoices.push({
                 username: customer.username,
@@ -9505,7 +9506,8 @@ router.get('/settings', getAppSettings, async (req, res) => {
         const settings = getSettingsWithCache();
 
         res.render('admin/settings/billing-settings', {
-            title: 'Pengaturan Billing - Mobile',
+            title: 'Pengaturan Billing',
+            page: 'billing_settings',
             appSettings: req.appSettings,
             settings: settings
         });
@@ -9947,7 +9949,8 @@ router.post('/api/verify-manual/approve', adminAuth, async (req, res) => {
         }
 
         // Calculate remaining/total including unique code and arrears
-        const totalAmount = Number(invoice.amount || 0) + Number(invoice.arrears_amount || 0) + Number(invoice.unique_code || 0);
+        // Hanya sisa bulan ini (+ kode unik); bulan lain diverifikasi tersendiri
+        const totalAmount = invoiceBalance.remaining(invoice) + Number(invoice.unique_code || 0);
 
         // Process payment via Waterfall
         let result;
@@ -9959,7 +9962,8 @@ router.post('/api/verify-manual/approve', adminAuth, async (req, res) => {
                 notes: `Verifikasi Manual - Code: ${invoice.unique_code || 0}`,
                 adminName: req.session?.adminUser || (req.user ? req.user.name : 'Admin'),
                 adminId: req.session.adminId || 1,
-                referenceNumber: `VERIFIED-${invoice.invoice_number}`
+                referenceNumber: `VERIFIED-${invoice.invoice_number}`,
+                priorityInvoiceId: invoice.id
             });
         } catch (wfErr) {
             await new Promise((resolve) => db.run(`UPDATE invoices SET status = ? WHERE id = ? AND status = 'processing'`, [invoice.status, invoice_id], () => resolve()));

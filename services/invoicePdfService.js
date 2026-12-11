@@ -3,6 +3,7 @@
  * Hanya membaca data tagihan; perhitungan tagihan tidak diubah. Satu-satunya tulisan ke database
  * adalah kode verifikasi di tabel baru invoice_signatures.
  */
+const { arrearsNoteEnabled } = require('./invoiceBalance');
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -62,7 +63,7 @@ function totals(invoices) {
     const single = invoices.length === 1;
     const t = { amount: 0, arrears: 0, discount: 0, paid: 0, total: 0, due: 0 };
     for (const inv of invoices) {
-        const arrears = single ? num(inv.arrears_amount) : 0;
+        const arrears = single && arrearsNoteEnabled() ? num(inv.arrears_amount) : 0;
         const total = Math.max(0, num(inv.amount) + arrears - num(inv.discount));
         t.amount += num(inv.amount);
         t.arrears += arrears;

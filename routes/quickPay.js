@@ -9,6 +9,7 @@ const PaymentGatewayManager = require('../config/paymentGateway');
 const paymentGateway = new PaymentGatewayManager();
 const { getSetting } = require('../config/settingsManager');
 const logger = require('../config/logger');
+const invoiceBalance = require('../services/invoiceBalance');
 const { publicApiRateLimit } = require('../middleware/security');
 const { toWhatsAppJid } = require('../utils/phone');
 const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
@@ -58,6 +59,39 @@ function maskName(name) {
     return parts.map(p => p[0] + "*".repeat(Math.max(0, p.length - 1))).join(' ');
 }
 
+/** Tagihan terbuka (tertua dulu) beserta totalnya. Tiap baris hanya sisa bulan itu. */
+async function openBill(customerId) {
+    const all = await billingManager.getInvoicesByCustomer(customerId);
+    const invoices = all
+        .filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status))
+        .sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)) || a.id - b.id)
+        .map(inv => ({
+            id: inv.id,
+            invoice_number: inv.invoice_number,
+            amount: invoiceBalance.remaining(inv),
+            due_date: inv.due_date,
+            status: inv.status,
+            package_name: inv.package_name
+        }));
+    return { invoices, total: invoices.reduce((sum, inv) => sum + inv.amount, 0) };
+}
+
+function allowCustomer(req, customerId) {
+    if (!req.session) return;
+    req.session.quickPayAllowedCustomerIds = req.session.quickPayAllowedCustomerIds || [];
+    if (!req.session.quickPayAllowedCustomerIds.includes(Number(customerId))) {
+        req.session.quickPayAllowedCustomerIds.push(Number(customerId));
+    }
+}
+
+/** Bayar satu bulan harus dari yang tertua; bayar semua memakai invoice terbaru sebagai acuan. */
+async function checkScope(invoice, scope) {
+    const open = await invoiceBalance.openInvoices(billingManager.db, invoice.customer_id);
+    const anchor = scope === 'all' ? open[open.length - 1] : open[0];
+    if (!anchor || anchor.id !== invoice.id) return { error: 'Daftar tagihan berubah. Silakan cek tagihan lagi.' };
+    return { open };
+}
+
 // GET: Render Public Payment Portal
 router.get('/', async (req, res) => {
     try {
@@ -93,7 +127,7 @@ router.get('/', async (req, res) => {
             }
         }
 
-        res.render('public/quick-pay', { companyHeader, customerId, detectedIp: clientIp });
+        res.render('public/quick-pay', { companyHeader, customerId, detectedIp: clientIp, prefill: null });
     } catch (error) {
         logger.error('Error rendering quick-pay portal:', error);
         res.status(500).send("Portal sedang dalam pemeliharaan.");
@@ -112,33 +146,14 @@ router.post('/check-bill', publicApiRateLimit, async (req, res) => {
 
         if (!customer) return res.json({ success: false, message: 'Pelanggan tidak ditemukan.' });
 
-        const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-        const unpaidInvoices = invoices
-            .filter(inv => inv.status === 'unpaid' || inv.status === 'partial' || inv.status === 'partially_paid')
-            .map(inv => ({
-                id: inv.id,
-                invoice_number: inv.invoice_number,
-                amount: inv.amount,
-                amount_paid: inv.amount_paid || 0,
-                due_date: inv.due_date,
-                status: inv.status,
-                package_name: inv.package_name,
-                unique_code: inv.unique_code || 0
-            }));
+        const bill = await openBill(customer.id);
+        if (bill.invoices.length === 0) return res.json({ success: false, message: 'Tidak ada tagihan yang belum dibayar.' });
 
-        if (unpaidInvoices.length === 0) return res.json({ success: false, message: 'Tidak ada tagihan yang belum dibayar.' });
-
-        if (req.session) {
-            req.session.quickPayAllowedCustomerIds = req.session.quickPayAllowedCustomerIds || [];
-            if (!req.session.quickPayAllowedCustomerIds.includes(Number(customer.id))) {
-                req.session.quickPayAllowedCustomerIds.push(Number(customer.id));
-            }
-        }
-
+        allowCustomer(req, customer.id);
         res.json({
             success: true,
             customer: { id: customer.id, name: maskName(customer.name) },
-            invoices: unpaidInvoices
+            ...bill
         });
     } catch (error) {
         logger.error('Error checking bill:', error);
@@ -159,9 +174,14 @@ router.post('/generate-unique-code', publicApiRateLimit, async (req, res) => {
             return res.status(400).json({ success: false, message: 'Tagihan sudah lunas.' });
         }
 
+        const scope = req.body.scope === 'all' ? 'all' : 'single';
+        const check = await checkScope(invoice, scope);
+        if (check.error) return res.status(409).json({ success: false, message: check.error });
+        const base = await invoiceBalance.payable(billingManager.db, invoice, scope);
+
         // If already has unique code, reuse it
         if (invoice.unique_code && invoice.unique_code > 0) {
-            return res.json({ success: true, unique_code: invoice.unique_code });
+            return res.json({ success: true, unique_code: invoice.unique_code, total: base + invoice.unique_code });
         }
 
         // Generate cryptographically random 1-999
@@ -174,7 +194,7 @@ router.post('/generate-unique-code', publicApiRateLimit, async (req, res) => {
             );
         });
 
-        res.json({ success: true, unique_code: uniqueCode });
+        res.json({ success: true, unique_code: uniqueCode, total: base + uniqueCode });
     } catch (error) {
         logger.error('Error generating unique code:', error);
         res.status(500).json({ success: false, message: 'Gagal membuat kode unik.' });
@@ -212,12 +232,18 @@ router.post('/confirm-manual', publicApiRateLimit, upload.single('payment_proof'
         }
 
         const customer = await billingManager.getCustomerById(invoice.customer_id);
-        const total = invoice.amount + (invoice.unique_code || 0);
+        const scope = req.body.scope === 'all' ? 'all' : 'single';
+        const check = await checkScope(invoice, scope);
+        if (check.error) {
+            fs.unlink(req.file.path, () => {});
+            return res.status(409).json({ success: false, message: check.error });
+        }
+        const total = await invoiceBalance.payable(billingManager.db, invoice, scope) + (invoice.unique_code || 0);
 
         // Atomically transition status only from unpaid/partial to pending_verification
         const changes = await new Promise((resolve, reject) => {
             billingManager.db.run(
-                "UPDATE invoices SET payment_proof = ?, status = 'pending_verification', payment_method = 'Manual' WHERE id = ? AND status IN ('unpaid', 'partial', 'partially_paid')",
+                "UPDATE invoices SET payment_proof = ?, status = 'pending_verification', payment_method = 'Manual' WHERE id = ? AND status IN ('unpaid', 'partial', 'partially_paid', 'overdue')",
                 [payment_proof, invoice_id],
                 function (err) {
                     if (err) reject(err);
@@ -231,9 +257,18 @@ router.post('/confirm-manual', publicApiRateLimit, upload.single('payment_proof'
             return res.status(409).json({ success: false, message: 'Status tagihan telah berubah dan tidak dapat dikonfirmasi.' });
         }
 
+        // Bayar semua: bulan lain ikut menunggu verifikasi dengan bukti yang sama, tanpa kode unik tambahan
+        if (scope === 'all') {
+            for (const other of check.open.filter(row => row.id !== invoice.id)) {
+                await new Promise((resolve, reject) => billingManager.db.run(
+                    "UPDATE invoices SET payment_proof = ?, status = 'pending_verification', payment_method = 'Manual', unique_code = 0 WHERE id = ? AND status IN ('unpaid', 'partial', 'partially_paid', 'overdue')",
+                    [payment_proof, other.id], (err) => err ? reject(err) : resolve()));
+            }
+        }
+
         // WhatsApp Notification to Admin
         if (global.whatsappSocket) {
-            const message = `*PEMBAYARAN BARU (PORTAL)*\n\nInvoice: #${invoice.invoice_number}\nPelanggan: ${customer.name}\nTotal: Rp ${total.toLocaleString('id-ID')}\n\nSilakan cek dashboard admin untuk verifikasi.`;
+            const message = `*PEMBAYARAN BARU (PORTAL)*\n\nInvoice: #${invoice.invoice_number}${scope === 'all' && check.open.length > 1 ? ` (+${check.open.length - 1} bulan lain)` : ''}\nPelanggan: ${customer.name}\nTotal: Rp ${total.toLocaleString('id-ID')}\n\nSilakan cek dashboard admin untuk verifikasi.`;
             const admins = getSetting('admins', ['6285225849110']);
             for (const admin of admins) {
                 const adminJid = toWhatsAppJid(admin);
@@ -287,6 +322,20 @@ router.get('/direct/:invoice_number', async (req, res) => {
             });
         }
 
+        // Lebih dari satu bulan terbuka: biarkan pelanggan memilih satu per satu atau semua
+        if (invoice.status !== 'paid') {
+            const bill = await openBill(invoice.customer_id);
+            if (bill.invoices.length > 1) {
+                allowCustomer(req, invoice.customer_id);
+                return res.render('public/quick-pay', {
+                    companyHeader: getSetting('company_header', 'MediaTech Digital'),
+                    customerId: invoice.customer_id,
+                    detectedIp: resolveTrustedClientIp(req) || '',
+                    prefill: { customer: { id: invoice.customer_id, name: maskName(invoice.customer_name) }, ...bill }
+                });
+            }
+        }
+
         // 2. Check if already paid
         if (invoice.status === 'paid') {
             const { getSettingsWithCache } = require('../config/settingsManager');
@@ -321,7 +370,9 @@ router.get('/direct/:invoice_number', async (req, res) => {
                 const now = new Date();
                 const hoursOld = (now - createdAt) / (1000 * 60 * 60);
 
-                if (hoursOld < 23) {
+                // Transaksi lama dipakai lagi hanya bila nominalnya masih sama
+                const expected = await invoiceBalance.payable(billingManager.db, invoice);
+                if (hoursOld < 23 && Number(latestTx.amount) === expected) {
                     logger.info(`[QUICKPAY-DIRECT] Using existing transaction for ${invoice_number} (${Math.round(hoursOld)}h old)`);
                     
                     // If we have payment_data, render our local checkout page

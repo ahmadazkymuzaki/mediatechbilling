@@ -1,3 +1,4 @@
+const invoiceBalance = require('../services/invoiceBalance');
 const { localDate } = require('../utils/billingPeriod');
 const path = require('path');
 const fs = require('fs');
@@ -3078,7 +3079,7 @@ class BillingManager {
                 if (err) {
                     reject(err);
                 } else {
-                    resolve(rows);
+                    resolve((rows || []).map(invoiceBalance.hideArrears));
                 }
             });
         });
@@ -3253,7 +3254,7 @@ class BillingManager {
                     return inv;
                 });
 
-                resolve(enrichedInvoices);
+                resolve(enrichedInvoices.map(invoiceBalance.hideArrears));
             } catch (error) {
                 console.error('Error in getInvoicesByCustomer:', error);
                 reject(error);
@@ -3341,6 +3342,8 @@ class BillingManager {
     }
 
     async settlePreviousInvoices(invoiceId) {
+        // Catatan tunggakan nonaktif = tiap bulan dibayar sendiri-sendiri
+        if (!invoiceBalance.arrearsNoteEnabled()) return { success: true, message: 'Arrears note disabled' };
         return dbService.dbTransaction(async (db) => {
             // 1. Get the target invoice details
             const currentInvoice = await db.get('SELECT id, customer_id, invoice_number, status, arrears_amount, due_date FROM invoices WHERE id = ?', [invoiceId]);
@@ -3480,7 +3483,7 @@ class BillingManager {
                             row.package_name = voucherMatch[1];
                         }
                     }
-                    resolve(row);
+                    resolve(invoiceBalance.hideArrears(row || null));
                 }
             });
         });
@@ -3558,7 +3561,7 @@ class BillingManager {
      * Sisa uang akan dimasukkan ke wallet_balance pelanggan
      */
     async processWaterfallPayment(data) {
-        const { customerId, amount, paymentMethod, collectorId, notes, adminName, adminId, referenceNumber, proofImage } = data;
+        const { customerId, amount, paymentMethod, collectorId, notes, adminName, adminId, referenceNumber, proofImage, priorityInvoiceId = null } = data;
 
         return await dbService.dbTransaction(async (db) => {
             // 1. Get Customer for Wallet Info
@@ -3568,9 +3571,9 @@ class BillingManager {
             // 2. Get Unpaid/Partial Invoices sorted by oldest
             const invoices = await db.all(`
                 SELECT * FROM invoices 
-                WHERE customer_id = ? AND (status = 'unpaid' OR status = 'partial')
-                ORDER BY due_date ASC, id ASC
-            `, [customerId]);
+                WHERE customer_id = ? AND (status IN ('unpaid', 'partial', 'partially_paid') OR id = ?)
+                ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END, due_date ASC, id ASC
+            `, [customerId, priorityInvoiceId, priorityInvoiceId]);
 
             let remainingMoney = Number(amount);
             const processedInvoices = [];
@@ -4500,7 +4503,7 @@ class BillingManager {
             `;
             this.db.get(sql, [invoiceNumber], (err, row) => {
                 if (err) reject(err);
-                else resolve(row || null);
+                else resolve(invoiceBalance.hideArrears(row || null));
             });
         });
     }
@@ -5377,7 +5380,7 @@ class BillingManager {
     }
 
     // Payment Gateway Methods
-    async createOnlinePayment(invoiceId, gateway = null) {
+    async createOnlinePayment(invoiceId, gateway = null, scope = null) {
         return new Promise(async (resolve, reject) => {
             try {
                 // Get invoice details
@@ -5392,8 +5395,8 @@ class BillingManager {
                     throw new Error('Customer not found');
                 }
 
-                // Calculate remaining amount to pay (with arrears)
-                const remainingAmount = Number(invoice.amount) + Number(invoice.arrears_amount || 0) - Number(invoice.discount || 0) - Number(invoice.amount_paid || 0);
+                // Tunggakan dihitung ulang dari invoice yang masih terbuka, bukan dari catatan lama
+                const remainingAmount = await invoiceBalance.payable(this.db, invoice, scope);
 
                 // Prepare invoice data for payment gateway
                 const paymentData = {
@@ -5458,7 +5461,7 @@ class BillingManager {
     }
 
     // Create online payment with specific method (for customer choice)
-    async createOnlinePaymentWithMethod(invoiceId, gateway = null, method = null, paymentType = 'invoice', customerPhoneOverride = null, customRef = null) {
+    async createOnlinePaymentWithMethod(invoiceId, gateway = null, method = null, paymentType = 'invoice', customerPhoneOverride = null, customRef = null, scope = null) {
         return new Promise(async (resolve, reject) => {
             try {
                 // Get invoice details
@@ -5473,8 +5476,8 @@ class BillingManager {
                     throw new Error('Customer not found');
                 }
 
-                // Calculate remaining amount to pay (with arrears)
-                const remainingAmount = Number(invoice.amount) + Number(invoice.arrears_amount || 0) - Number(invoice.discount || 0) - Number(invoice.amount_paid || 0);
+                // Tunggakan dihitung ulang dari invoice yang masih terbuka, bukan dari catatan lama
+                const remainingAmount = await invoiceBalance.payable(this.db, invoice, scope);
 
                 // Prepare invoice data for payment gateway
                 const paymentData = {

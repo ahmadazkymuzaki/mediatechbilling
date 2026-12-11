@@ -1,3 +1,5 @@
+const { arrearsNoteEnabled } = require('../services/invoiceBalance');
+
 const UNPAID_STATUS_SQL = "('unpaid', 'partially_paid', 'overdue', 'partially', 'partial')";
 
 /**
@@ -40,12 +42,15 @@ function formatIndoDate(dateStr) {
  * untuk seluruh kategori broadcast secara konsisten tanpa penghitungan ganda.
  */
 function normalizeRecipientBillingAmounts(item, category, getQuickPayDirectLink) {
+    // Catatan tunggakan nonaktif: pesan hanya memuat tagihan bulan itu (pelanggan terisolir tetap ditagih totalnya).
+    const noteOff = !arrearsNoteEnabled();
+    if (noteOff && category !== 'isolatedCustomers') item = { ...item, arrears_amount: 0, total_amount: null, arrears_invoice_number: null };
     const resolveLink = typeof getQuickPayDirectLink === 'function' ? getQuickPayDirectLink : () => '';
 
     if (category === 'isolatedCustomers') {
         const amount = Math.max(0, Math.round(Number(item.amount || 0)));
         const totalAmount = Math.max(0, Math.round(Number(item.total_amount || 0)));
-        const arrearsAmount = Math.max(0, totalAmount - amount);
+        const arrearsAmount = noteOff ? 0 : Math.max(0, totalAmount - amount);
         const arrearsInvoiceNumber = (
             arrearsAmount > 0 &&
             item.oldest_unpaid_invoice_number &&
