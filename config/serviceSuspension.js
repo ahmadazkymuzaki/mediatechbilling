@@ -474,6 +474,8 @@ class ServiceSuspensionManager {
 
             // Harus sebelum status menjadi aktif: aturannya hanya untuk yang sedang diisolir.
             results.billingDay = await billingDayShift.afterRestore(customer.id);
+            // Hitungan hari isolir bertahap mulai dari nol lagi
+            await require('../services/isolirStage').clear(customer.id).catch((e) => logger.warn(`[ISOLIR] reset tahap gagal: ${e.message}`));
 
             // Modem tambahan ikut dibuka
             results.extra = await customerConnections.apply(customer, 'restore', reason);

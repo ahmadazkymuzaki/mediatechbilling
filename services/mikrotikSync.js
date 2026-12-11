@@ -73,7 +73,9 @@ async function scanPppoe(routerId = null) {
                 // --- Isolir Logic ---
                 const { getSetting } = require('../config/settingsManager');
                 const isolirProfile = getSetting('isolir_profile', 'isolir');
-                const dbProfile = cust.status === 'suspended' ? isolirProfile : String(cust.pppoe_profile || 'default');
+                // tahap blokir total memakai profil kedua; itu juga isolir yang sah
+                const blocked = mtProfile === require('./isolirStage').blockProfile();
+                const dbProfile = cust.status === 'suspended' ? (blocked ? mtProfile : isolirProfile) : String(cust.pppoe_profile || 'default');
 
                 const isPasswordMatch = mtPwd === dbPwd;
                 const isProfileMatch = mtProfile === dbProfile;

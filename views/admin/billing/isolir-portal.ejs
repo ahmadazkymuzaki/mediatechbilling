@@ -49,6 +49,14 @@
                     <li>Isolir satu pelanggan tes, putuskan sesinya di <strong>PPP &rarr; Active</strong>, matikan data seluler HP, lalu sambungkan WiFi.</li>
                     <li>Pastikan notif login muncul, nama dan nominal cocok, dan speedtest sesuai batas.</li>
                 </ol>
+                <h6 class="fw-bold">Blokir total setelah beberapa hari (opsional)</h6>
+                <ol>
+                    <li>Aktifkan pengingat dan pastikan sudah berjalan baik.</li>
+                    <li>Isi "Blokir setelah (hari)", lalu klik <strong>Nyalakan blokir bertahap</strong>.</li>
+                    <li>Pelanggan yang sudah terisolir dihitung mulai hari ini. Pengecekan jalan tiap 30 menit, jadi aplikasi harus hidup.</li>
+                    <li>Setelah membayar, buka isolir berjalan seperti biasa dan hitungannya kembali nol.</li>
+                </ol>
+                <p>Nyalakan hanya di server produksi, karena yang dibaca adalah status pelanggan di database aplikasi ini. Berlaku untuk router yang dipilih di "Pengaturan server". Memakai profil <code><%= profile %>-BLOKIR</code> dan aturan berkomentar <code>MTD-TAHAP</code>.</p>
                 <h6 class="fw-bold">Memasang mode blokir</h6>
                 <ul>
                     <li><strong>Router belum punya aturan isolir:</strong> klik "Simpan &amp; lihat script" untuk memeriksa, lalu "Kirim ke MikroTik".</li>
@@ -81,6 +89,20 @@
                     <div class="col-sm-9 d-flex flex-wrap gap-2 justify-content-sm-end">
                         <button type="button" class="btn btn-primary" id="reminderButton"><i class="bi bi-bell me-1"></i>Aktifkan pengingat</button>
                         <button type="button" class="btn btn-outline-danger" id="reminderOffButton">Kembali ke blokir</button>
+                    </div>
+                </div>
+                <hr>
+                <h6 class="fw-bold mb-1">Blokir total bila belum bayar
+                    <span class="badge <%= config.stage ? 'bg-success' : 'bg-secondary' %> ms-1"><%= config.stage ? 'Aktif: ' + config.stage.days + ' hari' : 'Tidak aktif' %></span></h6>
+                <p class="small text-muted">Pelanggan dilambatkan dulu. Setelah sekian hari belum dibayar, internetnya diblokir total; hanya halaman tagihan dan daftar izin yang bisa dibuka. Aktifkan pengingat lebih dulu.</p>
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-3">
+                        <label class="form-label small" for="stageDays">Blokir setelah (hari)</label>
+                        <input class="form-control" id="stageDays" name="stageDays" form="portalForm" value="<%= config.stageDays %>" inputmode="numeric">
+                    </div>
+                    <div class="col-sm-9 d-flex flex-wrap gap-2 justify-content-sm-end">
+                        <button type="button" class="btn btn-warning" id="stageButton"><i class="bi bi-hourglass-split me-1"></i>Nyalakan blokir bertahap</button>
+                        <button type="button" class="btn btn-outline-secondary" id="stageOffButton">Matikan</button>
                     </div>
                 </div>
             </div>
@@ -157,6 +179,32 @@
             <pre class="m-0 p-3 small" id="scriptText" style="max-height: 420px; overflow: auto; white-space: pre-wrap;"></pre>
         </div>
 
+        <% const buka = typeof views !== 'undefined' ? views : []; const waktu = (t) => new Date(t).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); %>
+        <div class="card shadow-sm mt-3">
+            <div class="card-body">
+                <h6 class="fw-bold mb-1"><i class="bi bi-eye me-1"></i>Pelanggan yang membuka halaman isolir</h6>
+                <p class="small text-muted">Dibuka ulang dalam 5 menit dihitung sekali. Termasuk jendela login yang muncul otomatis di HP, jadi belum tentu halamannya dibaca.</p>
+                <% if (!buka.length) { %>
+                    <p class="small text-muted mb-0">Belum ada catatan.</p>
+                <% } else { %>
+                    <div class="table-responsive" style="max-height: 360px;">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead><tr><th>Pelanggan</th><th>PPPoE</th><th class="text-end">Dibuka</th><th>Pertama</th><th>Terakhir</th><th>Status</th></tr></thead>
+                            <tbody>
+                            <% buka.forEach((v) => { %>
+                                <tr>
+                                    <td><%= v.name %></td><td><%= v.pppoe_username || '-' %></td><td class="text-end fw-bold"><%= v.total %>x</td>
+                                    <td><%= waktu(v.first_at) %></td><td><%= waktu(v.last_at) %></td>
+                                    <td><span class="badge <%= v.status === 'suspended' ? 'bg-warning text-dark' : 'bg-success' %>"><%= v.status === 'suspended' ? 'Isolir' : 'Aktif' %></span></td>
+                                </tr>
+                            <% }) %>
+                            </tbody>
+                        </table>
+                    </div>
+                <% } %>
+            </div>
+        </div>
+
         <% if (config.previousProfile) { %>
             <p class="small text-muted mt-3">Isi profil <%= profile %> sebelum diubah: local-address <code><%= config.previousProfile['local-address'] || '-' %></code>, remote-address <code><%= config.previousProfile['remote-address'] || '-' %></code>, rate-limit <code><%= config.previousProfile['rate-limit'] || '-' %></code>.</p>
         <% } %>
@@ -221,6 +269,14 @@
         document.getElementById('reminderOffButton').addEventListener('click', (event) => {
             if (!confirm('Kembalikan ke mode blokir?')) return;
             run(event.currentTarget, '/admin/isolir-portal/reminder/off', (data) => show('success', data.message));
+        });
+        document.getElementById('stageButton').addEventListener('click', (event) => {
+            if (!confirm('Nyalakan blokir bertahap? Pelanggan isolir akan diblokir total setelah jumlah hari itu.')) return;
+            run(event.currentTarget, '/admin/isolir-portal/stage', (data) => show('success', data.message));
+        });
+        document.getElementById('stageOffButton').addEventListener('click', (event) => {
+            if (!confirm('Matikan blokir bertahap?')) return;
+            run(event.currentTarget, '/admin/isolir-portal/stage/off', (data) => show('success', data.message));
         });
         document.getElementById('copyScript').addEventListener('click', async () => {
             await navigator.clipboard?.writeText(document.getElementById('scriptText').textContent);

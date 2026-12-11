@@ -1013,7 +1013,10 @@ app.get('/isolir', async (req, res) => {
             }
         }
 
+        const isolirStage = await require('./services/isolirStage').status(customerId).catch(() => null);
+        await require('./services/isolirViews').record(customerId).catch((e) => logger.warn(`[ISOLIR] catatan buka halaman gagal: ${e.message}`));
         res.render('customer/dashboard/isolir', {
+            isolirStage,
             reminderActive: !!require('./services/isolirPortal').config().reminder,
             qris,
             companyHeader,
@@ -1223,6 +1226,7 @@ function startServer(portToUse) {
     try {
         // Pengalih halaman isolir (hanya aktif bila portal isolir sudah dipasang)
         require('./services/isolirPortal').startRedirect().catch((error) => logger.error(`[ISOLIR] ${error.message}`));
+        require('./services/isolirStage').start();
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);
             logger.info(`ðŸŒ Web Portal tersedia di: http://localhost:${port}`);

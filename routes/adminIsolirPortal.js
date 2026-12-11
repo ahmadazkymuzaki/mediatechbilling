@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const portal = require('../services/isolirPortal');
+const stage = require('../services/isolirStage');
 const dbService = require('../services/dbService');
 const logger = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
@@ -28,7 +29,8 @@ router.get('/', async (req, res) => {
     const routers = (await listRouters()).map((r) => ({ id: r.id, name: r.name }));
     res.render('admin/billing/isolir-portal', {
         title: 'Portal Isolir PPPoE', page: 'isolir_portal', path: req.originalUrl,
-        config: portal.config(), routers, profile: getSetting('isolir_profile', 'isolir')
+        config: portal.config(), routers, profile: getSetting('isolir_profile', 'isolir'),
+        views: await require('../services/isolirViews').list().catch(() => [])
     });
 });
 
@@ -87,12 +89,29 @@ router.post('/reminder', handle(async (req) => {
 }));
 
 router.post('/reminder/off', handle(async (req) => {
+    const conn = await connectTo(req.body.routerId || portal.config().routerId);
+    // tahap blokir bergantung pada mode pengingat, jadi ikut dimatikan
+    if (portal.config().stage) await stage.disable(conn);
     const cfg = portal.config();
-    await portal.removeReminder(await connectTo(req.body.routerId || cfg.routerId), cfg.reminder);
+    await portal.removeReminder(conn, cfg.reminder);
     portal.save({ ...cfg, reminder: null, enabled: false });
     await portal.startRedirect({ ...cfg, enabled: false });
     logger.info(`[ISOLIR] mode pengingat dimatikan oleh ${req.session?.adminUser || 'admin'}`);
     return { message: 'Kembali ke mode blokir. Sambungkan ulang PPPoE pelanggan yang diisolir.' };
+}));
+
+// Isolir bertahap: setelah N hari dilambatkan, diblokir total
+router.post('/stage', handle(async (req) => {
+    const cfg = portal.config();
+    await stage.enable(await connectTo(cfg.routerId), cfg, String(req.body.stageDays || '').trim());
+    await stage.run();
+    logger.info(`[ISOLIR] blokir bertahap ${req.body.stageDays} hari dinyalakan oleh ${req.session?.adminUser || 'admin'}`);
+    return { message: `Blokir bertahap aktif: pelanggan isolir diblokir total setelah ${req.body.stageDays} hari. Yang sudah terisolir dihitung mulai sekarang.` };
+}));
+
+router.post('/stage/off', handle(async () => {
+    const moved = await stage.disable(await connectTo(portal.config().routerId));
+    return { message: `Blokir bertahap dimatikan. ${moved} akun kembali ke profil isolir biasa.` };
 }));
 
 module.exports = router;

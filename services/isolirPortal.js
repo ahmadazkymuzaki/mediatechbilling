@@ -56,7 +56,7 @@ function config() {
     return {
         routerId: '', billingIp: '', appPort: String(getSetting('server_port', '3001')), redirectPort: '8856',
         gateway: '10.255.10.1', poolStart: '10.255.10.2', poolEnd: '10.255.10.254', rate: '1M/1M',
-        enabled: false, previousProfile: null, reminder: null, reminderRate: '3M/3M', allowDomains: DEFAULT_ALLOW.join('\n'), ...saved
+        enabled: false, previousProfile: null, reminder: null, reminderRate: '3M/3M', stage: null, stageDays: '5', allowDomains: DEFAULT_ALLOW.join('\n'), ...saved
     };
 }
 
@@ -431,4 +431,4 @@ async function startRedirect(cfg = config()) {
 
 const save = (cfg) => settingsManager.setSetting('isolir_portal', cfg);
 
-module.exports = { validateReminder, applyReminder, removeReminder, config, validate, plan, script, apply, removeTagged, parseDomains, allowDomains, removeAllowed, existingSetup, startRedirect, save, targetUrl, TAG };
+module.exports = { publicHost, PAYMENT_HOSTS, ALLOW, validateReminder, applyReminder, removeReminder, config, validate, plan, script, apply, removeTagged, parseDomains, allowDomains, removeAllowed, existingSetup, startRedirect, save, targetUrl, TAG };
