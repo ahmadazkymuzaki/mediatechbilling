@@ -80,4 +80,5 @@ function save(input) {
     return c;
 }
 
-module.exports = { getConfig, candidate, save, useStore };
+module.exports = {
+    settings, getConfig, candidate, save, useStore };

@@ -107,7 +107,7 @@ async function apply(req, pairs) {
 }
 
 /** Daftar perangkat dari cache + pelanggan, berhalaman. */
-async function list({ q, filter, page = 1, pageSize = 25 } = {}) {
+async function list({ q, filter, status, page = 1, pageSize = 25 } = {}) {
     await ensureSchema();
     const where = [], args = [];
     if (q) {
@@ -116,6 +116,8 @@ async function list({ q, filter, page = 1, pageSize = 25 } = {}) {
     }
     if (filter === 'linked') where.push('c.id IS NOT NULL');
     if (filter === 'unlinked') where.push('c.id IS NULL');
+    if (status === 'online') where.push('d.missing = 0 AND d.online = 1');
+    if (status === 'offline') where.push('d.missing = 0 AND d.seen = 1 AND d.online = 0');
     const from = 'FROM acsl_device d LEFT JOIN acsl_link l ON l.sn = d.sn LEFT JOIN customers c ON c.id = l.customer_id';
     const w = where.length ? 'WHERE ' + where.join(' AND ') : '';
     const total = (await dbService.dbGet(`SELECT COUNT(*) n ${from} ${w}`, args)).n;
@@ -124,7 +126,8 @@ async function list({ q, filter, page = 1, pageSize = 25 } = {}) {
     const pg = Math.min(Math.max(Number(page) || 1, 1), pages);
     const items = await dbService.dbAll(`SELECT d.sn, d.vendor, d.model, d.pppoe, d.online, d.seen, d.last_inform, d.rx, d.ssid, d.missing, d.synced_at,
         c.id AS customer_id, c.name AS customer_name, l.source AS link_source ${from} ${w} ORDER BY d.sn LIMIT ? OFFSET ?`, [...args, size, (pg - 1) * size]);
-    return { items, total, page: pg, pages };
+    const counts = await dbService.dbGet(`SELECT COALESCE(SUM(online = 1), 0) AS online, COALESCE(SUM(seen = 1 AND online = 0), 0) AS offline FROM acsl_device WHERE missing = 0`);
+    return { items, total, page: pg, pages, counts };
 }
 
 /** Perangkat milik satu pelanggan, dari cache. */

@@ -5,7 +5,7 @@
     const canLink = root.dataset.link === '1';
     const rights = { wifi: root.dataset.wifi === '1', reboot: root.dataset.reboot === '1' };
     const $ = (id) => document.getElementById(id);
-    const state = { q: '', filter: '', page: 1, pages: 1 };
+    const state = { q: '', filter: '', status: '', page: 1, pages: 1 };
 
     function el(tag, props = {}, ...kids) {
         const node = document.createElement(tag);
@@ -48,7 +48,11 @@
     }
 
     async function loadRows() {
-        const d = await api('/devices?' + new URLSearchParams({ q: state.q, filter: state.filter, page: state.page }));
+        const d = await api('/devices?' + new URLSearchParams({ q: state.q, filter: state.filter, status: state.status, page: state.page }));
+        if (d.counts) {
+            $('statusFilter').options[1].textContent = `Online (${d.counts.online})`;
+            $('statusFilter').options[2].textContent = `Down / offline (${d.counts.offline})`;
+        }
         state.page = d.page;
         state.pages = d.pages;
         $('rows').replaceChildren(...d.items.map((r) => el('tr', {},
@@ -60,6 +64,7 @@
             el('td', {}, r.rx === null ? '-' : r.rx + ' dBm'),
             el('td', {}, r.customer_id ? el('a', { href: '/admin/billing/customers/' + encodeURIComponent(r.customer_id) }, r.customer_name) : badge('secondary', 'Belum terhubung')),
             el('td', { class: 'text-end text-nowrap' },
+                rights.reboot && !r.missing ? el('button', { class: 'btn btn-sm btn-outline-success me-1', title: 'Panggil modem sekarang', onclick: (ev) => summon(r, ev.currentTarget) }, 'Summon') : null,
                 (rights.wifi || rights.reboot) && !r.missing ? el('button', { class: 'btn btn-sm btn-primary me-1', onclick: () => openModal('Aksi modem ' + r.sn, el('p', { class: 'small text-muted mb-0' }, r.customer_name || 'Belum terhubung ke pelanggan'), window.acsliteActions(r, rights)) }, 'Aksi') : null,
                 canLink ? el('button', { class: 'btn btn-sm btn-outline-primary me-1', onclick: () => pick(r) }, r.customer_id ? 'Pindahkan' : 'Hubungkan') : null,
                 canLink && r.customer_id ? el('button', { class: 'btn btn-sm btn-outline-danger me-1', onclick: run(() => remove(r)) }, 'Lepas') : null,
@@ -71,6 +76,25 @@
         $('next').disabled = d.page >= d.pages;
     }
     const refresh = async () => { await Promise.all([loadRows(), loadStatus()]); };
+
+    async function summon(device, button) {
+        button.disabled = true;
+        button.replaceChildren(el('span', { class: 'spinner-border spinner-border-sm' }), ' Memanggil…');
+        try {
+            const r = await api(`/devices/${encodeURIComponent(device.sn)}/summon`, { method: 'POST', body: {} });
+            const verdict = r.active === true ? ['success', 'Modem AKTIF'] : r.active === false ? ['danger', 'Modem TIDAK AKTIF'] : ['warning', 'Belum bisa dipastikan'];
+            openModal('Summon ' + (device.customer_name || device.sn),
+                el('div', { class: `alert alert-${verdict[0]} fw-semibold` }, verdict[1]),
+                el('ul', { class: 'small mb-0' },
+                    el('li', {}, r.answered ? 'Modem menjawab panggilan dan melapor sekarang.' : r.rejected ? 'Ada jawaban dari alamat modem, tetapi panggilan ditolak (username/password panggilan tidak cocok).' : 'Modem tidak menjawab panggilan.'),
+                    el('li', {}, r.pppoe === true ? 'Sesi PPPoE aktif di MikroTik.' : r.pppoe === false ? 'Tidak ada sesi PPPoE di MikroTik.' : 'Sesi PPPoE tidak bisa diperiksa.'),
+                    el('li', {}, 'Laporan terakhir ke ACS: ' + when(r.lastInform))));
+            await loadRows();
+        } catch (e) { alert(e.message); } finally {
+            button.disabled = false;
+            button.replaceChildren('Summon');
+        }
+    }
 
     function pick(device) {
         const input = el('input', { type: 'search', class: 'form-control mb-2', placeholder: 'Ketik nama, nomor HP, atau PPPoE', 'aria-label': 'Cari pelanggan' });
@@ -160,6 +184,28 @@
     let timer = null;
     $('q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run(() => { state.q = $('q').value.trim(); state.page = 1; return loadRows(); }), 300); });
     $('filter').addEventListener('change', run(() => { state.filter = $('filter').value; state.page = 1; return loadRows(); }));
+    $('statusFilter').addEventListener('change', run(() => { state.status = $('statusFilter').value; state.page = 1; return loadRows(); }));
+    if ($('alerts')) {
+        const result = (message, bad) => { $('alertResult').textContent = message; $('alertResult').className = 'small ' + (bad ? 'text-danger' : 'text-success'); };
+        const show = (a) => {
+            $('alertChat').value = a.chatId;
+            $('alertMinutes').value = a.minutes;
+            $('alertEnabled').checked = a.enabled;
+            $('alertState').textContent = a.enabled ? 'aktif' : 'mati';
+            $('alertState').className = `badge ms-1 bg-${a.enabled ? 'success' : 'secondary'}-subtle text-${a.enabled ? 'success' : 'secondary'}-emphasis`;
+            $('alertToken').textContent = a.tokenSet ? 'Memakai token bot dari Pengaturan > Telegram.' : 'Token bot belum diisi: isi dulu di Pengaturan > Telegram.';
+        };
+        const form = () => ({ chatId: $('alertChat').value.trim(), minutes: Number($('alertMinutes').value), enabled: $('alertEnabled').checked });
+        $('alerts').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            try { show(await api('/alerts', { method: 'POST', body: form() })); result('Tersimpan.'); } catch (err) { result(err.message, true); }
+        });
+        $('alertTest').addEventListener('click', async () => {
+            result('Mengirim…');
+            try { await api('/alerts/test', { method: 'POST', body: form() }); result('Pesan tes terkirim. Cek Telegram.'); } catch (err) { result(err.message, true); }
+        });
+        run(async () => show(await api('/alerts')))();
+    }
     $('prev').addEventListener('click', run(() => { state.page--; return loadRows(); }));
     $('next').addEventListener('click', run(() => { state.page++; return loadRows(); }));
     $('btnSync')?.addEventListener('click', run(async () => {

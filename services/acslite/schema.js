@@ -57,6 +57,10 @@ const STATEMENTS = [
 `CREATE TABLE IF NOT EXISTS acsl_pending (
     sn TEXT PRIMARY KEY, band TEXT NOT NULL, ssid TEXT NOT NULL, old TEXT NOT NULL, sent_at TEXT NOT NULL
 )`,
+// keadaan down/up terakhir yang sudah diberitahukan (services/acslite/alerts.js)
+`CREATE TABLE IF NOT EXISTS acsl_alert (
+    sn TEXT PRIMARY KEY, down INTEGER NOT NULL, since TEXT
+)`,
 `CREATE TABLE IF NOT EXISTS acsl_sync_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL, finished_at TEXT NOT NULL,

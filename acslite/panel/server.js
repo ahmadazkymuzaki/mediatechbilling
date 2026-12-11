@@ -1228,6 +1228,22 @@ function billingDevice(d) {
 const BILLING_FILE = path.join(DATA, 'billing-token.json');
 const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FILE, 'utf8')); } catch { return null; } };
 
+// Summon: hanya memanggil modem, tidak mengubah apa pun, jadi tidak butuh izin tulis
+const summoned = new Map(); // serial -> waktu panggilan terakhir
+async function billingSummon(res, sn) {
+    const d = await findDevice(sn);
+    need(Date.now() - (summoned.get(d.serial_number) || 0) >= Math.min(GAP_MS, 10000), 'Tunggu beberapa detik sebelum memanggil modem ini lagi.', 429);
+    summoned.set(d.serial_number, Date.now());
+    let answered = false, rejected = false;
+    try {
+        const r = await fetch(UPSTREAM + '/api/refresh?sn=' + encodeURIComponent(d.serial_number), { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'X-API-Key': apiKey } });
+        answered = r.ok;
+        // 401 berarti ada yang menjawab di alamat modem, hanya kredensial panggilannya tidak cocok
+        rejected = !r.ok && /\b401\b/.test(await r.text());
+    } catch { /* tidak menjawab */ }
+    return sendJson(res, 200, { answered, rejected });
+}
+
 const billingDone = new Map(); // Idempotency-Key -> { at, route }
 const billingWrote = new Map(); // serial -> waktu perintah terakhir
 
@@ -1296,6 +1312,12 @@ async function billingApi(req, res, url) {
         let target;
         try { target = decodeURIComponent(act[1]); } catch { throw new HttpError(400, 'URL tidak valid.'); }
         return billingWrite(req, res, route, target, act[2]);
+    }
+    const call = req.method === 'POST' && route.match(/^\/devices\/([^/]+)\/summon$/);
+    if (call) {
+        let target;
+        try { target = decodeURIComponent(call[1]); } catch { throw new HttpError(400, 'URL tidak valid.'); }
+        return billingSummon(res, target);
     }
     need(req.method === 'GET', 'Metode tidak didukung.', 405);
     if (route === '/health') {

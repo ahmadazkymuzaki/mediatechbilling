@@ -51,6 +51,8 @@ async function run() {
         state.lastError = null;
         state.count = devices.length;
         failures = 0;
+        // hanya setelah sinkron berhasil: ACS yang mati tidak boleh dianggap semua modem mati
+        if (devices.length) await require('./alerts').check().catch((e) => require('../../config/logger').warn(`[ACSLITE-ALERT] ${e.message}`));
         return { synced: devices.length, changed };
     } catch (e) {
         const message = e.status ? e.message : 'Sinkron gagal.';

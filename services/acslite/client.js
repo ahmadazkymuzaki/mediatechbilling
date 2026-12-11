@@ -37,6 +37,7 @@ async function action(sn, name, body, key, c = getConfig()) {
         const status = e.response.status;
         // pesan 409/429 dari panel aman dan berguna untuk pelanggan
         if ((status === 409 || status === 429) && e.response.data && e.response.data.error) throw fail(String(e.response.data.error), status);
+        if ((status === 404 || status === 405) && name === 'summon') throw fail('Panel ACS Lite perlu diperbarui untuk memakai Summon.', 409);
         if (status === 403) throw fail('Pengaturan modem belum diizinkan. Hubungi admin.', 503);
         throw fail('Perintah ke modem gagal. Coba lagi atau hubungi admin.', 502);
     }

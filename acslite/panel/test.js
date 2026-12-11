@@ -381,6 +381,12 @@ function totp(secret, step) {
     const tanpa = await tulis('wifi', 'SN-0000ABCD', { ssid: 'TanpaRingkasan', password: 'sandi-rumah-456' }, 'kunci-idem-0000000006');
     const diset = tasks.filter(t => t.name === 'SetParameterValues').at(-1).payload.parameters;
     check('WiFi tetap bisa tanpa wifi_services', tanpa.status === 200 && diset[W + 'SSID'] === 'TanpaRingkasan' && diset[W + 'KeyPassphrase'] === 'sandi-rumah-456');
+    const panggil = (sn, token = made) => call('/api/integrations/billing/devices/' + sn + '/summon', { method: 'POST', body: {}, headers: { authorization: 'Bearer ' + token } });
+    const jumlah = tasks.length;
+    const s1 = await panggil('SN-0000ABCD');
+    check('summon dari Billing memanggil tanpa membuat tugas', s1.status === 200 && typeof s1.json().answered === 'boolean' && typeof s1.json().rejected === 'boolean' && tasks.length === jumlah);
+    check('summon tanpa token ditolak', (await panggil('SN-0000ABCD', 'salah')).status === 401);
+    check('summon perangkat tak dikenal', (await panggil('TIDAK-ADA')).status === 404);
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);
 

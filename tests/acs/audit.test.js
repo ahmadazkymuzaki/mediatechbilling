@@ -10,7 +10,7 @@ const fs = require('node:fs');
 
 const ROOT = path.join(__dirname, '../..');
 process.env.DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'acsl-audit-')), 'billing.db');
-Object.assign(process.env, { ACSLITE_ENABLED: 'true', ACSLITE_URL: 'http://127.0.0.1:1', ACSLITE_TOKEN: 'token-uji-integrasi-0123456789-abcdefgh' });
+Object.assign(process.env, { ACSLITE_SUMMON_WAIT_MS: '0', ACSLITE_ENABLED: 'true', ACSLITE_URL: 'http://127.0.0.1:1', ACSLITE_TOKEN: 'token-uji-integrasi-0123456789-abcdefgh' });
 require('../../services/acslite/config').useStore({ getSetting: (k, d) => d, setSetting: () => true });
 
 const db = require('../../services/dbService');
@@ -47,6 +47,75 @@ test.before(async () => {
     await add(10, '=Rumus', 'pending_approval', '', 'z');
     devices = [modem('SN-1'), modem('SN-BARU', { pppoe: 'c' }), modem('SN-4'), modem('SN-6'), modem('SN-MAC', { mac: 'AA:BB:CC:00:00:08' }),
         modem('SN-H1', { pppoe: 'h' }), modem('SN-H2', { pppoe: 'h' }), modem('SN-LIAR', { pppoe: 'tak-dikenal' })];
+});
+
+test('notifikasi: hanya perubahan, tanpa banjir di awal, dicoba lagi bila gagal, token tidak bocor', async () => {
+    const axios = require(path.join(ROOT, 'node_modules/axios'));
+    const alerts = require('../../services/acslite/alerts');
+    const config = require('../../services/acslite/config');
+    const schema = require('../../services/acslite/schema');
+    const saved = { 'telegram_bot.bot_token': '123:RAHASIA' };
+    config.useStore({ getSetting: (k, d) => (k in saved ? saved[k] : d), setSetting: (k, v) => { saved[k] = v; return true; } });
+    const original = axios.post, sent = [];
+    let broken = false;
+    axios.post = async (url, body) => { if (broken) throw Object.assign(new Error('gagal ' + url), { code: 'ETIMEDOUT' }); sent.push(body); return { data: {} }; };
+    try {
+        await schema.ensureSchema();
+        await db.dbRun("INSERT INTO customers (id, name, status) VALUES (99, 'Uji_Nama', 'active')");
+        const modemAt = (sn, minutesAgo) => db.dbRun('INSERT INTO acsl_device (sn, pppoe, seen, online, last_inform, missing, synced_at) VALUES (?,?,1,1,?,0,?) ON CONFLICT(sn) DO UPDATE SET last_inform=excluded.last_inform',
+            [sn, sn.toLowerCase(), new Date(Date.now() - minutesAgo * 60000).toISOString(), new Date().toISOString()]);
+        await modemAt('A1', 1);
+        await modemAt('A2', 500);
+        await db.dbRun("INSERT INTO acsl_link (sn, customer_id, source) VALUES ('A1', 99, 'manual')");
+        assert.throws(() => alerts.save({ enabled: true, chatId: 'bukan id' }), /Chat ID/);
+        alerts.save({ enabled: true, chatId: '-100123456', minutes: 30 });
+        assert.deepStrictEqual(await alerts.check(), { down: 0, up: 0 });
+        assert.strictEqual(sent.length, 0);
+        await modemAt('A1', 90);
+        broken = true;
+        await assert.rejects(alerts.check(), (e) => /Telegram/.test(e.message) && !e.message.includes('RAHASIA'));
+        broken = false;
+        assert.deepStrictEqual(await alerts.check(), { down: 1, up: 0 });
+        assert.ok(sent[0].chat_id === '-100123456' && sent[0].text.includes('MODEM DOWN: 1') && sent[0].text.includes('Uji_Nama (a1)') && !sent[0].parse_mode);
+        await alerts.check();
+        assert.strictEqual(sent.length, 1);
+        await modemAt('A1', 0);
+        await modemAt('A2', 0);
+        assert.deepStrictEqual(await alerts.check(), { down: 0, up: 2 });
+        assert.ok(sent[1].text.includes('HIDUP LAGI: 2'));
+        alerts.save({ enabled: false, chatId: '-100123456' });
+        await modemAt('A1', 90);
+        await alerts.check();
+        assert.strictEqual(sent.length, 2);
+    } finally {
+        axios.post = original;
+        config.useStore({ getSetting: (k, d) => d, setSetting: () => true });
+        for (const t of ['acsl_device', 'acsl_link', 'acsl_alert']) await db.dbRun(`DELETE FROM ${t}`);
+        await db.dbRun('DELETE FROM customers WHERE id = 99');
+    }
+});
+
+test('summon: aktif bila menjawab atau PPPoE hidup; 401 tidak mengalahkan PPPoE mati', async () => {
+    const summon = require('../../services/acslite/summon').summon;
+    const original = { action: client.action, device: client.device };
+    await db.dbRun("INSERT INTO acsl_device (sn, pppoe, seen, online, last_inform, missing, synced_at) VALUES ('S1','s1',1,0,'2020-01-01T00:00:00Z',0,'2020-01-01')");
+    let reply;
+    client.action = async (sn, name) => { assert.deepStrictEqual([sn, name], ['S1', 'summon']); return reply; };
+    client.device = async () => ({ online: true, lastInform: '2026-12-11T01:00:00Z' });
+    const ask = async (call, session) => { reply = call; const r = await summon('S1', { pppoe: async () => session }); return r.active; };
+    try {
+        assert.strictEqual(await ask({ answered: false, rejected: false }, false), false);
+        assert.strictEqual(await ask({ answered: false, rejected: false }, null), null);
+        assert.strictEqual(await ask({ answered: false, rejected: true }, false), false);
+        assert.strictEqual(await ask({ answered: false, rejected: true }, null), true);
+        assert.strictEqual(await ask({ answered: false, rejected: false }, true), true);
+        assert.strictEqual(await ask({ answered: true, rejected: false }, false), true);
+        assert.strictEqual((await db.dbGet("SELECT online FROM acsl_device WHERE sn = 'S1'")).online, 1);
+        await assert.rejects(summon('TIDAK-ADA'), /tidak dikenal/);
+    } finally {
+        Object.assign(client, original);
+        await db.dbRun('DELETE FROM acsl_device');
+    }
 });
 
 test('sebelum sinkron pertama: AUDIT_PENDING, tidak ada yang divonis', async () => {

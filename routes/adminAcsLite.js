@@ -90,6 +90,19 @@ router.get('/acslite', adminAuth, (req, res) => {
     });
 });
 
+// ---- Notifikasi Telegram modem down/up ----
+const alerts = require('../services/acslite/alerts');
+router.get(`${A}/alerts`, ...write, wrap(async () => alerts.settings()));
+router.post(`${A}/alerts`, ...write, wrap(async (req) => {
+    const saved = alerts.save(req.body || {});
+    await audit.log(req, 'ACSLITE_ALERT_CONFIG', { detail: { enabled: saved.enabled, minutes: saved.minutes } });
+    return saved;
+}));
+router.post(`${A}/alerts/test`, ...write, wrap(async (req) => {
+    await alerts.send('✅ Tes notifikasi modem ACS Lite dari Billing MediaTech.', String((req.body || {}).chatId || '').trim() || undefined);
+    return { sent: true };
+}));
+
 // pengaturan integrasi dari UI (admin). Token hanya bisa diganti, tidak pernah dibaca balik.
 router.get(`${A}/config`, ...write, wrap(async () => {
     const c = getConfig();
@@ -129,7 +142,7 @@ router.get(`${A}/devices/:sn/live`, ...read, wrap(async (req) => {
     if (!(await mapping.exists(sn))) throw Object.assign(new Error('Perangkat tidak dikenal.'), { status: 404 });
     return client.device(sn);
 }));
-router.get(`${A}/devices`, ...read, wrap((req) => mapping.list({ q: req.query.q, filter: req.query.filter, page: req.query.page })));
+router.get(`${A}/devices`, ...read, wrap((req) => mapping.list({ q: req.query.q, filter: req.query.filter, status: req.query.status, page: req.query.page })));
 router.get(`${A}/devices/:sn/history`, ...read, wrap((req) => mapping.historyOf(String(req.params.sn))));
 router.get(`${A}/customers/search`, ...read, wrap((req) => mapping.searchCustomers(req.query.q)));
 router.get(`${A}/auto`, ...read, wrap(() => mapping.preview()));
@@ -159,6 +172,12 @@ const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, 
     }
 }));
 modemAction('wifi', 'acs.wifi');
+router.post(`${A}/devices/:sn/summon`, adminAuth, requirePerm('acs.action'), writeLimit, wrap(async (req) => {
+    const sn = String(req.params.sn);
+    const result = await require('../services/acslite/summon').summon(sn);
+    await audit.log(req, 'ACSLITE_SUMMON', { deviceId: sn, detail: { active: result.active, answered: result.answered } });
+    return result;
+}));
 modemAction('reboot', 'acs.action');
 // password WiFi yang pernah dikirim dari Billing ke modem ini, untuk pemilik yang sekarang
 router.post(`${A}/devices/:sn/password`, adminAuth, requirePerm('acs.wifi'), writeLimit, wrap(async (req) => {
