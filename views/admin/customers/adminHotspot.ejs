@@ -321,8 +321,9 @@
                                                     <input type="number" class="form-control shadow-sm fw-bold text-success" id="price_<%= pkg %>" value="<%= typeof voucherOnlineSettings !== 'undefined' ? (voucherOnlineSettings[pkg]?.price || 0) : 0 %>" style="background: var(--input-bg);">
                                                 </div>
                                                 <div class="col-6">
-                                                    <label class="form-label text-secondary small fw-bold">DURASI (JAM)</label>
-                                                    <input type="number" class="form-control shadow-sm fw-bold text-info" id="duration_<%= pkg %>" value="<%= typeof voucherOnlineSettings !== 'undefined' ? (voucherOnlineSettings[pkg]?.duration || 0) : 0 %>" style="background: var(--input-bg);">
+                                                    <label class="form-label text-secondary small fw-bold">LIMIT UPTIME</label>
+                                                    <input type="text" data-uptime placeholder="7d 00:00:00" autocomplete="off" class="form-control shadow-sm fw-bold text-info" id="duration_<%= pkg %>" value="<%= typeof voucherOnlineSettings !== 'undefined' ? (voucherOnlineSettings[pkg]?.duration || 0) : 0 %>" style="background: var(--input-bg);">
+                                                    <div class="form-text">Contoh: 05:00:00 atau 7d 00:00:00</div>
                                                 </div>
                                             </div>
                                             <input type="hidden" id="duration_type_<%= pkg %>" value="hours">
@@ -367,7 +368,30 @@
                 </div>
             </div>
 
-            <!-- User Table Card -->
+            <!-- Voucher gratis pelanggan bulanan -->
+            <div class="card border-0 shadow-sm mb-4" style="background: var(--card-bg);">
+                <div class="card-body p-4">
+                    <h6 class="fw-bold text-main mb-1"><i class="bi bi-gift me-2 text-primary"></i>Voucher Gratis Pelanggan Bulanan</h6>
+                    <p class="small text-muted mb-3">Tiap pelanggan aktif dapat membuat 1 akun hotspot di dasbornya. Akun dinonaktifkan otomatis saat isolir atau berhenti. Disarankan profil khusus dengan 1 perangkat (Shared Users = 1).</p>
+                    <% if (typeof success !== 'undefined' && success) { %><div class="alert alert-success py-2 small"><%= success %></div><% } %>
+                    <% if (typeof error !== 'undefined' && error) { %><div class="alert alert-danger py-2 small"><%= error %></div><% } %>
+                    <form method="post" action="/admin/hotspot/subscriber-voucher" class="d-flex flex-wrap gap-2">
+                        <% const freeProfile = (settings && settings.voucher_gratis_profile) || ''; %>
+                        <select name="profile" class="form-select w-auto" style="min-width:240px;">
+                            <option value="">Dimatikan</option>
+                            <% const freeNames = (profiles || []).map(p => p.name).filter(Boolean); %>
+                            <% if (freeProfile && !freeNames.includes(freeProfile)) freeNames.unshift(freeProfile); %>
+                            <% freeNames.forEach(name => { %>
+                                <option value="<%= name %>" <%= name === freeProfile ? 'selected' : '' %>><%= name %></option>
+                            <% }) %>
+                        </select>
+                        <button type="submit" class="btn btn-primary fw-bold">Simpan</button>
+                    </form>
+                </div>
+            </div>
+
+            
+<!-- User Table Card -->
             <div class="card border-0 shadow-sm animate-fade" style="animation-delay: 0.4s; background: var(--card-bg);">
                 <div class="card-header bg-transparent py-4 px-4 border-0 d-flex flex-column flex-md-row justify-content-between align-items-md-center border-bottom border-light" style="border-color: var(--table-border) !important;">
                     <h6 class="card-title mb-3 mb-md-0 fw-bold fs-5 text-main" style="text-shadow: var(--text-shadow);"><i class="bi bi-list-ul me-2 text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Daftar User Hotspot</h6>
@@ -560,6 +584,7 @@
     </div>
 
     <!-- Toast Container -->
+    <script src="/js/limit-uptime.js?v=1"></script>
     <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
 
     <!-- Scripts -->
@@ -767,6 +792,13 @@
                         enabled: $(`#online_${pkg}`).is(':checked')
                     };
                 });
+
+                // "7d 00:00:00" dikirim sebagai jumlah jam; yang tidak terbaca ditolak, tidak diam-diam jadi 24 jam
+                for (const [pkg, setting] of Object.entries(settings)) {
+                    const hours = window.LimitUptime.parse(setting.duration);
+                    if (!hours) return showToast('danger', 'Limit Uptime salah', `Paket ${pkg}: tulis seperti 05:00:00 atau 7d 00:00:00 (jam penuh).`);
+                    setting.duration = hours;
+                }
 
                 $.ajax({
                     url: '/admin/hotspot/save-voucher-online-settings',

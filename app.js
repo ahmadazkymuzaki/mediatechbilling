@@ -478,6 +478,7 @@ app.use('/admin/finance', noCache, blockTechnicianAccess, adminFinanceRouter);
 // Integrasi ACS Lite; no-op kecuali ACSLITE_ENABLED=true
 app.use('/admin', blockTechnicianAccess, require('./routes/adminAcsLite'));
 require('./services/acslite/sync').start();
+require('./services/subscriberVoucher').start();
 
 // Import dan gunakan route adminMappingNew
 const adminMappingNewRouter = require('./routes/adminMappingNew');

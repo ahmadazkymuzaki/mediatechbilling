@@ -289,6 +289,21 @@ router.get('/', adminAuth, async (req, res) => {
     }
 });
 
+// POST: Profil untuk voucher gratis pelanggan bulanan (kosong = fitur dimatikan)
+router.post('/subscriber-voucher', async (req, res) => {
+    const profile = String(req.body.profile || '').trim().slice(0, 64);
+    try {
+        if (!require('../config/settingsManager').setSetting('voucher_gratis_profile', profile)) {
+            throw new Error('pengaturan tidak tersimpan');
+        }
+        require('../services/subscriberVoucher').sync().catch(() => {});
+        const message = profile ? 'Voucher gratis pelanggan memakai profil ' + profile : 'Voucher gratis pelanggan baru dimatikan';
+        res.redirect('/admin/hotspot?success=' + encodeURIComponent(message));
+    } catch (error) {
+        res.redirect('/admin/hotspot?error=' + encodeURIComponent('Gagal menyimpan: ' + error.message));
+    }
+});
+
 // POST: Hapus user hotspot
 router.post('/delete', async (req, res) => {
     const { username, router_id } = req.body;

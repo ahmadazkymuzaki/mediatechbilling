@@ -852,9 +852,8 @@ router.get('/finish', async (req, res) => {
     }
 });
 
-// Masa aktif paket sesuai pengaturan admin. limitUptime hanya diisi bila durasi
-// tidak bertentangan dengan "N Hari" pada nama paket, supaya pembeli tidak
-// dipotong lebih pendek dari yang dijanjikan karena salah isi durasi.
+// Limit Uptime paket sesuai pengaturan admin. Dikosongkan hanya bila durasi masih
+// bawaan 24 jam padahal nama paket menjanjikan beberapa hari (lihat limitHours).
 async function getPackageTiming(packageId) {
     let pkg = (await getVoucherOnlineSettings())[packageId];
 
@@ -875,7 +874,7 @@ async function getPackageTiming(packageId) {
 
     const hours = limitHours(pkg.name, duration, pkg.duration_type);
     if (!hours) {
-        logger.warn(`[VOUCHER] Durasi paket ${packageId} tidak sesuai nama "${pkg.name}"; limit-uptime tidak dipasang. Perbaiki di pengaturan voucher online.`);
+        logger.warn(`[VOUCHER] Durasi paket ${packageId} masih 24 jam padahal namanya "${pkg.name}"; limit-uptime tidak dipasang. Perbaiki di pengaturan voucher online.`);
     }
 
     return {

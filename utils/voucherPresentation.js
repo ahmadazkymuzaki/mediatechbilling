@@ -3,8 +3,9 @@
 // Logika tampilan halaman voucher publik (fungsi murni, tanpa akses database)
 
 /**
- * Batas total waktu online sebuah paket, dalam jam. Mengembalikan null bila
- * durasi kosong atau bertentangan dengan "N Hari" pada nama paket.
+ * Limit Uptime (total waktu online) sebuah paket, dalam jam, sesuai isian admin.
+ * null bila kosong, atau bila masih bawaan 24 jam padahal nama paket menjanjikan
+ * beberapa hari (belum diisi admin).
  */
 function limitHours(name, duration, durationType) {
     const value = Number(duration);
@@ -12,7 +13,7 @@ function limitHours(name, duration, durationType) {
 
     const hours = durationType === 'days' ? value * 24 : value;
     const promisedDays = /(\d+)\s*hari/i.exec(name || '');
-    return !promisedDays || Number(promisedDays[1]) * 24 === hours ? hours : null;
+    return hours === 24 && promisedDays && Number(promisedDays[1]) > 1 ? null : hours;
 }
 
 /**

@@ -13,7 +13,7 @@ const authHistoryService = require('../services/authHistoryService');
 const userNotificationService = require('../services/userNotificationService');
 const { normalizePhone, generatePhoneVariants, toWhatsAppJid } = require('../utils/phone');
 const { signPortalJwt, verifyPortalJwt, revokeJwt, timingSafeEqualStr } = require('../utils/securityConfig');
-const { regenerateSession } = require('../middleware/security');
+const { regenerateSession, publicApiRateLimit } = require('../middleware/security');
 const { authGate, actionLimiter, loginFailed, loginSucceeded, captchaInfo } = require('../middleware/authGuard');
 const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
 const {
@@ -1107,6 +1107,11 @@ const modemAction = (action, done) => modemRoute(async (req, customer) => {
 router.post('/api/modem/wifi', modemAction('wifi', 'Perubahan Wi-Fi sudah dikirim ke modem.'));
 router.post('/api/modem/reboot', modemAction('reboot', 'Perintah restart sudah dikirim.'));
 router.post('/api/modem/password', modemRoute(async (req, customer) => ({ passwords: await modemControl.reveal(req, customer, req.body || {}) })));
+
+// ---- Voucher hotspot gratis pelanggan bulanan (services/subscriberVoucher.js) ----
+const subscriberVoucher = require('../services/subscriberVoucher');
+router.get('/api/hotspot-voucher', modemRoute(async (req, customer) => subscriberVoucher.status(customer)));
+router.post('/api/hotspot-voucher', publicApiRateLimit, modemRoute(async (req, customer) => ({ voucher: await subscriberVoucher.generate(customer) })));
 
 // POST: Restart device
 router.post('/restart-device', async (req, res) => {

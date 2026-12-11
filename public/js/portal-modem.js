@@ -60,15 +60,16 @@
         };
         const needCode = () => {
             if (/^\d{6}$/.test(code.value.trim())) return false;
-            say('Tekan "Kirim kode ke WhatsApp", lalu isi 6 angka kodenya di kolom Kode WhatsApp.', true);
+            say('Tekan "Kirim kode", lalu isi 6 angka dari WhatsApp di kolom Kode WhatsApp.', true);
             code.focus({ preventScroll: true });
             return true;
         };
         const showCurrent = () => { const d = devices.find((x) => x.sn === device.value); ssid.value = (d && d.ssid) || ''; };
         device.addEventListener('change', showCurrent);
 
-        const button = (text, className, onClick) => {
-            const b = el('button', { type: 'button', className: 'btn ' + className, textContent: text });
+        const button = (text, icon, className, onClick) => {
+            const b = el('button', { type: 'button', className: 'btn ' + className },
+                el('i', { className: `bi bi-${icon} me-2`, ariaHidden: 'true' }), text);
             b.addEventListener('click', async () => {
                 b.disabled = true;
                 b.setAttribute('aria-busy', 'true');
@@ -81,11 +82,11 @@
             });
             return b;
         };
-        const send = button('Kirim kode ke WhatsApp', 'btn-outline-secondary btn-sm', async () => {
+        const send = button('Kirim kode', 'whatsapp', 'btn-outline-secondary text-nowrap', async () => {
             say((await call('/customer/api/modem/code', {})).message);
             code.focus();
         });
-        const save = button('Simpan Wi-Fi', 'btn-primary', async () => {
+        const save = button('Simpan Wi-Fi', 'check2-circle', 'btn-primary w-100', async () => {
             if (password.value && password.value.length < 8) return say('Password minimal 8 karakter.', true);
             if (needCode()) return;
             const r = await waiting('Mengirim pengaturan Wi-Fi ke modem…', () => call('/customer/api/modem/wifi', { sn: device.value, ssid: ssid.value, password: password.value, code: code.value }));
@@ -97,7 +98,7 @@
         });
         // konfirmasi di dalam halaman: dialog confirm() bisa diblokir browser sehingga tombol terlihat mati
         let armed = 0;
-        const reboot = button('Restart modem', 'btn-outline-danger', async () => {
+        const reboot = button('Restart modem', 'arrow-clockwise', 'btn-outline-danger w-100 h-100', async () => {
             if (needCode()) return;
             if (Date.now() - armed > 10000) {
                 armed = Date.now();
@@ -110,7 +111,7 @@
         });
 
         const secrets = el('div', { className: 'small mt-2' });
-        const reveal = button('Lihat password Wi-Fi', 'btn-outline-secondary btn-sm mt-2', async () => {
+        const reveal = button('Lihat password', 'eye', 'btn-outline-secondary w-100 h-100', async () => {
             if (secrets.childNodes.length) { secrets.replaceChildren(); return; }
             if (needCode()) return;
             const r = await call('/customer/api/modem/password', { sn: device.value, code: code.value });
@@ -121,14 +122,21 @@
                 el('div', { className: 'form-text', textContent: 'Terakhir diganti lewat Billing ' + new Date(p.at).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) }))));
         });
 
+        // kode WhatsApp dan tombol kirimnya satu baris; tindakan tambahan berdampingan di bawah tombol utama
+        const codeField = field('Kode WhatsApp', code, 'Diperlukan untuk menyimpan, restart, atau melihat password.');
+        const codeRow = el('div', { className: 'input-group' });
+        code.after(codeRow);
+        codeRow.append(code, send);
+
         box.replaceChildren(
             devices.length > 1 ? field('Modem', device) : device,
             field('Nama Wi-Fi', ssid),
             field('Password baru', password, 'Kosongkan bila tidak diganti. Perangkat Anda perlu disambungkan ulang.'),
-            field('Kode WhatsApp', code, 'Diperlukan untuk menyimpan, restart, atau melihat password.'),
-            send,
-            el('div', { className: 'd-grid gap-2 mt-3' }, save, reboot),
-            reveal,
+            codeField,
+            el('div', { className: 'd-grid mt-3' }, save),
+            el('div', { className: 'row g-2 mt-0' },
+                el('div', { className: 'col-6' }, reveal),
+                el('div', { className: 'col-6' }, reboot)),
             secrets,
             status
         );
@@ -137,6 +145,8 @@
         if (blocked) {
             box.querySelectorAll('input, button').forEach((n) => { n.disabled = true; });
             say(blocked, true);
+            status.className = 'alert alert-warning py-2';
+            box.prepend(status); // alasan terkunci dibaca lebih dulu, bukan di bawah tombol
         }
     }
 
