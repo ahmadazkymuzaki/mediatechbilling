@@ -187,3 +187,11 @@ test('mode pengingat di router baru: profil, IP pool, dan address-list dibuat ot
     assert.strictEqual(conn.tables['/ip/pool'][0].ranges, `${input.poolStart}-${input.poolEnd}`);
     assert.strictEqual(conn.tables['/queue/tree'].length, 2);
 });
+
+test('banner promosi: dicek panjangnya, kotak tampilkan opsional', () => {
+    const ok = portal.validatePromo({ promoTitle: ' Hemat ', promoText: 'Paket Rp 115.000', promoButton: 'Ganti', promoEnabled: 'on' });
+    assert.deepStrictEqual(ok, { enabled: true, title: 'Hemat', text: 'Paket Rp 115.000', button: 'Ganti' });
+    assert.strictEqual(portal.validatePromo({ promoTitle: 'a', promoText: 'b', promoButton: 'c' }).enabled, false);
+    assert.throws(() => portal.validatePromo({ promoTitle: '', promoText: 'b', promoButton: 'c' }), /Judul/);
+    assert.throws(() => portal.validatePromo({ promoTitle: 'a', promoText: 'x'.repeat(301), promoButton: 'c' }), /300/);
+});

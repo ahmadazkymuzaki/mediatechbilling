@@ -1015,7 +1015,9 @@ app.get('/isolir', async (req, res) => {
 
         const isolirStage = await require('./services/isolirStage').status(customerId).catch(() => null);
         await require('./services/isolirViews').record(customerId).catch((e) => logger.warn(`[ISOLIR] catatan buka halaman gagal: ${e.message}`));
+        const promo = require('./services/isolirPortal').promo();
         res.render('customer/dashboard/isolir', {
+            promo: promo.enabled ? promo : null,
             isolirStage,
             reminderActive: !!require('./services/isolirPortal').config().reminder,
             qris,

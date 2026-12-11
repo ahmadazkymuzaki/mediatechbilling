@@ -60,6 +60,33 @@ function config() {
     };
 }
 
+// Banner di halaman isolir (mis. tawaran paket lebih hemat). Teksnya diatur admin.
+const PROMO_DEFAULT = {
+    enabled: false,
+    title: 'Belum mampu bayar paket sekarang?',
+    text: 'Ada paket lebih hemat Rp 115.000 per bulan. Hubungi admin untuk pindah paket.',
+    button: 'Ganti ke paket hemat'
+};
+
+const promo = () => ({ ...PROMO_DEFAULT, ...(getSetting('isolir_promo', {}) || {}) });
+
+function validatePromo(input) {
+    const clean = (value, max, label) => {
+        const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+        if (!text) throw fail(`${label} tidak boleh kosong.`);
+        if (text.length > max) throw fail(`${label} maksimal ${max} karakter.`);
+        return text;
+    };
+    return {
+        enabled: input?.promoEnabled === 'on' || input?.promoEnabled === true,
+        title: clean(input?.promoTitle, 80, 'Judul banner'),
+        text: clean(input?.promoText, 300, 'Isi banner'),
+        button: clean(input?.promoButton, 40, 'Teks tombol')
+    };
+}
+
+const savePromo = (value) => settingsManager.setSetting('isolir_promo', value);
+
 function publicHost() {
     try { return new URL(getSetting('app_base_url', '')).hostname; } catch (_) { return ''; }
 }
@@ -431,4 +458,4 @@ async function startRedirect(cfg = config()) {
 
 const save = (cfg) => settingsManager.setSetting('isolir_portal', cfg);
 
-module.exports = { publicHost, PAYMENT_HOSTS, ALLOW, validateReminder, applyReminder, removeReminder, config, validate, plan, script, apply, removeTagged, parseDomains, allowDomains, removeAllowed, existingSetup, startRedirect, save, targetUrl, TAG };
+module.exports = { promo, validatePromo, savePromo, publicHost, PAYMENT_HOSTS, ALLOW, validateReminder, applyReminder, removeReminder, config, validate, plan, script, apply, removeTagged, parseDomains, allowDomains, removeAllowed, existingSetup, startRedirect, save, targetUrl, TAG };

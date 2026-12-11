@@ -30,6 +30,7 @@ router.get('/', async (req, res) => {
     res.render('admin/billing/isolir-portal', {
         title: 'Portal Isolir PPPoE', page: 'isolir_portal', path: req.originalUrl,
         config: portal.config(), routers, profile: getSetting('isolir_profile', 'isolir'),
+        promo: portal.promo(),
         views: await require('../services/isolirViews').list().catch(() => [])
     });
 });
@@ -112,6 +113,13 @@ router.post('/stage', handle(async (req) => {
 router.post('/stage/off', handle(async () => {
     const moved = await stage.disable(await connectTo(portal.config().routerId));
     return { message: `Blokir bertahap dimatikan. ${moved} akun kembali ke profil isolir biasa.` };
+}));
+
+// Banner promosi di halaman isolir
+router.post('/promo', handle(async (req) => {
+    const value = portal.validatePromo(req.body);
+    portal.savePromo(value);
+    return { message: value.enabled ? 'Banner disimpan dan tampil di halaman isolir.' : 'Banner disimpan, tetapi belum ditampilkan (kotak "Tampilkan" belum dicentang).' };
 }));
 
 module.exports = router;
