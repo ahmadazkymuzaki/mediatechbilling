@@ -33,6 +33,7 @@ const { exec } = require('child_process');
 const multer = require('multer');
 const upload = multer();
 const ExcelJS = require('exceljs');
+const customerModemInfo = require('../services/customerModemInfo');
 const financeAnalytics = require('../services/financeAnalytics');
 const { sendMessage } = require('../config/sendMessage');
 
@@ -2906,6 +2907,7 @@ router.get('/export/customers.xlsx', async (req, res) => {
         } else {
             customers = await billingManager.getCustomers();
         }
+        const modemInfo = await customerModemInfo.loadModemInfo(customers);
 
         const workbook = new ExcelJS.Workbook();
         const worksheet = workbook.addWorksheet('Customers');
@@ -2918,7 +2920,8 @@ router.get('/export/customers.xlsx', async (req, res) => {
             'OLT ID', 'PON ID', 'ONU ID', 'ODP ID', 'Coverage Area ID',
             'Cable Type', 'Cable Length', 'Port Number', 'Cable Status', 'Cable Notes',
             'Password', 'WhatsApp LID', 'FREE CUSTOMER', 'Static IP', 'Assigned IP',
-            'Mac Address', 'Modem SN', 'ONU Index', 'OLT Interface', 'ROUTER', 'COVERAGE AREA'
+            'Mac Address', 'Modem SN', 'ONU Index', 'OLT Interface', 'ROUTER', 'COVERAGE AREA',
+            'ONU Type', 'NIK', ...customerModemInfo.ACS_COLUMNS.map(col => col.header)
         ];
 
         // Set header dengan styling
@@ -2969,7 +2972,10 @@ router.get('/export/customers.xlsx', async (req, res) => {
             { header: 'ONU Index', key: 'onu_index', width: 12 },
             { header: 'OLT Interface', key: 'olt_interface', width: 15 },
             { header: 'ROUTER', key: 'router_name', width: 20 },
-            { header: 'COVERAGE AREA', key: 'coverage_area_name', width: 20 }
+            { header: 'COVERAGE AREA', key: 'coverage_area_name', width: 20 },
+            { header: 'ONU Type', key: 'onu_type', width: 12 },
+            { header: 'NIK', key: 'nik', width: 20 },
+            ...customerModemInfo.ACS_COLUMNS
         ];
 
         customers.forEach(c => {
@@ -2978,6 +2984,7 @@ router.get('/export/customers.xlsx', async (req, res) => {
                 oltInterface = `${c.olt_rack}/${c.olt_shelf}/${c.olt_slot}:${c.olt_pon}`;
             }
 
+            const acs = modemInfo.get(c.id) || {};
             const row = worksheet.addRow([
                 c.id || '',
                 c.username || '',
@@ -3011,12 +3018,15 @@ router.get('/export/customers.xlsx', async (req, res) => {
                 c.is_free || 0,
                 c.static_ip || '',
                 c.assigned_ip || '',
-                c.mac_address || '',
-                c.onu_sn || '',
+                c.mac_address || acs.mac || '',
+                c.onu_sn || acs.sn || '',
                 c.onu_index || '',
                 oltInterface,
                 c.router_name || '',
-                c.coverage_area_name || ''
+                c.coverage_area_name || '',
+                c.onu_type || '',
+                c.nik ? String(c.nik) : '',
+                ...customerModemInfo.ACS_COLUMNS.map(col => acs[col.key] ?? '')
             ]);
 
             // Highlight rows dengan koordinat valid
@@ -3227,7 +3237,9 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
             'olt interface': 'olt_interface',
             'router id': 'router_id',
             'router': 'router',
-            'coverage area': 'coverage_area'
+            'coverage area': 'coverage_area',
+            'onu type': 'onu_type',
+            'nik': 'nik'
         };
 
         // Create unified header map
@@ -3249,7 +3261,18 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
 
         const getVal = (row, key) => {
             const col = unifiedHeaderMap[key];
-            return col ? (row.getCell(col).value ?? '') : '';
+            const value = col ? (row.getCell(col).value ?? '') : '';
+            // Sel rumus / teks kaya dari Excel
+            if (value && typeof value === 'object' && !(value instanceof Date)) {
+                return value.result ?? value.text ?? (Array.isArray(value.richText) ? value.richText.map(t => t.text).join('') : '');
+            }
+            return value;
+        };
+        // Data modem: sel kosong / kolom tidak ada = biarkan data lama (undefined), jangan dihapus.
+        const keepText = (row, key) => String(getVal(row, key) ?? '').trim() || undefined;
+        const keepNumber = (row, key) => {
+            const v = String(getVal(row, key) ?? '').trim();
+            return v === '' || !Number.isFinite(Number(v)) ? undefined : Number(v);
         };
 
         let created = 0, updated = 0, failed = 0;
@@ -3330,11 +3353,22 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
                         if (v === 'FREE' || v === 1 || v === '1' || v === true) return 1;
                         return 0;
                     })(),
-                    static_ip: String(getVal(row, 'static_ip') || '').trim() || null,
-                    assigned_ip: String(getVal(row, 'assigned_ip') || '').trim() || null,
-                    mac_address: String(getVal(row, 'mac_address') || '').trim() || null,
-                    onu_sn: String(getVal(row, 'onu_sn') || '').trim() || null,
-                    onu_index: getVal(row, 'onu_index') ? Number(getVal(row, 'onu_index')) : null,
+                    static_ip: keepText(row, 'static_ip'),
+                    assigned_ip: keepText(row, 'assigned_ip'),
+                    mac_address: (() => {
+                        const v = keepText(row, 'mac_address');
+                        if (v === undefined) return undefined;
+                        const mac = customerModemInfo.normalizeMac(v);
+                        if (!mac) throw new Error(`Format MAC Address tidak valid: ${v}`);
+                        return mac;
+                    })(),
+                    onu_sn: (() => {
+                        const v = keepText(row, 'onu_sn');
+                        return v === undefined ? undefined : customerModemInfo.normalizeSn(v);
+                    })(),
+                    onu_index: keepNumber(row, 'onu_index'),
+                    onu_type: keepText(row, 'onu_type'),
+                    nik: keepText(row, 'nik'),
                     olt_interface: String(getVal(row, 'olt_interface') || '').trim(),
                     router_id: (() => {
                         const id = getVal(row, 'router_id');
@@ -3358,6 +3392,8 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
                         raw.olt_shelf = parseInt(parts[2]);
                         raw.olt_slot = parseInt(parts[3]);
                         raw.olt_pon = parseInt(parts[4]);
+                    } else {
+                        throw new Error(`Format OLT Interface tidak valid (contoh 1/1/2:3): ${raw.olt_interface}`);
                     }
                 }
 
@@ -3369,8 +3405,8 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
                 failed++;
                 errors.push({
                     row: rowNumber,
-                    name: 'N/A',
-                    phone: 'N/A',
+                    name: String(getVal(row, 'name') || 'N/A'),
+                    phone: String(getVal(row, 'phone') || 'N/A'),
                     error: e.message
                 });
             }
@@ -3436,7 +3472,7 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
                     olt_id: raw.olt_id,
                     pon_id: raw.pon_id,
                     onu_id: raw.onu_id,
-                    onu_type: raw.onu_type || 'XPON',
+                    onu_type: raw.onu_type,
                     odp_id: raw.odp_id,
                     coverage_area_id: raw.coverage_area_id,
                     cable_type: raw.cable_type,
@@ -3449,7 +3485,17 @@ router.post('/import/customers/xlsx', upload.single('file'), async (req, res) =>
                     latitude: raw.latitude,
                     longitude: raw.longitude,
                     router_id: raw.router_id,
-                    is_free: raw.is_free
+                    is_free: raw.is_free,
+                    static_ip: raw.static_ip,
+                    assigned_ip: raw.assigned_ip,
+                    mac_address: raw.mac_address,
+                    onu_sn: raw.onu_sn,
+                    onu_index: raw.onu_index,
+                    nik: raw.nik,
+                    olt_rack: raw.olt_rack,
+                    olt_shelf: raw.olt_shelf,
+                    olt_slot: raw.olt_slot,
+                    olt_pon: raw.olt_pon
                 };
 
                 if (existing) {
@@ -3502,9 +3548,14 @@ router.get('/export/customers.json', async (req, res) => {
         } else {
             customers = await billingManager.getCustomers();
         }
+        const modemInfo = await customerModemInfo.loadModemInfo(customers);
+        const withModem = customers.map(c => {
+            const acs = modemInfo.get(c.id);
+            return acs ? { ...c, mac_address: c.mac_address || acs.mac || c.mac_address, onu_sn: c.onu_sn || acs.sn || c.onu_sn, modem_acs: acs } : c;
+        });
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Content-Disposition', 'attachment; filename=customers.json');
-        res.json({ success: true, count: customers.length, customers });
+        res.json({ success: true, count: withModem.length, customers: withModem });
     } catch (error) {
         logger.error('Error exporting customers (JSON):', error);
         res.status(500).json({
@@ -3547,6 +3598,8 @@ router.post('/import/customers/json', upload.single('file'), async (req, res) =>
 
         let created = 0, updated = 0, failed = 0;
         const errors = [];
+        // Data modem: kosong/tidak ada di file = biarkan data lama, jangan dihapus.
+        const keep = (v) => (v === undefined || v === null || String(v).trim() === '' ? undefined : (typeof v === 'string' ? v.trim() : v));
 
         for (const raw of items) {
             try {
@@ -3618,12 +3671,19 @@ router.post('/import/customers/json', upload.single('file'), async (req, res) =>
                     latitude: raw.latitude !== undefined ? parseFloat(raw.latitude) : null,
                     longitude: raw.longitude !== undefined ? parseFloat(raw.longitude) : null,
                     is_free: raw.is_free !== undefined ? parseInt(raw.is_free) : 0,
-                    static_ip: raw.static_ip || null,
-                    assigned_ip: raw.assigned_ip || null,
-                    mac_address: raw.mac_address || null,
-                    onu_sn: raw.onu_sn || null,
-                    onu_index: raw.onu_index || null,
-                    onu_type: raw.onu_type || 'XPON',
+                    static_ip: keep(raw.static_ip),
+                    assigned_ip: keep(raw.assigned_ip),
+                    mac_address: (() => {
+                        const v = keep(raw.mac_address);
+                        if (v === undefined) return undefined;
+                        const mac = customerModemInfo.normalizeMac(v);
+                        if (!mac) throw new Error(`Format MAC Address tidak valid: ${v}`);
+                        return mac;
+                    })(),
+                    onu_sn: keep(raw.onu_sn) === undefined ? undefined : customerModemInfo.normalizeSn(raw.onu_sn),
+                    onu_index: keep(raw.onu_index),
+                    onu_type: keep(raw.onu_type),
+                    nik: keep(raw.nik),
                     router_id: (() => {
                         const id = raw.router_id;
                         if (id) return Number(id);
@@ -3636,10 +3696,10 @@ router.post('/import/customers/json', upload.single('file'), async (req, res) =>
                         const name = String(raw.coverage_area || raw.coverage_area_name || '').toLowerCase().trim();
                         return caMap[name] || null;
                     })(),
-                    olt_rack: raw.olt_rack || null,
-                    olt_shelf: raw.olt_shelf || null,
-                    olt_slot: raw.olt_slot || null,
-                    olt_pon: raw.olt_pon || null
+                    olt_rack: keep(raw.olt_rack),
+                    olt_shelf: keep(raw.olt_shelf),
+                    olt_slot: keep(raw.olt_slot),
+                    olt_pon: keep(raw.olt_pon)
                 };
 
                 // Parse OLT interface if provided and rack etc are not
