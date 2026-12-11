@@ -37,5 +37,7 @@
         if (!data.available) return;
         current(data.verified);
         $('emailCard').classList.remove('d-none');
+        // Datang dari pengingat di beranda: kartunya baru ada setelah data dimuat.
+        if (location.hash === '#emailCard') $('emailCard').scrollIntoView({ block: 'center' });
     }).catch(() => {});
 })();
