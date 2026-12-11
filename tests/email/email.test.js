@@ -124,6 +124,8 @@ test('STARTTLS wajib terenkripsi; SMTP dimatikan berarti Email OTP tidak tersedi
     await settings.save({ smtp: { ...s.smtp, port: 587, security: 'starttls' } });
     await sender.testConnection();
     assert.deepStrictEqual([lastOptions.secure, lastOptions.requireTLS], [false, true]);
+    // nodemailer menghitung masa menunggu salam di dalam connectionTimeout.
+    assert.ok(lastOptions.connectionTimeout > lastOptions.greetingTimeout && lastOptions.greetingTimeout >= 30000);
     assert.strictEqual(await otp.available('customer'), true);
     assert.strictEqual(await otp.available('admin'), false);
     await settings.save({ smtp: { ...(await settings.get()).smtp, enabled: false } });

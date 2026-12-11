@@ -40,10 +40,11 @@ function transport(s) {
         secure: s.smtp.security === 'ssl',
         requireTLS: s.smtp.security === 'starttls', // tidak pernah turun ke teks biasa
         auth: { user: s.smtp.user, pass: settings.password(s) },
-        connectionTimeout: 10000,
-        // Titan bisa menunda salam pembuka lebih dari 20 detik setelah tersambung.
-        greetingTimeout: 40000,
-        socketTimeout: 40000,
+        // Titan bisa menunda salam pembuka lebih dari 20 detik setelah tersambung. Di nodemailer,
+        // connectionTimeout ikut menghitung masa menunggu salam, jadi harus paling besar.
+        connectionTimeout: 50000,
+        greetingTimeout: 45000,
+        socketTimeout: 45000,
     });
 }
 
