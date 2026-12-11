@@ -2299,6 +2299,16 @@ class FinanceService {
         return 'logam_mulia';
     }
 
+    // Harga nilai sekarang per gram. Logam mulia memakai harga buyback pasar.
+    // Perhiasan dijual kembali di toko dengan potongan (ongkos/susut), jadi nilainya
+    // tidak pernah dihitung di atas harga belinya agar profit tidak menggelembung.
+    goldValuePerGram(asset, marketBuyback) {
+        const market = parseFloat(marketBuyback) || 0;
+        if (this.getAssetCategory(asset) !== 'perhiasan') return market;
+        const bought = parseFloat(asset && asset.purchase_price_per_gram) || 0;
+        return bought > 0 ? Math.min(bought, market || bought) : market;
+    }
+
     async getGoldAssets() {
         const sql = 'SELECT * FROM gold_inventory ORDER BY purchase_date DESC, id DESC';
         return await dbService.dbAll(sql);
@@ -2307,8 +2317,6 @@ class FinanceService {
     async getGoldAssetsSummary() {
         const prices = await this.getGoldPrices();
         const assets = await this.getGoldAssets();
-        const buybackPrice = parseFloat(prices.current_buyback_price) || 0;
-        
         const summary = {
             overall: { total_weight: 0, total_purchase: 0, total_current_value: 0, total_profit_loss: 0, asset_count: 0 },
             logam_mulia: { total_weight: 0, total_purchase: 0, total_current_value: 0, total_profit_loss: 0, asset_count: 0 },
@@ -2324,7 +2332,7 @@ class FinanceService {
             if (asset.is_sold === 0) {
                 const weight = parseFloat(asset.weight_grams || 0);
                 const purchaseVal = weight * parseFloat(asset.purchase_price_per_gram || 0);
-                const curVal = weight * buybackPrice;
+                const curVal = weight * this.goldValuePerGram(asset, prices.current_buyback_price);
                 const cat = this.getAssetCategory(asset);
 
                 summary.overall.total_weight += weight;
@@ -2436,7 +2444,7 @@ class FinanceService {
                     
                     const brandKey = asset.gold_brand ? asset.gold_brand.toLowerCase() : null;
                     const brandPrice = brandKey ? brandPriceMap[brandKey] : null;
-                    const currentUnitPrice = brandPrice || prices.current_buyback_price || 0;
+                    const currentUnitPrice = this.goldValuePerGram(asset, brandPrice || prices.current_buyback_price || 0);
                     categoryValue[cat] = (categoryValue[cat] || 0) + (weight * currentUnitPrice);
                 }
             });
@@ -2451,7 +2459,7 @@ class FinanceService {
                 const weight = parseFloat(asset.weight_grams || 0);
                 const brandKey = asset.gold_brand ? asset.gold_brand.toLowerCase() : null;
                 const brandPrice = brandKey ? brandPriceMap[brandKey] : null;
-                const currentUnitPrice = brandPrice || prices.current_buyback_price || 0;
+                const currentUnitPrice = this.goldValuePerGram(asset, brandPrice || prices.current_buyback_price || 0);
                 const currentValue = weight * currentUnitPrice;
                 const purchaseVal = weight * parseFloat(asset.purchase_price_per_gram || 0);
                 const cat = this.getAssetCategory(asset);

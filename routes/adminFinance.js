@@ -1583,6 +1583,7 @@ router.get('/gold', async (req, res) => {
             summary,
             assets,
             accounts,
+            goldValuePerGram: (asset) => financeService.goldValuePerGram(asset, summary.prices.current_buyback_price),
             appSettings: req.appSettings
         });
     } catch (err) {
