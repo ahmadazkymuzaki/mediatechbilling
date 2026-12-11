@@ -3,6 +3,7 @@
  * Handles step-by-step manual invoice creation via Telegram bot
  */
 
+const { localDate } = require('../utils/billingPeriod');
 const { Markup } = require('telegraf');
 const billingManager = require('./billing');
 const logger = require('./logger');
@@ -106,7 +107,7 @@ async function promptNextStep(ctx, session) {
             break;
 
         case 'due_date':
-            const today = new Date().toISOString().split('T')[0];
+            const today = localDate(new Date());
             await ctx.replyWithMarkdown(
                 `📅 *TANGGAL JATUH TEMPO*\n\nMasukkan tanggal jatuh tempo (YYYY-MM-DD):\n_Contoh: ${today}_\n\nAtau pilih opsi cepat:`,
                 Markup.inlineKeyboard([
@@ -342,7 +343,7 @@ async function handleCallback(ctx, data) {
         if (dateVal === 'tomorrow') {
             const tmr = new Date();
             tmr.setDate(tmr.getDate() + 1);
-            dateVal = tmr.toISOString().split('T')[0];
+            dateVal = localDate(tmr);
         }
         session.data.due_date = dateVal;
         session.step = STEPS.indexOf('notes');

@@ -17,6 +17,7 @@ const ocrService = require('../services/ocrService');
 const userNotificationService = require('../services/userNotificationService');
 const { getPPPoEUserByUsername } = require('../config/mikrotik');
 const { adminAuth } = require('./adminAuth');
+const { billingPeriod, localDate } = require('../utils/billingPeriod');
 const crypto = require('crypto');
 const registrationDraftService = require('../services/registrationDraftService');
 const { validateRegistrationStep, isTruthyFlag } = require('../services/registrationValidationService');
@@ -784,10 +785,10 @@ router.get('/collector-reports', getAppSettings, async (req, res) => {
         const datePattern = /^\d{4}-\d{2}-\d{2}$/;
         const startDate = (dateFrom && datePattern.test(String(dateFrom)))
             ? String(dateFrom)
-            : defaultDateFrom.toISOString().split('T')[0];
+            : localDate(defaultDateFrom);
         const endDate = (dateTo && datePattern.test(String(dateTo)))
             ? String(dateTo)
-            : defaultDateTo.toISOString().split('T')[0];
+            : localDate(defaultDateTo);
         const endDateTime = `${endDate} 23:59:59`;
 
         const collectorIdNum = collector ? parseInt(collector, 10) : null;
@@ -886,8 +887,8 @@ router.get('/collector-details/:id', getAppSettings, async (req, res) => {
         const defaultDateFrom = new Date();
         defaultDateFrom.setDate(defaultDateFrom.getDate() - 30);
 
-        const startDate = dateFrom || defaultDateFrom.toISOString().split('T')[0];
-        const endDate = dateTo || defaultDateTo.toISOString().split('T')[0];
+        const startDate = dateFrom || localDate(defaultDateFrom);
+        const endDate = dateTo || localDate(defaultDateTo);
 
         // Get collector details
         const collector = await new Promise((resolve, reject) => {
@@ -1000,8 +1001,8 @@ router.get('/api/collector-payments-data/:id', adminAuth, async (req, res) => {
         const defaultDateTo = new Date();
         const defaultDateFrom = new Date();
         defaultDateFrom.setDate(defaultDateFrom.getDate() - 30);
-        const startDate = filterDateFrom || defaultDateFrom.toISOString().split('T')[0];
-        const endDate = (filterDateTo || defaultDateTo.toISOString().split('T')[0]) + ' 23:59:59';
+        const startDate = filterDateFrom || localDate(defaultDateFrom);
+        const endDate = (filterDateTo || localDate(defaultDateTo)) + ' 23:59:59';
 
         let whereClause = `cp.collector_id = ? AND cp.collected_at >= ? AND cp.collected_at <= ?`;
         let params = [id, startDate, endDate];
@@ -1682,8 +1683,8 @@ router.get('/financial-report', getAppSettings, async (req, res) => {
 
         // Default date range: current month
         const now = new Date();
-        const startDate = start_date || new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-        const endDate = end_date || new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+        const startDate = start_date || localDate(new Date(now.getFullYear(), now.getMonth(), 1));
+        const endDate = end_date || localDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
 
         const financialData = await billingManager.getFinancialReport(startDate, endDate, type);
 
@@ -1750,7 +1751,7 @@ router.get('/api/revenue/summary', adminAuth, async (req, res) => {
         const { from, to } = req.query;
 
 
-        function getDateStr(d) { return new Date(d).toISOString().split('T')[0]; }
+        function getDateStr(d) { return localDate(new Date(d)); }
         const todayStr = getDateStr(new Date());
         const weekAgoStr = getDateStr(new Date(Date.now() - 6 * 24 * 3600 * 1000));
 
@@ -1776,7 +1777,7 @@ router.get('/api/revenue/summary', adminAuth, async (req, res) => {
                 db.get(`
                     SELECT COALESCE(SUM(amount),0) AS total
                     FROM payments
-                    WHERE strftime('%Y-%m', payment_date) = strftime('%Y-%m', 'now')
+                    WHERE strftime('%Y-%m', payment_date) = strftime('%Y-%m', 'now', '+7 hours')
                 `, [], (err, row) => err ? reject(err) : resolve(row?.total || 0));
             }),
         ]);
@@ -1909,7 +1910,7 @@ router.post('/api/invoices/manual', adminAuth, async (req, res) => {
             customer_id: (customer_id && customer_id !== '0') ? customer_id : null,
             non_customer_name: non_customer_name || null,
             amount: parseFloat(amount),
-            due_date: due_date || new Date().toISOString().split('T')[0],
+            due_date: due_date || localDate(new Date()),
             items: items,
             notes: notes || '',
             invoice_type: 'manual'
@@ -2493,7 +2494,7 @@ router.get('/export/monthly-summary.xlsx', adminAuth, async (req, res) => {
         }
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=laporan-keuangan-bulanan-${new Date().toISOString().split('T')[0]}.xlsx`);
+        res.setHeader('Content-Disposition', `attachment; filename=laporan-keuangan-bulanan-${localDate(new Date())}.xlsx`);
 
         // Write to response
         await workbook.xlsx.write(res);
@@ -3117,7 +3118,7 @@ router.get('/export/customers-migration.xlsx', async (req, res) => {
                 try {
                     const jd = new Date(c.join_date);
                     if (!isNaN(jd.getTime())) {
-                        tglPasang = jd.toISOString().slice(0, 10);
+                        tglPasang = localDate(jd);
                     }
                 } catch (e) {
                     tglPasang = '';
@@ -3855,8 +3856,9 @@ router.get('/auto-invoice/preview', async (req, res) => {
 
         const startOfMonth = new Date(year, month, 1);
         const endOfMonth = new Date(year, month + 1, 0);
-        const startDateStr = startOfMonth.toISOString().split('T')[0];
-        const endDateStr = endOfMonth.toISOString().split('T')[0];
+        const monthPeriod = billingPeriod(year, month);
+        const startDateStr = monthPeriod.start;
+        const endDateStr = monthPeriod.end;
 
         let statusClause = "c.status = 'active'";
         if (statusFilter === 'suspended') {
@@ -3878,23 +3880,19 @@ router.get('/auto-invoice/preview', async (req, res) => {
                   AND NOT EXISTS (
                       SELECT 1 FROM invoices i 
                       WHERE i.customer_id = c.id 
-                        AND i.due_date BETWEEN ? AND ?
+                        AND (i.due_date BETWEEN ? AND ? OR (i.due_date = ? AND i.notes = ?))
                   )
-            `, [startDateStr, endDateStr], (err, rows) => {
+            `, [startDateStr, endDateStr, monthPeriod.legacyDate, monthPeriod.note], (err, rows) => {
                 if (err) reject(err);
                 else resolve(rows || []);
             });
         });
 
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = localDate();
 
         const customersNeedingInvoices = [];
         for (const customer of customersNeedingInvoicesRaw) {
-            const billingDay = parseInt(customer.billing_day, 10) || 15;
-            const lastDayOfMonth = endOfMonth.getDate();
-            const targetDay = Math.min(Math.max(billingDay, 1), Math.min(28, lastDayOfMonth));
-            const dueDate = new Date(year, month, targetDay);
-            const dueDateStr = dueDate.toISOString().split('T')[0];
+            const dueDateStr = billingPeriod(year, month, customer.billing_day).dueDate;
 
             // If due_only is selected, skip customers whose calculated due date is after today
             if (dueFilter === 'due_only' && dueDateStr > todayStr) {
@@ -5301,7 +5299,7 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
                             package_id: parseInt(package_id, 10),
                             invoice_number: billingManager.generateInvoiceNumber(),
                             amount: amount,
-                            due_date: new Date().toISOString().split('T')[0],
+                            due_date: localDate(new Date()),
                             notes: 'Tagihan registrasi awal/pemasangan',
                             invoice_type: 'registration'
                         };
@@ -5321,7 +5319,7 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
                         description: `Jasa Teknisi Registrasi: ${customerData.name} (${customerData.username})`,
                         amount: feeAmount,
                         category: 'Technician Fee',
-                        expense_date: new Date().toISOString().split('T')[0],
+                        expense_date: localDate(new Date()),
                         payment_method: 'Cash',
                         notes: `Technician ID: ${technician_id}, Customer ID: ${savedCust.id}`
                     };
@@ -5684,7 +5682,7 @@ router.get('/customers/registration-history', getAppSettings, async (req, res) =
             for (let i = 5; i >= 0; i--) {
                 const d = new Date();
                 d.setMonth(d.getMonth() - i);
-                months.push(d.toISOString().slice(0, 7));
+                months.push(localDate(d).slice(0, 7));
             }
 
             const sql = `
@@ -6048,7 +6046,7 @@ router.post('/customers', uploadCustomerPhotos.fields([
                     customer_id: result.id,
                     package_id: package_id,
                     amount: packageData?.price || 0,
-                    due_date: new Date().toISOString().split('T')[0],
+                    due_date: localDate(new Date()),
                     notes: 'Invoice pendaftaran pelanggan baru'
                 };
                 await billingManager.createInvoice(invoiceData);
@@ -6982,7 +6980,7 @@ router.get('/api/invoices/export-excel', adminAuth, async (req, res) => {
         const buffer = await financeService.generateInvoicesExcelReport(params);
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_Billing_${new Date().toISOString().split('T')[0]}.xlsx`);
+        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_Billing_${localDate(new Date())}.xlsx`);
         res.send(buffer);
     } catch (err) {
         logger.error('[BILLING API] Error in invoices-export:', err);
@@ -7212,7 +7210,7 @@ router.get('/api/invoices/export-custom-excel', adminAuth, async (req, res) => {
         });
 
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_Billing_3Bulan_${new Date().toISOString().split('T')[0]}.xlsx`);
+        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_Billing_3Bulan_${localDate(new Date())}.xlsx`);
         await workbook.xlsx.write(res);
         res.end();
     } catch (err) {

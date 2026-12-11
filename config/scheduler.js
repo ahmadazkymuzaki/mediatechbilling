@@ -1,3 +1,4 @@
+const { billingPeriod, localDate } = require('../utils/billingPeriod');
 const cron = require('node-cron');
 const billingManager = require('./billing');
 const logger = require('./logger');
@@ -557,15 +558,12 @@ class InvoiceScheduler {
             let createdCount = 0;
             const startOfMonth = new Date(targetDate.getFullYear(), targetDate.getMonth(), 1);
             const endOfMonth = new Date(targetDate.getFullYear(), targetDate.getMonth() + 1, 0);
-            const todayStr = new Date().toISOString().split('T')[0];
+            const todayStr = localDate();
 
             for (const customer of targetCustomers) {
                 try {
-                    const billingDay = parseInt(customer.billing_day, 10) || 15;
-                    const lastDayOfMonth = endOfMonth.getDate();
-                    const targetDay = Math.min(Math.max(billingDay, 1), Math.min(28, lastDayOfMonth));
-                    const dueDate = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDay);
-                    const dueDateStr = dueDate.toISOString().split('T')[0];
+                    const period = billingPeriod(targetDate.getFullYear(), targetDate.getMonth(), customer.billing_day);
+                    const dueDateStr = period.dueDate;
 
                     // If dueFilter is 'due_only', skip customers whose calculated due date is in the future (> today)
                     if (dueFilter === 'due_only' && dueDateStr > todayStr) {
@@ -576,12 +574,9 @@ class InvoiceScheduler {
                     const packageData = await billingManager.getPackageById(customer.package_id);
                     if (!packageData) continue;
 
-                    // FIX: Convert Date objects to YYYY-MM-DD strings to ensure correct SQLite BETWEEN comparison.
-                    // Sending raw Date objects caused timezone-offset string mismatches, making the
-                    // duplicate check fail → invoices were re-created → duplicate invoices.
-                    const startDateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}-01`;
-                    const endDateStr = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, '0')}-${String(endOfMonth.getDate()).padStart(2, '0')}`;
-                    const existingInvoices = await billingManager.getInvoicesByCustomerAndDueDateRange(customer.username, startDateStr, endDateStr);
+                    const existingInvoices = await billingManager.getInvoicesByCustomerAndDueDateRange(customer.username, period.start, period.end);
+                    const legacy = await billingManager.getInvoicesByCustomerAndDueDateRange(customer.username, period.legacyDate, period.legacyDate);
+                    existingInvoices.push(...legacy.filter(invoice => invoice.notes === period.note));
                     if (existingInvoices.length > 0) {
                         logger.info(`Skipping invoice for ${customer.username}: already has an invoice for this period.`);
                         continue;
@@ -602,7 +597,7 @@ class InvoiceScheduler {
                         tax_rate: taxRate,
                         arrears_amount: arrears,
                         due_date: dueDateStr,
-                        notes: `Tagihan bulanan ${targetDate.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}`,
+                        notes: period.note,
                         invoice_type: 'monthly'
                     };
                     const newInvoice = await billingManager.createInvoice(invoiceData);

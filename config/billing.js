@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const path = require('path');
 const fs = require('fs');
 const sqlite3 = require('sqlite3').verbose();
@@ -1816,7 +1817,7 @@ class BillingManager {
                         SELECT 1 FROM invoices i 
                         WHERE i.customer_id = c.id 
                         AND LOWER(i.status) = 'unpaid' 
-                        AND i.due_date < date('now')
+                        AND i.due_date < date('now', '+7 hours')
                     ) THEN 'overdue'
                     WHEN EXISTS (
                         SELECT 1 FROM invoices i 
@@ -1965,7 +1966,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) IN ('unpaid', 'partial', 'partially_paid') 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -2065,7 +2066,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) = 'unpaid' 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -2116,7 +2117,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) = 'unpaid' 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -2165,7 +2166,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) = 'unpaid' 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -2249,7 +2250,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) = 'unpaid' 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -2312,7 +2313,7 @@ class BillingManager {
                                SELECT 1 FROM invoices i 
                                WHERE i.customer_id = c.id 
                                AND LOWER(i.status) = 'unpaid' 
-                               AND i.due_date < date('now')
+                               AND i.due_date < date('now', '+7 hours')
                            ) THEN 'overdue'
                            WHEN EXISTS (
                                SELECT 1 FROM invoices i 
@@ -5183,7 +5184,7 @@ class BillingManager {
             const stats = await this.getBillingStats(finalYear, finalMonth);
 
             // Save to monthly summary
-            const notes = `Summary generated on ${now.toISOString().split('T')[0]}`;
+            const notes = `Summary generated on ${localDate(now)}`;
             const result = await this.saveMonthlySummary(finalYear, finalMonth, stats, notes);
 
             logger.info(`Monthly summary saved for ${finalYear}-${finalMonth}: ${JSON.stringify(stats)}`);
@@ -5217,7 +5218,7 @@ class BillingManager {
 
             // 1. Save admin monthly summary for previous month
             const adminStats = await this.getBillingStats();
-            await this.saveMonthlySummary(prevYear, prevMonth, adminStats, `Auto-generated on ${now.toISOString().split('T')[0]}`);
+            await this.saveMonthlySummary(prevYear, prevMonth, adminStats, `Auto-generated on ${localDate(now)}`);
             logger.info(`✅ Admin monthly summary saved for ${prevYear}-${prevMonth}`);
 
             // 2. Save collector monthly summaries for previous month
@@ -5348,7 +5349,7 @@ class BillingManager {
                 FROM invoices i
                 JOIN customers c ON i.customer_id = c.id
                 JOIN packages p ON i.package_id = p.id
-                WHERE i.status = 'unpaid' AND i.due_date < date('now')
+                WHERE i.status = 'unpaid' AND i.due_date < date('now', '+7 hours')
                 ORDER BY i.due_date ASC
             `;
 

@@ -66,11 +66,11 @@ router.get('/mutasi', adminAuth, async (req, res) => {
                 FROM service_requests sr
                 LEFT JOIN packages p_old ON sr.old_package_id = p_old.id
                 LEFT JOIN packages p_new ON sr.new_package_id = p_new.id
-                WHERE sr.status = 'approved' AND strftime('%Y-%m', sr.created_at) = strftime('%Y-%m', 'now')
+                WHERE sr.status = 'approved' AND strftime('%Y-%m', sr.created_at, '+7 hours') = strftime('%Y-%m', 'now', '+7 hours')
                 UNION ALL
                 SELECT pm.new_price, pm.old_price, pm.created_at
                 FROM package_mutations pm
-                WHERE strftime('%Y-%m', pm.created_at) = strftime('%Y-%m', 'now')
+                WHERE strftime('%Y-%m', pm.created_at, '+7 hours') = strftime('%Y-%m', 'now', '+7 hours')
             )
         `).then(rows => rows[0]);
 

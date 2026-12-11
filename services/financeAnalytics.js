@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const dbService = require('./dbService');
 const ExcelJS = require('exceljs');
 const PDFDocument = require('pdfkit');
@@ -259,7 +260,7 @@ class FinanceAnalyticsService {
         };
 
         // 2. Query Payment Status Ratio (Current Month)
-        const currentMonthStr = now.toISOString().slice(0, 7);
+        const currentMonthStr = localDate(now).slice(0, 7);
         const statusSql = `
             SELECT 
                 status,
@@ -295,9 +296,9 @@ class FinanceAnalyticsService {
      */
     async getBusinessMetrics() {
         const now = new Date();
-        const firstDayOfMonth = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().slice(0, 10);
-        const lastDayOfMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().slice(0, 10);
-        const currentMonthStr = now.toISOString().slice(0, 7);
+        const firstDayOfMonth = localDate(new Date(now.getFullYear(), now.getMonth(), 1));
+        const lastDayOfMonth = localDate(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+        const currentMonthStr = localDate(now).slice(0, 7);
 
         // 1. Customer Stats
         const customerStats = await dbService.dbGet(`

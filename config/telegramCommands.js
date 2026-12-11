@@ -3,6 +3,7 @@
  * Handles all bot commands and user interactions
  */
 
+const { localDate } = require('../utils/billingPeriod');
 const { Markup } = require('telegraf');
 const modem = require('../services/modem');
 const telegramAuth = require('./telegramAuth');
@@ -1777,7 +1778,7 @@ class TelegramCommands {
 
         try {
             const date = new Date();
-            const dateStr = date.toISOString().slice(0, 10).replace(/-/g, '');
+            const dateStr = localDate(date).replace(/-/g, '');
             const timeStr = date.toTimeString().slice(0, 5).replace(/:/g, '');
             const creator = session.username || 'telegram';
 

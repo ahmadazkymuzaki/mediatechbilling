@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const router = express.Router();
 const logger = require('../config/logger');
@@ -557,7 +558,7 @@ router.get('/api/invoices/export-excel', async (req, res) => {
         const buffer = await financeService.generateInvoicesExcelReport(params);
         
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_${new Date().toISOString().split('T')[0]}.xlsx`);
+        res.setHeader('Content-Disposition', `attachment; filename=Report_Invoices_${localDate(new Date())}.xlsx`);
         res.send(buffer);
     } catch (err) {
         logger.error('[FINANCE API] Error in invoices-export:', err);
@@ -1301,7 +1302,7 @@ router.post('/api/collector-verifications/:id/approve', async (req, res) => {
             // Automatically record commission as an expense entry if > 0
             if (commissionAmount > 0) {
                 const collectorName = collector ? collector.name : 'Kolektor';
-                const expenseDate = request.created_at ? request.created_at.split(' ')[0] : new Date().toISOString().split('T')[0];
+                const expenseDate = request.created_at ? request.created_at.split(' ')[0] : localDate(new Date());
                 await dbService.dbRun(`
                     INSERT INTO expenses (
                         description, amount, category, expense_date, 

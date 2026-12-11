@@ -4,6 +4,7 @@
  *   /admin/monitoring-center/fcm  (System Monitoring -> Firebase FCM Management)
  *   /admin/fcm-management         (Direct alias supporting explicit NOC FCM permissions)
  */
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
@@ -441,7 +442,7 @@ router.get('/api/export/:dataset', requireFcmPermission('manage'), async (req, r
             ipAddress: getClientIp(req)
         });
 
-        const filename = `mediatech-fcm-${dataset}-${new Date().toISOString().slice(0, 10)}.csv`;
+        const filename = `mediatech-fcm-${dataset}-${localDate(new Date())}.csv`;
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
         res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
         res.send(csv);

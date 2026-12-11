@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const { getSetting, setSetting, getSettingsWithCache, parseStrictBoolean } = require('./settingsManager');
 const billingManager = require('./billing');
 const logger = require('./logger');
@@ -495,7 +496,7 @@ Terima kasih atas pembayaran Anda.`,
         const settings = this.getRateLimitSettings();
         if (settings.dailyMessageLimit <= 0) return true; // No limit
         
-        const today = new Date().toISOString().split('T')[0];
+        const today = localDate(new Date());
         const dailyCount = getSetting(`whatsapp_daily_count.${today}`, 0);
         
         return dailyCount < settings.dailyMessageLimit;
@@ -503,7 +504,7 @@ Terima kasih atas pembayaran Anda.`,
 
     // Increment daily message count
     incrementDailyMessageCount() {
-        const today = new Date().toISOString().split('T')[0];
+        const today = localDate(new Date());
         const currentCount = getSetting(`whatsapp_daily_count.${today}`, 0);
         setSetting(`whatsapp_daily_count.${today}`, currentCount + 1);
     }

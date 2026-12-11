@@ -5,6 +5,7 @@
  * auto invoice (installation fee), and technician fee deduction
  */
 
+const { localDate } = require('../utils/billingPeriod');
 const path = require('path');
 const fs = require('fs');
 const { Markup } = require('telegraf');
@@ -345,7 +346,7 @@ async function saveRegistration(ctx, session) {
             try {
                 await ctx.reply('⏳ Membuat invoice biaya pemasangan...');
                 const today = new Date();
-                const dueDate = today.toISOString().split('T')[0];
+                const dueDate = localDate(today);
                 const invNumber = `INV-PASANG-${customerId}-${Date.now()}`;
 
                 invoiceCreated = await billingManager.createInvoice({
@@ -373,7 +374,7 @@ async function saveRegistration(ctx, session) {
         // 4. Record technician fee & activity (if technician selected)
         if (d.teknisi_id && d.teknisi_id > 0 && d.biaya_pasang > 0) {
             const techFee = d.teknisi_fee || Math.round(d.biaya_pasang * 0.3); // default 30%
-            const today = new Date().toISOString().split('T')[0];
+            const today = localDate(new Date());
 
             // Log technician activity
             billingManager.db.run(
@@ -473,7 +474,7 @@ async function saveRegistration(ctx, session) {
                 job_number, customer_name, customer_phone, customer_address,
                 package_id, installation_date, assigned_technician_id,
                 status, notes, created_at, updated_at
-             ) VALUES (?, ?, ?, ?, ?, date('now'), ?, 'completed', ?, datetime('now'), datetime('now'))`,
+             ) VALUES (?, ?, ?, ?, ?, date('now', '+7 hours'), ?, 'completed', ?, datetime('now'), datetime('now'))`,
             [
                 `JOB-${customerId}-${Date.now()}`,
                 d.nama, d.phone, d.alamat,

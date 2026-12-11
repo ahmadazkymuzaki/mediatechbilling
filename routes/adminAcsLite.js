@@ -2,6 +2,7 @@
  * Integrasi ACS Lite (Tahap 1): status koneksi, sinkron, dan mapping perangkat <-> pelanggan.
  * Memakai sesi admin dan permission acs.* yang sudah ada. Browser tidak pernah menghubungi ACS Lite langsung.
  */
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const router = express.Router();
 const { adminAuth } = require('./adminAuth');
@@ -69,7 +70,7 @@ router.get('/acslite/audit/export', adminAuth, requirePerm('acs.link'), writeLim
         sheet.getRow(1).font = { bold: true };
         sheet.addRows(rows);
         res.set('Cache-Control', 'no-store');
-        res.attachment(`audit-acslite-${new Date().toISOString().slice(0, 10)}.${csv ? 'csv' : 'xlsx'}`);
+        res.attachment(`audit-acslite-${localDate(new Date())}.${csv ? 'csv' : 'xlsx'}`);
         if (csv) { res.write('\ufeff'); await book.csv.write(res); } else await book.xlsx.write(res);
         res.end();
     } catch (e) {

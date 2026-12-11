@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const logger = require('./logger');
 const whatsappNotifications = require('./whatsapp-notifications');
 const billingManager = require('./billing');
@@ -93,7 +94,7 @@ class ScheduledTasksManager {
                     AND i.due_date >= ?
                     AND i.due_date <= ?
                     ORDER BY i.due_date ASC
-                `, [today.toISOString().split('T')[0], sevenDaysLater.toISOString().split('T')[0]], (err, rows) => {
+                `, [localDate(today), localDate(sevenDaysLater)], (err, rows) => {
                     if (err) reject(err);
                     else resolve(rows);
                 });

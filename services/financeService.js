@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const dbService = require('./dbService');
 const logger = require('../config/logger');
 const auditService = require('./auditService');
@@ -297,7 +298,7 @@ class FinanceService {
 
             // 3. Record in expenses table
             const description = `Kompensasi Tagihan ${invoice.invoice_number}${discountNote ? ': ' + discountNote : ''}`;
-            const expenseDate = new Date().toISOString().split('T')[0];
+            const expenseDate = localDate(new Date());
             
             console.log(`[FINANCE] Creating expense record: ${description}`);
             const expenseSql = `INSERT INTO expenses (description, amount, category, expense_date, payment_method, notes) 
@@ -1753,7 +1754,7 @@ class FinanceService {
         const archive = archiver('zip', { zlib: { level: 9 } });
         
         res.setHeader('Content-Type', 'application/zip');
-        res.setHeader('Content-Disposition', `attachment; filename="Export_Tagihan_Lengkap_${new Date().toISOString().split('T')[0]}.zip"`);
+        res.setHeader('Content-Disposition', `attachment; filename="Export_Tagihan_Lengkap_${localDate(new Date())}.zip"`);
         archive.pipe(res);
 
         let totalAmount = 0;
@@ -1833,7 +1834,7 @@ class FinanceService {
 
         // Wait for excel to be generated to buffer
         const buffer = await workbook.xlsx.writeBuffer();
-        archive.append(buffer, { name: `Laporan_Tagihan_${new Date().toISOString().split('T')[0]}.xlsx` });
+        archive.append(buffer, { name: `Laporan_Tagihan_${localDate(new Date())}.xlsx` });
         
         await archive.finalize();
     }
@@ -1871,9 +1872,9 @@ class FinanceService {
     async getFinancialChartData(months = 6) {
         const sql = `
             WITH RECURSIVE months(m) AS (
-                SELECT date('now', 'start of month', '-' || (? - 1) || ' months')
+                SELECT date('now', '+7 hours', 'start of month', '-' || (? - 1) || ' months')
                 UNION ALL
-                SELECT date(m, '+1 month') FROM months WHERE m < date('now', 'start of month')
+                SELECT date(m, '+1 month') FROM months WHERE m < date('now', '+7 hours', 'start of month')
             )
             SELECT 
                 strftime('%Y-%m', m) as month,

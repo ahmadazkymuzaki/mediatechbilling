@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const fs = require('fs');
 const path = require('path');
@@ -219,7 +220,7 @@ router.get('/robots.txt', (req, res) => {
 router.get('/sitemap.xml', (req, res) => {
     const settings = getSettingsWithCache();
     const baseUrl = resolveRequestBaseUrl(req, settings) || 'https://mediatechdigital.net';
-    const today = new Date().toISOString().split('T')[0];
+    const today = localDate(new Date());
 
     const publicPages = [
         { path: '/', priority: '1.0', changefreq: 'weekly' },

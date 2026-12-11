@@ -2,6 +2,7 @@
  * Halaman admin penjualan voucher hotspot publik (dipasang di /admin/voucher).
  * Otorisasi (blockTechnicianAccess + adminAuth) dipasang di app.js.
  */
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const router = express.Router();
 const voucherSales = require('../services/voucherSalesService');
@@ -69,7 +70,7 @@ async function sendExcel(res, filename, columns, rows) {
     sheet.addRows(rows);
     sheet.getRow(1).font = { bold: true };
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}-${new Date().toISOString().slice(0, 10)}.xlsx"`);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}-${localDate(new Date())}.xlsx"`);
     await workbook.xlsx.write(res);
     res.end();
 }

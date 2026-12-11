@@ -3,6 +3,7 @@
  * Handles step-by-step manual invoice creation via WhatsApp
  */
 
+const { localDate } = require('../utils/billingPeriod');
 const path = require('path');
 const fs = require('fs');
 const billingManager = require('./billing');
@@ -106,7 +107,7 @@ async function promptNextStep(sock, jid, session) {
             break;
 
         case 'due_date':
-            const today = new Date().toISOString().split('T')[0];
+            const today = localDate(new Date());
             await sendFormatted(sock, jid,
                 `📅 *TANGGAL JATUH TEMPO*\n\nMasukkan tanggal jatuh tempo (YYYY-MM-DD):\n_Contoh: ${today}_\n\nKetik *0* untuk hari ini.`
             );
@@ -256,7 +257,7 @@ async function handleMessage(sock, message) {
 
         case 'due_date':
             if (text === '0') {
-                session.data.due_date = new Date().toISOString().split('T')[0];
+                session.data.due_date = localDate(new Date());
             } else {
                 if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return await sock.sendMessage(jid, { text: '❌ Format salah. Gunakan YYYY-MM-DD atau ketik 0:' });
                 session.data.due_date = text;

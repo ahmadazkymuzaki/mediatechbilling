@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const fs = require('fs');
 const path = require('path');
 const axios = require('axios');
@@ -41,7 +42,7 @@ class MikrotikBackupService {
                 script += cmd + "\n";
             });
 
-            const filename = `Secrets_Backup_${new Date().toISOString().split('T')[0]}.rsc`;
+            const filename = `Secrets_Backup_${localDate(new Date())}.rsc`;
             const filePath = path.join(BACKUP_DIR, filename);
             fs.writeFileSync(filePath, script);
             return { filePath, filename };
@@ -75,7 +76,7 @@ class MikrotikBackupService {
                 script += cmd + "\n";
             });
 
-            const filename = `Profiles_Backup_${new Date().toISOString().split('T')[0]}.rsc`;
+            const filename = `Profiles_Backup_${localDate(new Date())}.rsc`;
             const filePath = path.join(BACKUP_DIR, filename);
             fs.writeFileSync(filePath, script);
             return { filePath, filename };

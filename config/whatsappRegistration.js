@@ -5,6 +5,7 @@
  * auto invoice (installation fee), and technician fee deduction
  */
 
+const { localDate } = require('../utils/billingPeriod');
 const path = require('path');
 const fs = require('fs');
 const billingManager = require('./billing');
@@ -346,7 +347,7 @@ async function saveRegistration(sock, jid, session) {
         if (d.biaya_pasang > 0) {
             try {
                 const today = new Date();
-                const dueDate = today.toISOString().split('T')[0];
+                const dueDate = localDate(today);
                 const invNumber = `INV-PASANG-${customerId}-${Date.now()}`;
 
                 invoiceCreated = await billingManager.createInvoice({
@@ -370,7 +371,7 @@ async function saveRegistration(sock, jid, session) {
         // 4. Record technician fee
         if (d.teknisi_id && d.teknisi_id > 0 && d.biaya_pasang > 0) {
             const techFee = d.fee_teknisi || 0;
-            const today = new Date().toISOString().split('T')[0];
+            const today = localDate(new Date());
 
             billingManager.db.run(
                 `INSERT INTO technician_activities (technician_id, activity_type, description, metadata, created_at)
@@ -398,7 +399,7 @@ async function saveRegistration(sock, jid, session) {
         // 5. Create installation job
         billingManager.db.run(
             `INSERT INTO installation_jobs (job_number, customer_name, customer_phone, customer_address, package_id, installation_date, assigned_technician_id, status, notes, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, date('now'), ?, 'completed', ?, datetime('now'), datetime('now'))`,
+             VALUES (?, ?, ?, ?, ?, date('now', '+7 hours'), ?, 'completed', ?, datetime('now'), datetime('now'))`,
             [`JOB-${customerId}-${Date.now()}`, d.nama, d.phone, d.alamat, d.paket_id, d.teknisi_id || null, `Terdaftar via WA Bot | PPPoE: ${d.pppoe_user}`]
         );
 

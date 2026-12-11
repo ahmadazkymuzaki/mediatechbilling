@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const { Boom } = require('@hapi/boom');
 const {
     makeWASocket,
@@ -3469,7 +3470,7 @@ async function handleIncomingMessage(sock, message) {
                         description: keterangan,
                         amount: nominal,
                         category: 'Operasional',
-                        expense_date: new Date().toISOString().split('T')[0],
+                        expense_date: localDate(new Date()),
                         payment_method: 'Cash',
                         notes: `Logged via WhatsApp Bot by ${senderNumber}`,
                         proof_of_purchase: proofOfPurchase,

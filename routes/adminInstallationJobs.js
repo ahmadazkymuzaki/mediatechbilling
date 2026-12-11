@@ -1,3 +1,4 @@
+const { localDate } = require('../utils/billingPeriod');
 const express = require('express');
 const router = express.Router();
 const sqlite3 = require('sqlite3').verbose();
@@ -268,7 +269,7 @@ router.post('/create', adminAuth, async (req, res) => {
 
             // Pastikan installation_date tidak NULL jika kolom NOT NULL di DB
             const today = new Date();
-            const defaultDate = today.toISOString().slice(0, 10); // YYYY-MM-DD
+            const defaultDate = localDate(today); // YYYY-MM-DD
             const defaultTime = '00:00';
             const safeInstallationDate = installation_date || defaultDate;
             const safeInstallationTime = installation_time || defaultTime;
