@@ -7685,7 +7685,7 @@ router.get('/gateway-payments', getAppSettings, async (req, res) => {
         const transactions = await billingManager.getPaymentTransactions();
 
         res.render('admin/billing/gateway-payments', {
-            title: 'Monitoring Payment Gateway',
+            title: 'Transaksi Online',
             transactions,
             page: 'gateway_payments',
             appSettings: req.appSettings

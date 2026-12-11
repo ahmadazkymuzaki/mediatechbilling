@@ -559,6 +559,10 @@ const adminSyncRouter = require('./routes/adminSync');
 app.use('/admin/sync', blockTechnicianAccess, adminSyncRouter);
 
 // Import dan gunakan route adminVoucherPricing
+// Penjualan voucher hotspot publik (terpisah dari pelanggan bulanan)
+app.use('/admin/voucher', blockTechnicianAccess, adminAuth, require('./routes/adminVoucherSales'));
+app.locals.voucherSalesEnabled = true;
+
 const adminVoucherPricingRouter = require('./routes/adminVoucherPricing');
 app.use('/admin/voucher-pricing', blockTechnicianAccess, adminAuth, adminVoucherPricingRouter);
 

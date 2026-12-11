@@ -647,6 +647,10 @@ class TripayGateway {
                             color: color,
                             type: channel.type,
                             fee_customer: feeDisplay,
+                            fee_detail: channel.fee_customer && typeof channel.fee_customer === 'object'
+                                ? { flat: Number(channel.fee_customer.flat) || 0, percent: Number(channel.fee_customer.percent) || 0 }
+                                : null,
+                            logo_url: channel.icon_url || '',
                             fee_merchant: channel.fee_merchant,
                             minimum_amount: channel.minimum_amount,
                             maximum_amount: channel.maximum_amount

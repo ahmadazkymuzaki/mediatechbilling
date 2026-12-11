@@ -5,9 +5,15 @@ const { getHotspotProfiles } = require('../config/mikrotik');
 const { getSettingsWithCache } = require('../config/settingsManager');
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
 const billingManager = require('../config/billing');
+const voucherSales = require('../services/voucherSalesService');
 const logger = require('../config/logger');
 const { getJwtSecret, timingSafeEqualStr } = require('../utils/securityConfig');
 const { publicApiRateLimit } = require('../middleware/security');
+const {
+    limitHours, downloadSpeed, packageBadges, parsePaymentData,
+    transactionState, plainInstructions, whatsappLink
+} = require('../utils/voucherPresentation');
+const { buildCorporateSiteContext } = require('../config/corporateWebsite');
 
 function signVoucherReceiptToken(purchaseId) {
     return crypto
@@ -29,36 +35,6 @@ function getPriceColor(price) {
     if (price <= 20000) return 'info';
     if (price <= 30000) return 'warning';
     return 'danger';
-}
-
-// Helper function untuk mendapatkan customer_id voucher publik
-async function getVoucherCustomerId() {
-    return new Promise((resolve, reject) => {
-        billingManager.db.get('SELECT id FROM customers WHERE username = ?', ['voucher_public'], (err, row) => {
-            if (err) {
-                reject(err);
-            } else if (row) {
-                resolve(row.id);
-            } else {
-                // Jika tidak ada, buat customer voucher baru dengan ID yang aman (1021)
-                // [PERBAIKAN]: Menghapus created_by_technician_id agar kompatibel dengan database lama
-                billingManager.db.run(`
-                    INSERT INTO customers (id, username, name, phone, email, address, package_id, status, join_date, 
-                                          pppoe_username, pppoe_profile, auto_suspension, billing_day, 
-                                          latitude, longitude, static_ip, mac_address, assigned_ip)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'), ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                `, [
-                    1021, // ID yang aman, jauh dari range billing (1000+)
-                    'voucher_public', 'Voucher Publik', '0000000000', 'voucher@public.com', 'Sistem Voucher Publik',
-                    1, 'active', 'voucher_public', 'voucher', 0, 1,
-                    0, 0, null, null, null
-                ], function (err) {
-                    if (err) reject(err);
-                    else resolve(this.lastID || 1021);
-                });
-            }
-        });
-    });
 }
 
 // Helper function untuk mengambil setting voucher online
@@ -140,166 +116,212 @@ router.get('/api/payment-methods', async (req, res) => {
 });
 
 // GET: Halaman voucher publik
-router.get('/', async (req, res) => {
+// Header & footer halaman voucher memakai identitas yang sama dengan landing page
+router.get(['/', '/success/:purchaseId', '/finish'], async (req, res, next) => {
+    const settings = getSettingsWithCache();
+    let webSettings = {};
     try {
-        // Ambil profile hotspot
-        const profilesResult = await getHotspotProfiles();
-        let profiles = [];
-        if (profilesResult.success && Array.isArray(profilesResult.data)) {
-            profiles = profilesResult.data;
-        }
+        webSettings = await billingManager.getWebSettings();
+    } catch (error) {
+        console.warn('Gagal memuat web settings untuk halaman voucher:', error.message);
+    }
+    res.locals.site = buildCorporateSiteContext({ webSettings, settings });
+    res.locals.activeTheme = String(webSettings.active_theme || '').trim();
+    next();
+});
 
-        // Ambil settings
-        const settings = getSettingsWithCache();
+// Daftar paket untuk halaman /voucher dan section #voucher di landing page
+async function loadVoucherCatalog(profileTimeoutMs = 3000) {
+    // Ambil profile hotspot
+    // Profil hanya untuk label kecepatan; router yang lambat tidak boleh menahan halaman
+    let timer;
+    const profilesResult = await Promise.race([
+        getHotspotProfiles().catch(() => ({ success: false })),
+        new Promise(resolve => { timer = setTimeout(resolve, profileTimeoutMs, { success: false }); })
+    ]);
+    clearTimeout(timer);
+    let profiles = [];
+    if (profilesResult.success && Array.isArray(profilesResult.data)) {
+        profiles = profilesResult.data;
+    }
 
-        // Ambil settings voucher online dari database
-        const voucherSettings = await getVoucherOnlineSettings();
+    // Ambil settings
+    const settings = getSettingsWithCache();
 
-        // Ambil paket voucher dari database voucher_pricing
-        const voucherPackagesFromDB = await new Promise((resolve, reject) => {
-            const sql = 'SELECT * FROM voucher_pricing WHERE is_active = 1 ORDER BY customer_price ASC';
-            billingManager.db.all(sql, [], (err, rows) => {
-                if (err) {
-                    reject(err);
-                } else {
-                    resolve(rows || []);
-                }
-            });
+    // Ambil settings voucher online dari database
+    const voucherSettings = await getVoucherOnlineSettings();
+
+    // Ambil paket voucher dari database voucher_pricing
+    const voucherPackagesFromDB = await new Promise((resolve, reject) => {
+        const sql = 'SELECT * FROM voucher_pricing WHERE is_active = 1 ORDER BY customer_price ASC';
+        billingManager.db.all(sql, [], (err, rows) => {
+            if (err) {
+                reject(err);
+            } else {
+                resolve(rows || []);
+            }
         });
+    });
 
 
-        // Format paket dari database atau gunakan data dari voucher_online_settings jika tidak ada
-        let allPackages;
-        if (Object.keys(voucherSettings).length > 0) {
-            // Gunakan data dari voucher_online_settings (prioritas utama)
-            allPackages = Object.keys(voucherSettings).map(packageId => {
-                const setting = voucherSettings[packageId];
-                // Format nama paket berdasarkan nama yang disimpan di database
-                const packageName = setting.name || `${packageId} - Paket`;
-                // Format durasi menggunakan data dari database
-                const durationText = getDurationText(packageId, setting.duration, setting.duration_type);
+    // Format paket dari database atau gunakan data dari voucher_online_settings jika tidak ada
+    let allPackages;
+    if (Object.keys(voucherSettings).length > 0) {
+        // Gunakan data dari voucher_online_settings (prioritas utama)
+        allPackages = Object.keys(voucherSettings).map(packageId => {
+            const setting = voucherSettings[packageId];
+            // Format nama paket berdasarkan nama yang disimpan di database
+            const packageName = setting.name || `${packageId} - Paket`;
+            // Format durasi menggunakan data dari database
+            const durationText = getDurationText(packageId, setting.duration, setting.duration_type);
 
-                return {
-                    id: packageId,
-                    name: packageName,
-                    duration: durationText,
-                    duration_value: setting.duration || 24,
-                    duration_type: setting.duration_type || 'hours',
-                    price: setting.price || 0,
-                    profile: setting.profile || 'default',
-                    description: packageName,
-                    color: getPriceColor(setting.price || 0),
-                    enabled: setting.enabled !== false
-                };
-            });
-        } else if (voucherPackagesFromDB.length > 0) {
-            // Fallback ke data dari voucher_pricing jika voucher_online_settings kosong
-            allPackages = voucherPackagesFromDB.map(pkg => {
-                // Format durasi menggunakan data dari database
-                const durationText = getDurationText(pkg.package_id || `pkg-${pkg.id}`, pkg.duration, pkg.duration_type);
+            return {
+                id: packageId,
+                name: packageName,
+                duration: durationText,
+                duration_value: setting.duration || 24,
+                duration_type: setting.duration_type || 'hours',
+                price: setting.price || 0,
+                profile: setting.profile || 'default',
+                description: packageName,
+                color: getPriceColor(setting.price || 0),
+                enabled: setting.enabled !== false
+            };
+        });
+    } else if (voucherPackagesFromDB.length > 0) {
+        // Fallback ke data dari voucher_pricing jika voucher_online_settings kosong
+        allPackages = voucherPackagesFromDB.map(pkg => {
+            // Format durasi menggunakan data dari database
+            const durationText = getDurationText(pkg.package_id || `pkg-${pkg.id}`, pkg.duration, pkg.duration_type);
 
-                // Format harga
-                const price = pkg.customer_price;
+            // Format harga
+            const price = pkg.customer_price;
 
-                // Format nama paket
-                const packageName = pkg.package_name;
+            // Format nama paket
+            const packageName = pkg.package_name;
 
-                return {
-                    id: `pkg-${pkg.id}`,
-                    name: packageName,
-                    duration: durationText,
-                    duration_value: pkg.duration || 24,
-                    duration_type: pkg.duration_type || 'hours',
-                    price: price,
-                    profile: pkg.hotspot_profile || 'default',
-                    description: pkg.description || `Voucher ${packageName}`,
-                    color: getPriceColor(price),
-                    enabled: true
-                };
-            });
-        } else {
-            // Fallback ke data hardcoded jika kedua tabel kosong
-            allPackages = [
-                {
-                    id: '3k',
-                    name: '3rb - 1 Hari',
-                    duration: getDurationText('3k'),
-                    duration_value: 24,
-                    duration_type: 'hours',
-                    price: 3000,
-                    profile: voucherSettings['3k']?.profile || '3k',
-                    description: 'Akses WiFi 1 hari penuh',
-                    color: 'primary',
-                    enabled: voucherSettings['3k']?.enabled !== false
-                },
-                {
-                    id: '5k',
-                    name: '5rb - 2 Hari',
-                    duration: getDurationText('5k'),
-                    duration_value: 48,
-                    duration_type: 'hours',
-                    price: 5000,
-                    profile: voucherSettings['5k']?.profile || '5k',
-                    description: 'Akses WiFi 2 hari penuh',
-                    color: 'success',
-                    enabled: voucherSettings['5k']?.enabled !== false
-                },
-                {
-                    id: '10k',
-                    name: '10rb - 5 Hari',
-                    duration: getDurationText('10k'),
-                    duration_value: 120,
-                    duration_type: 'hours',
-                    price: 10000,
-                    profile: voucherSettings['10k']?.profile || '10k',
-                    description: 'Akses WiFi 5 hari penuh',
-                    color: 'info',
-                    enabled: voucherSettings['10k']?.enabled !== false
-                },
-                {
-                    id: '15k',
-                    name: '15rb - 8 Hari',
-                    duration: getDurationText('15k'),
-                    duration_value: 192,
-                    duration_type: 'hours',
-                    price: 15000,
-                    profile: voucherSettings['15k']?.profile || '15k',
-                    description: 'Akses WiFi 8 hari penuh',
-                    color: 'warning',
-                    enabled: voucherSettings['15k']?.enabled !== false
-                },
-                {
-                    id: '25k',
-                    name: '25rb - 15 Hari',
-                    duration: getDurationText('25k'),
-                    duration_value: 360,
-                    duration_type: 'hours',
-                    price: 25000,
-                    profile: voucherSettings['25k']?.profile || '25k',
-                    description: 'Akses WiFi 15 hari penuh',
-                    color: 'danger',
-                    enabled: voucherSettings['25k']?.enabled !== false
-                },
-                {
-                    id: '50k',
-                    name: '50rb - 30 Hari',
-                    duration: getDurationText('50k'),
-                    duration_value: 720,
-                    duration_type: 'hours',
-                    price: 50000,
-                    profile: voucherSettings['50k']?.profile || '50k',
-                    description: 'Akses WiFi 30 hari penuh',
-                    color: 'secondary',
-                    enabled: voucherSettings['50k']?.enabled !== false
-                }
-            ];
-        }
+            return {
+                id: `pkg-${pkg.id}`,
+                name: packageName,
+                duration: durationText,
+                duration_value: pkg.duration || 24,
+                duration_type: pkg.duration_type || 'hours',
+                price: price,
+                profile: pkg.hotspot_profile || 'default',
+                description: pkg.description || `Voucher ${packageName}`,
+                color: getPriceColor(price),
+                enabled: true
+            };
+        });
+    } else {
+        // Fallback ke data hardcoded jika kedua tabel kosong
+        allPackages = [
+            {
+                id: '3k',
+                name: '3rb - 1 Hari',
+                duration: getDurationText('3k'),
+                duration_value: 24,
+                duration_type: 'hours',
+                price: 3000,
+                profile: voucherSettings['3k']?.profile || '3k',
+                description: 'Akses WiFi 1 hari penuh',
+                color: 'primary',
+                enabled: voucherSettings['3k']?.enabled !== false
+            },
+            {
+                id: '5k',
+                name: '5rb - 2 Hari',
+                duration: getDurationText('5k'),
+                duration_value: 48,
+                duration_type: 'hours',
+                price: 5000,
+                profile: voucherSettings['5k']?.profile || '5k',
+                description: 'Akses WiFi 2 hari penuh',
+                color: 'success',
+                enabled: voucherSettings['5k']?.enabled !== false
+            },
+            {
+                id: '10k',
+                name: '10rb - 5 Hari',
+                duration: getDurationText('10k'),
+                duration_value: 120,
+                duration_type: 'hours',
+                price: 10000,
+                profile: voucherSettings['10k']?.profile || '10k',
+                description: 'Akses WiFi 5 hari penuh',
+                color: 'info',
+                enabled: voucherSettings['10k']?.enabled !== false
+            },
+            {
+                id: '15k',
+                name: '15rb - 8 Hari',
+                duration: getDurationText('15k'),
+                duration_value: 192,
+                duration_type: 'hours',
+                price: 15000,
+                profile: voucherSettings['15k']?.profile || '15k',
+                description: 'Akses WiFi 8 hari penuh',
+                color: 'warning',
+                enabled: voucherSettings['15k']?.enabled !== false
+            },
+            {
+                id: '25k',
+                name: '25rb - 15 Hari',
+                duration: getDurationText('25k'),
+                duration_value: 360,
+                duration_type: 'hours',
+                price: 25000,
+                profile: voucherSettings['25k']?.profile || '25k',
+                description: 'Akses WiFi 15 hari penuh',
+                color: 'danger',
+                enabled: voucherSettings['25k']?.enabled !== false
+            },
+            {
+                id: '50k',
+                name: '50rb - 30 Hari',
+                duration: getDurationText('50k'),
+                duration_value: 720,
+                duration_type: 'hours',
+                price: 50000,
+                profile: voucherSettings['50k']?.profile || '50k',
+                description: 'Akses WiFi 30 hari penuh',
+                color: 'secondary',
+                enabled: voucherSettings['50k']?.enabled !== false
+            }
+        ];
+    }
 
-        // Urutkan paket berdasarkan harga dari yang terkecil ke yang terbesar
-        allPackages.sort((a, b) => a.price - b.price);
+    // Urutkan paket berdasarkan harga dari yang terkecil ke yang terbesar
+    allPackages.sort((a, b) => a.price - b.price);
 
-        // Filter hanya paket yang enabled
-        const voucherPackages = allPackages.filter(pkg => pkg.enabled);
+    // Filter hanya paket yang enabled
+    const voucherPackages = allPackages.filter(pkg => pkg.enabled);
+
+    // Informasi tambahan kartu: kecepatan dari profil MikroTik, batas online, badge
+    const soldRows = await dbQuery('all',
+        "SELECT voucher_package, SUM(voucher_quantity) AS total FROM voucher_purchases WHERE status = 'completed' GROUP BY voucher_package");
+    const badges = packageBadges(voucherPackages,
+        Object.fromEntries(soldRows.map(row => [row.voucher_package, row.total])));
+    voucherPackages.forEach(pkg => {
+        const profile = profiles.find(item => item.name === pkg.profile);
+        pkg.speed = downloadSpeed(profile && profile['rate-limit']);
+        pkg.limit = limitHours(pkg.name, pkg.duration_value, pkg.duration_type);
+        pkg.badge = badges[pkg.id] || '';
+    });
+
+    return { voucherPackages, profiles, settings };
+}
+router.loadVoucherCatalog = loadVoucherCatalog;
+
+router.get('/', async (req, res) => {
+    // Tema resmi sudah memuat voucher di landing page
+    const theme = res.locals.activeTheme;
+    if (['', 'modern-dark', 'corporate-official'].includes(theme) && !req.query.error && !req.query.success) {
+        return res.redirect('/#voucher');
+    }
+
+    try {
+        const { voucherPackages, profiles, settings } = await loadVoucherCatalog();
 
         res.render('customer/billing/publicVoucher', {
             title: 'Beli Voucher Hotspot',
@@ -328,6 +350,9 @@ router.get('/', async (req, res) => {
 });
 
 // POST: Proses pembelian voucher
+// Klik ganda tidak boleh membuat dua transaksi
+const ordersInFlight = new Set();
+
 router.post('/purchase', publicApiRateLimit, async (req, res) => {
     try {
         const { packageId, customerPhone, customerName, quantity = 1, gateway = 'tripay', method = 'BRIVA' } = req.body;
@@ -338,6 +363,21 @@ router.post('/purchase', publicApiRateLimit, async (req, res) => {
                 message: 'Data tidak lengkap'
             });
         }
+
+        const phoneDigits = String(customerPhone).replace(/\D/g, '');
+        if (String(customerName).trim().length > 100 || phoneDigits.length < 9 || phoneDigits.length > 16) {
+            return res.status(400).json({
+                success: false,
+                message: 'Nama atau nomor WhatsApp tidak valid'
+            });
+        }
+
+        const orderKey = [req.sessionID || req.ip, phoneDigits, packageId, quantity, method].join('|');
+        if (ordersInFlight.has(orderKey)) {
+            return res.status(429).json({ success: false, message: 'Pesanan yang sama sedang diproses. Mohon tunggu.' });
+        }
+        ordersInFlight.add(orderKey);
+        res.locals.orderKey = orderKey;
 
         const parsedQty = Number(quantity);
         if (!Number.isInteger(parsedQty) || parsedQty < 1 || parsedQty > 100) {
@@ -533,58 +573,33 @@ router.post('/purchase', publicApiRateLimit, async (req, res) => {
         console.log('Voucher purchase saved, vouchers will be generated after payment success');
 
         try {
-            // 3. Buat invoice menggunakan billingManager untuk konsistensi
+            // 3. Pembeli voucher bukan pelanggan bulanan: tanpa invoice dan tanpa baris di customers
             const invoiceNumber = `INV-VCR-${Date.now()}-${voucherPurchase.id}`;
-            const dueDate = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            await dbQuery('run', 'UPDATE voucher_purchases SET invoice_id = ? WHERE id = ?', [invoiceNumber, voucherPurchase.id]);
+            await voucherSales.safeSync(voucherPurchase.id, { packageName: selectedPackage.name });
 
-            const voucherCustomerId = await getVoucherCustomerId();
-
-            // Use a valid package ID from packages table if possible, otherwise use 1 as placeholder
-            // This is to avoid FOREIGN KEY constraint failure in invoices table
-            const finalPackageId = !isNaN(actualPackageId) ? parseInt(actualPackageId) : 1;
-
-            // Create invoice using billingManager method
-            const invoiceResult = await billingManager.createInvoice({
-                customer_id: voucherCustomerId,
+            // 4. Buat transaksi di payment gateway
+            const paymentResult = await billingManager.paymentGateway.createPaymentWithMethod({
+                id: voucherPurchase.id,
                 invoice_number: invoiceNumber,
                 amount: totalAmount,
-                due_date: dueDate,
-                notes: `Voucher Hotspot ${selectedPackage.name} x${parsedQty}`,
-                package_id: finalPackageId,
+                customer_name: customerName,
+                customer_phone: customerPhone,
                 package_name: selectedPackage.name,
-                invoice_type: 'voucher',
-                status: 'pending'
-            });
-
-            const invoiceDbId = invoiceResult.id;
-
-            // Update voucher purchase dengan invoice_number (string) agar sinkron dengan invoice
-            await new Promise((resolve, reject) => {
-                billingManager.db.run('UPDATE voucher_purchases SET invoice_id = ? WHERE id = ?', [invoiceNumber, voucherPurchase.id], function (err) {
-                    if (err) reject(err);
-                    else resolve();
-                });
-            });
-
-            console.log('Invoice created successfully:', invoiceNumber, 'DB ID:', invoiceDbId);
-
-            // 4. Buat payment gateway transaction menggunakan Tripay
-            console.log('Creating payment for invoice DB ID:', invoiceDbId);
-
-            // Gunakan method yang sama dengan invoice bulanan, tapi dengan paymentType voucher
-            // Override nomor telepon dengan input konsumen agar cocok dengan akun e-wallet (DANA, dll)
-            const paymentResult = await billingManager.createOnlinePaymentWithMethod(
-                invoiceDbId,
-                gateway,
-                method,
-                'voucher',
-                customerPhone
-            );
-            console.log('Payment result:', paymentResult);
+                package_id: actualPackageId,
+                payment_method: method
+            }, gateway, method, 'voucher');
 
             if (!paymentResult || !paymentResult.payment_url) {
                 throw new Error('Gagal membuat payment URL');
             }
+
+            await dbQuery('run', `UPDATE voucher_purchases SET payment_gateway = ?, payment_url = ?,
+                    updated_at = datetime('now') WHERE id = ?`,
+                [paymentResult.gateway, paymentResult.payment_url, voucherPurchase.id]);
+            await voucherSales.safeSync(voucherPurchase.id, {
+                payment: { gateway: paymentResult.gateway, method, url: paymentResult.payment_url, data: paymentResult.payment_data || {} }
+            });
 
             if (req.session) {
                 req.session.recentVoucherPurchases = req.session.recentVoucherPurchases || [];
@@ -620,14 +635,17 @@ router.post('/purchase', publicApiRateLimit, async (req, res) => {
                 console.error('Failed to update voucher status:', updateError);
             }
 
+            await voucherSales.safeSync(voucherPurchase.id);
             throw paymentError;
         }
 
     } catch (error) {
         res.status(500).json({
             success: false,
-            message: 'Gagal memproses pembelian voucher: ' + error.message
+            message: 'Gagal memproses pembelian voucher. Silakan coba lagi atau pilih metode pembayaran lain.'
         });
+    } finally {
+        if (res.locals.orderKey) ordersInFlight.delete(res.locals.orderKey);
     }
 });
 
@@ -675,45 +693,36 @@ router.get('/success/:purchaseId', async (req, res) => {
             });
         }
 
+        const settings = getSettingsWithCache();
+        const status = await getTransactionStatus(purchase);
+
+        // Kredensial hanya dikirim ke halaman bila voucher sudah resmi terbit
         let vouchers = [];
-        if (purchase.voucher_data) {
+        if (status.state === 'issued') {
             try {
-                vouchers = JSON.parse(purchase.voucher_data);
+                vouchers = JSON.parse(purchase.voucher_data || '[]');
             } catch (e) {
                 console.error('Error parsing voucher data:', e);
             }
         }
 
-        // Don't close billingManager.db as it's a singleton
+        const timing = await getPackageTiming(purchase.voucher_package);
+        const delivery = await dbQuery('get',
+            'SELECT status FROM voucher_delivery_logs WHERE purchase_id = ? ORDER BY id DESC LIMIT 1', [purchase.id]);
 
-        // Ambil settings untuk informasi tambahan
-        const settings = getSettingsWithCache();
-        const company_header = settings.company_header || 'Voucher Hotspot';
-        const adminContact = settings['admins.0'] || '-';
-
-        // Format data untuk template
-        const voucherData = {
-            purchaseId: purchase.id,
-            packageName: purchase.description || 'Voucher WiFi',
-            duration: getPackageDuration(purchase.voucher_package),
-            price: purchase.amount,
-            vouchers: vouchers,
-            customerName: purchase.customer_name,
-            customerPhone: purchase.customer_phone,
-            status: purchase.status
-        };
-
+        res.set('Cache-Control', 'no-store');
         res.render('customer/billing/voucherSuccess', {
-            title: 'Voucher Berhasil Dibeli',
+            title: 'Status Transaksi',
+            settings,
             purchase,
             vouchers,
-            voucherData,
-            success: true,
-            company_header,
-            adminContact,
-            settings,
-            versionInfo: getVersionInfo(),
-            versionBadge: getVersionBadge()
+            status,
+            duration: timing.text,
+            limitHours: timing.limitUptime.replace('h', ''),
+            deliveryStatus: delivery ? delivery.status : '',
+            receiptUrl: `/voucher/success/${purchase.id}?token=${signVoucherReceiptToken(purchase.id)}`,
+            helpUrl: whatsappLink(settings.contact_whatsapp || settings.contact_phone,
+                `Halo admin, saya butuh bantuan untuk transaksi voucher ${purchase.invoice_id}`)
         });
 
     } catch (error) {
@@ -726,7 +735,7 @@ router.get('/success/:purchaseId', async (req, res) => {
         res.render('customer/billing/voucherError', {
             title: 'Error',
             error: 'Gagal memuat halaman voucher',
-            message: error.message,
+            message: 'Silakan muat ulang halaman beberapa saat lagi.',
             company_header,
             settings,
             versionInfo: getVersionInfo(),
@@ -740,7 +749,6 @@ router.get('/finish', async (req, res) => {
     try {
         // PERBAIKAN 1: Tangkap parameter dari Tripay maupun Midtrans
         const order_id = req.query.order_id || req.query.tripay_merchant_ref || req.query.merchant_ref;
-        const transaction_status = req.query.transaction_status || req.query.status || 'pending';
 
         if (!order_id) {
             const settings = getSettingsWithCache();
@@ -801,42 +809,28 @@ router.get('/finish', async (req, res) => {
             });
         }
 
-        let vouchers = [];
-        if (purchase.voucher_data) {
-            try {
-                vouchers = JSON.parse(purchase.voucher_data);
-            } catch (e) {
-                console.error('Error parsing voucher data:', e);
-            }
+        // Pembeli yang sama langsung melihat halaman status lengkap
+        const isSessionOwner = Boolean(
+            req.session &&
+            Array.isArray(req.session.recentVoucherPurchases) &&
+            req.session.recentVoucherPurchases.includes(Number(purchase.id))
+        );
+        if (isSessionOwner) {
+            return res.redirect(`/voucher/success/${Number(purchase.id)}`);
         }
 
-        // Don't close billingManager.db as it's a singleton
-
-        // Tentukan status berdasarkan transaction_status
-        let status = 'pending';
-        if (transaction_status === 'settlement' || transaction_status === 'capture') {
-            status = 'success';
-        } else if (transaction_status === 'expire' || transaction_status === 'cancel') {
-            status = 'failed';
-        }
-
-        // Ambil settings untuk informasi tambahan
+        // Selain itu hanya status transaksi, tanpa data pribadi maupun kode voucher
         const settings = getSettingsWithCache();
-        const company_header = settings.company_header || 'Voucher Hotspot';
-        const adminContact = settings['admins.0'] || '-';
+        const status = await getTransactionStatus(purchase);
 
+        res.set('Cache-Control', 'no-store');
         res.render('customer/billing/voucherFinish', {
             title: 'Hasil Pembayaran Voucher',
-            purchase,
-            vouchers,
-            status,
-            transaction_status,
-            order_id,
-            company_header,
-            adminContact,
             settings,
-            versionInfo: getVersionInfo(),
-            versionBadge: getVersionBadge()
+            state: status.state,
+            orderId: purchase.invoice_id,
+            helpUrl: whatsappLink(settings.contact_whatsapp || settings.contact_phone,
+                `Halo admin, saya butuh bantuan untuk transaksi voucher ${purchase.invoice_id}`)
         });
 
     } catch (error) {
@@ -849,7 +843,7 @@ router.get('/finish', async (req, res) => {
         res.render('customer/billing/voucherError', {
             title: 'Error',
             error: 'Gagal memuat halaman hasil pembayaran',
-            message: error.message,
+            message: 'Silakan muat ulang halaman beberapa saat lagi.',
             company_header,
             settings,
             versionInfo: getVersionInfo(),
@@ -858,30 +852,36 @@ router.get('/finish', async (req, res) => {
     }
 });
 
-// Helper function untuk mendapatkan durasi paket
-function getPackageDuration(packageId) {
-    const durations = {
-        '3k': '1 hari',
-        '5k': '2 hari',
-        '10k': '5 hari',
-        '15k': '8 hari',
-        '25k': '15 hari',
-        '50k': '30 hari'
-    };
-    return durations[packageId] || 'Tidak diketahui';
-}
+// Masa aktif paket sesuai pengaturan admin. limitUptime hanya diisi bila durasi
+// tidak bertentangan dengan "N Hari" pada nama paket, supaya pembeli tidak
+// dipotong lebih pendek dari yang dijanjikan karena salah isi durasi.
+async function getPackageTiming(packageId) {
+    let pkg = (await getVoucherOnlineSettings())[packageId];
 
-// Helper function untuk mendapatkan teks durasi berdasarkan ID paket
-function getDurationText(packageId) {
-    const durations = {
-        '3k': '1 Hari',
-        '5k': '2 Hari',
-        '10k': '5 Hari',
-        '15k': '8 Hari',
-        '25k': '15 Hari',
-        '50k': '30 Hari'
+    if (!pkg && /^\d+$/.test(String(packageId))) {
+        pkg = await new Promise((resolve, reject) => {
+            billingManager.db.get(
+                'SELECT package_name AS name, duration, duration_type FROM voucher_pricing WHERE id = ?',
+                [packageId],
+                (err, row) => (err ? reject(err) : resolve(row))
+            );
+        });
+    }
+
+    const duration = Number(pkg && pkg.duration);
+    if (!Number.isInteger(duration) || duration <= 0) {
+        return { text: 'Sesuai paket', limitUptime: '' };
+    }
+
+    const hours = limitHours(pkg.name, duration, pkg.duration_type);
+    if (!hours) {
+        logger.warn(`[VOUCHER] Durasi paket ${packageId} tidak sesuai nama "${pkg.name}"; limit-uptime tidak dipasang. Perbaiki di pengaturan voucher online.`);
+    }
+
+    return {
+        text: getDurationText(packageId, duration, pkg.duration_type || 'hours'),
+        limitUptime: hours ? `${hours}h` : ''
     };
-    return durations[packageId] || '1 Hari';
 }
 
 // Memperbaiki fungsi getDurationText untuk menggunakan data yang lebih dinamis
@@ -948,7 +948,7 @@ function formatVoucherMessage(vouchers, purchase, settings) {
 }
 
 // Helper function untuk format pesan voucher dengan link success page
-function formatVoucherMessageWithSuccessPage(vouchers, purchase, successUrl, settings) {
+function formatVoucherMessageWithSuccessPage(vouchers, purchase, successUrl, settings, durationText = 'Sesuai paket') {
     let message = `🛒 *${settings.company_header || 'VOUCHER HOTSPOT'} BERHASIL DIBELI*\n\n`;
     message += `👤 Nama: ${purchase.customer_name}\n`;
     message += `📱 No HP: ${purchase.customer_phone}\n`;
@@ -971,7 +971,7 @@ function formatVoucherMessageWithSuccessPage(vouchers, purchase, successUrl, set
     message += `3. Masukkan Username & Password di atas\n`;
     message += `4. Klik Login\n\n`;
 
-    message += `⏰ *MASA AKTIF:* Sesuai paket yang dipilih\n\n`;
+    message += `⏰ *MASA AKTIF:* ${durationText}\n\n`;
     message += `📞 *BANTUAN:* Hubungi ${settings.contact_phone || settings['admins.0'] || 'admin'} jika ada kendala\n\n`;
     message += `Terima kasih telah menggunakan layanan ${settings.company_header || 'kami'}! 🚀`;
 
@@ -989,7 +989,11 @@ async function handleVoucherWebhook(body, headers, rawBody = null) {
 
         // Tentukan gateway berdasarkan payload
         let gateway = 'tripay'; // Default ke tripay
-        if (body.transaction_status) {
+        if (headers && headers['x-callback-signature']) {
+            gateway = 'tripay';
+        } else if (headers && headers['x-callback-token']) {
+            gateway = 'xendit';
+        } else if (body.transaction_status) {
             gateway = 'midtrans';
         } else if (body.status === 'PAID' || body.status === 'EXPIRED' || body.status === 'FAILED') {
             gateway = 'tripay';
@@ -1075,10 +1079,14 @@ async function handleVoucherWebhook(body, headers, rawBody = null) {
 
             console.log('Payment successful for purchase ID:', purchase.id);
 
-            // Atomic state lock before generating Hotspot vouchers to prevent replay races
+            // Kunci atomik agar webhook ganda tidak membuat voucher dobel. Memakai
+            // completed_at karena CHECK pada kolom status tidak mengenal 'processing'.
+            // Kunci yang tertinggal (proses mati) boleh diambil alih setelah 5 menit.
             const locked = await new Promise((resolve, reject) => {
                 db.run(
-                    `UPDATE voucher_purchases SET status = 'processing', updated_at = datetime('now') WHERE id = ? AND status NOT IN ('processing', 'completed')`,
+                    `UPDATE voucher_purchases SET completed_at = datetime('now'), updated_at = datetime('now')
+                     WHERE id = ? AND status != 'completed'
+                       AND (completed_at IS NULL OR completed_at < datetime('now', '-5 minutes'))`,
                     [purchase.id],
                     function (err) {
                         if (err) reject(err);
@@ -1095,49 +1103,61 @@ async function handleVoucherWebhook(body, headers, rawBody = null) {
                 };
             }
 
-            // Generate voucher SETELAH payment success untuk menghindari voucher terbuang
+            // Uang sudah diterima: tandai lunas lebih dulu, agar invoice tidak
+            // ikut terhapus oleh pembersihan invoice voucher yang belum dibayar.
+            await markVoucherInvoicePaid(purchase, order_id, gateway);
+            await voucherSales.safeSync(purchase.id, { paymentStatus: 'paid' });
+
+            // Voucher yang sudah jadi dari percobaan sebelumnya tidak dibuat ulang
             let generatedVouchers = [];
             try {
-                console.log('Generating vouchers after payment success...');
-                generatedVouchers = await generateHotspotVouchersWithRetry({
-                    profile: purchase.voucher_profile,
-                    count: purchase.voucher_quantity,
-                    packageId: purchase.voucher_package,
-                    customerName: purchase.customer_name,
-                    customerPhone: purchase.customer_phone
-                });
+                generatedVouchers = JSON.parse(purchase.voucher_data || '[]');
+            } catch (e) {
+                console.error('Error parsing voucher data:', e);
+            }
 
-                if (generatedVouchers && generatedVouchers.length > 0) {
-                    console.log('Vouchers generated successfully:', generatedVouchers.length);
-                } else {
-                    console.log('No vouchers generated');
+            const missing = Number(purchase.voucher_quantity) - generatedVouchers.length;
+            let timing = { text: 'Sesuai paket', limitUptime: '' };
+            try {
+                timing = await getPackageTiming(purchase.voucher_package);
+                if (missing > 0) {
+                    generatedVouchers = generatedVouchers.concat(await generateHotspotVouchersWithRetry({
+                        profile: purchase.voucher_profile,
+                        count: missing,
+                        packageId: purchase.voucher_package,
+                        limitUptime: timing.limitUptime,
+                        customerName: purchase.customer_name,
+                        customerPhone: purchase.customer_phone
+                    }));
                 }
             } catch (voucherError) {
                 console.error('Error generating vouchers:', voucherError);
-                // Log error tapi jangan gagalkan webhook
             }
 
-            // Update status purchase menjadi completed
+            const complete = generatedVouchers.length >= Number(purchase.voucher_quantity);
+
+            // Belum lengkap: biarkan 'pending' dan lepas kunci supaya gateway mengirim ulang
             await new Promise((resolve, reject) => {
                 const updateSql = `UPDATE voucher_purchases 
-                                 SET status = 'completed', 
+                                 SET status = ?, 
                                      voucher_data = ?, 
+                                     completed_at = CASE WHEN ? THEN datetime('now') ELSE NULL END,
                                      updated_at = datetime('now')
                                  WHERE id = ?`;
-                db.run(updateSql, [JSON.stringify(generatedVouchers), purchase.id], (err) => {
+                db.run(updateSql, [complete ? 'completed' : 'pending', JSON.stringify(generatedVouchers), complete ? 1 : 0, purchase.id], (err) => {
                     if (err) reject(err);
                     else resolve();
                 });
             });
+            await voucherSales.safeSync(purchase.id, { paymentStatus: 'paid', validity: timing.text });
 
-            // Update status invoice menjadi paid
-            try {
-                console.log('Updating invoice status to paid for invoice_id:', purchase.invoice_id);
-                await billingManager.updateInvoiceStatus(purchase.invoice_id, 'paid', gateway);
-                console.log('Invoice status updated successfully');
-            } catch (invoiceError) {
-                console.error('Error updating invoice status:', invoiceError);
-                // Log error tapi jangan gagalkan webhook
+            if (!complete) {
+                logger.error(`[VOUCHER] Purchase ${purchase.id} SUDAH DIBAYAR tetapi baru ${generatedVouchers.length}/${purchase.voucher_quantity} voucher dibuat.`);
+                return {
+                    success: false,
+                    message: 'Voucher belum berhasil dibuat, menunggu pengiriman ulang webhook',
+                    purchase_id: purchase.id
+                };
             }
 
             // Kirim voucher via WhatsApp jika ada nomor HP
@@ -1157,7 +1177,7 @@ async function handleVoucherWebhook(body, headers, rawBody = null) {
                     const token = signVoucherReceiptToken(purchase.id);
                     const successUrl = `${baseUrl}/voucher/success/${purchase.id}?token=${encodeURIComponent(token)}`;
 
-                    const voucherText = formatVoucherMessageWithSuccessPage(generatedVouchers, purchase, successUrl, settings);
+                    const voucherText = formatVoucherMessageWithSuccessPage(generatedVouchers, purchase, successUrl, settings, timing.text);
                     const deliveryResult = await sendVoucherWithRetry(purchase.customer_phone, voucherText);
 
 
@@ -1189,16 +1209,24 @@ async function handleVoucherWebhook(body, headers, rawBody = null) {
 
             // Update status menjadi failed
             await new Promise((resolve, reject) => {
-                db.run('UPDATE voucher_purchases SET status = ?, updated_at = datetime(\'now\') WHERE id = ?',
-                    [status, purchase.id], (err) => {
+                db.run('UPDATE voucher_purchases SET status = ?, updated_at = datetime(\'now\') WHERE id = ? AND status != \'completed\'',
+                    [status === 'cancelled' ? 'cancelled' : 'failed', purchase.id], (err) => {
                         if (err) reject(err);
                         else resolve();
                     });
             });
+            if (purchase.status !== 'completed') {
+                // Gateway menyamakan EXPIRED dengan FAILED; catatan penjualan membedakannya
+                const raw = String((body && (body.status || body.transaction_status)) || '').toLowerCase();
+                const expired = raw === 'expired' || raw === 'expire' || status === 'expired';
+                await voucherSales.safeSync(purchase.id, {
+                    paymentStatus: expired ? 'expired' : status === 'cancelled' ? 'cancelled' : 'failed'
+                });
+            }
 
             // Don't close billingManager.db as it's a singleton
             return {
-                success: false,
+                success: true,
                 message: `Pembayaran ${status}`,
                 purchase_id: purchase.id
             };
@@ -1242,6 +1270,56 @@ router.post('/payment-webhook', async (req, res) => {
 });
 
 // Helper functions yang diperlukan
+function dbQuery(method, sql, params = []) {
+    return new Promise((resolve, reject) => {
+        billingManager.db[method](sql, params, (err, result) => (err ? reject(err) : resolve(result)));
+    });
+}
+
+// Status dan rincian pembayaran untuk ditampilkan (hanya membaca)
+async function getTransactionStatus(purchase) {
+    const sale = await voucherSales.getByPurchase(purchase.id).catch(() => null);
+    // Pesanan lama masih menyimpan data pembayarannya di invoices
+    const invoice = await dbQuery('get', 'SELECT id, status FROM invoices WHERE invoice_number = ?', [purchase.invoice_id]);
+    const transaction = sale && sale.payment_data ? sale : invoice && await dbQuery('get',
+        'SELECT payment_url, payment_data FROM payment_gateway_transactions WHERE invoice_id = ? ORDER BY id DESC LIMIT 1', [invoice.id]);
+    const data = parsePaymentData(transaction && transaction.payment_data);
+
+    return {
+        state: transactionState({ purchase, invoiceStatus: sale && sale.payment_status === 'paid' ? 'paid' : invoice && invoice.status, expiredTime: sale && sale.payment_status === 'expired' ? 1 : data.expired_time }),
+        total: Number(data.amount) || Number(purchase.amount),
+        fee: Number(data.fee_customer) || 0,
+        method: data.payment_name || '',
+        payCode: data.pay_code || '',
+        qrUrl: data.qr_url || '',
+        paymentUrl: (transaction && transaction.payment_url) || '',
+        expiredTime: Number(data.expired_time) || 0,
+        instructions: plainInstructions(data.instructions)
+    };
+}
+
+async function markVoucherInvoicePaid(purchase, orderId, gateway) {
+    try {
+        const invoice = await new Promise((resolve, reject) => {
+            billingManager.db.get('SELECT id, status FROM invoices WHERE invoice_number = ?',
+                [purchase.invoice_id], (err, row) => (err ? reject(err) : resolve(row)));
+        });
+        // Pesanan baru tidak punya invoice; hanya pesanan lama yang perlu ditandai
+        if (!invoice) return;
+        if (invoice.status !== 'paid') {
+            await billingManager.updateInvoiceStatus(invoice.id, 'paid', gateway);
+        }
+        await new Promise((resolve, reject) => {
+            billingManager.db.run(
+                "UPDATE payment_gateway_transactions SET status = 'success', updated_at = datetime('now', '+7 hours') WHERE order_id = ? AND gateway = ?",
+                [orderId, gateway], (err) => (err ? reject(err) : resolve()));
+        });
+    } catch (error) {
+        // Jangan gagalkan pembuatan voucher hanya karena pencatatan invoice
+        logger.error(`[VOUCHER] Gagal menandai invoice lunas: ${error.message}`);
+    }
+}
+
 async function generateHotspotVouchersWithRetry(purchaseData, maxRetries = 3) {
     const { generateHotspotVouchers } = require('../config/mikrotik');
 
@@ -1260,7 +1338,9 @@ async function generateHotspotVouchersWithRetry(purchaseData, maxRetries = 3) {
                 'all',
                 '',
                 '',
-                'alphanumeric'
+                'alphanumeric',
+                null,
+                purchaseData.limitUptime || ''
             );
 
             if (result.success && result.vouchers && result.vouchers.length > 0) {

@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 
 const { getActivePPPoEConnections, getInactivePPPoEUsers, getMikrotikPPPoEStats } = require('../config/mikrotik');
+const { can, requirePerm } = require('../services/acslite/auth');
 const settingsManager = require('../config/settingsManager');
 const { getSettingsWithCache } = settingsManager;
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
@@ -16,6 +17,7 @@ const logger = require('../config/logger');
 
 // GET: Dashboard admin
 router.get('/dashboard', adminAuth, async (req, res) => {
+    res.locals.showAcsCard = can(req, 'acs.view');
   let settings = settingsManager.getSettingsWithCache();
   
   // Validation logic...
@@ -184,6 +186,19 @@ router.get('/api/dashboard/hardware-stats', adminAuth, async (req, res) => {
     } catch (error) {
         console.error('📊 [HARDWARE-STATS] General Error:', error);
         res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: GET /admin/api/dashboard/acs-stats — dipisah dari hardware-stats agar tidak menunggu MikroTik
+router.get('/api/dashboard/acs-stats', adminAuth, requirePerm('acs.view'), async (req, res) => {
+    try {
+        const { getConfig } = require('../services/acslite/config');
+        const { state } = require('../services/acslite/sync');
+        const counts = await require('../services/acslite/mapping').dashboardCounts();
+        res.json({ success: true, acs: { ...counts, ready: getConfig().ready, syncFailed: !!state.lastError } });
+    } catch (error) {
+        logger.error(`📊 [ACS-STATS] Error: ${error.message}`);
+        res.status(500).json({ success: false, message: 'Gagal memuat statistik ACS' });
     }
 });
 

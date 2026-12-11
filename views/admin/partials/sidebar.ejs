@@ -354,15 +354,22 @@
     const _canOAuth = (typeof canAccessOAuthManagement === 'undefined' || canAccessOAuthManagement);
     const _canBackup = (typeof canAccessBackupRestore === 'undefined' || canAccessBackupRestore);
     const _canApk = (typeof canAccessApkBuilder === 'undefined' || canAccessApkBuilder);
+    /* Menu penjualan voucher muncul setelah aplikasi memuat rutenya (app.locals) */
+    const _voucherSales = typeof voucherSalesEnabled !== 'undefined' && voucherSalesEnabled;
+    const _link = (href, label, icon, page) => ({ link: true, href, label, icon, page });
     const I = (href, label, page, o) => Object.assign({ href, label, page, pill: 0, show: true }, o || {});
 
     const NAV = [
         { label: null, entries: [
             { link: true, href: '/admin/dashboard', label: __('admin_sidebar.dashboard'), icon: 'bi-grid-1x2', page: 'dashboard' }
         ]},
-        { label: 'Pelanggan', entries: [
+        { label: _voucherSales ? 'Manajemen Pelanggan' : 'Pelanggan', entries: [
+            ...(_voucherSales ? [
+                _link('/admin/billing/customers', 'Pelanggan Bulanan', 'bi-person-lines-fill', 'customers'),
+                _link('/admin/voucher/customers', 'Pembeli Voucher Hotspot', 'bi-person-badge', 'voucher_customers')
+            ] : []),
             { id: 'subCustomer', label: __('admin_sidebar.customer_center'), icon: 'bi-people', pill: _pendingApproval, items: [
-                I('/admin/billing/customers', __('admin_sidebar.database_customer'), 'customers'),
+                I('/admin/billing/customers', __('admin_sidebar.database_customer'), 'customers', { show: !_voucherSales }),
                 I('/admin/billing/customers/register', __('admin_sidebar.new_registration'), 'registration'),
                 I('/admin/billing/customers/registration-history', 'Riwayat Registrasi', 'registration-history'),
                 I('/admin/billing/customers/approval', __('admin_sidebar.approval'), 'approval', { pill: _pendingApproval }),
@@ -384,7 +391,7 @@
                 I('/admin/billing/invoice-list', __('admin_sidebar.all_invoice_history'), 'invoice-list'),
                 I('/admin/billing/invoices-by-type', __('admin_sidebar.invoice_type'), 'invoices-by-type'),
                 I('/admin/billing/confirmations', __('admin_sidebar.verify_payment'), 'confirmations', { pill: _pendingVerify }),
-                I('/admin/billing/gateway-payments', 'Online Payment Monitor', 'gateway_payments'),
+                I('/admin/billing/gateway-payments', 'Transaksi Online', 'gateway_payments'),
                 I('/admin/billing/payment-settings', __('admin_sidebar.payment_gateway'), 'payment-settings')
             ]},
             { id: 'subFinance', label: __('admin_sidebar.financial_center'), icon: 'bi-wallet2', items: [
@@ -399,7 +406,18 @@
                 I('/admin/finance/transactions', __('admin_sidebar.all_transactions'), 'finance_transactions'),
                 I('/admin/finance/payment-habits', __('admin_sidebar.payment_audit'), 'payment-habits'),
                 I('/admin/finance/cash-book', __('admin_sidebar.cash_book'), 'finance_cash')
-            ]}
+            ]},
+            ...(_voucherSales ? [{ id: 'subVoucher', label: 'Voucher Hotspot', icon: 'bi-ticket-perforated', items: [
+                I('/admin/voucher', 'Dashboard Voucher', 'voucher_dashboard'),
+                I('/admin/voucher/packages', 'Paket Voucher', 'voucher_packages'),
+                I('/admin/voucher/transactions', 'Transaksi Voucher', 'voucher_transactions'),
+                I('/admin/voucher/issued', 'Voucher Terbit', 'voucher_issued'),
+                I('/admin/voucher/issued?status=active', 'Voucher Aktif', 'voucher_active'),
+                I('/admin/voucher/issued?status=expired', 'Voucher Kedaluwarsa', 'voucher_expired'),
+                I('/admin/voucher/report', 'Laporan Voucher', 'voucher_report'),
+                I('/admin/mikrotik/hotspot-profiles', __('admin_sidebar.hotspot_profile'), 'hotspot-profiles'),
+                I('/admin/hotspot', 'User & Pengaturan', 'hotspot')
+            ], extra: ['voucher'] }] : [])
         ]},
         { label: 'Jaringan', entries: [
             { id: 'subMikrotik', label: __('admin_sidebar.mikrotik_control'), icon: 'bi-router', items: [
@@ -408,9 +426,9 @@
                 I('/admin/mikrotik', __('admin_sidebar.pppoe_user'), 'mikrotik'),
                 I('/admin/network/traffic', __('admin_sidebar.network_traffic'), 'network_traffic'),
                 I('/admin/mikrotik/profiles', __('admin_sidebar.pppoe_profile'), 'mikrotik-profiles'),
-                I('/admin/hotspot', __('admin_sidebar.hotspot'), 'hotspot'),
-                I('/admin/mikrotik/hotspot-profiles', __('admin_sidebar.hotspot_profile'), 'hotspot-profiles'),
-                I('/admin/hotspot/voucher', __('admin_sidebar.hotspot_voucher'), 'voucher'),
+                I('/admin/hotspot', __('admin_sidebar.hotspot'), 'hotspot', { show: !_voucherSales }),
+                I('/admin/mikrotik/hotspot-profiles', __('admin_sidebar.hotspot_profile'), 'hotspot-profiles', { show: !_voucherSales }),
+                I('/admin/hotspot/voucher', __('admin_sidebar.hotspot_voucher'), 'voucher', { show: !_voucherSales }),
                 I('/admin/mikrotik/backup', 'Backup Router', 'mikrotik-backup')
             ]},
             { id: 'subJaringan', label: __('admin_sidebar.infra_mapping'), icon: 'bi-diagram-3', items: [

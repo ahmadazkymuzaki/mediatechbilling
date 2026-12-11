@@ -1,0 +1,61 @@
+<%- include('partials/head', { heading: 'Laporan Keuangan Voucher', subheading: 'Hanya pembayaran berhasil. Transaksi menunggu atau gagal tidak dihitung.' }) %>
+        <a class="btn btn-outline-secondary btn-sm" href="/admin/voucher"><i class="bi bi-arrow-left me-1"></i>Dashboard Voucher</a>
+    </div>
+    <form method="get" class="row g-2 mb-3">
+        <div class="col-sm-3"><select class="form-select" name="period" aria-label="Periode">
+            <% [['daily', 'Harian'], ['weekly', 'Mingguan'], ['monthly', 'Bulanan']].forEach(([v, t]) => { %><option value="<%= v %>" <%= report.period === v ? 'selected' : '' %>><%= t %></option><% }) %>
+        </select></div>
+        <div class="col-6 col-sm-3"><input type="date" class="form-control" name="from" value="<%= report.from %>" aria-label="Dari"></div>
+        <div class="col-6 col-sm-3"><input type="date" class="form-control" name="to" value="<%= report.to %>" aria-label="Sampai"></div>
+        <div class="col-sm-3"><button class="btn btn-primary w-100">Tampilkan</button></div>
+    </form>
+    <div class="row g-3 mb-3">
+        <div class="col-md-6"><div class="card border-0 shadow-sm h-100"><div class="card-body vs-stat">
+            <span>A. Pendapatan internet bulanan</span><b><%= labels.rupiah(report.monthlyTotal) %></b>
+            <span>Tagihan lunas, tanpa voucher</span>
+        </div></div></div>
+        <div class="col-md-6"><div class="card border-0 shadow-sm h-100"><div class="card-body vs-stat">
+            <span>B. Pendapatan penjualan voucher</span><b><%= labels.rupiah(report.totals.sales) %></b>
+            <span><%= report.totals.transactions %> transaksi berhasil · <%= report.totals.vouchers %> voucher</span>
+        </div></div></div>
+    </div>
+    <div class="row g-2 mb-3">
+        <% [['Dibayar pembeli', report.totals.paid_by_buyer], ['Biaya admin', report.totals.admin_fee], ['Diterima bersih', report.totals.net]].forEach(([t, v]) => { %>
+            <div class="col-md-4"><div class="card border-0 shadow-sm"><div class="card-body py-3 vs-stat"><b><%= labels.rupiah(v) %></b><span><%= t %></span></div></div></div>
+        <% }) %>
+    </div>
+    <% const tables = [
+        [report.period === 'daily' ? 'Voucher per hari' : report.period === 'weekly' ? 'Voucher per minggu' : 'Voucher per bulan', 'Periode', report.rows],
+        ['Paket paling banyak terjual', 'Paket', report.packages],
+        ['Metode pembayaran', 'Metode', report.methods]
+    ]; %>
+    <% tables.forEach(([title, head, rows]) => { %>
+        <div class="card border-0 shadow-sm mb-3"><div class="card-body">
+            <h6 class="fw-bold"><%= title %></h6>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 vs-table">
+                    <thead><tr><th><%= head %></th><th class="text-end">Transaksi</th><th class="text-end">Voucher</th><th class="text-end">Penjualan</th><th class="text-end">Biaya Admin</th><th class="text-end">Bersih</th></tr></thead>
+                    <tbody>
+                    <% if (!rows.length) { %><tr><td colspan="6" class="text-center text-muted py-3">Belum ada penjualan pada rentang ini.</td></tr><% } %>
+                    <% rows.forEach((r) => { %>
+                        <tr><td><%= r.label %></td><td class="vs-num"><%= r.transactions %></td><td class="vs-num"><%= r.vouchers %></td>
+                            <td class="vs-num"><%= labels.rupiah(r.sales) %></td><td class="vs-num"><%= labels.rupiah(r.admin_fee) %></td><td class="vs-num"><%= labels.rupiah(r.net) %></td></tr>
+                    <% }) %>
+                    </tbody>
+                </table>
+            </div>
+        </div></div>
+    <% }) %>
+    <div class="card border-0 shadow-sm"><div class="card-body">
+        <h6 class="fw-bold">Internet bulanan per periode</h6>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 vs-table">
+                <thead><tr><th>Periode</th><th class="text-end">Tagihan Lunas</th><th class="text-end">Pendapatan</th></tr></thead>
+                <tbody>
+                <% if (!report.monthly.length) { %><tr><td colspan="3" class="text-center text-muted py-3">Belum ada pembayaran pada rentang ini.</td></tr><% } %>
+                <% report.monthly.forEach((r) => { %><tr><td><%= r.label %></td><td class="vs-num"><%= r.invoices %></td><td class="vs-num"><%= labels.rupiah(r.revenue) %></td></tr><% }) %>
+                </tbody>
+            </table>
+        </div>
+    </div></div>
+<%- include('partials/foot') %>

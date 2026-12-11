@@ -1,235 +1,204 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Voucher Berhasil - <%= company_header %></title>
-    
-    <!-- Google Fonts: Plus Jakarta Sans for modern typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
-    
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.0/font/bootstrap-icons.css" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
-    
-    <link rel="stylesheet" href="/css/customer-app.css">
+    <%- include('partials/pv-head') %>
+    <title><%= title %> - <%= site.brand.name %></title>
 </head>
-<body>
-    <div class="container py-4 py-md-5">
-        <div class="row justify-content-center">
-            <div class="col-lg-5 col-md-7 col-sm-10">
-                
-                <!-- Main Receipt Card -->
-                <div class="receipt-card fade-in">
-                    
-                    <!-- Header -->
-                    <div class="receipt-header">
-                        <div class="success-icon-minimal">
-                            <i class="bi bi-check-lg"></i>
-                        </div>
-                        <h4 class="fw-bold mb-1">Pembayaran Berhasil</h4>
-                        <div class="text-muted small mb-3">Voucher siap digunakan</div>
-                        <div class="price-display">Rp <%= voucherData.price.toLocaleString('id-ID') %></div>
-                    </div>
+<body class="mt-corp-body">
+    <a href="#main-content" class="mt-skip-link">Lewati ke konten utama</a>
+    <%- include('../../public/partials/mt-header', { site, anchorBase: '/', activeNav: 'voucher' }) %>
+    <%
+        const rupiah = value => 'Rp ' + Number(value || 0).toLocaleString('id-ID');
+        const state = status.state;
+        const views = {
+            issued:     { label: 'Berhasil', tone: 'is-success', title: 'Voucher Berhasil Diterbitkan', text: 'Pembayaran terverifikasi dan voucher Anda sudah aktif.' },
+            processing: { label: 'Diproses', tone: '', title: 'Pembayaran Berhasil', text: 'Voucher sedang diterbitkan. Halaman ini diperbarui otomatis.' },
+            waiting:    { label: 'Menunggu', tone: 'is-warning', title: 'Menunggu Pembayaran', text: 'Selesaikan pembayaran agar voucher dapat diterbitkan.' },
+            expired:    { label: 'Kedaluwarsa', tone: 'is-danger', title: 'Transaksi Kedaluwarsa', text: 'Batas waktu pembayaran sudah lewat. Silakan beli voucher lagi.' },
+            failed:     { label: 'Gagal', tone: 'is-danger', title: 'Pembayaran Gagal', text: 'Transaksi tidak berhasil. Silakan coba beli lagi.' },
+            cancelled:  { label: 'Dibatalkan', tone: 'is-danger', title: 'Transaksi Dibatalkan', text: 'Transaksi ini sudah dibatalkan.' }
+        };
+        const current = views[state];
+    %>
 
-                    <!-- Dashed Divider -->
-                    <div class="receipt-divider"></div>
+    <main id="main-content" class="mt-container pv-page pv-page--narrow">
+      <div id="statusRoot" data-state="<%= state %>">
+        <ol class="pv-breadcrumb" aria-label="Breadcrumb">
+            <li><a href="/">Home</a></li>
+            <li><a href="/voucher">Voucher Hotspot</a></li>
+            <li aria-current="page">Status Transaksi</li>
+        </ol>
+        <section class="pv-status" aria-live="polite">
+            <span class="mt-eyebrow <%= current.tone %>"><%= current.label %></span>
+            <h1 class="mt-h1"><%= current.title %></h1>
+            <p><%= current.text %></p>
+        </section>
 
-                    <!-- Detail Section -->
-                    <div class="receipt-details">
-                        <div class="detail-row">
-                            <span class="label">Paket WiFi</span>
-                            <span class="value"><%= voucherData.packageName %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Durasi</span>
-                            <span class="value"><%= voucherData.duration %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Jaringan</span>
-                            <span class="value"><%= voucherData.wifiName || 'Hotspot' %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Tanggal</span>
-                            <span class="value"><%= new Date().toLocaleDateString('id-ID', {day: 'numeric', month: 'short', year: 'numeric'}) %></span>
-                        </div>
-                    </div>
+        <% if (state === 'issued') { %>
+            <% if (deliveryStatus === 'sent') { %>
+                <div class="pv-alert is-success">Kode voucher sudah dikirim ke WhatsApp <strong><%= purchase.customer_phone %></strong>.</div>
+            <% } else if (deliveryStatus) { %>
+                <div class="pv-alert is-warning">Pengiriman WhatsApp gagal. Voucher tetap aktif: salin kode di bawah atau simpan halaman ini.</div>
+            <% } else { %>
+                <div class="pv-alert">Kode voucher sedang dikirim ke WhatsApp. Anda juga bisa menyalinnya di bawah.</div>
+            <% } %>
 
-                    <!-- Voucher Code Section -->
-                    <div class="voucher-section text-center">
-                        <div class="text-muted small fw-bold mb-3" style="letter-spacing: 1px;">DETAIL LOGIN</div>
-                        
-                        <% if (voucherData.vouchers && voucherData.vouchers.length > 0) { %>
-                            <% voucherData.vouchers.forEach((voucher, index) => { %>
-                                <!-- CLASS 'voucher-code' DIBIARKAN AGAR LOGIC JS TETAP JALAN -->
-                                <div class="voucher-code mb-3">
-                                    <% if (voucherData.vouchers.length > 1) { %>
-                                        <div class="small text-muted mb-2">Voucher <%= index + 1 %></div>
-                                    <% } %>
-                                    
-                                    <div class="row g-2 justify-content-center">
-                                        <div class="col-12">
-                                            <div class="small text-muted mb-1">Username</div>
-                                            <div class="code-highlight mb-2"><%= voucher.username %></div>
-                                        </div>
-                                        <!-- Hide password if same as username or empty -->
-                                        <% if (voucher.password && voucher.password !== voucher.username && voucher.password !== '') { %>
-                                        <div class="col-12 mt-2">
-                                            <div class="small text-muted mb-1">Password</div>
-                                            <div class="code-highlight fs-5 py-2"><%= voucher.password %></div>
-                                        </div>
-                                        <% } %>
-                                    </div>
-                                </div>
-                            <% }); %>
-                        <% } else { %>
-                            <div class="alert alert-light border d-flex flex-column align-items-center mb-0 py-4">
-                                <div class="spinner-border text-primary mb-3" role="status"></div>
-                                <strong class="text-dark">Sedang memproses...</strong>
-                                <span class="small text-muted mt-1">Menyiapkan kode voucher Anda</span>
+            <section class="pv-section">
+                <h2 class="mt-h4">Detail login voucher</h2>
+                <% vouchers.forEach((voucher, index) => { %>
+                    <div class="pv-voucher">
+                        <% if (vouchers.length > 1) { %><div class="pv-voucher-label">Voucher <%= index + 1 %></div><% } %>
+                        <div class="pv-credential">
+                            <div><small>Username</small><code><%= voucher.username %></code></div>
+                            <button type="button" class="mt-btn mt-btn--outline mt-btn--sm pv-copy" data-copy="<%= voucher.username %>"><span>Salin</span></button>
+                        </div>
+                        <% if (voucher.password) { %>
+                            <div class="pv-credential">
+                                <div><small>Password</small><code><%= voucher.password %></code></div>
+                                <button type="button" class="mt-btn mt-btn--outline mt-btn--sm pv-copy" data-copy="<%= voucher.password %>"><span>Salin</span></button>
                             </div>
                         <% } %>
                     </div>
+                <% }); %>
+                <details>
+                    <summary>Cara menggunakan</summary>
+                    <ol>
+                        <li>Hubungkan perangkat ke WiFi Hotspot MediaTech.</li>
+                        <li>Buka browser; halaman login hotspot akan muncul.</li>
+                        <li>Masukkan username dan password voucher.</li>
+                        <li>Tekan Login, internet siap digunakan.</li>
+                    </ol>
+                </details>
+            </section>
+        <% } %>
 
-                    <!-- QR Code -->
-                    <div class="qr-section">
-                        <div id="qrcode" class="d-inline-block"></div>
-                        <div class="small text-muted mt-2">Scan QR untuk login otomatis</div>
-                    </div>
-                </div>
+        <% if (state === 'processing') { %>
+            <div class="pv-alert">Kode voucher akan dikirim ke WhatsApp <strong><%= purchase.customer_phone %></strong> setelah terbit. Bila lebih dari 10 menit belum muncul, hubungi bantuan. Jangan membayar ulang.</div>
+        <% } %>
 
-                <!-- Accordion Instructions -->
-                <div class="accordion instruction-accordion fade-in delay-1 no-print mb-4" id="instructionAcc">
-                    <div class="accordion-item">
-                        <h2 class="accordion-header">
-                            <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#collapseInfo">
-                                <i class="bi bi-info-circle text-primary me-2"></i> Cara Penggunaan
-                            </button>
-                        </h2>
-                        <div id="collapseInfo" class="accordion-collapse collapse" data-bs-parent="#instructionAcc">
-                            <div class="accordion-body">
-                                <ol class="mb-3">
-                                    <li>Hubungkan perangkat ke WiFi <strong><%= voucherData.wifiName || 'Hotspot' %></strong></li>
-                                    <li>Buka browser dan akses: <br><code class="bg-white px-2 py-1 rounded border"><%= voucherData.hotspotUrl || 'http://192.168.1.1' %></code></li>
-                                    <li>Masukkan Username & Password di atas</li>
-                                    <li>Klik "Login" dan internet siap digunakan</li>
-                                </ol>
-                                <div class="d-flex align-items-center small p-3 bg-white border rounded">
-                                    <i class="bi bi-headset text-muted me-2 fs-5"></i>
-                                    <div>
-                                        <span class="d-block text-muted">Butuh Bantuan? Hubungi Admin:</span>
-                                        <strong class="text-dark"><%= settings.contact_phone || settings['admins.0'] || 'Tidak tersedia' %></strong>
-                                    </div>
-                                </div>
-                            </div>
+        <% if (state === 'waiting') { %>
+            <section class="pv-section">
+                <h2 class="mt-h4">Instruksi pembayaran</h2>
+                <% if (status.qrUrl) { %><img class="pv-qr" src="<%= status.qrUrl %>" alt="Kode QR pembayaran"><% } %>
+                <% if (status.payCode) { %>
+                    <div class="pv-voucher">
+                        <div class="pv-credential">
+                            <div><small>Kode bayar <%= status.method %></small><code><%= status.payCode %></code></div>
+                            <button type="button" class="mt-btn mt-btn--outline mt-btn--sm pv-copy" data-copy="<%= status.payCode %>"><span>Salin</span></button>
                         </div>
                     </div>
-                </div>
+                <% } %>
+                <% if (status.expiredTime) { %>
+                    <p class="pv-muted">Bayar sebelum <strong><%= new Date(status.expiredTime * 1000).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) %> WIB</strong></p>
+                <% } %>
+                <% status.instructions.forEach((item, index) => { %>
+                    <details <%= index === 0 ? 'open' : '' %>>
+                        <summary><%= item.title %></summary>
+                        <ol><% item.steps.forEach(step => { %><li><%= step %></li><% }); %></ol>
+                    </details>
+                <% }); %>
+                <% if (!status.payCode && !status.qrUrl && !status.instructions.length) { %>
+                    <p class="pv-muted">Buka halaman pembayaran untuk melihat cara bayar.</p>
+                <% } %>
+            </section>
+            <div class="pv-alert">Setelah pembayaran terverifikasi, kode voucher dikirim ke WhatsApp <strong><%= purchase.customer_phone %></strong>.</div>
+        <% } %>
 
-                <!-- Action Buttons -->
-                <div class="fade-in delay-2 no-print">
-                    <div class="row g-2">
-                        <div class="col-12">
-                            <button class="btn-elegant btn-primary-elegant" onclick="printVoucher()">
-                                <i class="bi bi-printer me-1"></i> Cetak Struk
-                            </button>
-                        </div>
-                        <div class="col-sm-6">
-                            <button class="btn-elegant btn-wa-elegant" onclick="sendToWhatsApp()">
-                                <i class="bi bi-whatsapp me-1"></i> Kirim WA
-                            </button>
-                        </div>
-                        <div class="col-sm-6">
-                            <button class="btn-elegant btn-outline-elegant" onclick="refreshVoucher()">
-                                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
-                            </button>
-                        </div>
-                        <div class="col-12 mt-4 text-center">
-                            <a href="/voucher" class="text-muted text-decoration-none small fw-medium hover-dark">
-                                <i class="bi bi-arrow-left me-1"></i> Kembali ke Beranda
-                            </a>
-                        </div>
-                    </div>
-                </div>
+        <section class="pv-section">
+            <h2 class="mt-h4">Ringkasan transaksi</h2>
+            <div class="pv-row"><span>Nomor pesanan</span><span><%= purchase.invoice_id %></span></div>
+            <div class="pv-row"><span>Pesanan</span><span><%= (purchase.description || 'Voucher Hotspot').replace('Voucher Hotspot ', '') %></span></div>
+            <div class="pv-row"><span>Masa aktif</span><span><%= duration %></span></div>
+            <% if (limitHours) { %><div class="pv-row"><span>Batas online</span><span><%= limitHours %> jam</span></div><% } %>
+            <% if (status.method) { %><div class="pv-row"><span>Metode bayar</span><span><%= status.method %></span></div><% } %>
+            <div class="pv-row"><span>Harga voucher</span><span><%= rupiah(purchase.amount) %></span></div>
+            <% if (status.fee) { %><div class="pv-row"><span>Biaya admin</span><span><%= rupiah(status.fee) %></span></div><% } %>
+            <div class="pv-row pv-row--total"><span>Total</span><span><%= rupiah(status.total) %></span></div>
+        </section>
 
-            </div>
+        <div class="pv-actions">
+            <% if (state === 'waiting' && status.paymentUrl) { %>
+                <a class="mt-btn mt-btn--primary" href="<%= status.paymentUrl %>">Lanjutkan Pembayaran</a>
+            <% } %>
+            <% if (state === 'waiting' || state === 'processing') { %>
+                <button type="button" class="mt-btn mt-btn--outline" onclick="location.reload()">Cek Status</button>
+            <% } %>
+            <% if (state === 'issued') { %>
+                <button type="button" class="mt-btn mt-btn--primary" id="shareWa">Kirim ke WhatsApp Saya</button>
+                <button type="button" class="mt-btn mt-btn--outline" onclick="window.print()">Cetak Struk</button>
+            <% } %>
+            <% if (['expired', 'failed', 'cancelled', 'issued'].includes(state)) { %>
+                <a class="mt-btn mt-btn--outline" href="/voucher">Beli Voucher Lagi</a>
+            <% } %>
+            <% if (helpUrl) { %>
+                <a class="mt-btn mt-btn--outline" href="<%= helpUrl %>" target="_blank" rel="noopener">Bantuan via WhatsApp</a>
+            <% } %>
         </div>
-    </div>
+      </div>
+    </main>
 
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <%- include('../../public/partials/mt-footer', { site, anchorBase: '/' }) %>
+    <script src="/public/js/corporate-site.js?v=20261211e" defer></script>
+
     <script>
-        // Generate QR Code
-        function generateQRCode() {
-            const qrContainer = document.getElementById('qrcode');
-            if (qrContainer && window.QRCode) {
-                // Generate QR code with simple data
-                const qrData = 'Voucher WiFi - ' + window.location.href;
-                QRCode.toCanvas(qrContainer, qrData, {
-                    width: 130, // Diperkecil agar lebih elegan
-                    height: 130,
-                    margin: 1,
-                    color: {
-                        dark: '#111827',
-                        light: '#ffffff'
-                    }
-                }, function (error) {
-                    if (error) console.error('QR Code generation error:', error);
-                });
+        // Clipboard API hanya ada di HTTPS/localhost; siapkan cara lama untuk akses lewat IP lokal
+        async function copyText(text) {
+            if (navigator.clipboard && window.isSecureContext) {
+                try { return await navigator.clipboard.writeText(text); } catch (error) { /* izin ditolak: pakai cara lama */ }
             }
+            const area = document.createElement('textarea');
+            area.value = text;
+            area.style.position = 'fixed';
+            area.style.opacity = '0';
+            document.body.appendChild(area);
+            area.select();
+            const ok = document.execCommand('copy');
+            area.remove();
+            if (!ok) throw new Error('copy');
         }
 
-        // Print voucher
-        function printVoucher() {
-            window.print();
-        }
-
-        // Send to WhatsApp - Server data only
-        function sendToWhatsApp() {
-            const phone = <%- JSON.stringify(String(voucherData.customerPhone || '')).replace(/</g, '\\u003c') %>;
-            if (phone && phone !== 'undefined' && phone !== '') {
-                // Use data from server-side variables
-                const baseUrl = <%- JSON.stringify(String(settings.server_host || "localhost")).replace(/</g, '\\u003c') %>;
-                const port = <%- JSON.stringify(String(settings.server_port || "3003")).replace(/</g, '\\u003c') %>;
-                const protocol = (baseUrl.includes('localhost') || baseUrl.match(/^192\.168\.|^10\.|^172\.(1[6-9]|2[0-9]|3[0-1])\./)) ? 'http' : 'https';
-                const successUrl = `${protocol}://${baseUrl}:${port}/voucher/success/<%= Number(purchase.id) %>`;
-
-                const message = [
-                    'Halo! Voucher WiFi berhasil dibeli.',
-                    '',
-                    'Detail lengkap: ' + successUrl,
-                    '',
-                    'Terima kasih telah menggunakan layanan kami!'
-                ].join('\n');
-
-                window.open('https://wa.me/' + phone + '?text=' + encodeURIComponent(message), '_blank');
-            } else {
-                alert('Nomor WhatsApp tidak tersedia');
-            }
-        }
-        
-        // Refresh voucher data
-        function refreshVoucher() {
-            window.location.reload();
-        }
-
-        // Auto-refresh if no vouchers
-        function checkVoucherStatus() {
-            // CLASS .voucher-code tetap dipertahankan untuk referensi script ini
-            const voucherCount = document.querySelectorAll('.voucher-code').length;
-            if (voucherCount === 0) {
-                setTimeout(() => {
-                    window.location.reload();
-                }, 5000); // Refresh every 5 seconds if no vouchers
-            }
-        }
-
-        // Initialize
-        document.addEventListener('DOMContentLoaded', function() {
-            generateQRCode();
-            checkVoucherStatus();
+        document.querySelectorAll('.pv-copy').forEach(button => {
+            button.addEventListener('click', async () => {
+                const label = button.querySelector('span');
+                try {
+                    await copyText(button.dataset.copy);
+                    label.textContent = 'Tersalin';
+                    button.classList.add('is-copied');
+                } catch (error) {
+                    label.textContent = 'Salin manual';
+                }
+                setTimeout(() => { label.textContent = 'Salin'; button.classList.remove('is-copied'); }, 2000);
+            });
         });
+
+        <% if (state === 'issued') { %>
+        document.getElementById('shareWa').addEventListener('click', () => {
+            const vouchers = <%- JSON.stringify(vouchers.map(v => ({ u: v.username, p: v.password }))).replace(/</g, '\\u003c') %>;
+            let phone = <%- JSON.stringify(String(purchase.customer_phone || '')).replace(/</g, '\\u003c') %>.replace(/\D/g, '');
+            if (phone.startsWith('0')) phone = '62' + phone.slice(1);
+            const lines = vouchers.map(v => `Username: ${v.u}\nPassword: ${v.p}`);
+            const message = ['Voucher Hotspot MediaTech', ...lines, `Detail: ${location.origin}<%- receiptUrl %>`].join('\n\n');
+            window.open(`https://wa.me/${phone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener');
+        });
+        <% } %>
+
+        <% if (state === 'waiting' || state === 'processing' || (state === 'issued' && !deliveryStatus)) { %>
+        // Muat ulang hanya bila status berubah, maksimal sekitar 10 menit
+        (function poll(attempt) {
+            if (attempt > 60) return;
+            setTimeout(async () => {
+                try {
+                    const response = await fetch(location.href, { cache: 'no-store', credentials: 'same-origin' });
+                    const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+                    const root = page.getElementById('statusRoot');
+                    const current = document.getElementById('statusRoot').dataset.state;
+                    const delivered = current === 'issued' && page.querySelector('.pv-alert.is-success, .pv-alert.is-warning');
+                    if (root && (root.dataset.state !== current || delivered)) return location.reload();
+                } catch (error) { /* coba lagi di putaran berikutnya */ }
+                poll(attempt + 1);
+            }, 10000);
+        })(1);
+        <% } %>
     </script>
 </body>
 </html>

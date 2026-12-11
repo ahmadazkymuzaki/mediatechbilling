@@ -155,10 +155,18 @@ async function summary() {
         FROM acsl_device d LEFT JOIN acsl_link l ON l.sn = d.sn LEFT JOIN customers c ON c.id = l.customer_id WHERE d.missing = 0`);
 }
 
+/** Angka kartu ACS di Dashboard Utama, dari cache (tidak memanggil ACS). */
+async function dashboardCounts() {
+    await ensureSchema();
+    return dbService.dbGet(`SELECT COUNT(*) AS total, COALESCE(SUM(online = 1), 0) AS online,
+        COALESCE(SUM(seen = 1 AND online = 0), 0) AS offline, COALESCE(SUM(seen = 0 AND online = 0), 0) AS unseen,
+        MAX(synced_at) AS syncedAt FROM acsl_device WHERE missing = 0`);
+}
+
 async function searchCustomers(q, limit = 10) {
     const like = `%${String(q || '').slice(0, 60).replace(/[%_]/g, (m) => `\\${m}`)}%`;
     return dbService.dbAll(`SELECT id, name, phone, username, pppoe_username FROM customers
         WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?`, [like, like, like, like, Math.min(limit, 25)]);
 }
 
-module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, forCustomer, exists };
+module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, dashboardCounts, forCustomer, exists };

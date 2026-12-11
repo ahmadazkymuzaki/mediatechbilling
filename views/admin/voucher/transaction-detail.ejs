@@ -1,0 +1,55 @@
+<%- include('partials/head', { heading: transaction.transaction_code, subheading: 'Detail transaksi voucher' }) %>
+        <a class="btn btn-outline-secondary btn-sm" href="/admin/voucher/transactions"><i class="bi bi-arrow-left me-1"></i>Kembali</a>
+    </div>
+    <% const p = labels.payment(transaction.payment_status); const s = labels.issue(transaction.issue_status); %>
+    <div class="row g-3 mb-3">
+        <div class="col-lg-7"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+            <h6 class="fw-bold">Rincian</h6>
+            <dl class="row mb-0 small">
+                <dt class="col-sm-4">Pembeli</dt><dd class="col-sm-8"><a href="/admin/voucher/customers/<%= transaction.customer_id %>"><%= transaction.buyer_name %></a> · <%= transaction.buyer_phone %></dd>
+                <dt class="col-sm-4">Paket</dt><dd class="col-sm-8"><%= transaction.package_name %> x<%= transaction.quantity %></dd>
+                <dt class="col-sm-4">Harga paket</dt><dd class="col-sm-8"><%= labels.rupiah(transaction.amount) %></dd>
+                <dt class="col-sm-4">Biaya admin</dt><dd class="col-sm-8"><%= labels.rupiah(transaction.admin_fee) %></dd>
+                <dt class="col-sm-4">Total bayar</dt><dd class="col-sm-8"><%= labels.rupiah(transaction.total_amount ?? transaction.amount) %></dd>
+                <dt class="col-sm-4">Diterima bersih</dt><dd class="col-sm-8"><%= labels.rupiah(transaction.net_amount) %></dd>
+                <dt class="col-sm-4">Metode</dt><dd class="col-sm-8"><%= transaction.payment_method || '-' %> <span class="text-muted"><%= transaction.gateway || '' %></span></dd>
+                <dt class="col-sm-4">Pembayaran</dt><dd class="col-sm-8"><span class="badge text-bg-<%= p.tone %>"><%= p.text %></span></dd>
+                <dt class="col-sm-4">Penerbitan</dt><dd class="col-sm-8"><span class="badge text-bg-<%= s.tone %>"><%= s.text %></span></dd>
+                <dt class="col-sm-4">Dibuat</dt><dd class="col-sm-8"><%= labels.date(transaction.created_local) %></dd>
+                <dt class="col-sm-4">Dibayar</dt><dd class="col-sm-8"><%= labels.date(transaction.paid_local) %></dd>
+            </dl>
+        </div></div></div>
+        <div class="col-lg-5"><div class="card border-0 shadow-sm h-100"><div class="card-body">
+            <h6 class="fw-bold">Riwayat status</h6>
+            <ul class="list-unstyled small mb-3">
+                <% history.forEach((h) => { %><li class="d-flex gap-2"><span class="text-muted"><%= labels.date(h.at) %></span><span><%= h.note || h.status %> (<%= h.status %>)</span></li><% }) %>
+            </ul>
+            <h6 class="fw-bold">Pengiriman WhatsApp</h6>
+            <ul class="list-unstyled small mb-0">
+                <% if (!deliveries.length) { %><li class="text-muted">Belum ada pengiriman.</li><% } %>
+                <% deliveries.forEach((d) => { %><li class="d-flex gap-2"><span class="text-muted"><%= labels.date(d.at) %></span><span><%= d.status === 'sent' ? 'Terkirim' : 'Gagal: ' + (d.error_message || '-') %></span></li><% }) %>
+            </ul>
+        </div></div></div>
+    </div>
+    <div class="card border-0 shadow-sm"><div class="card-body">
+        <h6 class="fw-bold">Voucher</h6>
+        <div class="table-responsive">
+            <table class="table table-sm align-middle mb-0 vs-table">
+                <thead><tr><th>Username</th><th>Password</th><th>Profil</th><th>Masa Aktif</th><th>Status</th><th>Habis</th></tr></thead>
+                <tbody>
+                <% if (!vouchers.length) { %><tr><td colspan="6" class="text-center text-muted py-3">Belum ada voucher.</td></tr><% } %>
+                <% vouchers.forEach((v) => { const u = labels.usage(v.usage_status); %>
+                    <tr>
+                        <td><code><%= v.mikrotik_username %></code></td>
+                        <td><code><%= v.mikrotik_password %></code></td>
+                        <td><%= v.profile %></td>
+                        <td><%= v.validity_text || '-' %></td>
+                        <td><span class="badge text-bg-<%= u.tone %>"><%= u.text %></span></td>
+                        <td><%= labels.date(v.expired_local) %></td>
+                    </tr>
+                <% }) %>
+                </tbody>
+            </table>
+        </div>
+    </div></div>
+<%- include('partials/foot') %>

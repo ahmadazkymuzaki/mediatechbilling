@@ -1,207 +1,51 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Status Pembayaran - <%= settings.company_header || 'MEDIATECH DIGITAL' %></title>
-    
-    <!-- Google Fonts: Plus Jakarta Sans for modern typography -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    
-    <link rel="stylesheet" href="/css/customer-app.css">
+    <%- include('partials/pv-head') %>
+    <title><%= title %> - <%= site.brand.name %></title>
 </head>
-<body>
-    <% 
-        // FIX UTAMA: Prioritaskan membaca status dari Database (purchase.status) 
-        // daripada membaca parameter URL yang kosong dari Tripay.
-        let dbStatus = (typeof purchase !== 'undefined' && purchase && purchase.status) ? purchase.status.toLowerCase() : '';
-        let urlStatus = (typeof status !== 'undefined' && status) ? status.toLowerCase() : 'pending';
-        
-        let finalStatus = 'pending';
-        // Jika di database sudah Lunas/Completed, paksa jadi SUCCESS
-        if (dbStatus === 'completed' || dbStatus === 'success' || dbStatus === 'paid' || dbStatus === 'settlement' || urlStatus === 'success') {
-            finalStatus = 'success';
-        } else if (dbStatus === 'failed' || dbStatus === 'cancelled' || dbStatus === 'expire' || urlStatus === 'failed') {
-            finalStatus = 'failed';
-        }
+<body class="mt-corp-body">
+    <a href="#main-content" class="mt-skip-link">Lewati ke konten utama</a>
+    <%- include('../../public/partials/mt-header', { site, anchorBase: '/', activeNav: 'voucher' }) %>
+    <%
+        // Status berasal dari database, bukan dari parameter URL
+        const views = {
+            issued:     { label: 'Berhasil', tone: 'is-success', title: 'Voucher Berhasil Diterbitkan', text: 'Kode voucher dikirim ke nomor WhatsApp yang Anda isi saat membeli.' },
+            processing: { label: 'Diproses', tone: '', title: 'Pembayaran Berhasil', text: 'Voucher sedang diterbitkan dan akan dikirim ke WhatsApp Anda.' },
+            waiting:    { label: 'Menunggu', tone: 'is-warning', title: 'Menunggu Pembayaran', text: 'Pembayaran belum terverifikasi. Bila sudah membayar, tunggu sebentar lalu cek lagi.' },
+            expired:    { label: 'Kedaluwarsa', tone: 'is-danger', title: 'Transaksi Kedaluwarsa', text: 'Batas waktu pembayaran sudah lewat. Silakan beli voucher lagi.' },
+            failed:     { label: 'Gagal', tone: 'is-danger', title: 'Pembayaran Gagal', text: 'Transaksi tidak berhasil. Silakan coba beli lagi.' },
+            cancelled:  { label: 'Dibatalkan', tone: 'is-danger', title: 'Transaksi Dibatalkan', text: 'Transaksi ini sudah dibatalkan.' }
+        };
+        const current = views[state];
     %>
 
-    <div class="container">
-        <div class="row justify-content-center">
-            <div class="col-lg-5 col-md-7 col-sm-10">
-                
-                <div class="receipt-card fade-in">
-                    
-                    <!-- Dynamic Status Section -->
-                    <div class="status-section" id="statusCard">
-                        <!-- Default Loading State -->
-                        <div class="status-icon-wrapper processing mb-3">
-                            <div class="spinner-border border-2 text-primary" role="status" style="width: 2rem; height: 2rem;"></div>
-                        </div>
-                        <h4 class="fw-bold mb-2">Memproses Pembayaran</h4>
-                        <p class="text-muted small mb-0">Mohon tunggu sebentar, kami sedang memverifikasi transaksi Anda...</p>
-                    </div>
-
-                    <!-- Dashed Divider -->
-                    <div class="receipt-divider"></div>
-
-                    <!-- Transaction Info -->
-                    <div class="receipt-details">
-                        <div class="small fw-bold text-muted mb-3" style="letter-spacing: 1px;">DETAIL TRANSAKSI</div>
-                        <div class="detail-row">
-                            <span class="label">Order ID</span>
-                            <span class="value"><%= purchase.invoice_id || (typeof order_id !== 'undefined' ? order_id : 'N/A') %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Total Bayar</span>
-                            <span class="value">Rp <%= (purchase.amount || 0).toLocaleString('id-ID') %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Paket</span>
-                            <span class="value"><%= purchase.description || 'Voucher Hotspot' %></span>
-                        </div>
-                        <div class="detail-row">
-                            <span class="label">Status</span>
-                            <span class="value">
-                                <% 
-                                    const statusClass = finalStatus === 'success' ? 'badge-success' : 
-                                                        finalStatus === 'pending' ? 'badge-pending' : 
-                                                        finalStatus === 'failed' ? 'badge-failed' : 
-                                                        'badge-unknown'; 
-                                %>
-                                <span class="badge-elegant <%= statusClass %>">
-                                    <%= finalStatus.toUpperCase() %>
-                                </span>
-                            </span>
-                        </div>
-                    </div>
-
-                    <!-- Action Buttons -->
-                    <div class="action-section">
-                        <div class="d-grid gap-3">
-                            <button class="btn-elegant btn-primary-elegant" id="continueBtn" disabled>
-                                <span class="spinner-border spinner-border-sm me-2 d-none" role="status"></span>
-                                <span id="btnText">Memproses...</span>
-                            </button>
-
-                            <a href="/voucher" class="btn-elegant btn-outline-elegant text-decoration-none">
-                                <i class="bi bi-arrow-left me-2"></i>Kembali ke Beranda
-                            </a>
-                        </div>
-                        
-                        <div class="text-center mt-4">
-                            <small class="text-muted d-block">
-                                © <%= new Date().getFullYear() %> <%= settings.company_header || 'MEDIATECH DIGITAL' %>
-                            </small>
-                        </div>
-                    </div>
-
-                </div>
-
-            </div>
+    <main id="main-content" class="mt-container pv-page pv-page--narrow">
+        <ol class="pv-breadcrumb" aria-label="Breadcrumb">
+            <li><a href="/">Home</a></li>
+            <li><a href="/voucher">Voucher Hotspot</a></li>
+            <li aria-current="page">Hasil Pembayaran</li>
+        </ol>
+        <section class="pv-status">
+            <span class="mt-eyebrow <%= current.tone %>"><%= current.label %></span>
+            <h1 class="mt-h1"><%= current.title %></h1>
+            <p><%= current.text %></p>
+        </section>
+        <section class="pv-section">
+            <div class="pv-row"><span>Nomor pesanan</span><span><%= orderId %></span></div>
+        </section>
+        <div class="pv-actions">
+            <% if (state === 'waiting' || state === 'processing') { %>
+                <button type="button" class="mt-btn mt-btn--primary" onclick="location.reload()">Cek Status</button>
+            <% } %>
+            <a class="mt-btn mt-btn--outline" href="/voucher">Beli Voucher</a>
+            <% if (helpUrl) { %>
+                <a class="mt-btn mt-btn--outline" href="<%= helpUrl %>" target="_blank" rel="noopener">Bantuan via WhatsApp</a>
+            <% } %>
         </div>
-    </div>
+    </main>
 
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', function() {
-            const statusCard = document.getElementById('statusCard');
-            const continueBtn = document.getElementById('continueBtn');
-            const btnText = document.getElementById('btnText');
-            const spinner = continueBtn.querySelector('.spinner-border');
-
-            // Kita lempar nilai finalStatus dari server ke JavaScript
-            const transactionStatus = '<%= finalStatus %>';
-            const purchaseId = '<%= purchase.id || "" %>';
-
-            // Handle different transaction statuses
-            if (transactionStatus === 'success') {
-                statusCard.innerHTML = `
-                    <div class="status-icon-wrapper success mb-3">
-                        <i class="bi bi-check-lg"></i>
-                    </div>
-                    <h4 class="fw-bold mb-2 text-dark">Pembayaran Berhasil!</h4>
-                    <p class="text-muted small mb-0">
-                        Voucher WiFi sedang dibuat dan detailnya akan disiapkan.
-                    </p>
-                `;
-
-                btnText.textContent = 'Lihat Voucher';
-                continueBtn.disabled = false;
-                continueBtn.onclick = function() {
-                    spinner.classList.remove('d-none');
-                    btnText.textContent = 'Memuat...';
-                    window.location.href = '/voucher/success/' + purchaseId;
-                };
-
-                // Otomatis pindah ke halaman Sukses setelah 3 detik
-                setTimeout(() => {
-                    if (!continueBtn.clicked) {
-                        window.location.href = '/voucher/success/' + purchaseId;
-                    }
-                }, 3000);
-
-            } else if (transactionStatus === 'pending') {
-                statusCard.innerHTML = `
-                    <div class="status-icon-wrapper warning mb-3">
-                        <i class="bi bi-clock-history"></i>
-                    </div>
-                    <h4 class="fw-bold mb-2 text-dark">Menunggu Pembayaran</h4>
-                    <p class="text-muted small mb-0">
-                        Transaksi Anda sedang diproses. Jika sudah bayar, mohon tunggu beberapa saat dan refresh halaman ini.
-                    </p>
-                `;
-
-                btnText.textContent = 'Cek Status Pembayaran';
-                continueBtn.disabled = false;
-                continueBtn.onclick = function() {
-                    spinner.classList.remove('d-none');
-                    btnText.textContent = 'Menyegarkan...';
-                    window.location.reload();
-                };
-
-            } else if (transactionStatus === 'failed') {
-                statusCard.innerHTML = `
-                    <div class="status-icon-wrapper danger mb-3">
-                        <i class="bi bi-x-lg"></i>
-                    </div>
-                    <h4 class="fw-bold mb-2 text-dark">Pembayaran Gagal</h4>
-                    <p class="text-muted small mb-0">
-                        Transaksi dibatalkan atau telah kedaluwarsa. Silakan coba beli lagi.
-                    </p>
-                `;
-
-                btnText.textContent = 'Coba Beli Lagi';
-                continueBtn.disabled = false;
-                continueBtn.onclick = function() {
-                    window.location.href = '/voucher';
-                };
-
-            } else {
-                statusCard.innerHTML = `
-                    <div class="status-icon-wrapper unknown mb-3">
-                        <i class="bi bi-question-lg"></i>
-                    </div>
-                    <h4 class="fw-bold mb-2 text-dark">Status Tidak Diketahui</h4>
-                    <p class="text-muted small mb-0">
-                        Status transaksi tidak dapat diverifikasi saat ini.
-                    </p>
-                `;
-
-                btnText.innerHTML = '<i class="bi bi-headset me-2"></i>Hubungi Bantuan';
-                continueBtn.disabled = false;
-                continueBtn.onclick = function() {
-                    window.location.href = 'https://wa.me/<%= settings.contact_phone || "081947215703" %>';
-                };
-            }
-        });
-    </script>
+    <%- include('../../public/partials/mt-footer', { site, anchorBase: '/' }) %>
+    <script src="/public/js/corporate-site.js?v=20261211e" defer></script>
 </body>
 </html>

@@ -73,6 +73,7 @@ const CORPORATE_BASE_CONFIG = {
         { id: 'home', label: 'Home', href: '#home' },
         { id: 'about', label: 'Tentang Kami', href: '#about' },
         { id: 'services', label: 'Layanan', href: '#services' },
+        { id: 'voucher', label: 'Voucher', href: '#voucher' },
         { id: 'infrastructure', label: 'Infrastruktur', href: '#infrastructure' },
         { id: 'coverage', label: 'Coverage Area', href: '#coverage' },
         { id: 'contact', label: 'Kontak', href: '#contact' }

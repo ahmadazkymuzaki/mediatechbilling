@@ -242,6 +242,11 @@ router.get('/dashboard', technicianAuth, async (req, res) => {
 /**
  * Monitoring - Halaman monitoring (reuse adminModem.ejs)
  */
+// Voucher terbit untuk operasional lapangan (hanya baca, username disamarkan, tanpa password)
+router.get('/voucher', technicianAuth, require('../utils/voucherStaffPage')({
+    heading: 'Voucher Terbit', home: '/technician/dashboard', tabs: ['issued']
+}));
+
 router.get('/monitoring', technicianAuth, async (req, res) => {
     try {
         // Get the same data as admin ACS page

@@ -263,6 +263,31 @@
                     </div>
                 </div>
             </div>
+
+            <% if (locals.showAcsCard) { %>
+            <div class="col-xl-3 col-md-6">
+                <div class="saas-kpi-card h-100">
+                    <div class="saas-kpi-top">
+                        <span class="saas-kpi-label">Modem ACS</span>
+                        <span class="saas-badge saas-badge-neutral" id="acsTotalBadge">- Modem</span>
+                    </div>
+                    <div class="d-flex align-items-baseline gap-4 mt-1">
+                        <div>
+                            <div class="saas-kpi-value text-primary" id="acsOnlineCount">-</div>
+                            <span class="small text-muted">Online</span>
+                        </div>
+                        <div class="border-start ps-4" style="border-color: var(--saas-border) !important;">
+                            <div class="saas-kpi-value text-warning" id="acsOfflineCount">-</div>
+                            <span class="small text-muted">Offline</span>
+                        </div>
+                    </div>
+                    <div class="saas-kpi-meta">
+                        <a href="/admin/acslite" class="text-decoration-none small fw-semibold">Lihat perangkat ACS →</a>
+                        <span class="small text-muted d-block" id="acsStatsNote">Memuat…</span>
+                    </div>
+                </div>
+            </div>
+            <% } %>
         </div>
 
         <!-- Financial & Billing Analytics Row -->
@@ -800,6 +825,31 @@
                 } catch (_) {}
             }
 
+            async function loadAcsStats() {
+                const note = document.getElementById('acsStatsNote');
+                if (!note) return;
+                try {
+                    const res = await fetch('/admin/api/dashboard/acs-stats');
+                    const r = await res.json();
+                    if (!r.success) throw new Error();
+                    const a = r.acs, has = a.total > 0;
+                    document.getElementById('acsTotalBadge').textContent = (has ? a.total.toLocaleString('id-ID') : '-') + ' Modem';
+                    document.getElementById('acsOnlineCount').textContent = has ? a.online.toLocaleString('id-ID') : '-';
+                    document.getElementById('acsOfflineCount').textContent = has ? a.offline.toLocaleString('id-ID') : '-';
+                    const parts = [];
+                    if (!a.ready) parts.push('ACS belum diaktifkan');
+                    else if (a.syncFailed) parts.push('Sinkron ACS gagal');
+                    if (!has) { if (a.ready && !a.syncFailed) parts.push('Belum ada data perangkat'); }
+                    else {
+                        if (a.unseen) parts.push(a.unseen.toLocaleString('id-ID') + ' belum pernah lapor');
+                        parts.push('data per ' + new Date(a.syncedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' }));
+                    }
+                    note.textContent = parts.join(' · ');
+                } catch (_) {
+                    note.textContent = 'Gagal memuat statistik ACS';
+                }
+            }
+
             async function loadDisconnections() {
                 try {
                     const tbody = document.getElementById('disconnectionsTbody');
@@ -838,6 +888,7 @@
                 initTrafficChart();
                 loadDashboardSummary();
                 loadHardwareStats();
+                loadAcsStats();
                 loadDisconnections();
                 await loadRouters();
                 await loadInterfaces();
@@ -900,6 +951,7 @@
                     refBtn.addEventListener('click', () => {
                         loadDashboardSummary();
                         loadHardwareStats();
+                        loadAcsStats();
                         loadDisconnections();
                         notify('info', 'Dashboard Diperbarui', 'Data metrik terbaru berhasil dimuat.');
                     });

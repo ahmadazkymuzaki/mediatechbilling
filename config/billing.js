@@ -4772,16 +4772,16 @@ class BillingManager {
                 SELECT 
                     (SELECT COUNT(*) FROM customers WHERE join_date < ?) as total_customers,
                     (SELECT COUNT(*) FROM customers WHERE status = 'active' AND join_date < ?) as active_customers,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'monthly' AND due_date LIKE ?) as monthly_invoices,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type != 'monthly' AND due_date LIKE ?) as voucher_invoices,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'monthly' AND status = 'paid' AND due_date LIKE ?) as paid_monthly_invoices,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'monthly' AND status != 'paid' AND due_date LIKE ?) as unpaid_monthly_invoices,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type != 'monthly' AND status = 'paid' AND due_date LIKE ?) as paid_voucher_invoices,
-                    (SELECT COUNT(*) FROM invoices WHERE invoice_type != 'monthly' AND status != 'paid' AND due_date LIKE ?) as unpaid_voucher_invoices,
-                    (SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE invoice_type = 'monthly' AND status = 'paid' AND due_date LIKE ?) as monthly_revenue,
-                    (SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE invoice_type != 'monthly' AND status = 'paid' AND due_date LIKE ?) as voucher_revenue,
-                    (SELECT COALESCE(SUM(amount - amount_paid), 0) FROM invoices WHERE invoice_type = 'monthly' AND status != 'paid' AND due_date LIKE ?) as monthly_unpaid,
-                    (SELECT COALESCE(SUM(amount - amount_paid), 0) FROM invoices WHERE invoice_type != 'monthly' AND status != 'paid' AND due_date LIKE ?) as voucher_unpaid
+                    (SELECT COUNT(*) FROM invoices WHERE COALESCE(invoice_type, '') != 'voucher' AND due_date LIKE ?) as monthly_invoices,
+                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'voucher' AND due_date LIKE ?) as voucher_invoices,
+                    (SELECT COUNT(*) FROM invoices WHERE COALESCE(invoice_type, '') != 'voucher' AND status = 'paid' AND due_date LIKE ?) as paid_monthly_invoices,
+                    (SELECT COUNT(*) FROM invoices WHERE COALESCE(invoice_type, '') != 'voucher' AND status != 'paid' AND due_date LIKE ?) as unpaid_monthly_invoices,
+                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'voucher' AND status = 'paid' AND due_date LIKE ?) as paid_voucher_invoices,
+                    (SELECT COUNT(*) FROM invoices WHERE invoice_type = 'voucher' AND status != 'paid' AND due_date LIKE ?) as unpaid_voucher_invoices,
+                    (SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE COALESCE(invoice_type, '') != 'voucher' AND status = 'paid' AND due_date LIKE ?) as monthly_revenue,
+                    (SELECT COALESCE(SUM(amount_paid), 0) FROM invoices WHERE invoice_type = 'voucher' AND status = 'paid' AND due_date LIKE ?) as voucher_revenue,
+                    (SELECT COALESCE(SUM(amount - amount_paid), 0) FROM invoices WHERE COALESCE(invoice_type, '') != 'voucher' AND status != 'paid' AND due_date LIKE ?) as monthly_unpaid,
+                    (SELECT COALESCE(SUM(amount - amount_paid), 0) FROM invoices WHERE invoice_type = 'voucher' AND status != 'paid' AND due_date LIKE ?) as voucher_unpaid
             `;
 
             const params = [
@@ -4799,10 +4799,28 @@ class BillingManager {
                 monthPattern
             ];
 
-            this.db.get(sql, params, (err, row) => {
+            this.db.get(sql, params, async (err, row) => {
                 if (err) {
                     reject(err);
                 } else {
+                    // Penjualan voucher publik tidak membuat invoice; tambahkan dari tabelnya sendiri
+                    const sales = await new Promise((done) => {
+                        this.db.get(`SELECT COUNT(*) AS total,
+                                SUM(CASE WHEN payment_status = 'paid' THEN 1 ELSE 0 END) AS paid,
+                                SUM(CASE WHEN payment_status = 'pending' THEN 1 ELSE 0 END) AS pending,
+                                SUM(CASE WHEN payment_status = 'paid' THEN amount ELSE 0 END) AS revenue,
+                                SUM(CASE WHEN payment_status = 'pending' THEN amount ELSE 0 END) AS waiting
+                            FROM voucher_transactions t
+                            WHERE strftime('%Y-%m', datetime(COALESCE(paid_at, created_at), '+7 hours')) = ?
+                              AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.invoice_number = t.transaction_code)`,
+                            [monthPattern.slice(0, 7)], (salesError, result) => done(salesError ? {} : result || {}));
+                    });
+                    row.voucher_invoices = (Number(row.voucher_invoices) || 0) + (Number(sales.paid) || 0) + (Number(sales.pending) || 0);
+                    row.paid_voucher_invoices = (Number(row.paid_voucher_invoices) || 0) + (Number(sales.paid) || 0);
+                    row.unpaid_voucher_invoices = (Number(row.unpaid_voucher_invoices) || 0) + (Number(sales.pending) || 0);
+                    row.voucher_revenue = (Number(row.voucher_revenue) || 0) + (Number(sales.revenue) || 0);
+                    row.voucher_unpaid = (Number(row.voucher_unpaid) || 0) + (Number(sales.waiting) || 0);
+
                     const stats = {
                         // Customer stats as of monthEnd
                         total_customers: parseInt(row.total_customers) || 0,
@@ -6156,6 +6174,9 @@ class BillingManager {
             if (invoiceId) {
                 sql += ' WHERE pgt.invoice_id = ?';
                 params.push(invoiceId);
+            } else {
+                // Daftar pemantauan hanya tagihan pelanggan; voucher ada di /admin/voucher/transactions
+                sql += " WHERE COALESCE(i.invoice_type, '') != 'voucher'";
             }
 
             sql += ' ORDER BY pgt.created_at DESC';

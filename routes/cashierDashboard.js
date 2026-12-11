@@ -429,6 +429,11 @@ router.get('/receipt/:paymentId', cashierAuth, async (req, res) => {
 // =====================================================================
 // GET /cashier/history — Riwayat transaksi kasir
 // =====================================================================
+// Pembeli dan transaksi voucher (hanya baca, tanpa kredensial voucher)
+router.get('/voucher', cashierAuth, require('../utils/voucherStaffPage')({
+    heading: 'Voucher Hotspot', home: '/cashier/dashboard', tabs: ['transactions', 'buyers']
+}));
+
 router.get('/history', cashierAuth, async (req, res) => {
     try {
         const cashierId = req.cashier.id;

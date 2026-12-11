@@ -65,7 +65,7 @@
     }
 
     // 3. Active Section ScrollSpy
-    const trackedSectionIds = ['home', 'about', 'services', 'infrastructure', 'coverage', 'contact'];
+    const trackedSectionIds = ['home', 'about', 'services', 'voucher', 'infrastructure', 'coverage', 'contact'];
     const sectionElements = trackedSectionIds
         .map(function (id) { return document.getElementById(id); })
         .filter(Boolean);
@@ -79,7 +79,8 @@
 
     if (sectionElements.length > 0) {
         const updateActiveOnScroll = function () {
-            const offset = window.scrollY + 140;
+            // Anchor berhenti sekitar 160px dari atas (scroll-padding + scroll-margin)
+            const offset = window.scrollY + 180;
             let currentId = sectionElements[0].id;
             for (let i = 0; i < sectionElements.length; i++) {
                 if (sectionElements[i].offsetTop <= offset) {

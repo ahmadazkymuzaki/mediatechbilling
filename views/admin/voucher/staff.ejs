@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= heading %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <style>
+        body { background: #f6f7f9; }
+        .vs-table th, .vs-table td { white-space: nowrap; }
+        .vs-table th { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--bs-secondary-color); }
+        .vs-num { text-align: right; font-variant-numeric: tabular-nums; }
+    </style>
+</head>
+<body>
+<main class="container-fluid py-4">
+    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+        <div class="me-auto">
+            <h4 class="fw-bold mb-0"><%= heading %></h4>
+            <small class="text-muted">Hanya baca. Pembeli voucher terpisah dari pelanggan bulanan.</small>
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="<%= home %>"><i class="bi bi-arrow-left me-1"></i>Dashboard</a>
+    </div>
+    <% if (tabs.length > 1) { %>
+        <ul class="nav nav-pills mb-3">
+            <% tabs.forEach(([key, text]) => { %><li class="nav-item"><a class="nav-link <%= tab === key ? 'active' : '' %>" href="?tab=<%= key %>"><%= text %></a></li><% }) %>
+        </ul>
+    <% } %>
+    <div class="card border-0 shadow-sm"><div class="card-body">
+        <form method="get" class="d-flex gap-2 mb-3">
+            <input type="hidden" name="tab" value="<%= tab %>">
+            <input type="search" class="form-control" name="q" value="<%= q %>" placeholder="Cari nama, nomor, paket, atau ID" aria-label="Cari">
+            <button class="btn btn-primary">Cari</button>
+        </form>
+        <div class="table-responsive">
+            <table class="table table-hover table-sm align-middle mb-0 vs-table">
+            <% if (tab === 'buyers') { %>
+                <thead><tr><th>Nama</th><th>WhatsApp</th><th class="text-end">Transaksi</th><th class="text-end">Total Pembelian</th><th>Voucher Terakhir</th><th>Pembelian Terakhir</th></tr></thead>
+                <tbody><% result.rows.forEach((c) => { %>
+                    <tr><td><%= c.name %></td><td><%= c.whatsapp %></td><td class="vs-num"><%= c.total_transactions %></td>
+                        <td class="vs-num"><%= labels.rupiah(c.total_purchase) %></td><td><%= c.last_voucher || '-' %></td><td><%= labels.date(c.last_purchase) %></td></tr>
+                <% }) %></tbody>
+            <% } else if (tab === 'issued') { %>
+                <thead><tr><th>Username</th><th>Paket</th><th>Pembeli</th><th>WhatsApp</th><th>Terbit</th><th>Masa Aktif</th><th>Status</th></tr></thead>
+                <tbody><% result.rows.forEach((v) => { const u = labels.usage(v.usage_status); %>
+                    <tr><td><code><%= labels.maskUsername(v.mikrotik_username, v.mikrotik_password) %></code></td><td><%= v.package_name %></td>
+                        <td><%= v.buyer_name %></td><td><%= v.buyer_phone %></td><td><%= labels.date(v.issued_local) %></td><td><%= v.validity_text || '-' %></td>
+                        <td><span class="badge text-bg-<%= u.tone %>"><%= u.text %></span></td></tr>
+                <% }) %></tbody>
+            <% } else { %>
+                <thead><tr><th>ID Transaksi</th><th>Pembeli</th><th>WhatsApp</th><th>Paket</th><th class="text-end">Total Bayar</th><th>Metode</th><th>Pembayaran</th><th>Voucher</th><th>Tanggal</th></tr></thead>
+                <tbody><% result.rows.forEach((t) => { const p = labels.payment(t.payment_status); const s = labels.issue(t.issue_status); %>
+                    <tr><td><code><%= t.transaction_code %></code></td><td><%= t.buyer_name %></td><td><%= t.buyer_phone %></td><td><%= t.package_name %></td>
+                        <td class="vs-num"><%= labels.rupiah(t.total_amount ?? t.amount) %></td><td><%= t.payment_method || '-' %></td>
+                        <td><span class="badge text-bg-<%= p.tone %>"><%= p.text %></span></td>
+                        <td><span class="badge text-bg-<%= s.tone %>"><%= s.text %></span></td><td><%= labels.date(t.created_local) %></td></tr>
+                <% }) %></tbody>
+            <% } %>
+            </table>
+        </div>
+        <% if (!result.rows.length) { %><p class="text-center text-muted my-3">Belum ada data.</p><% } %>
+        <% const base = '?tab=' + tab + (q ? '&q=' + encodeURIComponent(q) : '') + '&page='; %>
+        <div class="d-flex align-items-center gap-2 mt-3 small">
+            <span class="me-auto text-muted"><%= result.total %> data · halaman <%= result.page %> dari <%= result.pages %></span>
+            <a class="btn btn-sm btn-outline-secondary <%= result.page <= 1 ? 'disabled' : '' %>" href="<%= base + (result.page - 1) %>">Sebelumnya</a>
+            <a class="btn btn-sm btn-outline-secondary <%= result.page >= result.pages ? 'disabled' : '' %>" href="<%= base + (result.page + 1) %>">Berikutnya</a>
+        </div>
+    </div></div>
+</main>
+</body>
+</html>

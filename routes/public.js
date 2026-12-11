@@ -7,6 +7,7 @@ const { getSettingsWithCache } = require('../config/settingsManager');
 const { buildCorporateSiteContext } = require('../config/corporateWebsite');
 const apkBuilderService = require('../services/apkBuilderService');
 const logger = require('../config/logger');
+const { router: publicVoucherRouter } = require('./publicVoucher');
 
 const THEMES_DIR = path.resolve(__dirname, '../views/public/themes');
 
@@ -94,7 +95,17 @@ router.get('/', async (req, res) => {
             ? corporateSite.meta.title
             : (webSettings.hero_title || corporateSite.brand.name);
 
+        // Section #voucher di tema resmi; kegagalan di sini tidak boleh menjatuhkan landing page
+        let voucherCatalog = null;
+        if (theme === 'corporate-official') {
+            voucherCatalog = await publicVoucherRouter.loadVoucherCatalog(1500).catch((error) => {
+                logger.error('Gagal memuat paket voucher untuk landing page:', error);
+                return null;
+            });
+        }
+
         res.render(`public/themes/${theme}`, {
+            voucherCatalog,
             title: pageTitle,
             webSettings,
             packages,

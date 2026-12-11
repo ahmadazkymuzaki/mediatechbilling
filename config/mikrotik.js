@@ -2973,7 +2973,7 @@ async function deletePPPoEProfile(id, routerConfig = null) {
 }
 
 // Fungsi untuk generate hotspot vouchers
-async function generateHotspotVouchers(count, prefix, profile, server, validUntil, price, charType = 'alphanumeric') {
+async function generateHotspotVouchers(count, prefix, profile, server, validUntil, price, charType = 'alphanumeric', _routerConfig = null, limitUptime = '') {
     try {
         const conn = await getMikrotikConnection();
         if (!conn) {
@@ -3038,6 +3038,11 @@ async function generateHotspotVouchers(count, prefix, profile, server, validUnti
                     `=profile=${profile}`,
                     `=comment=voucher`
                 ];
+
+                // Batas total waktu online (mis. '48h')
+                if (limitUptime) {
+                    params.push(`=limit-uptime=${limitUptime}`);
+                }
 
                 // Tambahkan server jika bukan 'all'
                 if (server && server !== 'all') {
