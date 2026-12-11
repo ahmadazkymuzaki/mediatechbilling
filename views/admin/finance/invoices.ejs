@@ -89,6 +89,27 @@
             border: none !important;
         }
 
+        /* Tabel ringkas di laptop/desktop: nama dan tombol aksi terlihat tanpa geser */
+        @media (min-width: 768px) {
+            #invoicesTable thead th {
+                padding: 0.6rem 0.55rem !important;
+                font-size: 10.5px !important;
+                letter-spacing: 0.3px !important;
+                white-space: nowrap;
+            }
+            #invoicesTable tbody td {
+                padding: 0.5rem 0.55rem !important;
+                font-size: 0.82rem !important;
+            }
+            #invoicesTable tbody td.ps-4, #invoicesTable thead th.ps-4,
+            #invoicesTable tbody td.ps-md-4, #invoicesTable thead th.ps-md-4 { padding-left: 0.9rem !important; }
+            #invoicesTable tbody td.pe-4, #invoicesTable thead th.pe-4,
+            #invoicesTable tbody td.pe-md-4, #invoicesTable thead th.pe-md-4 { padding-right: 0.9rem !important; }
+            #invoicesTable .badge { font-size: 0.7rem; padding: 0.3em 0.65em !important; }
+            #invoicesTable td .badge.px-3 { padding-left: 0.65em !important; padding-right: 0.65em !important; }
+            #invoicesTable small, #invoicesTable .small { font-size: 0.74rem; }
+        }
+
         /* OVERRIDE: Pertahankan bentuk Tabel di Mobile (Mencegah Card View) */
         @media (max-width: 767.98px) {
             #invoicesTable {
@@ -657,6 +678,20 @@
                 <div class="modal-body px-4 py-4">
                     <form id="paymentForm" enctype="multipart/form-data">
                         <input type="hidden" id="paymentInvoiceId">
+                        <div id="paymentInvoiceCard" class="rounded-3 p-3 mb-3" style="background: var(--input-bg); border: 1px solid var(--card-border);">
+                            <div class="d-flex justify-content-between align-items-start gap-3">
+                                <div class="min-w-0">
+                                    <div class="small text-secondary text-uppercase fw-bold" style="font-size: 0.68rem; letter-spacing: 0.4px;">Invoice milik</div>
+                                    <div class="fw-bold text-main fs-6 text-break" id="paymentCustomerName">-</div>
+                                    <div class="small text-secondary text-break" id="paymentCustomerMeta">-</div>
+                                </div>
+                                <div class="text-end flex-shrink-0">
+                                    <div class="small text-secondary text-uppercase fw-bold" style="font-size: 0.68rem; letter-spacing: 0.4px;">Jatuh tempo</div>
+                                    <div class="fw-bold text-main" id="paymentDueDate">-</div>
+                                    <div class="small" id="paymentDueNote"></div>
+                                </div>
+                            </div>
+                        </div>
                         <div class="mb-3">
                             <label class="form-label small fw-bold text-secondary text-uppercase">Bukti Transfer</label>
                             <div class="image-upload-wrapper" id="paymentDropZone">
@@ -782,6 +817,8 @@
                     data.hasArrearsFilter = $('#hasArrearsFilter').val();
                 },
                 stateLoadParams: function(settings, data) {
+                    // Kolom Area (3) dan Dikonfirmasi Oleh (7) kini digabung ke kolom lain: abaikan visibilitas lama di state
+                    if (data.columns) { [3, 7].forEach(function (i) { if (data.columns[i]) data.columns[i].visible = false; }); }
                     if (data.statusFilter !== undefined) $('#statusFilter').val(data.statusFilter);
                     if (data.monthFilter !== undefined) $('#monthFilter').val(data.monthFilter);
                     if (data.yearFilter !== undefined) $('#yearFilter').val(data.yearFilter);
@@ -810,8 +847,8 @@
                         render: function(data, type, row) {
                             const date = new Date(row.created_at).toLocaleDateString('id-ID');
                             return `
-                                <div class="fw-bold text-main">#${data}</div>
-                                <small class="text-secondary"><i class="bi bi-calendar3 me-1"></i>${date}</small>
+                                <div class="fw-bold text-main text-nowrap">#${data}</div>
+                                <small class="text-secondary text-nowrap"><i class="bi bi-calendar3 me-1"></i>${date}</small>
                             `;
                         }
                     },
@@ -832,12 +869,14 @@
                                 statusBadge = `<span class="badge bg-secondary-subtle text-secondary border border-secondary-subtle rounded-pill" style="font-size: 10px; padding: 2px 8px;">${row.customer_status}</span>`;
                             }
 
+                            const areaChip = row.coverage_area_name ? `<span class="badge bg-light text-dark rounded-pill border"><i class="bi bi-geo-alt me-1"></i>${row.coverage_area_name}</span>` : '';
                             return `
                                 <div class="d-flex flex-column gap-1">
                                     <div class="fw-bold text-main">${name}</div>
-                                    <div class="d-flex align-items-center gap-2">
+                                    <div class="d-flex flex-wrap align-items-center gap-1">
                                         ${username}
                                         ${statusBadge}
+                                        ${areaChip}
                                     </div>
                                 </div>
                             `;
@@ -845,13 +884,14 @@
                     },
                     { 
                         data: 'coverage_area_name',
+                        visible: false, // isinya ditampilkan di kolom Pelanggan
                         render: function(data) {
                             return `<span class="badge bg-light text-dark rounded-pill px-3">${data || '-'}</span>`;
                         }
                     },
                     { 
                         data: 'amount',
-                        className: 'text-end fw-bold text-main',
+                        className: 'text-end fw-bold text-main text-nowrap',
                         render: function(data) {
                             return 'Rp ' + Math.round(data).toLocaleString('id-ID');
                         }
@@ -859,7 +899,7 @@
                     { 
                         data: 'due_date',
                         render: function(data) {
-                            return `<span class="small text-secondary">${new Date(data).toLocaleDateString('id-ID')}</span>`;
+                            return `<span class="small text-secondary text-nowrap">${new Date(data).toLocaleDateString('id-ID')}</span>`;
                         }
                     },
                     { 
@@ -870,6 +910,7 @@
                                     <div class="small text-main fw-semibold"><i class="bi bi-check2-all text-success me-1"></i>${new Date(data).toLocaleDateString('id-ID')}</div>
                                     <div class="small text-secondary">${row.payment_method || ''}</div>
                                     ${row.collector_name ? `<div class="small text-primary"><i class="bi bi-person-badge me-1"></i>${row.collector_name}</div>` : ''}
+                                    ${row.confirmed_admin_name ? `<div class="small text-secondary"><i class="bi bi-person-check me-1 text-primary"></i>${row.confirmed_admin_name}</div>` : ''}
                                 `;
                             }
                             if (row.collector_name && row.status.toLowerCase() !== 'paid') {
@@ -880,6 +921,7 @@
                     },
                     { 
                         data: 'confirmed_admin_name',
+                        visible: false, // isinya ditampilkan di kolom Konfirmasi Pembayaran
                         render: function(data) {
                             if (data) {
                                 return `<span class="small text-secondary"><i class="bi bi-person-check me-1 text-primary"></i>${data}</span>`;
@@ -907,32 +949,31 @@
                         className: 'text-end pe-4',
                         render: function(data, type, row) {
                             const status = (row.status || '').toLowerCase();
-                            const proofBtn = (status === 'paid' && row.proof_of_payment) ? 
-                                `<button class="btn btn-sm btn-info border text-white" onclick="viewReceipt('${row.proof_of_payment}')" title="Lihat Bukti"><i class="bi bi-image"></i></button>` : '';
                             const payBtn = (status === 'unpaid' || status === 'overdue' || status === 'partial' || status === 'partially_paid') ? 
                                 `<button class="btn btn-sm btn-success border shadow-sm" onclick="openPaymentModal(${row.id}, '${row.invoice_number}', ${row.amount}, ${row.discount || 0}, ${row.amount_paid || 0})" title="Konfirmasi Manual"><i class="bi bi-check2-circle me-1"></i> Bayar</button>` : '';
-                            
-                            // Link ke invoice detail untuk cicilan/pelunasan tanpa upload bukti
-                            const detailBtn = `<a href="/admin/billing/invoices/${row.id}" class="btn btn-sm btn-light border text-info" title="Lihat Detail / Input Cicilan"><i class="bi bi-eye"></i></a>`;
+                            const proofItem = (status === 'paid' && row.proof_of_payment) ?
+                                `<li><button type="button" class="dropdown-item" onclick="viewReceipt('${row.proof_of_payment}')"><i class="bi bi-image me-2 text-info"></i>Lihat Bukti</button></li>` : '';
 
                             const customerStatus = (row.customer_status || '').toLowerCase();
                             const isSuspended = customerStatus === 'suspended' || customerStatus === 'isolir' || customerStatus === 'nonaktif';
-                            let isolirBtn = '';
-                            if (status !== 'paid') {
-                                isolirBtn = isSuspended ? 
-                                    `<button class="btn btn-sm btn-light border text-success" onclick="toggleIsolir(${row.id}, false)" title="Buka Isolir"><i class="bi bi-unlock-fill"></i></button>` :
-                                    `<button class="btn btn-sm btn-light border text-warning" onclick="toggleIsolir(${row.id}, true)" title="Isolir Pelanggan"><i class="bi bi-snow2"></i></button>`;
-                            }
+                            const isolirItem = status !== 'paid' ?
+                                `<li><button type="button" class="dropdown-item" onclick="toggleIsolir(${row.id}, ${!isSuspended})"><i class="bi ${isSuspended ? 'bi-unlock-fill text-success' : 'bi-snow2 text-warning'} me-2"></i>${isSuspended ? 'Buka Isolir' : 'Isolir Pelanggan'}</button></li>` : '';
 
                             return `
-                                <div class="btn-group shadow-sm">
-                                    <button class="btn btn-sm btn-light border text-primary" onclick="openEditModalById(${row.id})" title="Edit"><i class="bi bi-pencil-square"></i></button>
-                                    ${detailBtn}
+                                <div class="d-inline-flex align-items-center gap-1 text-nowrap">
+                                    <a href="/admin/billing/invoices/${row.id}" class="btn btn-sm btn-light border text-info" title="Lihat Detail / Input Cicilan"><i class="bi bi-eye"></i></a>
                                     ${payBtn}
-                                    ${isolirBtn}
-                                    ${proofBtn}
-                                    <button class="btn btn-sm btn-light border text-info" onclick="openDiscountModalById(${row.id})" title="Beri Kompensasi"><i class="bi bi-gift text-danger"></i></button>
-                                    <button class="btn btn-sm btn-light border text-danger" onclick="deleteInvoice(${row.id})" title="Hapus"><i class="bi bi-trash3"></i></button>
+                                    <div class="dropdown">
+                                        <button class="btn btn-sm btn-light border adm-row-menu" type="button" data-bs-toggle="dropdown" aria-expanded="false" title="Aksi lainnya"><i class="bi bi-three-dots-vertical"></i></button>
+                                        <ul class="dropdown-menu dropdown-menu-end">
+                                            <li><button type="button" class="dropdown-item" onclick="openEditModalById(${row.id})"><i class="bi bi-pencil-square me-2 text-primary"></i>Edit</button></li>
+                                            ${isolirItem}
+                                            ${proofItem}
+                                            <li><button type="button" class="dropdown-item" onclick="openDiscountModalById(${row.id})"><i class="bi bi-gift me-2 text-danger"></i>Beri Kompensasi</button></li>
+                                            <li><hr class="dropdown-divider"></li>
+                                            <li><button type="button" class="dropdown-item text-danger" onclick="deleteInvoice(${row.id})"><i class="bi bi-trash3 me-2"></i>Hapus</button></li>
+                                        </ul>
+                                    </div>
                                 </div>
                             `;
                         }
@@ -946,6 +987,10 @@
                     processing: '<div class="spinner-border spinner-border-sm text-primary" role="status"><span class="visually-hidden">Loading...</span></div> Memproses...'
                 },
                 drawCallback: function() {
+                    // Menu aksi di dalam .table-responsive: pakai posisi fixed agar tidak terpotong
+                    document.querySelectorAll('#invoicesTable .adm-row-menu').forEach(function (b) {
+                        if (!bootstrap.Dropdown.getInstance(b)) new bootstrap.Dropdown(b, { popperConfig: { strategy: 'fixed' } });
+                    });
                     updateSelectedCount();
                 }
             });
@@ -1355,6 +1400,7 @@
         function openPaymentModal(id, num, total, discount, paid) {
             $('#paymentInvoiceId').val(id);
             $('#paymentInvoiceInfo').text('#' + num);
+            fillPaymentInvoiceCard(id);
             
             const totalDue = parseFloat(total || 0) - parseFloat(discount || 0);
             const remaining = totalDue - parseFloat(paid || 0);
@@ -1365,6 +1411,31 @@
             
             resetPaymentForm();
             new bootstrap.Modal(document.getElementById('paymentModal')).show();
+        }
+
+        // Info pemilik invoice dan jatuh tempo di modal Konfirmasi Pembayaran (diambil dari baris tabel)
+        function fillPaymentInvoiceCard(id) {
+            const row = (table.rows().data().toArray() || []).find(r => String(r.id) === String(id)) || {};
+            const esc = (v) => $('<div>').text(v == null ? '' : String(v)).html();
+            const name = row.customer_name || row.non_customer_name || 'Pelanggan dihapus';
+            const meta = [row.customer_username, row.coverage_area_name, row.package_name].filter(Boolean).join(' \u2022 ');
+            $('#paymentCustomerName').text(name);
+            $('#paymentCustomerMeta').text(meta || '-');
+
+            let dueText = '-', note = '', noteClass = 'text-secondary';
+            if (row.due_date) {
+                const due = new Date(String(row.due_date).replace(' ', 'T'));
+                if (!isNaN(due)) {
+                    dueText = due.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+                    const today = new Date(); today.setHours(0, 0, 0, 0);
+                    const days = Math.round((due.setHours(0, 0, 0, 0) - today.getTime()) / 86400000);
+                    if (days < 0) { note = 'Terlambat ' + Math.abs(days) + ' hari'; noteClass = 'text-danger fw-semibold'; }
+                    else if (days === 0) { note = 'Jatuh tempo hari ini'; noteClass = 'text-warning fw-semibold'; }
+                    else { note = days + ' hari lagi'; }
+                }
+            }
+            $('#paymentDueDate').text(dueText);
+            $('#paymentDueNote').attr('class', 'small ' + noteClass).text(note);
         }
 
         function resetPaymentForm() {
