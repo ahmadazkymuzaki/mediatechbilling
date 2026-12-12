@@ -273,55 +273,68 @@ router.delete('/api/:id', async (req, res) => {
         res.status(500).json({ success: false, message: error.message });
     }
 });
-// POST: Broadcast WhatsApp to all customers in an area
+// POST: Broadcast WhatsApp ke semua pelanggan di satu area.
+// Masuk antrean pengiriman persisten (tidak menahan request, bisa dicoba ulang, ada rekap per batch).
 router.post('/api/:id/broadcast', async (req, res) => {
     try {
         const areaId = req.params.id;
-        const { message } = req.body;
-        
+        const message = String(req.body?.message ?? '').trim();
+
         if (!message) {
             return res.status(400).json({ success: false, message: 'Pesan tidak boleh kosong' });
         }
+        if (message.length > 1000) {
+            return res.status(400).json({ success: false, message: 'Pesan terlalu panjang (maksimal 1000 karakter)' });
+        }
 
         const dbService = require('../services/dbService');
-        const whatsappNotifications = require('../config/whatsapp-notifications');
+        const waQueue = require('../services/whatsappOutboundQueue');
+        const { formatMessageWithHeaderFooter } = require('../config/sendMessage');
 
-        // Get area info
         const area = await dbService.dbGet('SELECT name FROM coverage_areas WHERE id = ?', [areaId]);
         if (!area) return res.status(404).json({ success: false, message: 'Wilayah tidak ditemukan' });
 
-        // Get all active customers in this area with valid phone numbers
         const customers = await dbService.dbAll(`
-            SELECT name, phone FROM customers 
-            WHERE coverage_area_id = ? AND status != 'terminated' AND phone IS NOT NULL AND phone != ''
+            SELECT id, name, phone, status FROM customers
+            WHERE coverage_area_id = ? AND phone IS NOT NULL AND TRIM(phone) != ''
+            ORDER BY id
         `, [areaId]);
 
-        if (customers.length === 0) {
+        // Hanya pelanggan aktif; isolir (suspended) dan nonaktif tidak dikirimi
+        const activeCustomers = customers.filter((c) => String(c.status).toLowerCase() === 'active');
+        const notActive = customers.length - activeCustomers.length;
+        if (activeCustomers.length === 0) {
             return res.status(400).json({ success: false, message: 'Tidak ada pelanggan aktif dengan nomor WA di wilayah ini' });
         }
 
-        // Process broadcasts asynchronously (fire and forget)
-        let successCount = 0;
-        
-        // Loop over each customer and send msg
-        for (const cust of customers) {
-            // Replace templates
-            let fixMsg = message
-                .replace(/{{nama}}/ig, cust.name)
-                .replace(/{{area}}/ig, area.name);
-
-            // Send via WA
-            await whatsappNotifications.sendText(cust.phone, fixMsg);
-
-            // Dynamic delay from settings (in seconds, convert to ms)
-            const broadcastDelay = parseFloat(getSetting('whatsapp_rate_limit.delayBetweenMessages', 2)) * 1000;
-            await new Promise(r => setTimeout(r, broadcastDelay)); 
-            
-            successCount++;
+        // Satu nomor satu pesan, walau dipakai beberapa pelanggan (mis. satu keluarga)
+        const seenPhones = new Set();
+        const recipients = [];
+        for (const cust of activeCustomers) {
+            const key = String(cust.phone).replace(/\D/g, '').replace(/^0/, '62');
+            if (!key || seenPhones.has(key)) continue;
+            seenPhones.add(key);
+            // fungsi pengganti: nama berisi "$&" dan sejenisnya tidak ditafsirkan khusus
+            const text = message
+                .replace(/{{nama}}/ig, () => cust.name || 'Pelanggan')
+                .replace(/{{area}}/ig, () => area.name);
+            recipients.push({ phone: cust.phone, name: cust.name, text: formatMessageWithHeaderFooter(text), meta: { customer_id: cust.id } });
         }
 
-        logger.info(`[Broadcast] Sent ${successCount} messages to area ${area.name}`);
-        res.json({ success: true, message: `Berhasil memulai pengiriman ke ${successCount} pelanggan.` });
+        const batch = await waQueue.enqueueBatch({
+            recipients, kind: 'broadcast', priority: waQueue.PRIORITY.BROADCAST,
+            name: `Broadcast area ${area.name}`, category: 'area', createdBy: req.session?.admin_username || 'admin'
+        });
+
+        logger.info(`[Broadcast] Area ${area.name}: ${batch.accepted} masuk antrean, ${batch.rejected.length} ditolak (batch ${batch.batchId})`);
+        const skipped = activeCustomers.length - recipients.length;
+        res.json({
+            success: true, batchId: batch.batchId, accepted: batch.accepted, rejected: batch.rejected.length,
+            message: `${batch.accepted} pesan masuk antrean pengiriman berurutan`
+                + (batch.rejected.length ? `, ${batch.rejected.length} nomor tidak valid ditolak` : '')
+                + (skipped ? `, ${skipped} nomor ganda dilewati` : '')
+                + (notActive ? `. ${notActive} pelanggan isolir/nonaktif tidak dikirimi` : '') + '.'
+        });
     } catch (error) {
         logger.error('[Coverage] API Broadcast error:', error);
         res.status(500).json({ success: false, message: error.message });
