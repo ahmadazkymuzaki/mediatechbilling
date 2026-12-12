@@ -69,6 +69,11 @@ function getAdminHelpMessage() {
     message += `• *hotspot* — User hotspot aktif\n`;
     message += `• *pppoe* — User PPPoE aktif\n`;
     message += `• *offline [nama/ODP]* — PPPoE offline langsung dari MikroTik (admin & teknisi)\n`;
+    message += `• *pppoe [nama/username]* — Detail sesi satu pelanggan\n`;
+    message += `• *logpppoe [nama/username]* — Log router untuk user itu\n`;
+    message += `• *ping [nama/username]* — Ping ke IP PPPoE pelanggan\n`;
+    message += `• *router* — Ringkasan CPU, RAM, PPPoE, interface\n`;
+    message += `• *top* — 10 pelanggan trafik terbesar\n`;
     message += `• *users* — Daftar semua user\n`;
     message += `• *addhotspot [user] [pass] [profile]* — Tambah user\n`;
     message += `• *delhotspot [user]* — Hapus user hotspot\n`;

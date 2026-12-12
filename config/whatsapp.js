@@ -42,6 +42,7 @@ const mikrotikCommands = require('./mikrotik-commands');
 // Import handler perintah PPPoE notifications
 const pppoeCommands = require('./pppoe-commands');
 const pppoeOffline = require('../services/pppoeOffline');
+const mikrotikLive = require('../services/mikrotikLive');
 
 // Import modul addWAN
 const { handleAddWAN } = require('../services/modem');
@@ -3654,6 +3655,19 @@ async function handleIncomingMessage(sock, message) {
             } catch (err) {
                 logger.error('Error checking bot_auto_replies: ' + err.message);
             }
+        }
+
+        // Perintah cepat MikroTik (pppoe <nama>, logpppoe, ping <nama>, router, top): hanya admin dan teknisi terdaftar
+        if ((isAdmin || isTechnician) && await mikrotikLive.handles(messageText)) {
+            try {
+                for (const part of await mikrotikLive.reply(messageText)) {
+                    await sendFormattedMessage(remoteJid, part);
+                }
+            } catch (err) {
+                logger.error('Error perintah MikroTik cepat: ' + err.message);
+                await sendFormattedMessage(remoteJid, '❌ Gagal membaca data MikroTik: ' + err.message);
+            }
+            return;
         }
 
         // Cek PPPoE offline langsung dari MikroTik: hanya admin dan teknisi terdaftar
