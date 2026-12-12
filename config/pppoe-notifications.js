@@ -488,6 +488,15 @@ function formatLogoutMessage(logoutUsers, offlineUsers) {
     return message;
 }
 
+// true bila grup WhatsApp teknisi diatur (bentuk 1203...@g.us)
+function usesTechnicianGroup() {
+    try {
+        return /^\d{5,}(-\d+)?@g\.us$/.test(String(require('./settingsManager').getSetting('technician_group_id', '') || '').trim());
+    } catch (_) {
+        return false;
+    }
+}
+
 // Fungsi untuk mengirim notifikasi login PPPoE
 async function sendLoginNotification(connection) {
     try {
@@ -508,6 +517,12 @@ async function sendLoginNotification(connection) {
             return { success: false, message: 'Notifikasi login dinonaktifkan' };
         }
         
+        // Grup teknisi sudah menerima ringkasan login/logout PPPoE: jangan lagi mengirim ke nomor pribadi
+        if (usesTechnicianGroup()) {
+            console.log('[PPPoE-NOTIFICATION] Grup teknisi aktif, notifikasi ke nomor pribadi dilewati');
+            return { success: true, skipped: 'grup_teknisi' };
+        }
+
         // Dapatkan daftar nomor admin dan teknisi
         const adminNumbers = getAdminNumbers();
         const technicianNumbers = getTechnicianNumbers();
@@ -570,6 +585,12 @@ async function sendLogoutNotification(connection) {
             return { success: false, message: 'Notifikasi logout dinonaktifkan' };
         }
         
+        // Grup teknisi sudah menerima ringkasan login/logout PPPoE: jangan lagi mengirim ke nomor pribadi
+        if (usesTechnicianGroup()) {
+            console.log('[PPPoE-NOTIFICATION] Grup teknisi aktif, notifikasi ke nomor pribadi dilewati');
+            return { success: true, skipped: 'grup_teknisi' };
+        }
+
         // Dapatkan daftar nomor admin dan teknisi
         const adminNumbers = getAdminNumbers();
         const technicianNumbers = getTechnicianNumbers();

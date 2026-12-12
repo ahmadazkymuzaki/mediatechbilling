@@ -131,8 +131,11 @@ router.post(`${A}/alerts`, ...write, wrap(async (req) => {
     return saved;
 }));
 router.post(`${A}/alerts/test`, ...write, wrap(async (req) => {
-    await alerts.send('✅ Tes notifikasi modem ACS Lite dari Billing MediaTech.', String((req.body || {}).chatId || '').trim() || undefined);
-    return { sent: true };
+    const text = '✅ Tes notifikasi modem ACS Lite dari Billing MediaTech.';
+    const chat = String((req.body || {}).chatId || '').trim();
+    // chat ID Telegram diisi: tes ke Telegram itu saja; kosong: tes ke semua tujuan (grup teknisi WhatsApp dan/atau Telegram)
+    if (chat) { await alerts.send(text, chat); return { sent: true }; }
+    return { sent: true, ...(await alerts.deliver(text)) };
 }));
 
 // pengaturan integrasi dari UI (admin). Token hanya bisa diganti, tidak pernah dibaca balik.

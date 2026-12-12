@@ -17,7 +17,8 @@ function settings() {
         enabled: /^(1|true)$/i.test(String(read('acslite_alert_enabled', false))),
         chatId: String(read('acslite_alert_chat') || read('telegram_bot.backup_chat_id') || read('telegram_admin_chat_id') || ''),
         minutes: Math.min(Math.max(Number(read('acslite_alert_minutes', 30)) || 30, 10), 1440),
-        tokenSet: !!token()
+        tokenSet: !!token(),
+        waGroup: !!technicianGroupRaw()
     };
 }
 
@@ -40,6 +41,41 @@ async function send(text, chatId = settings().chatId) {
         // pesan asli axios memuat URL berisi token: jangan diteruskan
         throw fail('Telegram menolak: ' + ((e.response && e.response.data && e.response.data.description) || e.code || 'tidak terhubung'), 502);
     }
+}
+
+const GROUP_RE = /^\d{5,}(-\d+)?@g\.us$/;
+const deps = {};
+
+/** Grup WhatsApp teknisi (sama dengan notifikasi gangguan lain); kosong bila belum diatur. */
+function technicianGroupRaw() {
+    const group = String(read('technician_group_id', '') || '').trim();
+    return GROUP_RE.test(group) ? group : '';
+}
+const technicianGroup = technicianGroupRaw;
+
+async function sendWhatsApp(text) {
+    const group = technicianGroup();
+    if (!group) throw fail('Grup teknisi WhatsApp belum diatur.');
+    const sock = (deps.getSock || (() => require('../../config/whatsapp').getSock()))();
+    if (!sock) throw fail('WhatsApp belum terhubung.', 503);
+    await sock.sendMessage(group, { text: text.slice(0, 4000) });
+}
+
+/**
+ * Kirim ke grup WhatsApp teknisi dan/atau Telegram. Cukup satu yang berhasil; bila tidak ada yang
+ * terkonfigurasi atau semuanya gagal, melempar error supaya keadaan tidak disimpan dan dicoba lagi.
+ */
+async function deliver(text) {
+    const telegram = deps.telegramSend || send;
+    const whatsapp = deps.whatsappSend || sendWhatsApp;
+    const channels = [];
+    if (technicianGroup()) channels.push(['WhatsApp', whatsapp]);
+    if (token() && settings().chatId) channels.push(['Telegram', telegram]);
+    if (!channels.length) throw fail('Belum ada tujuan notifikasi: atur grup teknisi WhatsApp atau Telegram.');
+    const results = await Promise.allSettled(channels.map(([, fn]) => fn(text)));
+    const failed = results.map((r, i) => (r.status === 'rejected' ? `${channels[i][0]}: ${r.reason && r.reason.message}` : null)).filter(Boolean);
+    if (failed.length === channels.length) throw fail(`Notifikasi modem gagal terkirim (${failed.join('; ')})`, 502);
+    return { sent: channels.length - failed.length, failed };
 }
 
 const clock = (v) => new Date(v).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -73,7 +109,7 @@ async function check(now = new Date()) {
             down.length > 10 && down.length > rows.length / 3 ? '⚠️ Banyak yang mati bersamaan: periksa listrik, OLT, atau server ACS.' : ''
         ];
         // gagal terkirim: keadaan tidak disimpan, dicoba lagi pada sinkron berikutnya
-        await send(parts.filter(Boolean).join('\n\n'));
+        await deliver(parts.filter(Boolean).join('\n\n'));
     }
     if (changes.length) {
         await dbService.dbTransaction(async (tx) => {
@@ -83,4 +119,4 @@ async function check(now = new Date()) {
     return { down: down.length, up: up.length };
 }
 
-module.exports = { settings, save, send, check };
+module.exports = { settings, save, send, check, deliver, technicianGroup, deps };

@@ -31,6 +31,7 @@ router.get('/network/whatsapp-settings', adminAuth, async (req, res) => {
                 ...webSettings,
                 is_bot_active: parseStrictBoolean(webSettings.is_bot_active, true),
                 bot_admin_reply: parseStrictBoolean(require('../config/settingsManager').getSetting('bot_admin_reply', true), true),
+                payment_proof_group_id: String(require('../config/settingsManager').getSetting('payment_proof_group_id', '') || ''),
                 bot_ai: appSettings.bot_ai || {}
             }
         });
@@ -106,9 +107,16 @@ router.post('/api/whatsapp/send-message', adminAuth, async (req, res) => {
 router.post('/api/whatsapp/switch', adminAuth, async (req, res) => {
     try {
         const { setSetting, parseStrictBoolean, clearSettingsCache } = require('../config/settingsManager');
-        const { is_bot_active, bot_admin_reply } = req.body || {};
-        if (is_bot_active === undefined && bot_admin_reply === undefined) {
+        const { is_bot_active, bot_admin_reply, payment_proof_group_id } = req.body || {};
+        if (is_bot_active === undefined && bot_admin_reply === undefined && payment_proof_group_id === undefined) {
             return res.status(400).json({ success: false, message: 'Tidak ada sakelar yang dikirim.' });
+        }
+        if (payment_proof_group_id !== undefined) {
+            const group = String(payment_proof_group_id || '').trim();
+            if (group && !require('../services/paymentProof').GROUP_RE.test(group)) {
+                return res.status(400).json({ success: false, message: 'ID grup tidak valid. Contoh: 120363012345678901@g.us' });
+            }
+            await setSetting('payment_proof_group_id', group);
         }
         const current = await billingManager.getWebSettings();
         if (is_bot_active !== undefined) {
@@ -120,10 +128,27 @@ router.post('/api/whatsapp/switch', adminAuth, async (req, res) => {
         res.json({
             success: true,
             is_bot_active: parseStrictBoolean(saved.is_bot_active, true),
-            bot_admin_reply: parseStrictBoolean(require('../config/settingsManager').getSetting('bot_admin_reply', true), true)
+            bot_admin_reply: parseStrictBoolean(require('../config/settingsManager').getSetting('bot_admin_reply', true), true),
+            payment_proof_group_id: String(require('../config/settingsManager').getSetting('payment_proof_group_id', '') || '')
         });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// API: daftar grup WhatsApp yang diikuti bot (untuk memilih grup finance)
+router.get('/api/whatsapp/groups', adminAuth, async (req, res) => {
+    try {
+        const sock = require('../config/whatsapp').getSock();
+        if (!sock || typeof sock.groupFetchAllParticipating !== 'function') {
+            return res.status(503).json({ success: false, message: 'WhatsApp belum terhubung.' });
+        }
+        const all = await sock.groupFetchAllParticipating();
+        const groups = Object.values(all || {}).map((g) => ({ id: g.id, name: g.subject || g.id, size: (g.participants || []).length }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+        res.json({ success: true, groups });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'Gagal memuat grup: ' + error.message });
     }
 });
 

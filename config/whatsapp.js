@@ -3237,14 +3237,13 @@ async function handleIncomingMessage(sock, message) {
                         if (out) {
                             await sendFormattedMessage(remoteJid, out.reply);
                             if (out.notice) {
-                                const admins = getSetting('admins', []);
-                                for (const admin of (Array.isArray(admins) ? admins : [])) {
-                                    const adminJid = proofService.jidOf(admin);
-                                    if (!adminJid) continue;
+                                // Grup finance bila diatur (tidak ke nomor pribadi); bila belum diatur, ke nomor admin
+                                const destinations = proofService.targets({ group: getSetting('payment_proof_group_id', ''), admins: getSetting('admins', []) });
+                                for (const jid of destinations) {
                                     try {
-                                        await sock.sendMessage(adminJid, { image: out.notice.buffer, caption: out.notice.text });
+                                        await sock.sendMessage(jid, { image: out.notice.buffer, caption: out.notice.text });
                                     } catch (notifyErr) {
-                                        logger.error(`[BUKTI-BAYAR] gagal memberi tahu admin: ${notifyErr.message}`);
+                                        logger.error(`[BUKTI-BAYAR] gagal mengirim ke ${jid.endsWith('@g.us') ? 'grup finance' : 'admin'}: ${notifyErr.message}`);
                                     }
                                 }
                             }

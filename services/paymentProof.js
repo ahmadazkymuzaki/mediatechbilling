@@ -160,4 +160,12 @@ async function handle({ real, senderNumber, senderLid, download }) {
     return { reply, state, notice: { text: lines.join('\n'), buffer, mime } };
 }
 
-module.exports = { deps, imageOf, isProof, handle, readProof, jidOf };
+const GROUP_RE = /^\d{5,}(-\d+)?@g\.us$/;
+/** Tujuan notifikasi: grup finance bila diatur (tanpa ke nomor pribadi), selain itu nomor admin. */
+function targets({ group, admins }) {
+    const g = String(group || '').trim();
+    if (GROUP_RE.test(g)) return [g];
+    return (Array.isArray(admins) ? admins : []).map(jidOf).filter(Boolean);
+}
+
+module.exports = { deps, imageOf, isProof, handle, readProof, jidOf, targets, GROUP_RE };

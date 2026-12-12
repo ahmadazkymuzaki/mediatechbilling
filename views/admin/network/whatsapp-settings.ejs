@@ -104,6 +104,22 @@
                             </div>
                         </div>
 
+                        <!-- Grup Finance: tujuan notifikasi bukti bayar -->
+                        <div class="mb-4 pb-4 border-bottom">
+                            <h5 class="fw-bold mb-1">Grup Finance (Bukti Bayar)</h5>
+                            <p class="text-secondary small mb-3">Bukti pembayaran dari pelanggan dikirim ke grup ini beserta fotonya, tidak ke nomor pribadi. Bot harus sudah menjadi anggota grup. Kosongkan untuk mengirim ke nomor admin.</p>
+                            <div class="row g-2 align-items-center">
+                                <div class="col-md-5">
+                                    <select class="form-select" id="payment_proof_group_select" disabled>
+                                        <option value="">Klik "Muat Grup" dulu</option>
+                                    </select>
+                                </div>
+                                <div class="col-auto"><button type="button" class="btn btn-outline-primary" id="loadGroupsBtn">Muat Grup</button></div>
+                                <div class="col-auto"><button type="button" class="btn btn-outline-secondary" id="clearGroupBtn">Kosongkan</button></div>
+                            </div>
+                            <div class="small mt-2">Grup terpilih: <code id="payment_proof_group_current"><%= settings.payment_proof_group_id || 'belum diatur (dikirim ke nomor admin)' %></code></div>
+                        </div>
+
                         <!-- Bot Identity -->
                         <div class="mb-4 pb-4 border-bottom">
                             <h5 class="fw-bold mb-3"><i class="bi bi-person-badge text-primary me-2"></i> Identitas & Nama Bot</h5>
@@ -228,6 +244,40 @@
                 box.prop('disabled', false);
             }
         });
+
+        // Grup finance: tersimpan langsung saat dipilih
+        async function saveFinanceGroup(id) {
+            try {
+                const res = await fetch('/admin/api/whatsapp/switch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ payment_proof_group_id: id })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.message || 'Gagal menyimpan');
+                $('#payment_proof_group_current').text(result.payment_proof_group_id || 'belum diatur (dikirim ke nomor admin)');
+                showToast('Tersimpan', result.payment_proof_group_id ? 'Bukti bayar akan dikirim ke grup finance.' : 'Grup finance dikosongkan, bukti bayar dikirim ke nomor admin.');
+            } catch (err) {
+                showToast('Gagal', err.message, 'danger');
+            }
+        }
+        $('#loadGroupsBtn').on('click', async function () {
+            const btn = $(this).prop('disabled', true).text('Memuat...');
+            try {
+                const res = await fetch('/admin/api/whatsapp/groups');
+                const result = await res.json();
+                if (!result.success) throw new Error(result.message);
+                const select = $('#payment_proof_group_select').empty().append('<option value="">Pilih grup...</option>');
+                result.groups.forEach((g) => select.append($('<option>').val(g.id).text(`${g.name} (${g.size} anggota)`)));
+                select.prop('disabled', false);
+            } catch (err) {
+                showToast('Gagal', err.message, 'danger');
+            } finally {
+                btn.prop('disabled', false).text('Muat Grup');
+            }
+        });
+        $('#payment_proof_group_select').on('change', function () { if (this.value) saveFinanceGroup(this.value); });
+        $('#clearGroupBtn').on('click', function () { saveFinanceGroup(''); });
 
         $('#waSettingsForm').on('submit', async function(e) {
             e.preventDefault();
