@@ -2330,72 +2330,6 @@ async function getPPPoEProfileDetail(id, routerConfig = null) {
     }
 }
 
-/**
- * Fungsi untuk menginject script webhook PPPoE ke Mikrotik
- * @param {string} serverUrl - URL dasar server (contoh: http://1.2.3.4:4555)
- * @param {string} secretKey - Secret key untuk webhook
- * @param {string} profileName - Nama profile (default: 'all')
- * @param {object} routerConfig - Konfigurasi router
- */
-async function injectPPPoEWebhookScripts(serverUrl, secretKey, profileName = 'all', routerConfig = null) {
-    try {
-        // Strict RouterOS command-injection sanitization on interpolated URL and secret
-        let safeOrigin;
-        try {
-            const parsed = new URL(String(serverUrl || '').trim());
-            if (!['http:', 'https:'].includes(parsed.protocol)) {
-                return { success: false, message: 'URL server harus http atau https' };
-            }
-            safeOrigin = parsed.origin;
-        } catch (_) {
-            return { success: false, message: 'Format serverUrl tidak valid' };
-        }
-        const safeSecret = String(secretKey || '').replace(/[^a-zA-Z0-9_-]/g, '');
-        if (!safeSecret || safeSecret !== String(secretKey || '')) {
-            return { success: false, message: 'Format secret key webhook tidak valid' };
-        }
-        if (profileName !== 'all' && !/^[a-zA-Z0-9._-]{1,64}$/.test(String(profileName || ''))) {
-            return { success: false, message: 'Nama profile tidak valid' };
-        }
-
-        const conn = await getMikrotikConnection(routerConfig);
-        if (!conn) {
-            return { success: false, message: 'Koneksi ke Mikrotik gagal' };
-        }
-
-        let profiles = [];
-        if (profileName === 'all') {
-            const allProfiles = await conn.write('/ppp/profile/print');
-            profiles = allProfiles.filter(p => p.name !== 'default-encryption' && p.name !== 'default');
-        } else {
-            profiles = [{ name: profileName }];
-        }
-
-        const onUpScript = `/tool fetch url="${safeOrigin}/api/webhook/pppoe-up?user=$user&secret=${safeSecret}" keep-result=no`;
-        const onDownScript = `/tool fetch url="${safeOrigin}/api/webhook/pppoe-down?user=$user&secret=${safeSecret}" keep-result=no`;
-
-        for (const profile of profiles) {
-            await conn.write('/ppp/profile/set', [
-                `=numbers=${profile.name}`,
-                `=on-up=${onUpScript}`,
-                `=on-down=${onDownScript}`
-            ]);
-        }
-
-        // Invalidate cache for specific router
-        const routerId = routerConfig ? routerConfig.id : 'default';
-        cacheManager.del(`mikrotik:pppoe:profiles:${routerId}`);
-
-        return {
-            success: true,
-            message: `Berhasil menginject script ke ${profiles.length} profile`
-        };
-    } catch (error) {
-        logger.error(`Error injecting PPPoE webhook scripts: ${error.message}`);
-        return { success: false, message: `Gagal inject script: ${error.message}` };
-    }
-}
-
 // Fungsi untuk mendapatkan daftar profile hotspot
 async function getHotspotProfiles(routerConfig = null) {
     try {
@@ -3309,7 +3243,6 @@ module.exports = {
     editPPPoEProfile,
     deletePPPoEProfile,
     getPPPoEProfileDetail,
-    injectPPPoEWebhookScripts,
     getHotspotProfileDetail,
     addHotspotProfile,
     editHotspotProfile,

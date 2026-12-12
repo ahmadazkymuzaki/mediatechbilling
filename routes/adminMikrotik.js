@@ -17,7 +17,6 @@ const {
     deleteHotspotProfile,
     getHotspotProfileDetail,
     kickPPPoEUser,
-    injectPPPoEWebhookScripts,
     getMikrotikPPPoEStats,
     restartRouter,
     testRadiusConnection,
@@ -526,47 +525,6 @@ router.post('/mikrotik/restart', adminAuth, async (req, res) => {
     }
   } catch (err) {
     res.json({ success: false, message: err.message });
-  }
-});
-
-// POST: Inject Webhook Scripts
-router.post('/mikrotik/inject-webhook', adminAuth, async (req, res) => {
-  try {
-    const { getMikrotikWebhookSecret } = require('../utils/securityConfig');
-    let server_url = req.body.server_url;
-    const { profile, router_id } = req.body;
-    const secretKey = getMikrotikWebhookSecret();
-    
-    // Fallback search for server_url from configured APP_URL before request Host
-    if (!server_url) {
-      server_url = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
-      if (!server_url) {
-        const protocol = req.protocol;
-        const host = req.get('host');
-        server_url = `${protocol}://${host}`;
-      }
-    }
-
-    let cleanOrigin;
-    try {
-      const parsed = new URL(String(server_url).trim());
-      if (!['http:', 'https:'].includes(parsed.protocol)) {
-        return res.status(400).json({ success: false, message: 'Protocol URL tidak valid' });
-      }
-      cleanOrigin = parsed.origin;
-    } catch (_) {
-      return res.status(400).json({ success: false, message: 'Format server_url tidak valid' });
-    }
-
-    if (profile && !/^[a-zA-Z0-9._-]{1,64}$/.test(String(profile))) {
-      return res.status(400).json({ success: false, message: 'Nama profile PPPoE tidak valid' });
-    }
-
-    const routerConfig = await getRouterConfig(router_id);
-    const result = await injectPPPoEWebhookScripts(cleanOrigin, secretKey, profile || 'all', routerConfig);
-    res.json(result);
-  } catch (err) {
-    res.json({ success: false, message: 'Gagal inject webhook ke MikroTik' });
   }
 });
 

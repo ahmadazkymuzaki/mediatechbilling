@@ -6363,56 +6363,6 @@ class BillingManager {
         });
     }
 
-    async logPPPoEDown(pppoeUsername) {
-        const customer = await this.getCustomerByPPPoE(pppoeUsername);
-        const customerId = customer ? customer.id : null;
-
-        return await dbService.dbTransaction(async (db) => {
-            if (customerId) {
-                await db.run('UPDATE customers SET is_online = 0 WHERE id = ?', [customerId]);
-            }
-
-            await db.run(
-                `INSERT INTO downtime_logs (customer_id, username, disconnect_time) VALUES (?, ?, (datetime('now', '+7 hours')))`,
-                [customerId, pppoeUsername]
-            );
-            
-            return { success: true };
-        });
-    }
-
-    async logPPPoEUp(pppoeUsername) {
-        const customer = await this.getCustomerByPPPoE(pppoeUsername);
-        const customerId = customer ? customer.id : null;
-
-        return await dbService.dbTransaction(async (db) => {
-            if (customerId) {
-                await db.run(`UPDATE customers SET is_online = 1, last_seen = (datetime('now', '+7 hours')) WHERE id = ?`, [customerId]);
-            }
-
-            const findSql = `
-                SELECT id, disconnect_time FROM downtime_logs 
-                WHERE username = ? AND reconnect_time IS NULL 
-                ORDER BY id DESC LIMIT 1
-            `;
-
-            const row = await db.get(findSql, [pppoeUsername]);
-            if (row) {
-                const disconnectTime = new Date(row.disconnect_time);
-                const reconnectTime = new Date();
-                const diffMs = reconnectTime - disconnectTime;
-                const durationMinutes = Math.floor(diffMs / 60000);
-
-                await db.run(
-                    `UPDATE downtime_logs SET reconnect_time = (datetime('now', '+7 hours')), duration_minutes = ? WHERE id = ?`,
-                    [durationMinutes, row.id]
-                );
-            }
-            
-            return { success: true };
-        });
-    }
-
     async getDowntimeLogsByCustomer(identifier) {
         return new Promise(async (resolve, reject) => {
             try {
@@ -6443,6 +6393,8 @@ class BillingManager {
     }
 
     async getFrequentlyDisconnectedCustomers(limit = 5) {
+        // kolom reason dibuat oleh pemantau downtime; pastikan ada sebelum dipakai di query
+        await require('../services/pppoeDowntime').ensureSchema();
         return new Promise((resolve, reject) => {
             const sql = `
                 SELECT 
@@ -6454,6 +6406,7 @@ class BillingManager {
                 FROM downtime_logs d
                 LEFT JOIN customers c ON d.username = c.pppoe_username OR d.customer_id = c.id
                 WHERE d.disconnect_time >= date('now', '-30 days')
+                  AND COALESCE(d.reason, 'gangguan') <> 'isolir'
                 GROUP BY d.username, d.customer_id
                 ORDER BY disconnect_count DESC
                 LIMIT ?
