@@ -78,3 +78,17 @@ test('template halaman area ter-render dengan konten SEO & XSS aman', async () =
     const ld = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1];
     assert.doesNotThrow(() => JSON.parse(ld));
 });
+
+test('beranda corporate-official ter-render penuh (tanpa require di template)', async () => {
+    const regions = seo.listRegions(areas);
+    const homeJsonLd = seo.buildHomeJsonLd({ site, baseUrl: 'https://example.net', regions });
+    const data = {
+        voucherCatalog: null, title: site.meta.title, webSettings: {}, packages, products: [],
+        corporateSite: site, customerApk: { available: false }, coverageAreas: site.coverageAreas
+    };
+    for (const d of [{ ...data, homeJsonLd }, data]) {
+        const html = await ejs.renderFile(path.join(__dirname, '../../views/public/themes/corporate-official.ejs'), d);
+        const ld = html.match(/<script type="application\/ld\+json">(.*?)<\/script>/s)[1];
+        assert.doesNotThrow(() => JSON.parse(ld));
+    }
+});

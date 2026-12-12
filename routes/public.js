@@ -107,7 +107,16 @@ router.get('/', async (req, res) => {
             });
         }
 
+        const homeJsonLd = theme === 'corporate-official'
+            ? seoLanding.buildHomeJsonLd({
+                site: corporateSite,
+                baseUrl: String(bundle.baseUrl || '').replace(/\/$/, ''),
+                regions: seoLanding.listRegions((corporateSite.coverageAreas || []).map((a) => ({ name: a.name })))
+            })
+            : null;
+
         res.render(`public/themes/${theme}`, {
+            homeJsonLd,
             voucherCatalog,
             title: pageTitle,
             webSettings,
