@@ -1,9 +1,9 @@
 /**
- * Pencarian DataTables (server-side) yang tahan macet.
- * Masalah yang ditangani: setelah satu gambar ulang tabel gagal di tengah jalan, DataTables membiarkan penanda internal
- * bAjaxDataGet = false sehingga pencarian berikutnya tidak lagi memanggil server ("ngeleg") sampai halaman dimuat ulang.
- * Modul ini memulihkan penanda itu sebelum setiap pencarian, menjaga agar pencarian yang terlambat tidak menimpa yang baru,
- * dan memunculkan pesan bila permintaan gagal atau tidak dijawab.
+ * Pencarian DataTables (server-side) yang tahan macet dan memberi tahu bila gagal.
+ * - Debounce ketikan, satu pencarian per jeda ketik.
+ * - Pengawas: bila server tidak menjawab dalam batas waktu, tabel dipulihkan dan pencarian diulang sekali.
+ * - Pada DataTables versi lama, penanda internal bAjaxDataGet yang tertinggal false membuat pencarian tidak lagi
+ *   memanggil server; penanda itu dipulihkan sebelum tiap pencarian (versi 1.13 tidak memakainya, jadi tidak berpengaruh).
  */
 (function (root, factory) {
     if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -13,6 +13,9 @@
         const o = Object.assign({ delay: 350, watchdogMs: 10000, setTimeout, clearTimeout, notify: function () {}, log: function () {} }, opts);
         let timer = null;
         let seq = 0;
+        // setTimeout/clearTimeout bawaan browser tidak boleh dipanggil sebagai method objek lain (Illegal invocation)
+        const later = function (fn, ms) { return o.setTimeout.call(undefined, fn, ms); };
+        const cancel = function (id) { return o.clearTimeout.call(undefined, id); };
 
         function unstick() {
             try {
@@ -40,7 +43,7 @@
                 return;
             }
             // Tidak ada jawaban dari server dalam batas waktu: pulihkan dan ulangi sekali
-            o.setTimeout(function () {
+            later(function () {
                 if (answered || mine !== seq) return;
                 dt.off('xhr.dt', onXhr);
                 unstick();
@@ -50,7 +53,7 @@
         }
 
         return {
-            onInput: function () { o.clearTimeout(timer); timer = o.setTimeout(run, o.delay); },
+            onInput: function () { cancel(timer); timer = later(run, o.delay); },
             run: run,
             unstick: unstick
         };

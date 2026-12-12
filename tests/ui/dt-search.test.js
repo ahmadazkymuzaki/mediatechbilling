@@ -74,3 +74,23 @@ test('draw yang melempar error tidak membuat tabel macet', () => {
     assert.equal(f.calls.reload, 1);
     assert.equal(notes.length, 1);
 });
+
+test('setTimeout/clearTimeout dipanggil tanpa konteks objek (browser menolak "Illegal invocation")', () => {
+    const f = fakeDt(); const calls = [];
+    // meniru browser: fungsi timer hanya sah bila this tidak berupa objek lain
+    const strict = (name) => function (...a) { if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation: ' + name); calls.push(name); return 1; };
+    const g = attach({ getDt: () => f.dt, getValue: () => 'x', setTimeout: strict('setTimeout'), clearTimeout: strict('clearTimeout') });
+    assert.doesNotThrow(() => { g.onInput(); g.onInput(); g.run(); });
+    assert.ok(calls.includes('clearTimeout') && calls.includes('setTimeout'));
+});
+
+test('halaman tagihan memakai tabel milik kunjungan ini (aman terhadap navigasi partial/eval) dan menjaga grafik', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const src = fs.readFileSync(path.join(__dirname, '../../views/admin/billing/invoices.ejs'), 'utf8');
+    assert.match(src, /window\.__invoicesDt = dt;/);
+    assert.match(src, /getDt: function \(\) \{ return window\.__invoicesDt \|\| null; \}/);
+    // skrip pencarian di akhir halaman tidak boleh lagi membaca `dt` global yang bisa tertinggal dari kunjungan lama
+    assert.ok(!/typeof dt !== "undefined"/.test(src));
+    assert.match(src, /invoiceStatusChartInstance\.canvas && invoiceStatusChartInstance\.canvas\.isConnected/);
+});

@@ -825,6 +825,10 @@
                      "<'row mt-3'<'col-sm-12 col-md-5'i><'col-sm-12 col-md-7'p>>"
             });
 
+            // Navigasi partial (persistent-nav) menjalankan skrip halaman lewat eval sehingga `let dt` tidak terlihat oleh
+            // skrip lain dan bisa tertinggal dari kunjungan sebelumnya. Tabel kunjungan ini didaftarkan di sini.
+            window.__invoicesDt = dt;
+
             // Selection logic
             function updateBulkState() {
                 const total = $('.invoice-checkbox').length;
@@ -965,8 +969,8 @@
                         $('#statPaidAmount').text('Rp ' + Math.round(stats.paid_amount || 0).toLocaleString('id-ID'));
                         $('#statUnpaidAmount').text('Rp ' + Math.round(totalUnpaid).toLocaleString('id-ID'));
 
-                        // Update Chart
-                        if (invoiceStatusChartInstance) {
+                        // Update Chart (lewati bila grafik sudah dihancurkan atau kanvasnya lepas dari halaman)
+                        if (invoiceStatusChartInstance && invoiceStatusChartInstance.canvas && invoiceStatusChartInstance.canvas.isConnected) {
                             invoiceStatusChartInstance.data.datasets[0].data = [
                                 stats.paid_amount || 0,
                                 totalUnpaid
@@ -1669,9 +1673,9 @@
     <script>
         $(function () {
             var t, $q = $("#invoiceSearch");
-            setTimeout(function () { if (typeof dt !== "undefined" && dt) $q.val(dt.search()); }, 400);
+            setTimeout(function () { var t0 = window.__invoicesDt; if (t0) $q.val(t0.search()); }, 400);
             var guard = AdmDtSearch.attach({
-                getDt: function () { return (typeof dt !== "undefined") ? dt : null; },
+                getDt: function () { return window.__invoicesDt || null; },
                 getValue: function () { return $q.val(); },
                 notify: function (msg, type) { if (typeof showToast === "function") showToast(msg, type === "warning" ? "error" : type); },
                 log: function (m) { console.warn("[invoices-search] " + m); }
