@@ -44,6 +44,7 @@
                                 <th class="ps-4">No. Invoice</th>
                                 <th>Pelanggan</th>
                                 <th>Metode</th>
+                                <th>Sumber</th>
                                 <th>Nominal</th>
                                 <th>Tgl Bayar</th>
                                 <th>Status</th>
@@ -51,9 +52,56 @@
                             </tr>
                         </thead>
                         <tbody>
-                            <% if (confirmations.length === 0) { %>
+                            <% (waiting || []).forEach(w => { %>
                                 <tr>
-                                    <td colspan="7" class="text-center py-5">
+                                    <td class="ps-4">
+                                        <span class="fw-bold">#<%= w.invoice_number %></span>
+                                        <div class="small text-muted">Menunggu verifikasi</div>
+                                    </td>
+                                    <td>
+                                        <div class="fw-medium"><%= w.customer_name %></div>
+                                        <div class="small text-muted"><%= w.customer_username || w.customer_phone %></div>
+                                    </td>
+                                    <td>
+                                        <span class="badge border text-dark bg-white"><i class="bi bi-bank me-1"></i>Manual Transfer</span>
+                                    </td>
+                                    <td>
+                                        <span class="badge border <%= w.source.cls %>"><i class="bi bi-<%= w.source.icon %> me-1"></i><%= w.source.label %></span>
+                                        <% if (w.alsoPortal) { %><div class="small text-danger mt-1"><i class="bi bi-exclamation-triangle me-1"></i>Ada juga konfirmasi portal untuk tagihan ini</div><% } %>
+                                    </td>
+                                    <td>
+                                        <div class="fw-bold">Rp <%= Number(w.total).toLocaleString('id-ID') %></div>
+                                        <% if (w.unique_code) { %><div class="small text-muted">termasuk kode unik +<%= w.unique_code %></div><% } %>
+                                    </td>
+                                    <td class="text-muted">-</td>
+                                    <td><span class="badge bg-warning text-dark"><i class="bi bi-clock me-1"></i>Pending</span></td>
+                                    <td class="text-end pe-4">
+                                        <button class="btn btn-sm btn-info text-white btn-view-detail"
+                                            data-invoice="<%= w.invoice_number %>"
+                                            data-customer="<%= w.customer_name %> (<%= w.customer_username || w.customer_phone || '-' %>)"
+                                            data-method="transfer"
+                                            data-collector=""
+                                            data-amount="<%= w.total %>"
+                                            data-date=""
+                                            data-created="<%= w.created_at %>"
+                                            data-notes="Sumber: <%= w.source.label %>"
+                                            data-proof="<%= w.payment_proof || '' %>"
+                                            data-proofbase="/uploads/payments/"
+                                            title="Lihat Detail & Bukti">
+                                            <i class="bi bi-eye"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-success" onclick="approveInvoice(<%= w.id %>, '<%= w.invoice_number %>')" title="Setujui">
+                                            <i class="bi bi-check-lg"></i>
+                                        </button>
+                                        <button class="btn btn-sm btn-danger" onclick="rejectInvoice(<%= w.id %>, '<%= w.invoice_number %>')" title="Tolak">
+                                            <i class="bi bi-x-lg"></i>
+                                        </button>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                            <% if (confirmations.length === 0 && (!waiting || waiting.length === 0)) { %>
+                                <tr>
+                                    <td colspan="8" class="text-center py-5">
                                         <i class="bi bi-inbox fs-1 text-muted d-block mb-3"></i>
                                         <span class="text-muted">Tidak ada data konfirmasi ditemukan</span>
                                     </td>
@@ -77,6 +125,10 @@
                                         <% if (pc.collector_name) { %>
                                             <div class="small text-primary mt-1"><i class="bi bi-arrow-return-right me-1"></i><%= pc.collector_name %></div>
                                         <% } %>
+                                    </td>
+                                    <td>
+                                        <span class="badge border <%= pc.source.cls %>"><i class="bi bi-<%= pc.source.icon %> me-1"></i><%= pc.source.label %></span>
+                                        <% if (pc.alsoWaiting) { %><div class="small text-danger mt-1"><i class="bi bi-exclamation-triangle me-1"></i>Ada juga bukti QuickPay/WhatsApp untuk tagihan ini</div><% } %>
                                     </td>
                                     <td>
                                         <div class="fw-bold">Rp <%= parseFloat(pc.amount_paid).toLocaleString('id-ID') %></div>
@@ -188,7 +240,8 @@
                     payment_date: this.dataset.date,
                     created_at: this.dataset.created,
                     notes: this.dataset.notes,
-                    proof_image: this.dataset.proof
+                    proof_image: this.dataset.proof,
+                    proof_base: this.dataset.proofbase || '/uploads/proofs/'
                 };
                 viewDetail(pc);
             });
@@ -199,7 +252,7 @@
             document.getElementById('detCustomer').innerText = pc.customer_name_full;
             document.getElementById('detMethod').innerText = pc.payment_method === 'transfer' ? 'Bank Transfer' : (pc.collector_name ? 'Kolektor: ' + pc.collector_name : 'Kolektor');
             document.getElementById('detAmount').innerText = 'Rp ' + parseFloat(pc.amount_paid).toLocaleString('id-ID');
-            document.getElementById('detDate').innerText = new Date(pc.payment_date).toLocaleDateString('id-ID');
+            document.getElementById('detDate').innerText = pc.payment_date ? new Date(pc.payment_date).toLocaleDateString('id-ID') : '-';
             document.getElementById('detCreated').innerText = new Date(pc.created_at).toLocaleString('id-ID');
             document.getElementById('detNotes').innerText = pc.notes || '-';
             
@@ -208,9 +261,9 @@
             const proofLink = document.getElementById('proofLink');
 
             if (pc.proof_image) {
-                img.src = '/uploads/proofs/' + pc.proof_image;
+                img.src = pc.proof_base + pc.proof_image;
                 img.classList.remove('d-none');
-                proofLink.href = '/uploads/proofs/' + pc.proof_image;
+                proofLink.href = pc.proof_base + pc.proof_image;
                 noImage.classList.add('d-none');
             } else {
                 img.classList.add('d-none');
@@ -232,6 +285,38 @@
                 } else {
                     alert('Gagal: ' + data.message);
                 }
+            } catch (error) {
+                alert('Terjadi kesalahan network');
+            }
+        }
+
+        // Bukti dari QuickPay web / WhatsApp: tagihan berstatus "menunggu verifikasi" (alur persetujuan yang sama seperti halaman lama)
+        async function approveInvoice(id, invNum) {
+            if (!confirm(`Setujui pembayaran tagihan #${invNum}? Pastikan dana sudah masuk ke rekening. Layanan pelanggan akan dipulihkan otomatis.`)) return;
+            try {
+                const res = await fetch('/admin/billing/api/verify-manual/approve', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ invoice_id: id })
+                });
+                const data = await res.json();
+                if (data.success) { alert('Berhasil disetujui'); location.reload(); } else { alert('Gagal: ' + data.message); }
+            } catch (error) {
+                alert('Terjadi kesalahan network');
+            }
+        }
+
+        async function rejectInvoice(id, invNum) {
+            const reason = prompt(`Alasan penolakan untuk tagihan #${invNum}:`, 'Foto bukti tidak terbaca / dana belum masuk');
+            if (reason === null) return;
+            try {
+                const res = await fetch('/admin/billing/api/verify-manual/reject', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ invoice_id: id, reason })
+                });
+                const data = await res.json();
+                if (data.success) { alert('Berhasil ditolak'); location.reload(); } else { alert('Gagal: ' + data.message); }
             } catch (error) {
                 alert('Terjadi kesalahan network');
             }

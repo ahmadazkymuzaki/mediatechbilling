@@ -9946,37 +9946,8 @@ router.get('/api/finance/transactions', adminAuth, async (req, res) => {
     }
 });
 
-// GET: Verify Manual Payments Page
-router.get('/verify-payments', adminAuth, getAppSettings, async (req, res) => {
-    try {
-
-
-        const pendingInvoices = await new Promise((resolve, reject) => {
-            db.all(`
-                SELECT i.*, c.name as customer_name, c.phone as customer_phone
-                FROM invoices i
-                JOIN customers c ON i.customer_id = c.id
-                WHERE i.status = 'pending_verification'
-                ORDER BY i.created_at DESC
-            `, (err, rows) => {
-                if (err) reject(err);
-                else resolve(rows || []);
-            });
-        });
-
-
-
-        res.render('admin/billing/verify-payments', {
-            title: 'Verifikasi Pembayaran Manual',
-            page: 'verify-payments',
-            appSettings: req.appSettings,
-            invoices: pendingInvoices
-        });
-    } catch (error) {
-        logger.error('Error loading verify-payments page:', error);
-        res.status(500).render('error', { message: 'Error loading page' });
-    }
-});
+// Halaman lama digabung ke satu halaman verifikasi: /admin/billing/confirmations
+router.get('/verify-payments', adminAuth, (req, res) => res.redirect(302, '/admin/billing/confirmations'));
 
 // POST: Approve Manual Payment
 router.post('/api/verify-manual/approve', adminAuth, async (req, res) => {
@@ -10104,9 +10075,29 @@ router.get('/confirmations', adminAuth, getAppSettings, async (req, res) => {
         const { status } = req.query;
         const confirmations = await billingManager.getPaymentConfirmations({ status: status || 'pending' });
 
+        // Satu halaman untuk semua bukti bayar manual: konfirmasi dari portal pelanggan (payment_confirmations)
+        // dan bukti yang membuat tagihan "menunggu verifikasi" (QuickPay web / WhatsApp). Riwayat hanya ada untuk konfirmasi portal.
+        const { sourceOf, PORTAL } = require('../services/paymentSource');
+        const isPending = (status || 'pending') === 'pending';
+        const waiting = isPending ? await new Promise((resolve, reject) => {
+            db.all(`SELECT i.id, i.invoice_number, i.amount, i.discount, i.amount_paid, i.unique_code, i.payment_proof, i.created_at,
+                           c.name AS customer_name, c.username AS customer_username, c.phone AS customer_phone
+                    FROM invoices i JOIN customers c ON i.customer_id = c.id
+                    WHERE i.status = 'pending_verification' ORDER BY i.created_at DESC`, (err, rows) => (err ? reject(err) : resolve(rows || [])));
+        }) : [];
+        const portalInvoiceIds = new Set(confirmations.filter((pc) => pc.status === 'pending').map((pc) => Number(pc.invoice_id)));
+        const waitingInvoiceIds = new Set(waiting.map((w) => Number(w.id)));
+        waiting.forEach((w) => {
+            w.source = sourceOf(w.payment_proof);
+            w.total = Math.max(0, (w.amount || 0) - (w.discount || 0) - (w.amount_paid || 0)) + (w.unique_code || 0);
+            w.alsoPortal = portalInvoiceIds.has(Number(w.id));
+        });
+        confirmations.forEach((pc) => { pc.source = PORTAL; pc.alsoWaiting = pc.status === 'pending' && waitingInvoiceIds.has(Number(pc.invoice_id)); });
+
         res.render('admin/billing/confirmations', {
             title: 'Verifikasi Pembayaran',
             confirmations,
+            waiting,
             filters: { status: status || 'pending' },
             appSettings: req.appSettings,
             versionInfo: getVersionInfo(),

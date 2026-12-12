@@ -269,7 +269,7 @@ app.use(async (req, res, next) => {
                     });
                 }),
                 new Promise((resolve, reject) => {
-                    billingManager.db.get("SELECT COUNT(*) as count FROM invoices WHERE status = 'pending_verification'", (err, row) => {
+                    billingManager.db.get("SELECT (SELECT COUNT(*) FROM invoices WHERE status = 'pending_verification') + (SELECT COUNT(*) FROM payment_confirmations WHERE status = 'pending') AS count", (err, row) => {
                         if (err) reject(err); else resolve(row ? row.count : 0);
                     });
                 }),

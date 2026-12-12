@@ -43,7 +43,7 @@ test('TANPA AI: tetap dibalas, tagihan jadi menunggu verifikasi, admin diberi ta
     assert.equal(calls.updates.length, 1);
     assert.match(calls.updates[0].sql, /pending_verification/);
     assert.doesNotMatch(out.notice.text, /Dibaca AI/);
-    assert.match(out.notice.text, /verify-payments/);
+    assert.match(out.notice.text, /billing\/confirmations/);
     assert.equal(fs.readdirSync(proof.deps.dir).length, 1, 'gambar tersimpan');
 });
 

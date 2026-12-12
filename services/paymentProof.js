@@ -181,7 +181,7 @@ async function handle({ real, senderNumber, senderLid, download, caption }) {
         lines.push(`Dibaca AI: ${parts.length ? parts.join(', ') : 'tidak terbaca jelas'}. *Bacaan AI belum tentu benar, cek gambar sebelum menyetujui.*`);
     }
     const base = String((deps.getSetting || require('../config/settingsManager').getSetting)('app_base_url', '') || '').replace(/\/$/, '');
-    if (base) lines.push('', `Verifikasi: ${base}/admin/billing/verify-payments`);
+    if (base) lines.push('', `Verifikasi: ${base}/admin/billing/confirmations`);
     return { reply, state, notice: { text: lines.join('\n'), buffer, mime } };
 }
 
