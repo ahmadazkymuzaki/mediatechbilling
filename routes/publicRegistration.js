@@ -27,7 +27,8 @@ const googleOAuthService = require('../services/googleOAuthService');
 router.get('/register', async (req, res) => {
     try {
         const selectedPackageId = req.query.package_id;
-        const packages = await billingManager.getPackages();
+        // Hanya paket aktif DAN publik; paket privat tidak boleh tampil di pendaftaran mandiri
+        const packages = await billingManager.getPublicPackages();
         const settings = getSettingsWithCache();
         const googleProfile = req.session.googleProfile || null;
         
@@ -52,6 +53,16 @@ router.post('/api/register/request-otp', regRequestLimiter, async (req, res) => 
     
     if (!name || !phone || !package_id) {
         return res.status(400).json({ success: false, message: 'Nama, WhatsApp, dan Paket wajib diisi.' });
+    }
+
+    // Validasi di server: paket harus aktif dan publik (mencegah memilih paket privat lewat request manual)
+    try {
+        const pkg = await billingManager.getPackageById(package_id);
+        if (!pkg || Number(pkg.is_active) !== 1 || Number(pkg.is_public) !== 1) {
+            return res.status(400).json({ success: false, message: 'Paket yang dipilih tidak tersedia.' });
+        }
+    } catch (e) {
+        return res.status(500).json({ success: false, message: 'Terjadi kesalahan, coba lagi.' });
     }
 
     const phoneCheck = validatePhone(phone, req.body.phone_country_code || 'ID');
