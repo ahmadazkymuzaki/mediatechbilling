@@ -487,6 +487,7 @@ require('./services/subscriberVoucher').start();
 // Import dan gunakan route adminMappingNew
 const adminMappingNewRouter = require('./routes/adminMappingNew');
 app.use('/admin', blockTechnicianAccess, adminMappingNewRouter);
+app.use('/admin', blockTechnicianAccess, require('./routes/adminMapLayers'));
 
 // Import dan gunakan route adminMikrotik
 const adminMikrotikRouter = require('./routes/adminMikrotik');

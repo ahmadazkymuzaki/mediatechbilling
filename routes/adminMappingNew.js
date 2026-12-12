@@ -13,6 +13,7 @@ const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const { adminAuth } = require('./adminAuth');
 const cacheManager = require('../config/cacheManager');
+const { resolveLineCoords } = require('../utils/mappingGeometry');
 
 // ============================================================================
 // HELPER FUNCTIONS
@@ -174,10 +175,12 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
 
         // Check short-TTL cache (15s) for instant response
         const cacheKey = 'mapping:new_api_data';
+        const onuOnly = req.query.onuOnly === '1';
+        const slim = (p) => (onuOnly ? { onuDevices: p.onuDevices, statistics: p.statistics } : p);
         const cachedPayload = cacheManager.get(cacheKey);
         if (cachedPayload) {
             console.log('⚡ Returning cached mapping data');
-            return res.json({ success: true, data: cachedPayload });
+            return res.json({ success: true, data: slim(cachedPayload) });
         }
 
         const dbPath = path.join(__dirname, '../data/billing.db');
@@ -275,11 +278,27 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                 });
             }),
             
-            // 5. Load Backbone cables
-            new Promise((resolve) => {
-                db.all(`
-                    SELECT ns.id, ns.name, ns.start_odp_id, ns.end_odp_id, ns.cable_length, 
-                           ns.segment_type, ns.installation_date, ns.status, ns.notes, ns.coordinates,
+            // 5. Load Backbone cables (kolom opsional dicek dulu agar query tidak gagal diam-diam)
+            (async () => {
+                const hasColumn = (table, col) => new Promise((ok) => {
+                    db.all(`PRAGMA table_info(${table})`, [], (e, cols) => ok(!e && Array.isArray(cols) && cols.some(c => c.name === col)));
+                });
+                const [segHasCoords, connHasCoords, connHasGeo] = await Promise.all([
+                    hasColumn('network_segments', 'coordinates'),
+                    hasColumn('odp_connections', 'coordinates'),
+                    hasColumn('odp_connections', 'polyline_geojson')
+                ]);
+                const run = (sql) => new Promise((ok) => {
+                    db.all(sql, [], (err, rows) => {
+                        if (err) console.error('Mapping: query backbone gagal:', err.message);
+                        ok(rows || []);
+                    });
+                });
+                const segSql = `
+                    SELECT ns.id, ns.name, ns.start_odp_id, ns.end_odp_id, ns.cable_length,
+                           ns.segment_type, ns.installation_date, ns.status, ns.notes,
+                           ${segHasCoords ? 'ns.coordinates' : 'NULL'} as coordinates,
+                           NULL as polyline_geojson,
                            start_odp.name as start_odp_name, start_odp.code as start_odp_code,
                            start_odp.latitude as start_odp_latitude, start_odp.longitude as start_odp_longitude,
                            end_odp.name as end_odp_name, end_odp.code as end_odp_code,
@@ -288,16 +307,16 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                     FROM network_segments ns
                     LEFT JOIN odps start_odp ON ns.start_odp_id = start_odp.id
                     LEFT JOIN odps end_odp ON ns.end_odp_id = end_odp.id
-                    WHERE start_odp.latitude IS NOT NULL AND start_odp.longitude IS NOT NULL 
-                      AND end_odp.latitude IS NOT NULL AND end_odp.longitude IS NOT NULL
-                    
-                    UNION ALL
-                    
-                    SELECT oc.id + 10000 as id, 
+                    WHERE start_odp.latitude IS NOT NULL AND start_odp.longitude IS NOT NULL
+                      AND end_odp.latitude IS NOT NULL AND end_odp.longitude IS NOT NULL`;
+                const connSql = `
+                    SELECT oc.id + 10000 as id,
                            'Connection-' || from_odp.name || '-' || to_odp.name as name,
-                           oc.from_odp_id as start_odp_id, oc.to_odp_id as end_odp_id, 
-                           oc.cable_length, oc.connection_type as segment_type, 
-                           oc.installation_date, oc.status, oc.notes, oc.coordinates,
+                           oc.from_odp_id as start_odp_id, oc.to_odp_id as end_odp_id,
+                           oc.cable_length, oc.connection_type as segment_type,
+                           oc.installation_date, oc.status, oc.notes,
+                           ${connHasCoords ? 'oc.coordinates' : 'NULL'} as coordinates,
+                           ${connHasGeo ? 'oc.polyline_geojson' : 'NULL'} as polyline_geojson,
                            from_odp.name as start_odp_name, from_odp.code as start_odp_code,
                            from_odp.latitude as start_odp_latitude, from_odp.longitude as start_odp_longitude,
                            to_odp.name as end_odp_name, to_odp.code as end_odp_code,
@@ -306,11 +325,12 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                     FROM odp_connections oc
                     LEFT JOIN odps from_odp ON oc.from_odp_id = from_odp.id
                     LEFT JOIN odps to_odp ON oc.to_odp_id = to_odp.id
-                    WHERE from_odp.latitude IS NOT NULL AND from_odp.longitude IS NOT NULL 
+                    WHERE from_odp.latitude IS NOT NULL AND from_odp.longitude IS NOT NULL
                       AND to_odp.latitude IS NOT NULL AND to_odp.longitude IS NOT NULL
-                      AND oc.status = 'active'
-                `, [], (err, rows) => resolve(rows || []));
-            }),
+                      AND oc.status = 'active'`;
+                const [segs, conns] = await Promise.all([run(segSql), run(connSql)]);
+                return segs.concat(conns);
+            })(),
 
             // 6. Active PPPoE sessions
             getMikrotikActiveConnectionsWithTimeout(),
@@ -372,7 +392,6 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                         model: getParameterValue(device, 'Device.DeviceInfo.ModelName') || 'N/A',
                         status: isPppoeActive ? 'Online' : genieStatus,
                         ssid: getParameterValue(device, 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.SSID') || 'N/A',
-                        password: getParameterValue(device, 'InternetGatewayDevice.LANDevice.1.WLANConfiguration.1.PreSharedKey.1.KeyPassphrase') || 'N/A',
                         latitude: customerData.latitude,
                         longitude: customerData.longitude,
                         customerName: customerData.name,
@@ -398,34 +417,7 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             }
         }
 
-        // Fallback if no ACS data available
-        if (onuDevices.length === 0) {
-            onuDevices = customers.map((c, i) => {
-                const isPppoeActive = activePPPoEUsernames.has(c.pppoe_username);
-                return {
-                    id: `fallback_${c.id}`,
-                    serialNumber: `SIM${c.id.toString().padStart(4, '0')}`,
-                    name: `ONU ${c.name}`,
-                    model: 'Simulated ONU',
-                    status: isPppoeActive ? 'Online' : 'Offline',
-                    ssid: `WIFI_${c.name.split(' ')[0]}`,
-                    latitude: c.latitude,
-                    longitude: c.longitude,
-                    customerName: c.name,
-                    customerPhone: c.phone,
-                    customerPPPoE: c.pppoe_username,
-                    customerAddress: c.address,
-                    customerStatus: c.status,
-                    customerFotoRumah: formatPhotoUrl(c.foto_rumah),
-                    customerFotoModem: formatPhotoUrl(c.foto_modem),
-                    rxPower: isPppoeActive ? '-19.5' : 'N/A',
-                    txPower: isPppoeActive ? '2.1' : 'N/A',
-                    uptime: isPppoeActive ? 'Live' : 'N/A',
-                    ipAddress: `192.168.1.${100 + i}`,
-                    macAddress: `00:11:22:33:44:${i.toString(16).padStart(2, '0')}`
-                };
-            });
-        }
+        // Tanpa data ACS: daftar ONU dibiarkan kosong (tidak membuat ONU simulasi/dummy)
 
         // Format basic customers list with photo URLs
         const formattedCustomers = customers.map(c => ({
@@ -464,16 +456,11 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
         });
         
         const formattedBackboneCables = backboneCables.map(cable => {
-            let coords;
-            if (cable.coordinates) {
-                try {
-                    coords = JSON.parse(cable.coordinates);
-                } catch (e) {
-                    coords = [[cable.start_odp_latitude, cable.start_odp_longitude], [cable.end_odp_latitude, cable.end_odp_longitude]];
-                }
-            } else {
-                coords = [[cable.start_odp_latitude, cable.start_odp_longitude], [cable.end_odp_latitude, cable.end_odp_longitude]];
-            }
+            const coords = resolveLineCoords(
+                cable.coordinates,
+                cable.polyline_geojson,
+                [[cable.start_odp_latitude, cable.start_odp_longitude], [cable.end_odp_latitude, cable.end_odp_longitude]]
+            );
 
             return {
                 id: cable.id,
@@ -515,7 +502,7 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
 
         res.json({
             success: true,
-            data: responsePayload
+            data: slim(responsePayload)
         });
         
     } catch (error) {
@@ -600,6 +587,8 @@ router.post('/api/mapping/update-cable', adminAuth, async (req, res) => {
 
         db.close();
         cacheManager.del('mapping:new_api_data');
+        cacheManager.del('maplayer:cables');
+        cacheManager.del('maplayer:backbone');
         res.json({ success: true, message: 'Rute kabel berhasil disimpan' });
 
     } catch (error) {

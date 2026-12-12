@@ -667,6 +667,12 @@ class BillingManager {
             }
         });
 
+        // Koordinat OLT & Access Point untuk peta terpusat (hanya menambah kolom)
+        ['olts', 'access_points'].forEach(t => {
+            this.db.run(`ALTER TABLE ${t} ADD COLUMN latitude REAL`, () => {});
+            this.db.run(`ALTER TABLE ${t} ADD COLUMN longitude REAL`, () => {});
+        });
+
         // Migrasi untuk Bot AI
         this.db.run("ALTER TABLE web_settings ADD COLUMN is_bot_active INTEGER DEFAULT 1", (err) => {});
         this.db.run("ALTER TABLE web_settings ADD COLUMN ai_sop_prompt TEXT DEFAULT \"Kamu adalah 'Mita', Asisten AI Customer Service MediaTech Digital. Jawablah komplain dengan sopan dan ringkas. Dilarang memberikan harga di luar sistem.\"", (err) => {});

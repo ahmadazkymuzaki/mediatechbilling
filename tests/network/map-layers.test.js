@@ -1,0 +1,120 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const sqlite3 = require('sqlite3');
+const L = require('../../utils/mapLayers');
+
+function makeDb() {
+    const db = new sqlite3.Database(':memory:');
+    const run = (s, p = []) => new Promise((ok, no) => db.run(s, p, e => (e ? no(e) : ok())));
+    return { db, run };
+}
+
+async function seed() {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT, status TEXT, odp_id INTEGER, latitude REAL, longitude REAL, pppoe_username TEXT, address TEXT, package_id INTEGER)');
+    await run('CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT)');
+    await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, address TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT)');
+    await run('CREATE TABLE poles (id INTEGER PRIMARY KEY, pole_code TEXT, pole_type TEXT, status TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE cable_routes (id INTEGER PRIMARY KEY, customer_id INT, odp_id INT, status TEXT, port_number INT, cable_length INT)');
+    await run('CREATE TABLE network_segments (id INTEGER PRIMARY KEY, name TEXT, start_odp_id INT, end_odp_id INT, segment_type TEXT, cable_length INT, status TEXT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_odp_id INT, to_odp_id INT, connection_type TEXT, cable_length INT, status TEXT, polyline_geojson TEXT)');
+    await run("INSERT INTO customers VALUES (1,'A','0812','active',1,-7.5,109.2,'a1','Jl X',NULL),(2,'B','0813','active',1,-6.2088,106.8456,NULL,NULL,NULL),(3,'C','0814','active',1,NULL,NULL,NULL,NULL,NULL),(4,'D','0815','active',1,0,0,NULL,NULL,NULL)");
+    await run("INSERT INTO odps VALUES (1,'ODP1','O1','Jl Y','active',8,2,-7.51,109.21,'ODP'),(2,'ODC1','C1',NULL,'active',0,0,-7.52,109.22,'ODC')");
+    await run("INSERT INTO poles VALUES (1,'T-1','besi','active',-7.5,109.2)");
+    await run("INSERT INTO cable_routes VALUES (1,1,1,'connected',1,50)");
+    await run("INSERT INTO odp_connections VALUES (1,1,2,'fiber',100,'active','{\"type\":\"LineString\",\"coordinates\":[[109.21,-7.51],[109.215,-7.515],[109.22,-7.52]]}')");
+    return db;
+}
+
+test('parseBbox menolak input tidak valid', () => {
+    assert.deepStrictEqual(L.parseBbox('109,-8,110,-7'), { w: 109, s: -8, e: 110, n: -7 });
+    assert.strictEqual(L.parseBbox('a,b,c,d'), null);
+    assert.strictEqual(L.parseBbox('110,-8,109,-7'), null);
+    assert.strictEqual(L.parseBbox(undefined), null);
+});
+
+test('layer pelanggan: koordinat kosong/0,0 dibuang, titik default ditandai, tanpa data pribadi', async () => {
+    const db = await seed();
+    const feats = await L.loadLayer(db, 'customers');
+    const fc = L.toCollection(feats);
+    assert.strictEqual(fc.features.length, 2);
+    assert.strictEqual(fc.features.find(f => f.properties.id === 2).properties.suspect, 1);
+    for (const f of fc.features) assert.ok(!('phone' in f.properties));
+    assert.deepStrictEqual(fc.features[0].geometry.coordinates, [109.2, -7.5]); // [lng,lat]
+});
+
+test('filter bbox menyaring titik di luar viewport', async () => {
+    const db = await seed();
+    const feats = await L.loadLayer(db, 'customers');
+    const fc = L.toCollection(feats, { bbox: L.parseBbox('109,-8,110,-7') });
+    assert.deepStrictEqual(fc.features.map(f => f.properties.id), [1]);
+});
+
+test('ODP dan ODC dipisah berdasarkan type', async () => {
+    const db = await seed();
+    assert.strictEqual((await L.loadLayer(db, 'odp')).length, 1);
+    assert.strictEqual((await L.loadLayer(db, 'odc')).length, 1);
+});
+
+test('kabel akses memakai garis lurus ODP->pelanggan; backbone memakai polyline_geojson', async () => {
+    const db = await seed();
+    const cab = await L.loadLayer(db, 'cables');
+    assert.deepStrictEqual(cab[0].geometry.coordinates, [[109.21, -7.51], [109.2, -7.5]]);
+    const bb = await L.loadLayer(db, 'backbone');
+    assert.strictEqual(bb.length, 1);
+    assert.strictEqual(bb[0].geometry.coordinates.length, 3);
+});
+
+test('simplifikasi garis mengurangi titik pada zoom rendah, detail penuh pada zoom tinggi', () => {
+    const pts = [];
+    for (let i = 0; i <= 100; i++) pts.push([-7 + i * 0.0001, 109 + i * 0.0001 + (i % 2) * 1e-7]);
+    assert.ok(L.simplifyLine(pts, L.toleranceForZoom(10)).length < 10);
+    assert.strictEqual(L.toleranceForZoom(18), 0);
+});
+
+test('batas jumlah fitur menandai truncated', () => {
+    const feats = Array.from({ length: L.MAX_FEATURES + 5 }, (_, i) => ({ _pt: [0.1, 0.1], properties: { id: i }, geometry: { type: 'Point', coordinates: [0.1, 0.1] } }));
+    const fc = L.toCollection(feats);
+    assert.strictEqual(fc.features.length, L.MAX_FEATURES);
+    assert.strictEqual(fc.truncated, true);
+});
+
+test('computeBounds mengutamakan titik non-default; pencarian hanya hasil berkoordinat valid', async () => {
+    const db = await seed();
+    const by = { customers: await L.loadLayer(db, 'customers'), odp: await L.loadLayer(db, 'odp'), odc: [], poles: [] };
+    const b = L.computeBounds(by);
+    assert.ok(b[0][0] > -8 && b[1][0] < -7); // tidak tertarik ke titik default Jakarta
+    assert.deepStrictEqual(await L.searchMap(db, 'a'), []); // < 2 huruf
+    const rc = await L.searchMap(db, 'a1');
+    assert.ok(rc.some(x => x.type === 'customer' && x.id === 1));
+    const r2 = await L.searchMap(db, 'odp');
+    assert.ok(r2.some(x => x.type === 'odp'));
+    const r3 = await L.searchMap(db, '%%');
+    assert.deepStrictEqual(r3, []); // wildcard di-escape
+});
+
+test('OLT/AP: tanpa kolom koordinat layer kosong, bisa ditempatkan, password tidak pernah ikut', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE olts (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, username TEXT, password TEXT, brand TEXT)');
+    await run('CREATE TABLE access_points (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, username TEXT, password TEXT, brand TEXT)');
+    await run("INSERT INTO olts VALUES (1,'OLT A','10.0.0.1','admin','rahasia','Hioso')");
+    await run("INSERT INTO access_points VALUES (1,'AP A','10.0.1.1','u','rahasia2','Ubnt')");
+
+    assert.deepStrictEqual(await L.loadLayer(db, 'olt'), []);
+    assert.deepStrictEqual((await L.listUnplaced(db)).map(x => x.type + ':' + x.id).sort(), ['ap:1', 'olt:1']);
+
+    assert.strictEqual(await L.setDeviceLocation(db, 'olt', 1, -7.5, 109.2), true); // kolom dibuat otomatis
+    assert.strictEqual(await L.setDeviceLocation(db, 'olt', 99, -7.5, 109.2), false);
+    const feats = await L.loadLayer(db, 'olt');
+    assert.strictEqual(feats.length, 1);
+    assert.ok(!JSON.stringify(feats).includes('rahasia'));
+    assert.deepStrictEqual((await L.listUnplaced(db)).map(x => x.type), ['ap']);
+});
+
+test('setDeviceLocation menolak tipe tak dikenal, koordinat tidak valid, dan titik default', async () => {
+    const { db } = makeDb();
+    await assert.rejects(() => L.setDeviceLocation(db, 'customers', 1, -7.5, 109.2), /Tipe/);
+    await assert.rejects(() => L.setDeviceLocation(db, 'olt', 1, 999, 109.2), /tidak valid/);
+    await assert.rejects(() => L.setDeviceLocation(db, 'olt', 1, -6.2088, 106.8456), /tidak valid/);
+    await assert.rejects(() => L.setDeviceLocation(db, 'olt', 1, 'abc', 109.2), /tidak valid/);
+});
