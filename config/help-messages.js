@@ -68,7 +68,7 @@ function getAdminHelpMessage() {
     message += `• *vcr [username] [profile] [nomor]* — Buat voucher\n`;
     message += `• *hotspot* — User hotspot aktif\n`;
     message += `• *pppoe* — User PPPoE aktif\n`;
-    message += `• *offline* — User PPPoE offline\n`;
+    message += `• *offline [nama/ODP]* — PPPoE offline langsung dari MikroTik (admin & teknisi)\n`;
     message += `• *users* — Daftar semua user\n`;
     message += `• *addhotspot [user] [pass] [profile]* — Tambah user\n`;
     message += `• *delhotspot [user]* — Hapus user hotspot\n`;

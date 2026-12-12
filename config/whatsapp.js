@@ -41,6 +41,7 @@ const mikrotikCommands = require('./mikrotik-commands');
 
 // Import handler perintah PPPoE notifications
 const pppoeCommands = require('./pppoe-commands');
+const pppoeOffline = require('../services/pppoeOffline');
 
 // Import modul addWAN
 const { handleAddWAN } = require('../services/modem');
@@ -3653,6 +3654,20 @@ async function handleIncomingMessage(sock, message) {
             } catch (err) {
                 logger.error('Error checking bot_auto_replies: ' + err.message);
             }
+        }
+
+        // Cek PPPoE offline langsung dari MikroTik: hanya admin dan teknisi terdaftar
+        if (pppoeOffline.isCommand(messageText) && (isAdmin || isTechnician)) {
+            try {
+                await sendFormattedMessage(remoteJid, '⏳ Mengambil data PPPoE langsung dari MikroTik...');
+                for (const part of await pppoeOffline.reply(messageText)) {
+                    await sendFormattedMessage(remoteJid, part);
+                }
+            } catch (err) {
+                logger.error('Error perintah offline: ' + err.message);
+                await sendFormattedMessage(remoteJid, '❌ Gagal mengambil data PPPoE offline: ' + err.message);
+            }
+            return;
         }
 
         // Handler setheader
