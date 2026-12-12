@@ -28,3 +28,8 @@ test('rute persetujuan meneruskan bukti ke pembayaran', () => {
     const code = fs.readFileSync(path.join(__dirname, '../../routes/adminBilling.js'), 'utf8');
     assert.match(code, /referenceNumber: `VERIFIED-\$\{invoice\.invoice_number\}`,\s*proofImage: require\('\.\.\/services\/paymentSource'\)\.adoptProof\(invoice\.payment_proof\)/);
 });
+
+test('riwayat pembayaran mencocokkan admin lewat payment_id maupun income_id', () => {
+    const code = fs.readFileSync(path.join(__dirname, '../../routes/adminBilling.js'), 'utf8');
+    assert.match(code, /JOIN transactions t ON \(t\.payment_id = p\.id OR t\.income_id = p\.id\) AND t\.invoice_id = p\.invoice_id/);
+});

@@ -7805,14 +7805,15 @@ router.get('/all-payments', getAppSettings, async (req, res) => {
 router.get('/invoices/:id/payment-history', adminAuth, async (req, res) => {
     try {
         const { id } = req.params;
-        // payments table doesn't have admin_id; get it from transactions via income_id
+        // payments tidak punya admin_id; ambil dari transactions. Pembayaran waterfall menautkan lewat payment_id,
+        // alur lama lewat income_id, jadi keduanya dicocokkan.
         const payments = await dbService.dbAll(
             `SELECT p.id, p.amount, p.payment_method, p.reference_number, p.notes,
                     p.payment_date AS created_at,
                     p.proof_image,
                     a.username AS admin_name
              FROM payments p
-             LEFT JOIN transactions t ON t.income_id = p.id AND t.invoice_id = p.invoice_id
+             LEFT JOIN transactions t ON (t.payment_id = p.id OR t.income_id = p.id) AND t.invoice_id = p.invoice_id
              LEFT JOIN admins a ON a.id = t.admin_id
              WHERE p.invoice_id = ?
              GROUP BY p.id
