@@ -211,34 +211,21 @@ function getTechnicianHelpMessage() {
 function getCustomerHelpMessage() {
     let message = `📱 *MENU PELANGGAN*\n\n`;
 
-    message += `🔐 *REGISTRASI*\n`;
-    message += `• *reg [nomor/nama]* — Registrasi WhatsApp ini ke akun pelanggan\n\n`;
-
-    // Perintah untuk pelanggan
-    message += `🔧 *PERANGKAT ANDA*\n`;
-    message += `• *status* — Cek status perangkat Anda\n`;
-    message += `• *gantiwifi [nama]* — Ganti nama WiFi\n`;
-    message += `• *gantipass [password]* — Ganti password WiFi\n`;
-    message += `• *devices* — Lihat perangkat terhubung WiFi\n`;
-    message += `• *speedtest* — Info bandwidth perangkat\n`;
-    message += `• *diagnostic* — Diagnostik jaringan\n`;
-    message += `• *history* — Riwayat koneksi\n`;
+    message += `🔧 *LAYANAN ANDA*\n`;
+    message += `• *status* — Status internet, modem, dan tagihan Anda\n`;
+    message += `• *devices* — Perangkat yang terhubung ke WiFi\n`;
+    message += `• *diagnostic* — Diagnosa jaringan dan saran perbaikan\n`;
+    message += `• *gantiwifi* / *gantipass* — Cara mengganti nama/password WiFi\n`;
     message += `• *#mutasi [id_paket]* — Request ganti paket\n`;
-    message += `• *refresh* — Refresh data perangkat\n\n`;
-
-    message += `🔍 *PENCARIAN*\n`;
-    message += `• *cari [nama]* — Cari data pelanggan lain\n`;
-    message += `• *cari andi* — Cari pelanggan dengan nama "andi"\n\n`;
+    message += `• *cek tagihan* — Lihat tagihan Anda\n\n`;
 
     message += `📞 *BANTUAN*\n`;
     message += `• *menu* — Tampilkan menu ini\n`;
-    message += `• *help* — Tampilkan bantuan\n`;
-    message += `• *info* — Informasi layanan\n\n`;
+    message += `• *help* — Tampilkan bantuan\n\n`;
 
     message += `💡 *TIPS:*\n`;
-    message += `• Pastikan perangkat Anda terdaftar di sistem\n`;
-    message += `• Gunakan format: gantiwifi NamaWiFiBaru\n`;
-    message += `• Password minimal 8 karakter\n\n`;
+    message += `• Nomor WhatsApp harus sudah didaftarkan admin pada akun Anda\n`;
+    message += `• Anda juga bisa bertanya dengan bahasa biasa, misalnya "internet saya mati"\n\n`;
 
     message += `${FOOTER_INFO}`;
 
@@ -252,7 +239,6 @@ function getGeneralHelpMessage() {
     let message = `🤖 *MENU BOT*\n\n`;
 
     message += `📱 *UNTUK PELANGGAN*\n`;
-    message += `• *reg [nomor]* — Registrasi WhatsApp\n`;
     message += `• *status* — Cek status perangkat\n`;
     message += `• *gantiwifi [nama]* — Ganti nama WiFi\n`;
     message += `• *gantipass [password]* — Ganti password WiFi\n`;

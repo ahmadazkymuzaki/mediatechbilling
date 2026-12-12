@@ -3271,7 +3271,8 @@ async function handleIncomingMessage(sock, message) {
                 // but we MUST ensure Step 3 (Gemini) is skipped.
             } else {
                 // 3. Bot AI Gemini (Only for natural language - no technical prefix)
-                if (!isAdmin) {
+                // Perintah kata biasa (status, devices, menu, gantiwifi, ...) harus sampai ke handler, bukan ke AI
+                if (!isAdmin && !require('../services/customerSelfCommands').isCommand(messageText)) {
                     try {
                         const AgentWhatsAppIntegration = require('./agentWhatsAppIntegration');
                         const agentWhatsApp = new AgentWhatsAppIntegration(module.exports);
@@ -3844,7 +3845,7 @@ Pesan ACS telah diaktifkan kembali.`);
             return;
         }
         // Perintah menu (ganti help)
-        if (command === 'menu' || command === '!menu' || command === '/menu') {
+        if (['menu', '!menu', '/menu', 'help', '!help', '/help'].includes(command)) {
             console.log(`Menjalankan perintah menu untuk ${senderNumber}`);
             await handleHelpCommand(remoteJid, isAdmin);
             return;
@@ -3917,6 +3918,25 @@ Pesan ACS telah diaktifkan kembali.`);
             };
             await agentAdminCommands.handleAgentAdminCommands(remoteJid, senderNumber, command, messageText);
             return;
+        }
+
+        // Perintah pelanggan (status, devices, diagnostic, history, speedtest, refresh, gantiwifi, gantipass)
+        // dijawab dari data billing, MikroTik, dan ACSLite. Admin memakai perintahnya sendiri di bawah.
+        if (!isAdmin) {
+            const selfCommands = require('../services/customerSelfCommands');
+            if (selfCommands.kindOf(messageText)) {
+                try {
+                    const text = await selfCommands.reply(messageText, { senderNumber, senderLid });
+                    if (text) {
+                        await sendFormattedMessage(remoteJid, text);
+                        return;
+                    }
+                } catch (selfErr) {
+                    logger.error(`[PERINTAH-PELANGGAN] ${selfErr.message}`);
+                    await sendFormattedMessage(remoteJid, 'Maaf, data Anda belum bisa diambil saat ini. Silakan coba lagi sebentar lagi atau hubungi admin.');
+                    return;
+                }
+            }
         }
 
         // Perintah status

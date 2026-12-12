@@ -34,7 +34,10 @@ async function rows(sql) {
 // Mengembalikan Map<customer.id, {sn, mac, merk, model, firmware, ssid, rx, lastInform}>.
 // Pencocokan: tautan ACS (acsl_link) -> SN di billing -> username PPPoE.
 async function loadModemInfo(customers) {
-    const devices = await rows('SELECT d.sn, d.manufacturer, d.model, d.software, d.ssid, d.rx, d.last_inform, d.pppoe, n.mac FROM acsl_device d LEFT JOIN acsl_net n ON n.sn = d.sn');
+    const base = ' FROM acsl_device d LEFT JOIN acsl_net n ON n.sn = d.sn';
+    // kolom tambahan dicoba dulu; skema lama tanpa kolom itu jatuh ke query dasar (export tidak boleh rusak)
+    let devices = await rows('SELECT d.sn, d.manufacturer, d.model, d.software, d.ssid, d.rx, d.last_inform, d.pppoe, d.online, d.wan_ip, d.clients, d.temp, d.missing, d.synced_at, n.mac, n.uptime' + base);
+    if (!devices.length) devices = await rows('SELECT d.sn, d.manufacturer, d.model, d.software, d.ssid, d.rx, d.last_inform, d.pppoe, n.mac' + base);
     const links = await rows('SELECT sn, customer_id FROM acsl_link');
     const result = new Map();
     if (!devices.length) return result;
@@ -65,7 +68,10 @@ async function loadModemInfo(customers) {
             firmware: text(device.software),
             ssid: text(device.ssid),
             rx: device.rx === null || device.rx === undefined ? '' : device.rx,
-            lastInform: text(device.last_inform)
+            lastInform: text(device.last_inform),
+            // tambahan untuk cek pelanggan oleh admin (kolom export di atas tidak berubah)
+            online: !!device.online, wanIp: text(device.wan_ip), clients: device.clients ?? null,
+            temp: device.temp ?? null, uptime: text(device.uptime), missing: !!device.missing, syncedAt: text(device.synced_at)
         });
     });
     return result;

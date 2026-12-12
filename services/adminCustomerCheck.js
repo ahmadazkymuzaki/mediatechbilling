@@ -69,15 +69,20 @@ function formatCard(customer, diagnosis) {
     }
 
     const md = diagnosis?.modem;
-    const sn = customer.onu_sn, mac = customer.mac_address;
-    if (md || sn || mac) {
-        lines.push('', '📡 *MODEM*');
-        if (md?.merk || md?.model) lines.push(`${[md.merk, md.model].filter(Boolean).join(' ')}`);
-        if (sn) lines.push(`SN: ${sn}`);
-        if (mac) lines.push(`MAC: ${mac}`);
-        if (md?.redaman_dbm !== null && md?.redaman_dbm !== undefined) lines.push(`Redaman: ${md.redaman_dbm} dBm`);
-        if (md?.ssid) lines.push(`SSID: ${md.ssid}`);
-        if (md?.terakhir_online_acs) lines.push(`Terakhir lapor ACS: ${md.terakhir_online_acs}`);
+    lines.push('', '📡 *MODEM (ACSLite)*');
+    if (md) {
+        const age = Date.parse(String(md.data_acs_diperbarui || '').replace(' ', 'T') + 'Z');
+        const stale = Number.isFinite(age) && Date.now() - age > 30 * 60 * 1000;
+        lines.push(md.hilang_dari_acs ? '⚪ Tidak terdeteksi lagi di ACS' : (md.online ? '🟢 Online di ACS' : '🔴 Offline di ACS') + (stale ? ' (data tersimpan, belum terbaru)' : ''));
+        if (md.merk || md.model) lines.push([md.merk, md.model].filter(Boolean).join(' ') + (md.firmware ? ` · FW ${md.firmware}` : ''));
+        if (md.sn) lines.push(`SN: ${md.sn}${md.mac ? ` · MAC ${md.mac}` : ''}`);
+        if (md.ip_wan) lines.push(`IP WAN: ${md.ip_wan}${md.uptime ? ` · uptime modem ${md.uptime}` : ''}`);
+        if (md.redaman_dbm !== null && md.redaman_dbm !== undefined) lines.push(`Redaman: ${md.redaman_dbm} dBm${md.redaman_dbm <= -27 ? ' ⚠️ terlalu lemah' : ''}`);
+        if (md.suhu_c !== null && md.suhu_c !== undefined) lines.push(`Suhu: ${md.suhu_c}°C`);
+        if (md.ssid) lines.push(`SSID: ${md.ssid}${md.perangkat_terhubung !== null && md.perangkat_terhubung !== undefined ? ` · ${md.perangkat_terhubung} perangkat terhubung` : ''}`);
+        if (md.terakhir_online_acs) lines.push(`Terakhir lapor ACS: ${md.terakhir_online_acs}`);
+    } else {
+        lines.push(`Belum tertaut ke perangkat ACS${customer.onu_sn ? ` (SN di billing: ${customer.onu_sn})` : ''}. Tautkan di menu Integrasi ACS.`);
     }
 
     const invoices = customer.recent_invoices || [];

@@ -59,3 +59,20 @@ test('kartu tetap rapi saat MikroTik tidak bisa dicek', () => {
     assert.match(text, /Tidak dapat dicek \(router tidak dapat dihubungi\)/);
     assert.match(text, /Tidak ada tunggakan/);
 });
+
+test('kartu modem ACSLite: online, IP WAN, suhu, redaman lemah, dan data lama ditandai', () => {
+    const old = new Date(Date.now() - 3 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19);
+    const text = check.formatCard({ ...full, recent_invoices: [] }, { mikrotik: { tersedia: false }, kesimpulan: [], modem: {
+        merk: 'ZTE', model: 'F609', firmware: 'V6.0', sn: 'ZTEGABC123', mac: 'AA:BB', online: true, ip_wan: '10.7.7.5', uptime: '3d', redaman_dbm: -28.4, suhu_c: 41,
+        ssid: 'RumahBudi', perangkat_terhubung: 5, data_acs_diperbarui: old } });
+    assert.match(text, /Online di ACS \(data tersimpan, belum terbaru\)/);
+    assert.match(text, /IP WAN: 10\.7\.7\.5 · uptime modem 3d/);
+    assert.match(text, /-28\.4 dBm ⚠️ terlalu lemah/);
+    assert.match(text, /5 perangkat terhubung/);
+    assert.doesNotMatch(text, /pass/i);
+});
+
+test('kartu modem: belum tertaut ke ACS diberi petunjuk, bukan dikosongkan', () => {
+    const text = check.formatCard({ ...full, recent_invoices: [] }, { mikrotik: { tersedia: false }, modem: null, kesimpulan: [] });
+    assert.match(text, /Belum tertaut ke perangkat ACS \(SN di billing: ZTEGABC123\)/);
+});

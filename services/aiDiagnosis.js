@@ -47,7 +47,9 @@ async function modemData(customer) {
         const info = (await require('./customerModemInfo').loadModemInfo([customer])).get(customer.id);
         if (!info) return null;
         const rx = Number(String(info.rx ?? '').replace(',', '.'));
-        return { merk: info.merk || '', model: info.model || '', ssid: info.ssid || '', redaman_dbm: Number.isFinite(rx) && info.rx !== '' ? rx : null, terakhir_online_acs: info.lastInform || '' };
+        return { merk: info.merk || '', model: info.model || '', ssid: info.ssid || '', redaman_dbm: Number.isFinite(rx) && info.rx !== '' ? rx : null, terakhir_online_acs: info.lastInform || '',
+            sn: info.sn || '', mac: info.mac || '', firmware: info.firmware || '', online: info.online, ip_wan: info.wanIp || '', perangkat_terhubung: info.clients,
+            suhu_c: info.temp, uptime: info.uptime || '', hilang_dari_acs: !!info.missing, data_acs_diperbarui: info.syncedAt || '' };
     } catch (_) {
         return null;
     }
