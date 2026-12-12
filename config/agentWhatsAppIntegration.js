@@ -192,6 +192,14 @@ class AgentWhatsAppIntegration {
                 };
             }
 
+            // Info portal untuk ganti WiFi (aman: hanya alamat dan status fitur)
+            let portalWifi = false;
+            try {
+                const acs = require('../services/acslite/config').getConfig();
+                portalWifi = !!(acs.enabled && !acs.problem && acs.customerControl);
+            } catch (_) { /* tanpa ACSLite: fitur dianggap tidak aktif */ }
+            const portalUrl = `${String(getSetting('app_base_url', '') || '').replace(/\/$/, '')}/customer/login`;
+
             // 3. Prepare data for Gemini (RAG)
             const customerContext = customer ? {
                 id: customer.id,
@@ -203,6 +211,8 @@ class AgentWhatsAppIntegration {
                 is_online: customer.is_online ? "Online" : "Offline",
                 last_seen: customer.last_seen,
                 address: customer.address,
+                portal_pelanggan: portalUrl,
+                ganti_wifi_via_portal: portalWifi,
                 recent_invoices: customer.recent_invoices || [],
                 active_trouble_reports: customer.active_trouble_reports || [],
                 payment_info: customer.payment_info || {}
@@ -230,7 +240,7 @@ class AgentWhatsAppIntegration {
             let finalReply = aiResponse;
             if (aiResponse) {
                 // penanda [[TIKET]] dari AI: tiket dibuat hanya bila syarat pasti terpenuhi; penanda tidak pernah sampai ke pelanggan
-                const out = require('../services/aiEscalation').finalize({ reply: aiResponse, customer, diagnosis, history, lastMessage: text });
+                const out = require('../services/aiEscalation').finalize({ reply: aiResponse, customer, diagnosis, history, lastMessage: text, portalWifi });
                 finalReply = out.text || aiResponse;
                 if (out.ticket) console.log(`🎫 [AI-TIKET] Tiket ${out.ticket.id} dibuat untuk ${customer.name}`);
             }

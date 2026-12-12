@@ -22,8 +22,8 @@ const rig = () => {
 };
 
 test('penanda [[TIKET]] dibuang dari balasan dan dikenali', () => {
-    assert.deepEqual(esc.extract('Baik Kak, kami cek.\n[[TIKET]]'), { text: 'Baik Kak, kami cek.', wants: true });
-    assert.deepEqual(esc.extract('Coba restart ya'), { text: 'Coba restart ya', wants: false });
+    assert.deepEqual(esc.extract('Baik Kak, kami cek.\n[[TIKET]]'), { text: 'Baik Kak, kami cek.', wants: true, kind: 'gangguan' });
+    assert.deepEqual(esc.extract('Coba restart ya'), { text: 'Coba restart ya', wants: false, kind: 'gangguan' });
     assert.equal(esc.extract('a [[ tiket ]] b').text.includes('['), false);
 });
 
@@ -96,4 +96,42 @@ test('prompt AI: bot berperan sebagai admin, troubleshooting bertahap, panduan l
     assert.match(captured, /JANGAN langsung menawarkan kunjungan teknisi/);
     assert.match(captured, /LAMPU MODEM/);
     assert.match(captured, /\[\[TIKET\]\]/);
+});
+
+test('ganti WiFi: penanda [[TIKET-WIFI]] membuat tiket tanpa isi pesan (bisa memuat password), tanpa janji palsu', () => {
+    const created = rig();
+    assert.equal(esc.extract('x [[TIKET-WIFI]]').kind, 'wifi');
+    // portal tidak aktif: langsung dicatat
+    const out = esc.finalize({ reply: 'Permintaan kami teruskan ke tim.\n[[TIKET-WIFI]]', customer, diagnosis: null, history: [], lastMessage: 'ganti password jadi Rahasia123', portalWifi: false });
+    assert.equal(created.length, 1);
+    assert.equal(created[0].category, 'Ganti WiFi');
+    assert.ok(!/Rahasia123/.test(JSON.stringify(created[0])), 'password tidak ikut ke tiket');
+    assert.match(out.text, /nomor TR123ABC/);
+    assert.ok(!out.text.includes('[['));
+    // cooldown: permintaan kedua tidak membuat tiket lagi
+    esc.finalize({ reply: 'ok\n[[TIKET-WIFI]]', customer, diagnosis: null, history: [], portalWifi: false });
+    assert.equal(created.length, 1);
+});
+
+test('ganti WiFi: portal aktif wajib dipandu dulu; pelanggan tidak dikenal dan tiket aktif tidak membuat tiket', () => {
+    let created = rig();
+    const first = esc.finalize({ reply: 'Silakan lewat portal\n[[TIKET-WIFI]]', customer, diagnosis: null, history: [], portalWifi: true });
+    assert.equal(first.ticket, null);
+    assert.equal(first.text, 'Silakan lewat portal');
+    const after = esc.finalize({ reply: 'Kami bantu\n[[TIKET-WIFI]]', customer, diagnosis: null, history, portalWifi: true });
+    assert.ok(after.ticket);
+    created = rig();
+    assert.equal(esc.finalize({ reply: 'x\n[[TIKET-WIFI]]', customer: null, diagnosis: null, history, portalWifi: false }).ticket, null);
+    esc.deps.troubleReport = { getTroubleReportsByPhone: () => [{ category: 'Ganti WiFi', status: 'open' }], createTroubleReport: () => { throw new Error('tidak boleh'); } };
+    assert.equal(esc.finalize({ reply: 'x\n[[TIKET-WIFI]]', customer, diagnosis: null, history, portalWifi: false }).ticket, null);
+});
+
+test('prompt AI: aturan ganti WiFi lewat portal, tanpa meminta password', async () => {
+    let captured = '';
+    chain.callers.claude = async (args) => { captured = JSON.stringify(args); return 'ok'; };
+    await ai.generateCsResponse({ name: 'X', portal_pelanggan: 'https://x/customer/login', ganti_wifi_via_portal: true }, 'mau ganti password wifi', '', { diagnosis: null, history: [] });
+    assert.match(captured, /GANTI NAMA\/PASSWORD WIFI/);
+    assert.match(captured, /portal_pelanggan/);
+    assert.match(captured, /TIKET-WIFI/);
+    assert.match(captured, /JANGAN meminta, menyebut, atau mengulang password WiFi/);
 });
