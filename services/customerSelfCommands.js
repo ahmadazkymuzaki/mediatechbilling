@@ -130,4 +130,4 @@ async function reply(text, sender) {
     return diagnosticText(customer);
 }
 
-module.exports = { deps, kindOf, isCommand, reply };
+module.exports = { deps, kindOf, isCommand, reply, findCustomer };

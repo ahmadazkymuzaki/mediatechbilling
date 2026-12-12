@@ -52,11 +52,18 @@ const brief = (error) => {
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
 
-// history: [{ role: 'user' | 'assistant', content }] dan diakhiri pesan user terbaru
+// history: [{ role: 'user' | 'assistant', content, image?: { mime, data(base64) } }] dan diakhiri pesan user terbaru
+const claudeMessages = (messages) => messages.map((m) => (m.image
+    ? { role: m.role, content: [{ type: 'image', source: { type: 'base64', media_type: m.image.mime, data: m.image.data } }, { type: 'text', text: m.content }] }
+    : { role: m.role, content: m.content }));
+const openaiMessages = (messages) => messages.map((m) => (m.image
+    ? { role: m.role, content: [{ type: 'text', text: m.content }, { type: 'image_url', image_url: { url: `data:${m.image.mime};base64,${m.image.data}` } }] }
+    : { role: m.role, content: m.content }));
+
 const callers = {
     async claude({ model, system, messages, maxTokens }) {
         const res = await axios.post('https://api.anthropic.com/v1/messages',
-            { model, max_tokens: maxTokens, system, messages },
+            { model, max_tokens: maxTokens, system, messages: claudeMessages(messages) },
             { headers: { 'x-api-key': keyOf.claude(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: TIMEOUT_MS });
         const text = res.data?.content?.map((c) => c.text).filter(Boolean).join('\n');
         if (!text) throw new Error('respons kosong');
@@ -65,7 +72,7 @@ const callers = {
     async gemini({ model, system, messages }) {
         const client = new GoogleGenerativeAI(keyOf.gemini());
         const generative = client.getGenerativeModel({ model, systemInstruction: system });
-        const contents = messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+        const contents = messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: m.image ? [{ text: m.content }, { inlineData: { mimeType: m.image.mime, data: m.image.data } }] : [{ text: m.content }] }));
         const result = await withTimeout(generative.generateContent({ contents }), TIMEOUT_MS);
         const text = (await result.response).text();
         if (!text) throw new Error('respons kosong');
@@ -75,7 +82,7 @@ const callers = {
         const base = String(getSetting('bot_ai.openai_base_url', '') || 'https://api.openai.com/v1').replace(/\/+$/, '');
         if (!/^https:\/\//i.test(base)) throw new Error('openai_base_url harus https');
         const res = await axios.post(`${base}/chat/completions`,
-            { model, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...messages] },
+            { model, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...openaiMessages(messages)] },
             { headers: { Authorization: `Bearer ${keyOf.openai()}`, 'content-type': 'application/json' }, timeout: TIMEOUT_MS });
         const text = res.data?.choices?.[0]?.message?.content;
         if (!text) throw new Error('respons kosong');

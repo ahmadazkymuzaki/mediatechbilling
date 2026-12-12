@@ -3222,6 +3222,43 @@ async function handleIncomingMessage(sock, message) {
             // The prompt said: "Jika OFF, bot akan diam total (Tidur)."
             // I'll skip AI logic if disabled.
         } else {
+            // 1a. Bukti pembayaran (gambar) dari pelanggan: dibalas dengan templat tetap, tanpa bergantung AI
+            if (!isAdmin && !isTechnician) {
+                try {
+                    const proofService = require('../services/paymentProof');
+                    const realForProof = getRealMessage(message);
+                    if (proofService.isProof(realForProof, messageText)) {
+                        const out = await proofService.handle({
+                            real: realForProof,
+                            senderNumber,
+                            senderLid,
+                            download: () => downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
+                        });
+                        if (out) {
+                            await sendFormattedMessage(remoteJid, out.reply);
+                            if (out.notice) {
+                                const admins = getSetting('admins', []);
+                                for (const admin of (Array.isArray(admins) ? admins : [])) {
+                                    const adminJid = proofService.jidOf(admin);
+                                    if (!adminJid) continue;
+                                    try {
+                                        await sock.sendMessage(adminJid, { image: out.notice.buffer, caption: out.notice.text });
+                                    } catch (notifyErr) {
+                                        logger.error(`[BUKTI-BAYAR] gagal memberi tahu admin: ${notifyErr.message}`);
+                                    }
+                                }
+                            }
+                            console.log(`💳 [BUKTI-BAYAR] ${out.state} untuk ${senderNumber}`);
+                        }
+                        return;
+                    }
+                } catch (proofErr) {
+                    logger.error(`[BUKTI-BAYAR] ${proofErr.message}`);
+                    try { await sendFormattedMessage(remoteJid, 'Maaf, bukti pembayaran belum bisa kami proses saat ini. Mohon kirim ulang sebentar lagi atau hubungi admin.'); } catch (_) { /* abaikan */ }
+                    return;
+                }
+            }
+
             // 1b. Balasan otomatis kata kunci untuk pelanggan: dicek lebih dulu dari AI (gratis dan pasti)
             if (!isAdmin && !isTechnician) {
                 try {
