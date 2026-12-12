@@ -477,6 +477,46 @@ async function resolveWhatsAppVersion() {
     return { version: undefined, source: 'baileys-default' };
 }
 
+/**
+ * Pesan masuk yang gagal didekripsi (kunci sesi tidak sinkron) datang tanpa isi dan dulu terbuang diam-diam.
+ * Dicatat ke status; bila beruntun, koneksi disambung ulang (sesi TIDAK dihapus) dan admin diberi tahu bila berulang.
+ */
+function monitorInboundHealth(messages) {
+    const health = require('../services/waInboundHealth');
+    let bad = 0;
+    for (const m of messages || []) {
+        const kind = health.record(m);
+        if (kind === 'undecryptable') {
+            bad += 1;
+            console.warn(`[WHATSAPP][INBOUND] Pesan masuk tidak bisa didekripsi (dari ${String(m.key && m.key.remoteJid || '').split('@')[0].slice(0, 4)}***).`);
+        }
+    }
+    const snap = health.snapshot();
+    updateWhatsAppStatus({ inbound: snap });
+    if (!bad || !health.shouldHeal()) return;
+    const repeated = health.markHeal();
+    console.warn('[WHATSAPP][INBOUND] Pesan masuk gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).');
+    auditService.logSystemEvent({
+        service: 'WHATSAPP_BAILEYS', category: 'NETWORK', event: 'WHATSAPP_INBOUND_UNDECRYPTABLE', severity: 'WARNING',
+        status: 'RECONNECTING', message: 'Pesan masuk tidak bisa didekripsi beruntun; koneksi disambung ulang', metadata: snap
+    }).catch(() => {});
+    if (repeated) notifyInboundProblem();
+    if (!isConnecting && !isLoggingOut && !isManuallyDisconnected) {
+        updateWhatsAppStatus({ lastError: 'Pesan masuk gagal didekripsi beruntun. Menyambung ulang (sesi dipertahankan)...' });
+        connectToWhatsApp({ force: true }).catch((e) => console.error('[WHATSAPP] Sambung ulang karena pesan tak terbaca gagal:', e.message));
+    }
+}
+
+function notifyInboundProblem() {
+    try {
+        const group = String(getSetting('technician_group_id', '') || '').trim();
+        const target = /^\d{5,}(-\d+)?@g\.us$/.test(group) ? group : null;
+        const text = '*PERINGATAN WHATSAPP BOT*\n\nPesan masuk berulang kali gagal dibaca (kunci sesi tidak sinkron), sehingga bot bisa tidak membalas pelanggan walau WhatsApp terlihat terhubung. Sambungan sudah dicoba ulang otomatis.\n\nBila bot tetap diam, buka Pengaturan WhatsApp lalu hapus sesi dan scan ulang.';
+        const s = sock;
+        if (target && s && typeof s.sendMessage === 'function') s.sendMessage(target, { text }).catch(() => {});
+    } catch (_) {}
+}
+
 /** Actual transport check (not just a status flag): authenticated user + OPEN websocket. */
 function isSocketReallyOpen() {
     const s = sock;
@@ -1292,6 +1332,7 @@ async function _connectToWhatsApp(options = {}) {
         newSock.ev.on('messages.upsert', async ({ messages, type }) => {
             if (currentGen !== connectionGeneration) return;
             if (type === 'notify') {
+                try { monitorInboundHealth(messages); } catch (e) { console.error('[WHATSAPP] Pemantau pesan masuk gagal:', e.message); }
                 for (const message of messages) {
                     if (!message.key.fromMe && message.message) {
                         try {
