@@ -30,6 +30,7 @@
 
     
     <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/map-ui.css" rel="stylesheet">
     <style>
         /* Map Container */
         .map-container {
@@ -261,6 +262,14 @@
             border-radius: 6px;
         }
         
+        .mtb-detail-popup .custom-popup .popup-body p:last-child { border-bottom: none; }
+        .mtb-detail-popup .custom-popup .popup-header { padding: 12px 16px; }
+        .mtb-detail-popup .custom-popup .popup-header h6 { font-size: 1rem; }
+        .mtb-detail-popup .custom-popup .popup-body { padding: 10px 16px 4px; max-height: 340px; overflow-y: auto; }
+        .mtb-detail-popup .custom-popup .popup-body p { font-size: .82rem; margin-bottom: 6px; padding-bottom: 6px; align-items: flex-start; }
+        .mtb-detail-popup .custom-popup .popup-body p strong { font-size: .72rem; flex-shrink: 0; }
+        .mtb-detail-popup .custom-popup .popup-body p span { text-align: right; word-break: break-word; }
+        .mtb-detail-popup .custom-popup .popup-footer { padding: 10px 16px 14px; }
         .custom-popup .popup-footer {
             padding: 0 20px 20px;
             background: transparent;
@@ -606,6 +615,16 @@
                             </a>
                         </li>
                         <li>
+                            <button type="button" class="dropdown-item py-2 fw-medium d-flex align-items-center" onclick="showQualityReport()">
+                                <i class="bi bi-clipboard-check me-3 fs-5 text-success"></i> Laporan Kualitas Data
+                            </button>
+                        </li>
+                        <li>
+                            <button type="button" class="dropdown-item py-2 fw-medium d-flex align-items-center" onclick="startPlacement()">
+                                <i class="bi bi-geo-alt me-3 fs-5 text-info"></i> Tempatkan OLT / AP di Peta
+                            </button>
+                        </li>
+                        <li>
                             <a class="dropdown-item py-2 fw-medium d-flex align-items-center" href="/admin/cable-network/odp-connections">
                                 <i class="bi bi-hdd-network me-3 fs-5" style="color: #c084fc;"></i> Koneksi Backbone
                             </a>
@@ -632,75 +651,63 @@
                 </button>
 
                 <!-- Floating Layer Filter Menu Popover -->
-                <div id="map-layer-filter-menu" class="shadow-lg rounded-4 p-3 d-none position-absolute" style="top: 54px; right: 0; width: 290px; z-index: 1005; background: var(--card-bg); border: 1px solid var(--card-border); animation: fadeIn 0.2s ease;">
-                    <div class="d-flex justify-content-between align-items-center mb-3 pb-2 border-bottom border-secondary border-opacity-10">
-                        <h6 class="fw-bold m-0 fs-6 text-main"><i class="fas fa-layer-group me-2 text-primary"></i>Filter Layer Peta</h6>
-                        <button type="button" class="btn-close btn-close-white small" style="font-size: 10px;" onclick="toggleLayerFilterMenu()"></button>
+                <div id="map-layer-filter-menu" class="mtb-layer-menu shadow-lg rounded-4 p-3 d-none position-absolute" style="top: 54px; right: 0; z-index: 1005; background: var(--card-bg); border: 1px solid var(--card-border); animation: fadeIn 0.2s ease;">
+                    <div class="d-flex justify-content-between align-items-center mb-2 pb-2 border-bottom border-secondary border-opacity-10">
+                        <h6 class="fw-bold m-0 fs-6 text-main"><i class="fas fa-layer-group me-2 text-primary"></i>Layer Peta</h6>
+                        <button type="button" class="btn-close small" style="font-size: 10px;" aria-label="Tutup" onclick="toggleLayerFilterMenu()"></button>
                     </div>
-                    <div class="d-flex flex-column gap-2">
-                        <!-- Item 1: Pelanggan (ONU) -->
-                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="bg-info-subtle text-info d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(6,182,212,0.3);">
-                                    <i class="fas fa-user" style="font-size: 11px;"></i>
-                                </div>
-                                <span class="small fw-semibold text-main">Pelanggan (ONU)</span>
-                            </div>
-                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkCust" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
-                            </div>
+                    <div class="mtb-layer-list">
+                        <div class="mtb-layer-section">Data Jaringan</div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-info-subtle text-info"><i class="fas fa-user"></i></span>
+                            <label class="mtb-layer-name" for="checkCust" style="cursor:pointer;margin:0">Pelanggan</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkCust" checked><span class="mtb-switch-track"></span></span>
                         </div>
-
-                        <!-- Item 2: ONU Devices -->
-                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="bg-success-subtle text-success d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(16,185,129,0.3);">
-                                    <i class="fas fa-wifi" style="font-size: 11px;"></i>
-                                </div>
-                                <span class="small fw-semibold text-main">ONU Devices</span>
-                            </div>
-                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkONU" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
-                            </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-primary-subtle text-primary"><i class="fas fa-server"></i></span>
+                            <label class="mtb-layer-name" for="checkODP" style="cursor:pointer;margin:0">ODP & ODC</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkODP" checked><span class="mtb-switch-track"></span></span>
                         </div>
-
-                        <!-- Item 3: ODP & ODC -->
-                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="bg-primary-subtle text-primary d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(99,102,241,0.3);">
-                                    <i class="fas fa-server" style="font-size: 11px;"></i>
-                                </div>
-                                <span class="small fw-semibold text-main">ODP & ODC</span>
-                            </div>
-                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkODP" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
-                            </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-warning-subtle text-warning"><i class="fas fa-project-diagram"></i></span>
+                            <label class="mtb-layer-name" for="checkCables" style="cursor:pointer;margin:0">Jalur Kabel<small>Akses &amp; backbone</small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkCables" checked><span class="mtb-switch-track"></span></span>
                         </div>
-
-                        <!-- Item 4: Rute Kabel -->
-                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10" style="background: var(--input-bg);">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="bg-warning-subtle text-warning d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(245,158,11,0.3);">
-                                    <i class="fas fa-project-diagram" style="font-size: 11px;"></i>
-                                </div>
-                                <span class="small fw-semibold text-main">Rute Kabel</span>
-                            </div>
-                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="checkCables" checked style="width: 2.3em; height: 1.15em; cursor: pointer;">
-                            </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-secondary-subtle text-secondary"><i class="fas fa-bolt"></i></span>
+                            <label class="mtb-layer-name" for="checkPoles" style="cursor:pointer;margin:0">Tiang</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkPoles" checked><span class="mtb-switch-track"></span></span>
                         </div>
-
-                        <!-- Item 5: Mode Satelit Earth View -->
-                        <div class="d-flex align-items-center justify-content-between p-2 rounded-3 border border-secondary border-opacity-10 mt-1" style="background: var(--input-bg);">
-                            <div class="d-flex align-items-center gap-2">
-                                <div class="bg-indigo-subtle text-primary d-flex align-items-center justify-content-center rounded-2" style="width: 30px; height: 30px; border: 1px solid rgba(99,102,241,0.3);">
-                                    <i class="bi bi-globe" style="font-size: 13px;"></i>
-                                </div>
-                                <span class="small fw-bold text-main">Satelit Earth View</span>
-                            </div>
-                            <div class="form-check form-switch m-0 p-0 d-flex align-items-center">
-                                <input class="form-check-input m-0 cursor-pointer ms-auto" type="checkbox" id="mapModeToggle" style="width: 2.3em; height: 1.15em; cursor: pointer;">
-                            </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-broadcast-tower"></i></span>
+                            <label class="mtb-layer-name" for="checkAP" style="cursor:pointer;margin:0">Access Point</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkAP" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-info-subtle text-info"><i class="fas fa-network-wired"></i></span>
+                            <label class="mtb-layer-name" for="checkOLT" style="cursor:pointer;margin:0">OLT</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkOLT" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-wifi"></i></span>
+                            <label class="mtb-layer-name" for="checkONU" style="cursor:pointer;margin:0">ONU<small>Status live, dimuat saat dinyalakan</small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkONU"><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-section">Tampilan</div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-danger-subtle text-danger"><i class="fas fa-map-pin"></i></span>
+                            <label class="mtb-layer-name" for="checkHideDefault" style="cursor:pointer;margin:0">Sembunyikan lokasi default<small><span id="defaultHiddenCount"></span></small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkHideDefault" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-secondary-subtle text-secondary"><i class="fas fa-tag"></i></span>
+                            <label class="mtb-layer-name" for="checkPlaceLabels" style="cursor:pointer;margin:0">Nama tempat &amp; logo<small>Bawaan peta; matikan agar fokus ke pelanggan</small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkPlaceLabels"><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-primary-subtle text-primary"><i class="fas fa-globe"></i></span>
+                            <label class="mtb-layer-name" for="mapModeToggle" style="cursor:pointer;margin:0">Satelit</label>
+                            <span class="mtb-switch"><input type="checkbox" id="mapModeToggle"><span class="mtb-switch-track"></span></span>
                         </div>
                     </div>
                 </div>
@@ -856,6 +863,7 @@
 
     <!-- Leaflet JS -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/js/map-tiles.js"></script>
 
     <!-- Leaflet MarkerCluster JS -->
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
@@ -900,9 +908,11 @@
         // Global variables
         let map;
         let networkData = {};
-        let customerLayer, onuLayer, odpLayer, cableLayer, backboneLayer;
+        let customerLayer, onuLayer, odpLayer, odcLayer, poleLayer, apLayer, oltLayer, cableLayer, backboneLayer;
         let lightThemeMap, darkThemeMap, satelliteTheme;
         let isInitialLoad = true;
+        // Token animasi: dinaikkan saat render ulang / pindah halaman agar loop lama berhenti
+        let animationRunId = 0;
 
         // Initialize map
         function initMap() {
@@ -967,8 +977,12 @@
 
             // Initialize layers
             customerLayer = L.markerClusterGroup(clusterOptions).addTo(map);
-            onuLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            onuLayer = L.markerClusterGroup(clusterOptions); // dimuat saat dinyalakan (status live ACS/MikroTik)
             odpLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            odcLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            poleLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            apLayer = L.markerClusterGroup(clusterOptions).addTo(map);
+            oltLayer = L.markerClusterGroup(clusterOptions).addTo(map);
             cableLayer = L.layerGroup().addTo(map);
             backboneLayer = L.layerGroup().addTo(map);
 
@@ -993,20 +1007,13 @@
 
             console.log('âœ… Map initialized successfully');
 
-            // Load network data
-            loadNetworkData();
+            // Muat data per area peta (ringan) dan hubungkan toggle layer
+            map.on('moveend', scheduleViewportRefresh);
+            applyUrlParams();
+            initViewportLayers();
 
             // Setup Toggle Handlers
-            $('#checkCust').change(function() { this.checked ? map.addLayer(customerLayer) : map.removeLayer(customerLayer); });
-            $('#checkONU').change(function() { this.checked ? map.addLayer(onuLayer) : map.removeLayer(onuLayer); });
-            $('#checkODP').change(function() { this.checked ? map.addLayer(odpLayer) : map.removeLayer(odpLayer); });
-            $('#checkCables').change(function() { 
-                if(this.checked) {
-                    map.addLayer(cableLayer); map.addLayer(backboneLayer);
-                } else {
-                    map.removeLayer(cableLayer); map.removeLayer(backboneLayer);
-                }
-            });
+            bindLayerToggles();
 
             // Satellite Mode Toggle
             $('#mapModeToggle').change(function() {
@@ -1063,114 +1070,396 @@
             });
         }
 
-        // Load network data from API
-        async function loadNetworkData() {
-            try {
-                console.log('ðŸ“¡ Loading network data...');
-                const response = await fetch('/admin/api/mapping/new');
-                const result = await response.json();
+        // ===== Muat layer per area peta (viewport) =====
+        const MAP_API = '/admin/api/map';
+        const LAYER_CFG = {
+            customers: { group: () => customerLayer, toggle: 'checkCust', line: false },
+            odp: { group: () => odpLayer, toggle: 'checkODP', line: false },
+            odc: { group: () => odcLayer, toggle: 'checkODP', line: false },
+            poles: { group: () => poleLayer, toggle: 'checkPoles', line: false },
+            ap: { group: () => apLayer, toggle: 'checkAP', line: false },
+            olt: { group: () => oltLayer, toggle: 'checkOLT', line: false },
+            cables: { group: () => cableLayer, toggle: 'checkCables', line: true },
+            backbone: { group: () => backboneLayer, toggle: 'checkCables', line: true }
+        };
+        const layerState = {};
+        let refreshTimer = null;
+        let layersDisposed = false;
+        let noticeTimer = null;
+        let onuLoadedAt = 0;
+        let onuLoading = false;
+        const customerDetailCache = {};
 
-                if (result.success) {
-                    networkData = result.data;
-                    console.log('✅ Network data loaded:', networkData);
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
 
-                    // Build search index for zero-lag live searching
-                    buildSearchIndex();
+        function setText(id, value) {
+            const el = document.getElementById(id);
+            if (el) el.textContent = value;
+        }
 
-                    // Initialize search listeners
-                    initSearchListeners();
+        function showMapNotice(text) {
+            const box = document.querySelector('.map-container');
+            if (!box) return;
+            let el = document.getElementById('map-notice');
+            if (!el) {
+                el = document.createElement('div');
+                el.id = 'map-notice';
+                el.style.cssText = 'position:absolute;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000;background:rgba(15,23,42,.92);color:#fff;padding:8px 14px;border-radius:10px;font-size:13px;max-width:90%;';
+                box.appendChild(el);
+            }
+            el.textContent = text;
+            el.style.display = 'block';
+            clearTimeout(noticeTimer);
+            noticeTimer = setTimeout(() => { el.style.display = 'none'; }, 6000);
+        }
 
-                    // Render all data
-                    renderNetworkData();
+        function isLayerOn(name) {
+            const el = document.getElementById(LAYER_CFG[name].toggle);
+            return !!(el && el.checked);
+        }
 
-                    // Update statistics
-                    updateStatistics();
+        function ptOf(f) {
+            return { latitude: f.geometry.coordinates[1], longitude: f.geometry.coordinates[0] };
+        }
 
-                    // Hide loading
-                    document.getElementById('loading').style.display = 'none';
-                } else {
-                    throw new Error(result.error || 'Failed to load network data');
+        function lineOf(f) {
+            return f.geometry.coordinates.map(c => [c[1], c[0]]);
+        }
+
+        function renderLayerFeatures(name, features) {
+            const group = LAYER_CFG[name].group();
+            if (!group) return;
+            group.clearLayers();
+            const P = f => f.properties || {};
+            if (name === 'customers') {
+                const hide = document.getElementById('checkHideDefault')?.checked;
+                const shown = features.filter(f => !(hide && P(f).suspect));
+                setText('defaultHiddenCount', hide && features.length > shown.length ? `(${features.length - shown.length} disembunyikan)` : '');
+                renderCustomers(shown.map(f => ({ ...P(f), ...ptOf(f) })));
+            } else if (name === 'odp') {
+                renderODPs(features.map(f => ({ ...P(f), ...ptOf(f) })));
+            } else if (name === 'odc') {
+                renderMarkerList(features, odcLayer, createODCIcon, f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-network-wired me-2"></i> ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Kode:</strong> ${esc(P(f).code)}</p><p><strong>Status:</strong> ${esc(P(f).status)}</p></div></div>`);
+            } else if (name === 'poles') {
+                renderMarkerList(features, poleLayer, createPoleIcon, f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-bolt me-2"></i> Tiang ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Tipe:</strong> ${esc(P(f).type)}</p><p><strong>Status:</strong> ${esc(P(f).status)}</p></div></div>`);
+            } else if (name === 'ap' || name === 'olt') {
+                const isOlt = name === 'olt';
+                renderMarkerList(features, group, () => createDeviceIcon(isOlt), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas ${isOlt ? 'fa-server' : 'fa-broadcast-tower'} me-2"></i> ${isOlt ? 'OLT' : 'Access Point'} ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>IP:</strong> ${esc(P(f).ip || 'N/A')}</p><p><strong>Merek:</strong> ${esc(P(f).brand || 'N/A')}</p></div></div>`);
+            } else if (name === 'cables') {
+                renderCables(features.map(f => ({ id: P(f).id, coordinates: lineOf(f), from: P(f).from, to: P(f).to, type: 'Access Cable', length: P(f).length || 'N/A', status: P(f).status, customer_name: P(f).to, odp_name: P(f).from, port_number: P(f).port, notes: '' })));
+            } else if (name === 'backbone') {
+                renderBackboneCables(features.map(f => ({ id: P(f).id, coordinates: lineOf(f), name: P(f).name, from: P(f).from, to: P(f).to, type: P(f).type || 'Backbone', length: P(f).length || 'N/A', status: P(f).status, notes: '' })));
+            }
+            if (LAYER_CFG[name].line) {
+                animationRunId++;
+                addDataFlowAnimations();
+            }
+        }
+
+        // Detail titik (pelanggan, ODP, tiang, AP, OLT) tampil sebagai popup di atas marker.
+        let detailPopup = null;
+        function showDetail(html, latlng) {
+            if (!latlng) { renderToExternalPanel(html); return; }
+            if (!detailPopup) detailPopup = L.popup({ offset: [0, -26], autoPanPadding: [40, 70], maxWidth: 340, className: 'mtb-detail-popup' });
+            detailPopup.setLatLng(latlng).setContent(html).openOn(map);
+        }
+
+        function renderMarkerList(features, group, iconFn, htmlFn) {
+            const markers = features.map(f => {
+                const pt = ptOf(f);
+                const m = L.marker([pt.latitude, pt.longitude], { icon: iconFn() });
+                m.on('click', () => showDetail(htmlFn(f), m.getLatLng()));
+                return m;
+            });
+            if (markers.length) group.addLayers(markers);
+        }
+
+        function createODCIcon() {
+            return L.divIcon({ className: 'custom-odc-icon', html: '<div style="width:22px;height:22px;border-radius:5px;background:#f59e0b;border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);"></div>', iconSize: [22, 22], iconAnchor: [11, 11] });
+        }
+
+        function createDeviceIcon(isOlt) {
+            const color = isOlt ? '#0ea5e9' : '#14b8a6';
+            const radius = isOlt ? '6px' : '50%';
+            return L.divIcon({ className: 'custom-device-icon', html: `<div style="width:24px;height:24px;border-radius:${radius};background:${color};border:2px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;color:#fff;font-size:11px;"><i class="fas ${isOlt ? 'fa-server' : 'fa-broadcast-tower'}"></i></div>`, iconSize: [24, 24], iconAnchor: [12, 12] });
+        }
+
+        function createPoleIcon() {
+            return L.divIcon({ className: 'custom-pole-icon', html: '<div style="width:12px;height:12px;border-radius:50%;background:#64748b;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);"></div>', iconSize: [12, 12], iconAnchor: [6, 6] });
+        }
+
+        // Tautan dari halaman lain: ?layers=odp,poles,... dan ?focus=lat,lng[,zoom]
+        const URL_LAYER_TOGGLES = { customers: 'checkCust', odp: 'checkODP', poles: 'checkPoles', ap: 'checkAP', olt: 'checkOLT', cables: 'checkCables', onu: 'checkONU' };
+        let urlFocus = null;
+
+        function applyUrlParams() {
+            const q = new URLSearchParams(window.location.search);
+            const layers = q.get('layers');
+            if (layers) {
+                const wanted = new Set(layers.split(',').map(v => v.trim().toLowerCase()).filter(v => URL_LAYER_TOGGLES[v]));
+                if (wanted.size) {
+                    Object.keys(URL_LAYER_TOGGLES).forEach(k => {
+                        const el = document.getElementById(URL_LAYER_TOGGLES[k]);
+                        if (el) el.checked = wanted.has(k);
+                    });
+                    if (wanted.has('onu')) { map.addLayer(onuLayer); loadOnuLayer(); }
                 }
+            }
+            const f = (q.get('focus') || '').split(',').map(Number);
+            if (f.length >= 2 && f.slice(0, 2).every(Number.isFinite) && Math.abs(f[0]) <= 90 && Math.abs(f[1]) <= 180) {
+                urlFocus = { lat: f[0], lng: f[1], zoom: Number.isFinite(f[2]) ? Math.min(20, Math.max(3, f[2])) : 17 };
+            }
+        }
+
+        // ===== Laporan kualitas data (hanya membaca) =====
+        async function showQualityReport() {
+            renderToExternalPanel('<div class="p-4 text-center text-muted"><div class="spinner-border spinner-border-sm me-2"></div>Memeriksa data peta...</div>');
+            try {
+                const res = await fetch(`${MAP_API}/quality`, { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'gagal');
+                const sevBadge = { error: 'bg-danger', warn: 'bg-warning text-dark', info: 'bg-secondary' };
+                const rows = json.items.map(it => {
+                    const badge = it.unavailable ? 'bg-secondary' : (it.count === 0 ? 'bg-success' : sevBadge[it.severity] || 'bg-secondary');
+                    const label = it.unavailable ? 'n/a' : it.count;
+                    const csv = it.count > 0 ? `<a class="btn btn-sm btn-outline-primary py-0" href="${MAP_API}/quality/export?key=${encodeURIComponent(it.key)}">CSV</a>` : '';
+                    return `<tr><td><span class="badge ${badge}">${esc(label)}</span></td><td><div class="fw-semibold">${esc(it.title)}</div><div class="small text-muted">${esc(it.hint)}</div></td><td class="text-end">${csv}</td></tr>`;
+                }).join('');
+                renderToExternalPanel(`
+                    <div class="custom-popup border-0">
+                        <div class="popup-header"><h6><i class="fas fa-clipboard-check text-success me-2"></i> Laporan Kualitas Data Peta</h6></div>
+                        <div class="popup-body p-3">
+                            <p class="small text-muted">Hanya pemeriksaan (dry-run); tidak ada data yang diubah. Unduh CSV untuk daftar lengkap.</p>
+                            <div class="table-responsive"><table class="table table-sm align-middle mb-0"><tbody>${rows}</tbody></table></div>
+                        </div>
+                    </div>`);
+            } catch (e) {
+                renderToExternalPanel('<div class="p-4 text-center text-danger">Laporan gagal dibuat.</div>');
+            }
+        }
+
+        // ===== Tempatkan OLT / AP di peta (simpan koordinat) =====
+        let placement = null;
+
+        function endPlacement() {
+            placement = null;
+            if (map) { map.off('click', onPlacementClick); map.getContainer().style.cursor = ''; }
+            const card = document.getElementById('placement-card');
+            if (card) card.remove();
+        }
+
+        async function startPlacement() {
+            endPlacement();
+            let items = [];
+            try {
+                const res = await fetch(`${MAP_API}/unplaced`, { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success) throw new Error('gagal');
+                items = json.items || [];
+            } catch (e) { showMapNotice('Daftar perangkat gagal dimuat.'); return; }
+            if (!items.length) { showMapNotice('Semua OLT dan Access Point sudah punya lokasi.'); return; }
+
+            const box = document.querySelector('.map-container');
+            const card = document.createElement('div');
+            card.id = 'placement-card';
+            card.style.cssText = 'position:absolute;left:50%;top:16px;transform:translateX(-50%);z-index:1001;background:rgba(15,23,42,.95);color:#fff;padding:10px 14px;border-radius:12px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;max-width:92%;';
+            const sel = document.createElement('select');
+            sel.className = 'form-select form-select-sm';
+            sel.style.width = 'auto';
+            const first = document.createElement('option');
+            first.value = '';
+            first.textContent = 'Pilih perangkat...';
+            sel.appendChild(first);
+            items.forEach(it => {
+                const o = document.createElement('option');
+                o.value = it.type + ':' + it.id;
+                o.textContent = (it.type === 'olt' ? 'OLT ' : 'AP ') + it.name;
+                sel.appendChild(o);
+            });
+            const hint = document.createElement('span');
+            hint.textContent = 'lalu klik lokasinya di peta';
+            const cancel = document.createElement('button');
+            cancel.type = 'button';
+            cancel.className = 'btn btn-sm btn-outline-light';
+            cancel.textContent = 'Batal';
+            cancel.onclick = endPlacement;
+            card.append(sel, hint, cancel);
+            box.appendChild(card);
+
+            sel.addEventListener('change', () => {
+                const it = items.find(x => (x.type + ':' + x.id) === sel.value);
+                placement = it || null;
+                map.getContainer().style.cursor = it ? 'crosshair' : '';
+                if (it) map.on('click', onPlacementClick); else map.off('click', onPlacementClick);
+            });
+        }
+
+        async function onPlacementClick(e) {
+            if (!placement) return;
+            const target = placement;
+            if (!window.confirm(`Simpan lokasi "${target.name}" di titik ini?`)) return;
+            try {
+                const res = await fetch(`${MAP_API}/location/${target.type}/${target.id}`, {
+                    method: 'PUT', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ latitude: e.latlng.lat, longitude: e.latlng.lng })
+                });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'gagal');
+                showMapNotice(`Lokasi ${target.name} tersimpan.`);
+                endPlacement();
+                const tgl = document.getElementById(LAYER_CFG[target.type].toggle);
+                if (tgl && !tgl.checked) { tgl.checked = true; tgl.dispatchEvent(new Event('change')); }
+                else refreshLayer(target.type, true);
+            } catch (err) {
+                showMapNotice('Gagal menyimpan lokasi: ' + err.message);
+            }
+        }
+
+        async function refreshLayer(name, force) {
+            if (!map || layersDisposed || !isLayerOn(name)) return;
+            const cfg = LAYER_CFG[name];
+            const st = layerState[name] || (layerState[name] = {});
+            const view = map.getBounds();
+            const z = map.getZoom();
+            if (!force && st.bounds && st.bounds.contains(view) &&
+                (!cfg.line || st.zoom === z || (st.zoom >= 17 && z >= 17))) return;
+
+            if (st.ctrl) st.ctrl.abort();
+            const ctrl = new AbortController();
+            st.ctrl = ctrl;
+            const padded = view.pad(0.4);
+            const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+            const bbox = [clamp(padded.getWest(), -180, 180), clamp(padded.getSouth(), -90, 90), clamp(padded.getEast(), -180, 180), clamp(padded.getNorth(), -90, 90)]
+                .map(v => v.toFixed(6)).join(',');
+            try {
+                const res = await fetch(`${MAP_API}/layer/${name}?bbox=${bbox}&z=${z}`, { signal: ctrl.signal, credentials: 'same-origin' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'gagal');
+                if (layersDisposed || !isLayerOn(name)) return;
+                st.bounds = padded;
+                st.zoom = z;
+                st.features = json.features || [];
+                renderLayerFeatures(name, st.features);
+                if (json.truncated) showMapNotice('Terlalu banyak titik di area ini, perbesar peta untuk melihat semuanya.');
+            } catch (e) {
+                if (e.name === 'AbortError') return;
+                st.bounds = null;
+                showMapNotice(`Layer ${name} gagal dimuat. Coba muat ulang halaman.`);
+            }
+        }
+
+        function scheduleViewportRefresh() {
+            clearTimeout(refreshTimer);
+            refreshTimer = setTimeout(() => {
+                if (document.hidden) return;
+                Object.keys(LAYER_CFG).forEach(n => refreshLayer(n, false));
+            }, 350);
+        }
+
+        function bindLayerToggles() {
+            const groups = { checkCust: ['customers'], checkODP: ['odp', 'odc'], checkPoles: ['poles'], checkAP: ['ap'], checkOLT: ['olt'], checkCables: ['cables', 'backbone'] };
+            Object.keys(groups).forEach(id => {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.addEventListener('change', function () {
+                    groups[id].forEach(n => {
+                        const g = LAYER_CFG[n].group();
+                        if (this.checked) {
+                            map.addLayer(g);
+                            refreshLayer(n, true);
+                        } else {
+                            if (layerState[n] && layerState[n].ctrl) layerState[n].ctrl.abort();
+                            g.clearLayers();
+                            layerState[n] = {};
+                            map.removeLayer(g);
+                        }
+                    });
+                });
+            });
+            const labelsEl = document.getElementById('checkPlaceLabels');
+            if (labelsEl && window.MTBTiles) {
+                labelsEl.checked = MTBTiles.labels();
+                labelsEl.addEventListener('change', function () {
+                    MTBTiles.setLabels(this.checked);
+                    [lightThemeMap, darkThemeMap, satelliteTheme].forEach(l => MTBTiles.refresh(l));
+                });
+            }
+            const hideEl = document.getElementById('checkHideDefault');
+            if (hideEl) hideEl.addEventListener('change', () => {
+                const st = layerState.customers;
+                if (st && st.features) renderLayerFeatures('customers', st.features);
+            });
+            const onuEl = document.getElementById('checkONU');
+            if (onuEl) onuEl.addEventListener('change', function () {
+                if (this.checked) { map.addLayer(onuLayer); loadOnuLayer(); }
+                else { onuLayer.clearLayers(); onuLoadedAt = 0; map.removeLayer(onuLayer); }
+            });
+        }
+
+        async function initViewportLayers() {
+            initSearchListeners();
+            try {
+                const res = await fetch(`${MAP_API}/layers`, { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'Gagal memuat peta');
+                const c = {};
+                (json.layers || []).forEach(l => { c[l.name] = l.count; });
+                setText('totalCustomers', c.customers || 0);
+                setText('totalODP', (c.odp || 0) + (c.odc || 0));
+                window.__mapLayerCounts = c;
+                setText('totalCables', (c.cables || 0) + (c.backbone || 0));
+                if (layersDisposed) return;
+                if (urlFocus) map.setView([urlFocus.lat, urlFocus.lng], urlFocus.zoom, { animate: false });
+                else if (json.bounds) map.fitBounds(json.bounds, { padding: [20, 20], animate: false });
+                const loading = document.getElementById('loading');
+                if (loading) loading.style.display = 'none';
+                Object.keys(LAYER_CFG).forEach(n => refreshLayer(n, true));
             } catch (error) {
-                console.error('❌ Error loading network data:', error);
-                document.getElementById('loading').innerHTML = `
-                <div class="text-center text-danger">
-                    <i class="fas fa-exclamation-triangle fa-2x mb-3" style="text-shadow: 0 0 10px rgba(239,68,68,0.5);"></i>
-                    <h5 class="fw-bold mb-1">Error loading map data</h5>
-                    <p class="small text-muted">${error.message}</p>
-                </div>
-            `;
+                const loading = document.getElementById('loading');
+                if (loading) {
+                    loading.innerHTML = '<div class="text-center text-danger"><i class="fas fa-exclamation-triangle fa-2x mb-3"></i><h5 class="fw-bold mb-1">Peta gagal dimuat</h5><p class="small text-muted" id="loading-error-msg"></p></div>';
+                    setText('loading-error-msg', error.message);
+                }
+            }
+        }
+
+        // ONU (status live dari ACS/MikroTik) hanya dimuat saat layer dinyalakan
+        async function loadOnuLayer() {
+            if (onuLoading || layersDisposed) return;
+            if (onuLoadedAt && Date.now() - onuLoadedAt < 60000) return;
+            onuLoading = true;
+            try {
+                const res = await fetch('/admin/api/mapping/new?onuOnly=1', { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.error || 'gagal');
+                if (layersDisposed) return;
+                networkData = { onuDevices: json.data.onuDevices || [], statistics: json.data.statistics || {} };
+                onuLayer.clearLayers();
+                renderONUDevices(networkData.onuDevices);
+                onuLoadedAt = Date.now();
+                setText('totalONU', networkData.statistics.totalONU || 0);
+                setText('onlineONU', networkData.statistics.onlineONU || 0);
+                setText('offlineONU', networkData.statistics.offlineONU || 0);
+                if (!networkData.onuDevices.length) showMapNotice('Belum ada data ONU dari ACS.');
+            } catch (e) {
+                showMapNotice('Data ONU gagal dimuat.');
+                const el = document.getElementById('checkONU');
+                if (el) el.checked = false;
+                onuLayer.clearLayers();
+                map.removeLayer(onuLayer);
+            } finally {
+                onuLoading = false;
             }
         }
 
         // --- FAST MULTI-FIELD SEARCH LOGIC ---
-        let searchIndex = [];
         let activeSearchMarkerHighlight = null;
         let searchDebounceTimer = null;
 
-        function buildSearchIndex() {
-            searchIndex = [];
-            if (!networkData) return;
-
-            // Index ONU Devices & Customers
-            if (Array.isArray(networkData.onuDevices)) {
-                networkData.onuDevices.forEach(d => {
-                    const searchText = [
-                        d.customerName || d.name || '',
-                        d.customerPhone || '',
-                        d.customerPPPoE || '',
-                        d.customerAddress || '',
-                        d.customerPackage || '',
-                        d.odpName || '',
-                        d.status || '',
-                        d.serialNumber || '',
-                        d.id || ''
-                    ].join(' ').toLowerCase();
-
-                    searchIndex.push({
-                        type: 'onu',
-                        title: d.customerName || d.name || 'ONU Device',
-                        subtitle: `${d.customerPPPoE ? 'PPPoE: ' + d.customerPPPoE + ' • ' : ''}${d.customerPackage ? d.customerPackage : ''}`,
-                        address: d.customerAddress || d.odpName || 'Tidak ada alamat',
-                        status: d.status || 'Offline',
-                        badgeBg: d.status?.toLowerCase() === 'online' ? 'success' : 'danger',
-                        icon: d.status?.toLowerCase() === 'online' ? 'fas fa-wifi' : 'fas fa-wifi-slash',
-                        lat: parseFloat(d.latitude),
-                        lng: parseFloat(d.longitude),
-                        data: d,
-                        searchText: searchText
-                    });
-                });
-            }
-
-            // Index ODPs
-            if (Array.isArray(networkData.odps)) {
-                networkData.odps.forEach(o => {
-                    const searchText = [
-                        o.name || '',
-                        o.code || '',
-                        o.address || '',
-                        o.status || '',
-                        'odp'
-                    ].join(' ').toLowerCase();
-
-                    searchIndex.push({
-                        type: 'odp',
-                        title: o.name || 'ODP',
-                        subtitle: `Kode: ${o.code || '-'} • Ports: ${o.used_ports || 0}/${o.capacity || 0}`,
-                        address: o.address || 'Lokasi ODP',
-                        status: o.status || 'Active',
-                        badgeBg: 'primary',
-                        icon: 'fas fa-server',
-                        lat: parseFloat(o.latitude),
-                        lng: parseFloat(o.longitude),
-                        data: o,
-                        searchText: searchText
-                    });
-                });
-            }
-            console.log(`🔍 Built search index with ${searchIndex.length} searchable items`);
-        }
 
         function initSearchListeners() {
             const input = document.getElementById('map-search-input');
@@ -1234,107 +1523,92 @@
             }
         }
 
-        function performSearch(query) {
+
+        let searchMatches = [];
+        let searchSeq = 0;
+        const SEARCH_ICONS = { customer: 'fas fa-home', odp: 'fas fa-server', odc: 'fas fa-network-wired', pole: 'fas fa-bolt' };
+
+        async function performSearch(query) {
             const resultsContainer = document.getElementById('map-search-results');
             if (!resultsContainer) return;
-
-            if (!query) {
+            if (!query || query.length < 2) {
                 resultsContainer.classList.add('d-none');
                 return;
             }
-
-            const terms = query.split(/\s+/).filter(t => t.length > 0);
-            const matches = searchIndex.filter(item => terms.every(term => item.searchText.includes(term)));
-
-            if (matches.length === 0) {
-                resultsContainer.innerHTML = `
-                    <div class="p-3 text-center text-muted">
-                        <i class="fas fa-search-minus fa-2x mb-2 text-secondary"></i>
-                        <p class="mb-0 fw-medium">Tidak ditemukan hasil untuk "${query}"</p>
-                        <small class="text-muted">Coba kata kunci lain seperti nama, alamat, atau paket.</small>
-                    </div>
-                `;
+            const seq = ++searchSeq;
+            try {
+                const res = await fetch(`${MAP_API}/search?q=${encodeURIComponent(query)}`, { credentials: 'same-origin' });
+                const json = await res.json();
+                if (seq !== searchSeq) return;
+                if (!json.success) throw new Error(json.message || 'gagal');
+                searchMatches = json.items || [];
+            } catch (e) {
+                if (seq !== searchSeq) return;
+                resultsContainer.innerHTML = '<div class="p-3 text-center text-danger small">Pencarian gagal. Coba lagi.</div>';
                 resultsContainer.classList.remove('d-none');
                 return;
             }
 
-            // Cap display at 15 items to prevent DOM lag
-            const displayedMatches = matches.slice(0, 15);
+            if (searchMatches.length === 0) {
+                resultsContainer.innerHTML = `
+                    <div class="p-3 text-center text-muted">
+                        <i class="fas fa-search-minus fa-2x mb-2 text-secondary"></i>
+                        <p class="mb-0 fw-medium">Tidak ditemukan hasil untuk "${esc(query)}"</p>
+                        <small class="text-muted">Coba kata kunci lain seperti nama, alamat, atau PPPoE.</small>
+                    </div>`;
+                resultsContainer.classList.remove('d-none');
+                return;
+            }
 
             let html = `
-                <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom border-secondary border-opacity-10 mb-1" style="background: var(--input-bg);">
+                <div class="d-flex justify-content-between align-items-center px-3 py-2 border-bottom border-secondary border-opacity-10 mb-1">
                     <span class="small text-uppercase fw-bold text-muted" style="letter-spacing: 0.5px; font-size: 11px;">Hasil Pencarian</span>
-                    <span class="badge bg-primary text-white rounded-pill font-monospace" style="font-size: 11px;">${matches.length} ditemukan</span>
-                </div>
-            `;
-
-            displayedMatches.forEach((item, idx) => {
-                const isOnline = item.status?.toLowerCase() === 'online' || item.status?.toLowerCase() === 'active';
-                const avatarBgStyle = isOnline ? 'background: rgba(16, 185, 129, 0.12); color: #10b981;' : 'background: rgba(239, 68, 68, 0.12); color: #ef4444;';
-                const badgeClass = isOnline ? 'bg-success' : item.type === 'odp' ? 'bg-primary' : 'bg-danger';
-
+                    <span class="badge bg-primary text-white rounded-pill font-monospace" style="font-size: 11px;">${searchMatches.length} ditemukan</span>
+                </div>`;
+            searchMatches.slice(0, 15).forEach((item, idx) => {
+                const ok = String(item.status || '').toLowerCase() === 'active';
                 html += `
-                    <div class="search-result-item p-2 rounded-3 mb-1 cursor-pointer" onclick="selectSearchResult(${idx})" style="transition: all 0.2s ease;">
+                    <div class="search-result-item p-2 rounded-3 mb-1 cursor-pointer" onclick="selectSearchResult(${idx})">
                         <div class="d-flex align-items-center justify-content-between">
                             <div class="d-flex align-items-center gap-2 overflow-hidden me-2">
-                                <div class="avatar-icon p-2 rounded-3 d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; min-width: 38px; ${avatarBgStyle}">
-                                    <i class="${item.icon} fs-6"></i>
+                                <div class="avatar-icon p-2 rounded-3 d-flex align-items-center justify-content-center" style="width: 38px; height: 38px; background: rgba(99,102,241,.12); color: #6366f1;">
+                                    <i class="${SEARCH_ICONS[item.type] || 'fas fa-map-pin'} fs-6"></i>
                                 </div>
                                 <div class="text-truncate">
-                                    <h6 class="mb-0 fw-bold fs-6 text-truncate text-main">${highlightText(item.title, query)}</h6>
-                                    <p class="mb-0 small text-truncate text-muted" style="font-size: 12px;">${item.subtitle}</p>
-                                    <small class="text-truncate text-muted d-block" style="font-size: 11px;"><i class="fas fa-location-dot me-1 text-primary"></i>${item.address}</small>
+                                    <h6 class="mb-0 fw-bold fs-6 text-truncate text-main">${highlightText(item.title || '', query)}</h6>
+                                    <p class="mb-0 small text-truncate text-muted" style="font-size: 12px;">${esc(item.subtitle || '')}</p>
+                                    <small class="text-truncate text-muted d-block" style="font-size: 11px;"><i class="fas fa-location-dot me-1"></i>${esc(item.address || 'Tidak ada alamat')}${item.suspect ? ' (lokasi default)' : ''}</small>
                                 </div>
                             </div>
-                            <span class="badge ${badgeClass} flex-shrink-0 px-2 py-1" style="font-size: 11px; font-weight: 700;">${item.status}</span>
+                            <span class="badge ${ok ? 'bg-success' : 'bg-secondary'} flex-shrink-0 px-2 py-1" style="font-size: 11px; font-weight: 700;">${esc(item.status || '-')}</span>
                         </div>
-                    </div>
-                `;
+                    </div>`;
             });
-
             resultsContainer.innerHTML = html;
             resultsContainer.classList.remove('d-none');
         }
 
+
         function highlightText(text, query) {
-            if (!query) return text;
-            const terms = query.split(/\s+/).filter(t => t.length > 0);
-            let result = text;
-            terms.forEach(term => {
-                const regex = new RegExp(`(${term})`, 'gi');
-                result = result.replace(regex, '<mark style="background: rgba(245, 158, 11, 0.25); color: #d97706; font-weight: 700; padding: 0 3px; border-radius: 3px;">$1</mark>');
-            });
-            return result;
+            const safe = esc(text);
+            if (!query) return safe;
+            const terms = query.split(/\s+/).filter(t => t.length > 0).map(t => esc(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+            if (!terms.length) return safe;
+            return safe.replace(new RegExp('(' + terms.join('|') + ')', 'gi'), '<mark style="background: rgba(245, 158, 11, 0.25); color: #d97706; font-weight: 700; padding: 0 3px; border-radius: 3px;">$1</mark>');
         }
 
-        function selectSearchResult(matchIndex) {
-            const query = document.getElementById('map-search-input').value.trim().toLowerCase();
-            const terms = query.split(/\s+/).filter(t => t.length > 0);
-            const matches = searchIndex.filter(item => terms.every(term => item.searchText.includes(term)));
-            const item = matches[matchIndex];
 
+        function selectSearchResult(matchIndex) {
+            const item = searchMatches[matchIndex];
             if (!item || isNaN(item.lat) || isNaN(item.lng)) return;
 
             document.getElementById('map-search-results').classList.add('d-none');
+            map.flyTo([item.lat, item.lng], 18, { duration: 1.2, easeLinearity: 0.25 });
 
-            // Pan and zoom smoothly
-            map.flyTo([item.lat, item.lng], 18, {
-                duration: 1.2,
-                easeLinearity: 0.25
-            });
-
-            if (activeSearchMarkerHighlight) {
-                map.removeLayer(activeSearchMarkerHighlight);
-            }
-
+            if (activeSearchMarkerHighlight) map.removeLayer(activeSearchMarkerHighlight);
             activeSearchMarkerHighlight = L.circleMarker([item.lat, item.lng], {
-                radius: 24,
-                color: '#6366f1',
-                fillColor: '#818cf8',
-                fillOpacity: 0.4,
-                weight: 4
+                radius: 24, color: '#6366f1', fillColor: '#818cf8', fillOpacity: 0.4, weight: 4
             }).addTo(map);
-
             setTimeout(() => {
                 if (activeSearchMarkerHighlight) {
                     map.removeLayer(activeSearchMarkerHighlight);
@@ -1342,64 +1616,62 @@
                 }
             }, 4000);
 
-            if (item.type === 'onu') {
-                const device = item.data;
-                const statusClass = device.status?.toLowerCase() === 'offline' ? 'status-offline' : 'status-online';
-                const statusIcon = device.status?.toLowerCase() === 'offline' ? 'fas fa-wifi-slash' : 'fas fa-wifi';
-                const rxPower = parseFloat(device.rxPower);
-                let rxPowerClass = 'danger';
-                if (rxPower > -25) rxPowerClass = 'success';
-                else if (rxPower > -30) rxPowerClass = 'warning';
-
-                const popupContent = generateONUPanelHTML(device, rxPowerClass, statusIcon);
-                renderToExternalPanel(popupContent);
-            } else if (item.type === 'odp') {
-                const odp = item.data;
-                const popupContent = `
+            if (item.type === 'customer') {
+                setTimeout(() => showCustomerPanel(item.id, item.suspect, [item.lat, item.lng]), 1300);
+            } else if (item.type === 'odp' || item.type === 'odc') {
+                setTimeout(() => showDetail(`
                     <div class="custom-popup border-0">
                         <div class="popup-header d-flex align-items-center justify-content-between">
-                            <h6><i class="fas fa-server text-primary me-2"></i> ${odp.name}</h6>
-                            <span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status}</span>
+                            <h6><i class="fas fa-server text-primary me-2"></i> ${esc(item.title)}</h6>
+                            <span class="badge bg-${item.status === 'active' ? 'success' : 'danger'}">${esc(item.status)}</span>
                         </div>
                         <div class="popup-body p-3">
-                            <p><strong>Code:</strong> ${odp.code}</p>
-                            <p><strong>Capacity:</strong> ${odp.capacity} ports</p>
-                            <p><strong>Used:</strong> ${odp.used_ports} ports</p>
-                            <p><strong>Address:</strong> ${odp.address || 'N/A'}</p>
+                            <p>${esc(item.subtitle)}</p>
+                            <p><strong>Alamat:</strong> ${esc(item.address || 'N/A')}</p>
                         </div>
                         <div class="popup-footer border-0 pb-3">
-                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewODPDetails(${odp.id})">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewODPDetails(${Number(item.id)})">
                                 <i class="fas fa-eye me-1"></i> View Details
                             </button>
                         </div>
-                    </div>
-                `;
-                renderToExternalPanel(popupContent);
+                    </div>`, [item.lat, item.lng]), 1300);
+            } else {
+                setTimeout(() => showDetail(`<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-bolt me-2"></i> Tiang ${esc(item.title)}</h6></div><div class="popup-body"><p>${esc(item.subtitle)}</p></div></div>`, [item.lat, item.lng]), 1300);
             }
         }
 
-        // Render all network data
-        function renderNetworkData() {
+        async function showCustomerPanel(id, suspect, latlng) {
+            showDetail('<div class="p-4 text-center text-muted"><div class="spinner-border spinner-border-sm me-2"></div>Memuat detail pelanggan...</div>', latlng);
             try {
-                clearLayers();
-                if (networkData.customers?.length > 0) renderCustomers(networkData.customers);
-                if (networkData.onuDevices?.length > 0) renderONUDevices(networkData.onuDevices);
-                if (networkData.odps?.length > 0) renderODPs(networkData.odps);
-                if (networkData.cables?.length > 0) renderCables(networkData.cables);
-                if (networkData.backboneCables?.length > 0) renderBackboneCables(networkData.backboneCables);
-
-                addDataFlowAnimations();
-                if (isInitialLoad) {
-                    fitToBounds();
-                    isInitialLoad = false;
+                let d = customerDetailCache[id];
+                if (!d) {
+                    const res = await fetch(`${MAP_API}/customer/${id}`, { credentials: 'same-origin' });
+                    const json = await res.json();
+                    if (!json.success) throw new Error(json.message || 'gagal');
+                    d = customerDetailCache[id] = json.data;
                 }
-            } catch (error) {
-                console.error('❌ Error rendering network data:', error);
+                showDetail(`
+                    <div class="custom-popup">
+                        <div class="popup-header"><h6><i class="fas fa-home text-info me-2"></i> ${esc(d.name)}</h6></div>
+                        <div class="popup-body">
+                            <p><strong>Telepon</strong><span>${esc(d.phone || 'N/A')}</span></p>
+                            <p><strong>Alamat</strong><span class="text-end ms-3">${esc(d.address || 'N/A')}</span></p>
+                            <p><strong>Status</strong><span class="badge bg-${d.status === 'active' ? 'success' : 'danger'}">${esc(d.status)}</span></p>
+                            <p><strong>Paket</strong><span>${esc(d.package_name || 'N/A')}</span></p>
+                            <p><strong>ODP</strong><span>${esc(d.odp_name || 'Belum ditentukan')}</span></p>
+                            ${suspect ? '<p class="text-warning small"><i class="fas fa-triangle-exclamation me-1"></i>Lokasi belum diisi (titik default).</p>' : ''}
+                        </div>
+                        <div class="popup-footer">
+                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewCustomerDetails(${Number(d.id)})">
+                                <i class="fas fa-eye me-1"></i> Detail Lengkap
+                            </button>
+                        </div>
+                    </div>`, latlng);
+            } catch (e) {
+                showDetail('<div class="p-4 text-center text-danger">Detail pelanggan gagal dimuat.</div>', latlng);
             }
         }
 
-
-        // Render details to external panel instead of popup
         function renderToExternalPanel(htmlContent) {
             const panel = document.getElementById('external-details-panel');
             
@@ -1417,6 +1689,7 @@
 
         // Clear all layers
         function clearLayers() {
+            animationRunId++;
             if (customerLayer) customerLayer.clearLayers();
             if (onuLayer) onuLayer.clearLayers();
             if (odpLayer) odpLayer.clearLayers();
@@ -1433,27 +1706,7 @@
                         icon: createCustomerIcon()
                     });
 
-                    const popupContent = `
-                    <div class="custom-popup">
-                        <div class="popup-header">
-                            <h6><i class="fas fa-home text-info me-2"></i> ${customer.name}</h6>
-                        </div>
-                        <div class="popup-body">
-                            <p><strong>Phone:</strong> ${customer.phone || 'N/A'}</p>
-                            <p><strong>Address:</strong> ${customer.address || 'N/A'}</p>
-                            <p><strong>Status:</strong> <span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status}</span></p>
-                            <p><strong>Package:</strong> ${customer.package || 'N/A'}</p>
-                        </div>
-                        <div class="popup-footer border-0 pb-3">
-                            <button class="btn btn-primary w-100 shadow-sm fw-bold" onclick="viewCustomerDetails(${customer.id})">
-                                <i class="fas fa-eye me-1"></i> View Details
-                            </button>
-                        </div>
-                    </div>
-                `;
-                    marker.on('click', function() {
-                        renderToExternalPanel(popupContent);
-                    });
+                    marker.on('click', function() { showCustomerPanel(customer.id, customer.suspect, marker.getLatLng()); });
                     markers.push(marker);
                 }
             });
@@ -1667,10 +1920,10 @@
                     const popupContent = `
                     <div class="custom-popup">
                         <div class="popup-header">
-                            <h6><i class="fas fa-server text-primary me-2"></i> ${odp.name}</h6>
+                            <h6><i class="fas fa-server text-primary me-2"></i> ${esc(odp.name)}</h6>
                         </div>
                         <div class="popup-body">
-                            <p><strong>Code:</strong> ${odp.code}</p>
+                            <p><strong>Code:</strong> ${esc(odp.code)}</p>
                             <p><strong>Capacity:</strong> ${odp.capacity} ports</p>
                             <p><strong>Used:</strong> ${odp.used_ports} ports</p>
                             <p><strong>Status:</strong> <span class="badge bg-${odp.status === 'active' ? 'success' : 'danger'}">${odp.status}</span></p>
@@ -1684,7 +1937,7 @@
                     </div>
                 `;
                     marker.on('click', function() {
-                        renderToExternalPanel(popupContent);
+                        showDetail(popupContent, marker.getLatLng());
                     });
                     markers.push(marker);
                 }
@@ -1873,8 +2126,8 @@
         // Add data flow animations
         function addDataFlowAnimations() {
             const totalLines = (cableLayer ? cableLayer.getLayers().length : 0) + (backboneLayer ? backboneLayer.getLayers().length : 0);
-            if (totalLines > 300) {
-                console.warn('⚠️ Disabling data flow animations: Too many cables (' + totalLines + ') to animate without lagging the browser.');
+            if (totalLines > 40) {
+                console.warn('Animasi aliran data dimatikan: terlalu banyak kabel (' + totalLines + ') di layar; zoom lebih dekat untuk animasi.');
                 return;
             }
 
@@ -1901,6 +2154,7 @@
             const startLatLng = initialLatLngs[0];
             const numMarkers = Math.min(3, Math.max(1, Math.floor(initialLatLngs.length / 5)));
             const animatedMarkers = [];
+            const runId = animationRunId;
 
             for (let i = 0; i < numMarkers; i++) {
                 const animatedMarker = L.marker(startLatLng, {
@@ -1936,6 +2190,8 @@
                 setTimeout(() => {
                     function animate() {
                         if (!cableLayer.hasLayer(animatedMarker) && !backboneLayer.hasLayer(animatedMarker)) return; // Stop if layer was cleared
+                        if (runId !== animationRunId) return; // peta dirender ulang / halaman ditinggalkan
+                        if (document.hidden) { setTimeout(animate, 1000); return; } // jeda saat tab tidak terlihat
                         
                         progress += animationSpeed;
                         const currentLatLngs = polyline.getLatLngs();
@@ -1956,52 +2212,8 @@
         }
 
         // Update statistics
-        function updateStatistics() {
-            if (networkData.statistics) {
-                document.getElementById('totalCustomers').textContent = networkData.statistics.totalCustomers || 0;
-                document.getElementById('totalONU').textContent = networkData.statistics.totalONU || 0;
-                document.getElementById('onlineONU').textContent = networkData.statistics.onlineONU || 0;
-                document.getElementById('offlineONU').textContent = networkData.statistics.offlineONU || 0;
-                document.getElementById('totalODP').textContent = networkData.statistics.totalODP || 0;
-                document.getElementById('totalCables').textContent = networkData.statistics.totalCables || 0;
-            }
-        }
 
         // Fit map to data bounds
-        function fitToBounds() {
-            if (!map) return;
-            const bounds = L.latLngBounds();
-            let hasData = false;
-
-            if (networkData.customers) {
-                networkData.customers.forEach(customer => {
-                    if (customer.latitude && customer.longitude) {
-                        bounds.extend([customer.latitude, customer.longitude]);
-                        hasData = true;
-                    }
-                });
-            }
-            if (networkData.onuDevices) {
-                networkData.onuDevices.forEach(device => {
-                    if (device.latitude && device.longitude) {
-                        bounds.extend([device.latitude, device.longitude]);
-                        hasData = true;
-                    }
-                });
-            }
-            if (networkData.odps) {
-                networkData.odps.forEach(odp => {
-                    if (odp.latitude && odp.longitude) {
-                        bounds.extend([odp.latitude, odp.longitude]);
-                        hasData = true;
-                    }
-                });
-            }
-
-            if (hasData) {
-                map.fitBounds(bounds, { padding: [20, 20] });
-            }
-        }
 
         // Maintining popup logic for ODP edit (from modal inclusion)
         function showODPDetailsModalWithData(odp) {
@@ -2042,19 +2254,26 @@
             }
         }
 
-        function viewCustomerDetails(customerId) {
-            const customer = networkData.customers?.find(c => c.id === customerId);
-            if (!customer) { alert('Customer data not found'); return; }
-            
+
+        async function viewCustomerDetails(customerId) {
+            let customer = customerDetailCache[customerId];
+            if (!customer) {
+                try {
+                    const res = await fetch(`${MAP_API}/customer/${customerId}`, { credentials: 'same-origin' });
+                    const json = await res.json();
+                    if (!json.success) throw new Error('gagal');
+                    customer = customerDetailCache[customerId] = json.data;
+                } catch (e) { alert('Data pelanggan tidak ditemukan'); return; }
+            }
             document.getElementById('customer-name').textContent = customer.name || 'N/A';
             document.getElementById('customer-phone').textContent = customer.phone || 'N/A';
-            document.getElementById('customer-email').textContent = customer.email || 'N/A';
-            document.getElementById('customer-status').innerHTML = `<span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${customer.status || 'Unknown'}</span>`;
-            document.getElementById('customer-package').textContent = customer.package || 'N/A';
+            document.getElementById('customer-email').textContent = 'N/A';
+            document.getElementById('customer-status').innerHTML = `<span class="badge bg-${customer.status === 'active' ? 'success' : 'danger'}">${esc(customer.status)}</span>`;
+            document.getElementById('customer-package').textContent = customer.package_name || 'N/A';
             document.getElementById('customer-address').textContent = customer.address || 'N/A';
 
             const btn = document.getElementById('edit-customer-btn');
-            if(btn) btn.setAttribute('data-customer-id', customerId);
+            if (btn) btn.setAttribute('data-customer-id', customerId);
 
             const modal = new bootstrap.Modal(document.getElementById('customerDetailsModal'));
             modal.show();
@@ -2109,6 +2328,19 @@
         document.addEventListener('DOMContentLoaded', function () {
             initMap();
         });
+
+        // Bersihkan peta & animasi saat berpindah halaman (navigasi parsial)
+        if (typeof window.mtbRegisterPageCleanup === 'function') {
+            window.mtbRegisterPageCleanup(function () {
+                animationRunId++;
+                layersDisposed = true;
+                endPlacement();
+                clearTimeout(refreshTimer);
+                clearTimeout(noticeTimer);
+                Object.keys(layerState).forEach(n => { if (layerState[n] && layerState[n].ctrl) layerState[n].ctrl.abort(); });
+                try { if (map) { map.off(); map.remove(); } } catch (e) { /* abaikan */ }
+            });
+        }
     </script>
 
     <!-- Global Image Lightbox Modal -->
