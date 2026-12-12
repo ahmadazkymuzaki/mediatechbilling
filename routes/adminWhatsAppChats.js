@@ -102,6 +102,31 @@ router.post('/api/whatsapp/send-message', adminAuth, async (req, res) => {
     }
 });
 
+// API: simpan sakelar bot langsung saat diklik (tanpa menyentuh isian lain di halaman)
+router.post('/api/whatsapp/switch', adminAuth, async (req, res) => {
+    try {
+        const { setSetting, parseStrictBoolean, clearSettingsCache } = require('../config/settingsManager');
+        const { is_bot_active, bot_admin_reply } = req.body || {};
+        if (is_bot_active === undefined && bot_admin_reply === undefined) {
+            return res.status(400).json({ success: false, message: 'Tidak ada sakelar yang dikirim.' });
+        }
+        const current = await billingManager.getWebSettings();
+        if (is_bot_active !== undefined) {
+            await billingManager.updateWebSettings({ ...current, is_bot_active: parseStrictBoolean(is_bot_active, false) ? 1 : 0 });
+        }
+        if (bot_admin_reply !== undefined) await setSetting('bot_admin_reply', parseStrictBoolean(bot_admin_reply, true));
+        clearSettingsCache();
+        const saved = await billingManager.getWebSettings();
+        res.json({
+            success: true,
+            is_bot_active: parseStrictBoolean(saved.is_bot_active, true),
+            bot_admin_reply: parseStrictBoolean(require('../config/settingsManager').getSetting('bot_admin_reply', true), true)
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 // API: Update WhatsApp Settings
 router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
     const { 

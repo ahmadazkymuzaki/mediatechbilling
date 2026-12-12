@@ -204,6 +204,31 @@
     <script src="/js/admin-main.js"></script>
 
     <script>
+        // Sakelar tersimpan langsung saat diklik; bila gagal, posisinya dikembalikan
+        $('#is_bot_active, #bot_admin_reply').on('change', async function () {
+            const box = $(this);
+            const want = box.is(':checked');
+            box.prop('disabled', true);
+            try {
+                const res = await fetch('/admin/api/whatsapp/switch', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ [this.id]: want })
+                });
+                const result = await res.json();
+                if (!result.success) throw new Error(result.message || 'Gagal menyimpan');
+                box.prop('checked', !!result[this.id]);
+                showToast('Tersimpan', this.id === 'is_bot_active'
+                    ? (result.is_bot_active ? 'Bot AKTIF untuk pelanggan.' : 'Bot dimatikan: pelanggan tidak dibalas.')
+                    : (result.bot_admin_reply ? 'Balasan untuk admin AKTIF.' : 'Balasan untuk admin dimatikan.'));
+            } catch (err) {
+                box.prop('checked', !want);
+                showToast('Gagal', err.message, 'danger');
+            } finally {
+                box.prop('disabled', false);
+            }
+        });
+
         $('#waSettingsForm').on('submit', async function(e) {
             e.preventDefault();
             
