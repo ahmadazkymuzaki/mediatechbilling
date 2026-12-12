@@ -199,6 +199,24 @@
             </div>
 
             <div class="col-lg-4">
+                <div class="settings-card mb-4" id="waHealthCard">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h6 class="fw-bold mb-0"><i class="bi bi-activity text-primary me-2"></i> Kesehatan Pesan Masuk</h6>
+                        <button type="button" class="btn btn-sm btn-light" id="waHealthRefresh" title="Muat ulang"><i class="bi bi-arrow-clockwise"></i></button>
+                    </div>
+                    <div id="waHealthSummary" class="small mb-3 text-secondary">Memuat...</div>
+                    <label class="form-label small fw-bold mb-1" for="waLogLevel">Level log WhatsApp</label>
+                    <select class="form-select form-select-sm shadow-none mb-1" id="waLogLevel">
+                        <option value="silent">Mati (silent)</option>
+                        <option value="error">Hanya error</option>
+                        <option value="warn">Peringatan + error (disarankan)</option>
+                        <option value="info">Lengkap (info)</option>
+                    </select>
+                    <div class="form-text mb-3">Berlaku setelah WhatsApp tersambung ulang.</div>
+                    <div class="small fw-bold mb-1">Log terbaru</div>
+                    <div id="waLogLines" class="border rounded p-2 small" style="max-height: 260px; overflow:auto; font-family: ui-monospace, Consolas, monospace; font-size: .72rem; background: rgba(0,0,0,.03);">-</div>
+                    <div class="form-text">Log hilang saat aplikasi direstart. Nomor telepon disamarkan.</div>
+                </div>
                 <div class="settings-card">
                     <h6 class="fw-bold mb-3"><i class="bi bi-lightbulb-fill text-warning me-2"></i> Tips Menulis SOP</h6>
                     <ul class="list-unstyled small text-secondary" style="line-height: 1.8;">
@@ -244,6 +262,56 @@
                 box.prop('disabled', false);
             }
         });
+
+        // Kesehatan pesan masuk + log WhatsApp (disegarkan tiap 15 detik)
+        function escHtml(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+        function ago(iso) {
+            if (!iso) return 'belum ada';
+            const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+            if (s < 60) return s + ' detik lalu';
+            if (s < 3600) return Math.round(s / 60) + ' menit lalu';
+            if (s < 86400) return Math.round(s / 3600) + ' jam lalu';
+            return Math.round(s / 86400) + ' hari lalu';
+        }
+        async function loadWaHealth() {
+            try {
+                const res = await fetch('/admin/api/whatsapp/health?limit=100');
+                const d = await res.json();
+                if (!d.success) throw new Error(d.message || 'Gagal memuat');
+                const bad = d.inbound.undecryptableTotal > 0;
+                $('#waHealthSummary').html(
+                    '<div>Koneksi: <b>' + (d.connected ? 'Terhubung' : 'Terputus') + '</b> (' + escHtml(d.status) + ')</div>' +
+                    '<div>Pesan terbaca terakhir: <b>' + escHtml(ago(d.inbound.lastIncomingOkAt)) + '</b></div>' +
+                    '<div>Gagal dibaca terakhir: <b class="' + (bad ? 'text-danger' : '') + '">' + escHtml(ago(d.inbound.lastUndecryptableAt)) + '</b> (total ' + d.inbound.undecryptableTotal + ')</div>' +
+                    '<div>Sambung ulang otomatis (1 jam): <b>' + d.inbound.healCount + '</b></div>' +
+                    (d.lastError ? '<div class="text-danger mt-1">' + escHtml(d.lastError) + '</div>' : ''));
+                const sel = document.getElementById('waLogLevel');
+                if (document.activeElement !== sel) sel.value = d.logLevel;
+                const colors = { error: '#dc3545', fatal: '#dc3545', warn: '#b45309' };
+                $('#waLogLines').html(d.lines.length ? d.lines.map(l =>
+                    '<div style="color:' + (colors[l.level] || 'inherit') + '">' + escHtml(new Date(l.at).toLocaleTimeString('id-ID')) + ' [' + escHtml(l.level) + '] ' + escHtml(l.text) + '</div>').join('')
+                    : '<span class="text-secondary">Belum ada log peringatan sejak aplikasi menyala.</span>');
+            } catch (err) {
+                $('#waHealthSummary').text('Gagal memuat: ' + err.message);
+            }
+        }
+        $('#waHealthRefresh').on('click', loadWaHealth);
+        $('#waLogLevel').on('change', async function () {
+            try {
+                const res = await fetch('/admin/api/whatsapp/log-level', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ level: this.value })
+                });
+                const r = await res.json();
+                if (!r.success) throw new Error(r.message || 'Gagal menyimpan');
+                showToast('Tersimpan', r.message);
+            } catch (err) {
+                showToast('Gagal', err.message, 'danger');
+                loadWaHealth();
+            }
+        });
+        loadWaHealth();
+        setInterval(loadWaHealth, 15000);
 
         // Grup finance: tersimpan langsung saat dipilih
         async function saveFinanceGroup(id) {

@@ -41,6 +41,43 @@ router.get('/network/whatsapp-settings', adminAuth, async (req, res) => {
     }
 });
 
+// Kesehatan koneksi, pesan masuk, dan log WhatsApp terbaru (dibaca dari memori, tanpa akses server)
+router.get('/api/whatsapp/health', adminAuth, (req, res) => {
+    try {
+        const { getSetting } = require('../config/settingsManager');
+        const st = global.whatsappStatus || {};
+        const health = require('../services/waInboundHealth');
+        res.json({
+            success: true,
+            connected: !!st.connected,
+            status: st.status || 'disconnected',
+            lastError: st.lastError || null,
+            lastHeartbeatAt: st.lastHeartbeatAt || null,
+            inbound: health.snapshot(),
+            logLevel: String(getSetting('whatsapp_log_level', 'warn') || 'warn'),
+            lines: require('../services/waLogBuffer').recent(Math.min(Number(req.query.limit) || 100, 200))
+        });
+    } catch (error) {
+        logger.error('[WA-HEALTH] Error:', error);
+        res.status(500).json({ success: false, message: 'Gagal membaca kesehatan WhatsApp' });
+    }
+});
+
+// Level log Baileys; berlaku pada sambungan berikutnya
+router.post('/api/whatsapp/log-level', adminAuth, (req, res) => {
+    const level = String((req.body || {}).level || '').toLowerCase();
+    if (!['silent', 'error', 'warn', 'info'].includes(level)) {
+        return res.status(400).json({ success: false, message: 'Level log tidak valid' });
+    }
+    try {
+        require('../config/settingsManager').setSetting('whatsapp_log_level', level);
+        res.json({ success: true, logLevel: level, message: 'Tersimpan. Berlaku setelah WhatsApp tersambung ulang.' });
+    } catch (error) {
+        logger.error('[WA-HEALTH] Gagal menyimpan level log:', error);
+        res.status(500).json({ success: false, message: 'Gagal menyimpan level log' });
+    }
+});
+
 // API: Get recent chat sessions
 router.get('/api/whatsapp/sessions', adminAuth, async (req, res) => {
     try {

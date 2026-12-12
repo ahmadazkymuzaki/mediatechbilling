@@ -488,7 +488,9 @@ function monitorInboundHealth(messages) {
         const kind = health.record(m);
         if (kind === 'undecryptable') {
             bad += 1;
-            console.warn(`[WHATSAPP][INBOUND] Pesan masuk tidak bisa didekripsi (dari ${String(m.key && m.key.remoteJid || '').split('@')[0].slice(0, 4)}***).`);
+            const note = `[INBOUND] Pesan masuk tidak bisa didekripsi (dari ${String(m.key && m.key.remoteJid || '').split('@')[0].slice(0, 4)}***).`;
+            console.warn(`[WHATSAPP]${note}`);
+            try { require('../services/waLogBuffer').push('warn', note); } catch (_) {}
         }
     }
     const snap = health.snapshot();
@@ -496,6 +498,7 @@ function monitorInboundHealth(messages) {
     if (!bad || !health.shouldHeal()) return;
     const repeated = health.markHeal();
     console.warn('[WHATSAPP][INBOUND] Pesan masuk gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).');
+    try { require('../services/waLogBuffer').push('warn', '[INBOUND] Gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).'); } catch (_) {}
     auditService.logSystemEvent({
         service: 'WHATSAPP_BAILEYS', category: 'NETWORK', event: 'WHATSAPP_INBOUND_UNDECRYPTABLE', severity: 'WARNING',
         status: 'RECONNECTING', message: 'Pesan masuk tidak bisa didekripsi beruntun; koneksi disambung ulang', metadata: snap
@@ -918,8 +921,9 @@ async function _connectToWhatsApp(options = {}) {
         }
 
         // Gunakan logger Baileys terpisah agar tidak menimpa logger aplikasi
-        const logLevel = getSetting('whatsapp_log_level', 'silent');
-        const baileysLogger = pino({ level: logLevel });
+        // Default 'warn' agar kegagalan dekripsi dan sejenisnya terlihat; bisa diubah dari halaman Pengaturan WhatsApp
+        const logLevel = getSetting('whatsapp_log_level', 'warn');
+        const baileysLogger = pino({ level: logLevel }, require('../services/waLogBuffer').stream);
 
         // Muat auth state multi-file dari direktori sesi yang konsisten
         let authState;
