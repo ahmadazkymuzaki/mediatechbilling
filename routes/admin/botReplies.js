@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const dbService = require('../../services/dbService');
 const { parseStrictBoolean } = require('../../config/settingsManager');
+const botReply = require('../../services/botAutoReply');
 
 // Halaman utama Bot Auto Replies
 router.get('/', (req, res) => {
@@ -18,46 +19,53 @@ router.get('/api', async (req, res) => {
     }
 });
 
+// Kata kunci yang sama (tanpa beda huruf besar/kecil) tidak boleh dobel
+async function keywordTaken(keyword, exceptId = null) {
+    const rows = await dbService.dbAll('SELECT id, keyword FROM bot_auto_replies');
+    return rows.some((r) => String(r.id) !== String(exceptId) && botReply.normalize(r.keyword) === keyword);
+}
+
 // API Create
 router.post('/api', async (req, res) => {
-    const { keyword, response_text, match_type, is_active } = req.body;
     try {
-        // Validasi input
-        if (!keyword || !response_text) {
-            return res.status(400).json({ success: false, message: 'Keyword dan Teks Balasan wajib diisi' });
-        }
-
-        const query = `INSERT INTO bot_auto_replies (keyword, response_text, match_type, is_active) VALUES (?, ?, ?, ?)`;
-        const result = await dbService.dbRun(query, [keyword.toLowerCase().trim(), response_text, match_type || 'exact', parseStrictBoolean(is_active, true) ? 1 : 0]);
-        res.json({ success: true, id: result.lastID, message: 'Auto reply berhasil ditambahkan' });
-    } catch (error) {
-        if (error.message.includes('UNIQUE constraint failed')) {
+        const value = botReply.validate(req.body);
+        if (await keywordTaken(value.keyword)) {
             return res.status(400).json({ success: false, message: 'Keyword sudah digunakan. Gunakan keyword lain.' });
         }
-        res.status(500).json({ success: false, message: error.message });
+        const active = parseStrictBoolean(req.body.is_active, true) ? 1 : 0;
+        const result = await dbService.dbRun(
+            'INSERT INTO bot_auto_replies (keyword, response_text, match_type, is_active) VALUES (?, ?, ?, ?)',
+            [value.keyword, value.response_text, value.match_type, active]);
+        res.json({ success: true, id: result.lastID, message: 'Auto reply berhasil ditambahkan' });
+    } catch (error) {
+        res.status(error.status || 500).json({ success: false, message: error.message });
     }
 });
 
 // API Update
 router.put('/api/:id', async (req, res) => {
-    const { keyword, response_text, match_type, is_active } = req.body;
     try {
-        if (!keyword || !response_text) {
-            return res.status(400).json({ success: false, message: 'Keyword dan Teks Balasan wajib diisi' });
+        const value = botReply.validate(req.body);
+        const existing = await dbService.dbGet('SELECT id FROM bot_auto_replies WHERE id = ?', [req.params.id]);
+        if (!existing) return res.status(404).json({ success: false, message: 'Auto reply tidak ditemukan' });
+        if (await keywordTaken(value.keyword, req.params.id)) {
+            return res.status(400).json({ success: false, message: 'Keyword sudah digunakan. Gunakan keyword lain.' });
         }
-
-        const query = `UPDATE bot_auto_replies SET keyword = ?, response_text = ?, match_type = ?, is_active = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`;
-        await dbService.dbRun(query, [keyword.toLowerCase().trim(), response_text, match_type || 'exact', parseStrictBoolean(is_active, true) ? 1 : 0, req.params.id]);
+        const active = parseStrictBoolean(req.body.is_active, true) ? 1 : 0;
+        await dbService.dbRun(
+            "UPDATE bot_auto_replies SET keyword = ?, response_text = ?, match_type = ?, is_active = ?, updated_at = datetime('now', '+7 hours') WHERE id = ?",
+            [value.keyword, value.response_text, value.match_type, active, req.params.id]);
         res.json({ success: true, message: 'Auto reply berhasil diperbarui' });
     } catch (error) {
-        res.status(500).json({ success: false, message: error.message });
+        res.status(error.status || 500).json({ success: false, message: error.message });
     }
 });
 
 // API Delete
 router.delete('/api/:id', async (req, res) => {
     try {
-        await dbService.dbRun('DELETE FROM bot_auto_replies WHERE id = ?', [req.params.id]);
+        const result = await dbService.dbRun('DELETE FROM bot_auto_replies WHERE id = ?', [req.params.id]);
+        if (!result || !result.changes) return res.status(404).json({ success: false, message: 'Auto reply tidak ditemukan' });
         res.json({ success: true, message: 'Auto reply berhasil dihapus' });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });

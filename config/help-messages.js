@@ -15,10 +15,13 @@ function getAdminHelpMessage() {
     message += `🔐 *REGISTRASI*\n`;
     message += `• *daftar* — Wizard pendaftaran pelanggan baru via WA\n\n`;
 
+    // Cek pelanggan (billing + MikroTik + ACSLite + diagnosis)
+    message += `🔎 *CEK PELANGGAN*\n`;
+    message += `• *cek [nama/nomor HP/username/ID]* — Status koneksi, modem, tagihan, dan diagnosis\n`;
+    message += `• *cekstatus [nama/nomor HP/username]* — Alias cek\n\n`;
+
     // Perintah modem
     message += `🔧 *MODEM* (sementara tidak tersedia)\n`;
-    message += `• *cek [nomor]* — Cek status ONU pelanggan\n`;
-    message += `• *cekstatus [nomor]* — Alias cek status pelanggan\n`;
     message += `• *cekall* — Cek semua perangkat\n`;
     message += `• *refresh* — Refresh data perangkat\n`;
     message += `• *gantissid [nomor] [ssid]* — Ubah SSID WiFi\n`;

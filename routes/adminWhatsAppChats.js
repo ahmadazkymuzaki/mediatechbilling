@@ -30,6 +30,7 @@ router.get('/network/whatsapp-settings', adminAuth, async (req, res) => {
             settings: {
                 ...webSettings,
                 is_bot_active: parseStrictBoolean(webSettings.is_bot_active, true),
+                bot_admin_reply: parseStrictBoolean(require('../config/settingsManager').getSetting('bot_admin_reply', true), true),
                 bot_ai: appSettings.bot_ai || {}
             }
         });
@@ -105,6 +106,7 @@ router.post('/api/whatsapp/send-message', adminAuth, async (req, res) => {
 router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
     const { 
         is_bot_active, 
+        bot_admin_reply, 
         ai_sop_prompt, 
         bot_ai_name, 
         bot_ai_provider, 
@@ -150,6 +152,7 @@ router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
         };
         
         await setSetting('bot_ai', updatedBotAi);
+        if (bot_admin_reply !== undefined) await setSetting('bot_admin_reply', parseStrictBoolean(bot_admin_reply, true));
         clearSettingsCache();
 
         res.json({ success: true, is_bot_active: Boolean(resolvedBotActive), message: 'Settings updated successfully' });

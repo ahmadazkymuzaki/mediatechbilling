@@ -1623,12 +1623,23 @@ async function handleAdminMenu(remoteJid) {
 
 // Update handler admin check ONU
 async function handleAdminCheckONU(remoteJid, customerNumber) {
-    await modem.balas(remoteJid);
+    await replyAdminCustomerCheck(remoteJid, customerNumber);
 }
 
 // Fungsi untuk cek ONU dengan data billing lengkap
 async function handleAdminCheckONUWithBilling(remoteJid, searchTerm) {
-    await modem.balas(remoteJid);
+    await replyAdminCustomerCheck(remoteJid, searchTerm);
+}
+
+// Cek pelanggan lewat WA (billing + MikroTik + ACSLite + diagnosis); hanya membaca
+async function replyAdminCustomerCheck(remoteJid, term) {
+    try {
+        const text = await require('../services/adminCustomerCheck').check(term);
+        await sock.sendMessage(remoteJid, { text });
+    } catch (error) {
+        logger.error(`[ADMIN-CEK] ${error.message}`);
+        await sock.sendMessage(remoteJid, { text: `❌ Gagal mengecek pelanggan: ${error.message}` });
+    }
 }
 
 // Fungsi untuk mencari perangkat berdasarkan tag
@@ -3203,13 +3214,28 @@ async function handleIncomingMessage(sock, message) {
         const settings = await billingManager.getWebSettings();
 
         // 1. Master Switch (Global Status)
-        if (settings && settings.is_bot_active === 0) {
+        const botSwitch = require('../utils/botSwitch');
+        if (botSwitch.isBotOff(settings)) {
             console.log('🤖 [MASTER SWITCH] Bot is globally DISABLED.');
             // Skip AI but maybe allow admin commands? User said "diam total (Tidur)"
             // but usually admins still need to access. 
             // The prompt said: "Jika OFF, bot akan diam total (Tidur)."
             // I'll skip AI logic if disabled.
         } else {
+            // 1b. Balasan otomatis kata kunci untuk pelanggan: dicek lebih dulu dari AI (gratis dan pasti)
+            if (!isAdmin && !isTechnician) {
+                try {
+                    const hit = await require('../services/botAutoReply').match(messageText);
+                    if (hit) {
+                        await sendFormattedMessage(remoteJid, hit.response_text);
+                        console.log(`🤖 [AUTO-REPLY] "${hit.keyword}" dibalas untuk ${senderNumber}`);
+                        return;
+                    }
+                } catch (autoErr) {
+                    logger.error('Error checking bot_auto_replies: ' + autoErr.message);
+                }
+            }
+
             // 2. Traffic Controller (Prefix / or #)
             const trimmedText = messageText.trim();
             if (trimmedText.startsWith('/') || trimmedText.startsWith('#') || 
@@ -3259,6 +3285,19 @@ async function handleIncomingMessage(sock, message) {
                     }
                 }
             }
+        }
+
+        // Saklar mati: pelanggan tidak dibalas sama sekali (AI, balasan otomatis kata kunci, maupun perintah pelanggan).
+        // Admin dan teknisi tetap dilayani agar perintah operasional masih bisa dipakai.
+        if (botSwitch.shouldStaySilent({ settings, isAdmin, isTechnician })) {
+            console.log(`🤖 [MASTER SWITCH] Bot nonaktif, pesan dari ${senderNumber} tidak dibalas.`);
+            return;
+        }
+
+        // Saklar "Balas admin via WA": mati = nomor admin tidak dibalas bot sama sekali
+        if (isAdmin && !require('./settingsManager').parseStrictBoolean(getSetting('bot_admin_reply', true), true)) {
+            console.log(`🤖 [ADMIN-SWITCH] Balasan untuk admin dimatikan, pesan dari ${senderNumber} diabaikan.`);
+            return;
         }
 
         // WhatsApp Registration Wizard Interception
@@ -3566,29 +3605,17 @@ async function handleIncomingMessage(sock, message) {
         // Proses perintah
         const command = messageText.trim().toLowerCase();
 
-        // Cek Bot Auto Replies terlebih dahulu
-        try {
-            const dbService = require('../services/dbService');
-            const autoReplies = await dbService.dbAll('SELECT * FROM bot_auto_replies WHERE is_active = 1');
-            let matchedReply = null;
-            
-            for (const reply of autoReplies) {
-                const kw = reply.keyword.toLowerCase();
-                if (reply.match_type === 'exact' && command === kw) {
-                    matchedReply = reply; break;
-                } else if (reply.match_type === 'starts_with' && command.startsWith(kw)) {
-                    matchedReply = reply; break;
-                } else if (reply.match_type === 'contains' && command.includes(kw)) {
-                    matchedReply = reply; break;
+        // Balasan otomatis kata kunci untuk admin/teknisi (pelanggan sudah ditangani sebelum AI)
+        if (isAdmin || isTechnician) {
+            try {
+                const hit = await require('../services/botAutoReply').match(messageText);
+                if (hit) {
+                    await sendFormattedMessage(remoteJid, hit.response_text);
+                    return;
                 }
+            } catch (err) {
+                logger.error('Error checking bot_auto_replies: ' + err.message);
             }
-
-            if (matchedReply) {
-                await sendFormattedMessage(remoteJid, matchedReply.response_text);
-                return; // Stop execution if matched
-            }
-        } catch (err) {
-            logger.error('Error checking bot_auto_replies: ' + err.message);
         }
 
         // Handler setheader
@@ -3989,17 +4016,17 @@ Pesan ACS telah diaktifkan kembali.`);
         if (isAdmin && (command.startsWith('cekstatus ') || command.startsWith('cekstatus'))) {
             let customerNumber = '';
             if (command.startsWith('cekstatus ')) {
-                customerNumber = messageText.trim().split(' ')[1];
+                customerNumber = messageText.trim().split(/\s+/).slice(1).join(' ');
             } else {
                 // Handle tanpa spasi, misal cekstatus081321960111
                 customerNumber = command.replace('cekstatus', '').trim();
             }
-            if (customerNumber && /^\d{8,}$/.test(customerNumber)) {
+            if (customerNumber) {
                 await handleAdminCheckONU(remoteJid, customerNumber);
                 return;
             } else {
                 await sock.sendMessage(remoteJid, {
-                    text: `âŒ *FORMAT SALAH*\n\nFormat yang benar:\ncekstatus [nomor_pelanggan]\n\nContoh:\ncekstatus 081234567890`
+                    text: `âŒ *FORMAT SALAH*\n\nFormat yang benar:\ncekstatus [nama / nomor HP / username]\n\nContoh:\ncekstatus 081234567890`
                 });
                 return;
             }
@@ -4157,7 +4184,7 @@ Pesan ACS telah diaktifkan kembali.`);
             // Perintah cek ONU (tapi bukan cek tagihan)
             if ((command.startsWith('cek ') || command.startsWith('!cek ') || command.startsWith('/cek ')) &&
                 !command.includes('tagihan')) {
-                const customerNumber = command.split(' ')[1];
+                const customerNumber = messageText.trim().split(/\s+/).slice(1).join(' ');
                 if (customerNumber) {
                     console.log(`Menjalankan perintah cek ONU untuk pelanggan ${customerNumber}`);
                     await handleAdminCheckONUWithBilling(remoteJid, customerNumber);
