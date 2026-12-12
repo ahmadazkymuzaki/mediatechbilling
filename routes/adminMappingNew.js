@@ -420,8 +420,11 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
         // Tanpa data ACS: daftar ONU dibiarkan kosong (tidak membuat ONU simulasi/dummy)
 
         // Format basic customers list with photo URLs
+        const namesById = new Map((customerMapRows || []).map(r => [r.id, r]));
         const formattedCustomers = customers.map(c => ({
             ...c,
+            package_name: (namesById.get(c.id) || {}).package_name || null,
+            odp_name: (namesById.get(c.id) || {}).odp_name || null,
             foto_rumah: formatPhotoUrl(c.foto_rumah),
             foto_modem: formatPhotoUrl(c.foto_modem)
         }));
