@@ -202,6 +202,13 @@ router.get('/area-layanan', async (req, res) => {
                 lead: `${brand} melayani pemasangan internet fiber optik di wilayah Banyumas, Kebasen, dan desa-desa sekitarnya. Pilih wilayah Anda untuk melihat paket dan cara pemasangan.`,
                 regions,
                 prefix: seoLanding.PAGE_PREFIX,
+                serviceGroups: seoLanding.SERVICES.map((sv) => ({
+                    title: sv.name,
+                    links: seoLanding.KEY_AREAS.map((a) => ({
+                        label: `${sv.name} ${a.name}`,
+                        url: seoLanding.servicePageUrl('', sv.prefix, a.slug)
+                    }))
+                })),
                 waUrl: corporateSite.contact.hasWhatsapp ? corporateSite.contact.coverageInquiryUrl : '#contact',
                 breadcrumbs: [
                     { name: 'Beranda', url: `${baseUrl}/` },
@@ -215,6 +222,28 @@ router.get('/area-layanan', async (req, res) => {
         logger.error('Error loading area hub:', error);
         res.status(500).send('Sedang terjadi pemeliharaan sistem.');
     }
+});
+
+// Route: Halaman SEO layanan x area utama (mis. /jasa-fiber-optik-purwokerto)
+seoLanding.SERVICES.forEach((service) => {
+    router.get(`/${service.prefix}-:area`, async (req, res, next) => {
+        try {
+            const area = seoLanding.findKeyArea(req.params.area);
+            if (!area) return next();
+            const { corporateSite, baseUrl } = await loadSeoBundle(req);
+            const page = seoLanding.buildServicePage({ service, area, site: corporateSite, baseUrl });
+            res.set('Cache-Control', 'public, max-age=600').render('public/seo-area', {
+                corporateSite,
+                page,
+                prefix: seoLanding.PAGE_PREFIX,
+                hubPath: seoLanding.HUB_PATH,
+                layout: false
+            });
+        } catch (error) {
+            logger.error('Error loading SEO service page:', error);
+            res.status(500).send('Sedang terjadi pemeliharaan sistem.');
+        }
+    });
 });
 
 // Route: Halaman SEO lokal "Pasang WiFi <wilayah>"
