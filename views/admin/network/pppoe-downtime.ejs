@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .dt-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.05); }
+        .dt-stat { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 16px; padding: 16px 20px; }
+        .dt-stat .v { font-size: 1.5rem; font-weight: 800; }
+        .dt-stat .l { font-size: .78rem; color: var(--text-secondary, #6c757d); text-transform: uppercase; letter-spacing: .04em; }
+        .dt-table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+        .dt-table td { vertical-align: middle; }
+        .dt-row { cursor: pointer; }
+        .dt-pct { font-variant-numeric: tabular-nums; }
+        .dt-empty { padding: 40px 10px; text-align: center; color: var(--text-secondary, #6c757d); }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: 'pppoe_downtime' }) %>
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 animate-slide-up">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main"><%= title %></h3>
+                <p class="text-secondary mb-0">Lama setiap pelanggan putus per bulan. Tersimpan di database, tetap tercatat walau MikroTik restart.</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2 align-items-center">
+                <input type="month" id="dtPeriod" class="form-control" style="width:auto" value="<%= currentPeriod %>" max="<%= currentPeriod %>">
+                <input type="search" id="dtSearch" class="form-control" style="width:200px" placeholder="Cari nama / username">
+                <button type="button" id="dtRun" class="btn btn-outline-secondary" title="Baca MikroTik sekarang"><i class="bi bi-arrow-repeat"></i></button>
+                <a id="dtExport" class="btn btn-success" href="#"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-3" id="dtStats">
+            <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stCust">-</div><div class="l">Pelanggan terdampak</div></div></div>
+            <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stOut">-</div><div class="l">Total kejadian putus</div></div></div>
+            <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stDown">-</div><div class="l">Total lama putus</div></div></div>
+            <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stAvg">-</div><div class="l">Rata-rata uptime</div></div></div>
+        </div>
+
+        <div class="dt-card">
+            <div id="dtNote" class="small text-secondary mb-3"></div>
+            <div class="table-responsive">
+                <table class="table table-hover dt-table mb-0">
+                    <thead><tr><th>Pelanggan</th><th>Username PPPoE</th><th class="text-end">Putus</th><th class="text-end">Total lama</th><th class="text-end">Terlama</th><th class="text-end">Isolir</th><th class="text-end">Uptime</th></tr></thead>
+                    <tbody id="dtBody"><tr><td colspan="7" class="dt-empty">Memuat...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <div class="modal fade" id="dtModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="dtModalTitle">Rincian</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body"><div class="table-responsive"><table class="table table-sm dt-table mb-0">
+                <thead><tr><th>Putus</th><th>Tersambung</th><th class="text-end">Lama</th><th>Penyebab</th></tr></thead>
+                <tbody id="dtDetail"></tbody></table></div></div>
+        </div></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    (function () {
+        var rows = [];
+        var $ = function (id) { return document.getElementById(id); };
+        function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+        function dur(sec) {
+            sec = Math.max(0, Math.round(Number(sec) || 0));
+            var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
+            return d ? d + 'h ' + h + 'j ' + m + 'm' : (h ? h + 'j ' + m + 'm' : m + 'm');
+        }
+        var REASON = { gangguan: 'Gangguan', isolir: 'Isolir', router_restart: 'Router restart' };
+        function period() { return $('dtPeriod').value || '<%= currentPeriod %>'; }
+
+        function draw() {
+            var q = $('dtSearch').value.trim().toLowerCase();
+            var list = rows.filter(function (r) { return !q || (r.name + ' ' + r.username).toLowerCase().indexOf(q) >= 0; });
+            var body = $('dtBody');
+            if (!list.length) { body.innerHTML = '<tr><td colspan="7" class="dt-empty"><i class="bi bi-shield-check fs-3 d-block mb-2"></i>' + (rows.length ? 'Tidak ada yang cocok.' : 'Tidak ada data putus pada bulan ini.') + '</td></tr>'; return; }
+            body.innerHTML = list.map(function (r) {
+                var cls = r.uptime_pct < 99 ? 'text-danger' : (r.uptime_pct < 99.9 ? 'text-warning' : 'text-success');
+                return '<tr class="dt-row" data-u="' + esc(r.username) + '"><td>' + esc(r.name || '(tidak terdaftar)') + (r.ongoing ? ' <span class="badge bg-danger">sedang putus</span>' : '') + '</td><td><code>' + esc(r.username) + '</code></td>' +
+                    '<td class="text-end">' + r.outages + '</td><td class="text-end fw-semibold">' + dur(r.down_seconds) + '</td><td class="text-end">' + dur(r.longest_seconds) + '</td>' +
+                    '<td class="text-end">' + (r.isolir_seconds ? dur(r.isolir_seconds) : '-') + '</td><td class="text-end dt-pct ' + cls + '">' + Number(r.uptime_pct).toFixed(2) + '%</td></tr>';
+            }).join('');
+        }
+
+        function stats(list) {
+            $('stCust').textContent = list.length;
+            $('stOut').textContent = list.reduce(function (a, r) { return a + r.outages; }, 0);
+            $('stDown').textContent = dur(list.reduce(function (a, r) { return a + r.down_seconds; }, 0));
+            $('stAvg').textContent = list.length ? (list.reduce(function (a, r) { return a + r.uptime_pct; }, 0) / list.length).toFixed(2) + '%' : '-';
+        }
+
+        function load() {
+            var p = period();
+            $('dtExport').href = '/admin/api/pppoe-downtime/export?period=' + encodeURIComponent(p);
+            $('dtBody').innerHTML = '<tr><td colspan="7" class="dt-empty">Memuat...</td></tr>';
+            fetch('/admin/api/pppoe-downtime?period=' + encodeURIComponent(p), { credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    if (!d.success) throw new Error(d.message || 'gagal');
+                    rows = d.rows || []; stats(rows); draw();
+                    var note = d.live ? 'Dihitung langsung dari log.' : 'Rekap bulan ini sudah dibekukan' + (d.frozen_at ? ' (' + esc(d.frozen_at) + ')' : '') + '.';
+                    var rt = d.runtime || {};
+                    if (rt.lastRunAt) note += ' Pemantauan terakhir: ' + new Date(rt.lastRunAt).toLocaleString('id-ID') + '.';
+                    if (rt.lastError) note += ' Kesalahan terakhir: ' + esc(rt.lastError);
+                    $('dtNote').innerHTML = note + ' Baris isolir dipisah dari gangguan dan tidak dihitung ke uptime.';
+                })
+                .catch(function (e) { $('dtBody').innerHTML = '<tr><td colspan="7" class="dt-empty text-danger">Gagal memuat rekap: ' + esc(e.message) + '</td></tr>'; });
+        }
+
+        $('dtPeriod').addEventListener('change', load);
+        $('dtSearch').addEventListener('input', draw);
+        $('dtRun').addEventListener('click', function () {
+            var b = this; b.disabled = true;
+            fetch('/admin/api/pppoe-downtime/run', { method: 'POST', credentials: 'same-origin' }).then(load).finally(function () { b.disabled = false; });
+        });
+        $('dtBody').addEventListener('click', function (ev) {
+            var tr = ev.target.closest('tr.dt-row'); if (!tr) return;
+            var u = tr.getAttribute('data-u');
+            $('dtModalTitle').textContent = 'Rincian putus: ' + u;
+            $('dtDetail').innerHTML = '<tr><td colspan="4" class="dt-empty">Memuat...</td></tr>';
+            new bootstrap.Modal($('dtModal')).show();
+            fetch('/admin/api/pppoe-downtime/detail?username=' + encodeURIComponent(u) + '&period=' + encodeURIComponent(period()), { credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (d) {
+                    var list = d.rows || [];
+                    $('dtDetail').innerHTML = list.length ? list.map(function (r) {
+                        return '<tr><td>' + esc(r.disconnect_time) + '</td><td>' + (r.reconnect_time ? esc(r.reconnect_time) : '<span class="badge bg-danger">belum tersambung</span>') + '</td><td class="text-end">' + dur(r.seconds) + '</td><td>' + esc(REASON[r.reason] || r.reason) + (r.legacy ? ' <span class="badge bg-secondary">data lama</span>' : '') + '</td></tr>';
+                    }).join('') : '<tr><td colspan="4" class="dt-empty">Tidak ada rincian.</td></tr>';
+                })
+                .catch(function () { $('dtDetail').innerHTML = '<tr><td colspan="4" class="dt-empty text-danger">Gagal memuat rincian.</td></tr>'; });
+        });
+        load();
+    })();
+    </script>
+</body>
+</html>
