@@ -9994,6 +9994,7 @@ router.post('/api/verify-manual/approve', adminAuth, async (req, res) => {
                 adminName: req.session?.adminUser || (req.user ? req.user.name : 'Admin'),
                 adminId: req.session.adminId || 1,
                 referenceNumber: `VERIFIED-${invoice.invoice_number}`,
+                proofImage: require('../services/paymentSource').adoptProof(invoice.payment_proof),
                 priorityInvoiceId: invoice.id
             });
         } catch (wfErr) {
