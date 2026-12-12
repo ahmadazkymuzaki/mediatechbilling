@@ -405,8 +405,7 @@
         .mtb-search-item .s { font-size: .74rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
         .mtb-search-item .tx { min-width: 0; }
         @media (max-width: 1000px) {
-            .mtb-search-wrap { top: 72px; left: 20px; right: 20px; max-width: none; }
-            .leaflet-top.leaflet-left { top: 130px; }
+            .mtb-search-wrap { max-width: none; }
         }
 
         /* Panel statistik: kartu ringkas 3 kolom */
@@ -423,6 +422,28 @@
         .floating-controls .legend-color.online, .floating-controls .legend-color.offline { margin-right: 16px; }
         .floating-controls .legend-area .row > [class*="col-"] > div[style] { margin-right: 8px !important; }
         .floating-controls .panel-header-wrapper { margin-bottom: 10px !important; }
+
+        /* Performa: blur di atas peta membuat geser/zoom berat (terutama di HP) */
+        .back-btn-overlay, .auto-refresh-indicator, .mtb-search-box, .mtb-search-results, .floating-controls, .controls-toggle-btn, .leaflet-popup-content-wrapper, .leaflet-control-container *, #external-details-container, #external-details-panel {
+            backdrop-filter: none !important; -webkit-backdrop-filter: none !important;
+        }
+        .mtb-search-box, .mtb-search-results, .floating-controls { background: var(--card-bg, #fff) !important; }
+        .back-btn-overlay { background: #1e293b !important; border: 0 !important; }
+        .mtb-detail-popup .leaflet-popup-content { width: min(320px, calc(100vw - 64px)) !important; }
+        @media (max-width: 1000px), (hover: none) {
+            .onu-marker.online::before, .onu-marker.offline::before { animation: none !important; }
+            .auto-refresh-indicator .spinner-grow { animation: none !important; }
+        }
+        @media (max-width: 1000px) {
+            .back-btn-overlay { top: 14px !important; left: 14px !important; padding: 9px 13px !important; }
+            .auto-refresh-indicator { top: 14px !important; right: 70px !important; padding: 7px 12px !important; font-size: .75rem !important; }
+            .controls-toggle-btn { top: 14px !important; right: 14px !important; }
+            .mtb-search-wrap { top: 66px; left: 14px; right: 14px; }
+            .mtb-search-box { height: 42px; }
+            /* Toolbar edit garis pindah ke kiri bawah, ukurannya diperkecil */
+            .leaflet-top.leaflet-left { top: auto; bottom: 24px; transform: scale(.85); transform-origin: bottom left; }
+            .floating-controls { top: 118px !important; right: 14px !important; left: 14px !important; width: auto !important; max-height: calc(100vh - 140px) !important; }
+        }
 
         /* NEW PIN MARKERS */
         .pin-marker {
@@ -748,6 +769,8 @@
             padding: 16px !important;
         }
         
+        /* Tanpa blur sama sekali di halaman peta: geser/zoom harus mulus */
+        *, *::before, *::after { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
     </style>
 </head>
 
@@ -1099,8 +1122,10 @@
             };
 
             // Initialize layers (Tanpa Clustering agar langsung terlihat)
-            customerLayer = L.layerGroup().addTo(map);
-            onuLayer = L.layerGroup().addTo(map);
+            // Cluster hanya menggambar marker yang terlihat di layar -> ringan walau ribuan pelanggan
+            const mkCluster = () => (L.markerClusterGroup ? L.markerClusterGroup(Object.assign({}, clusterOptions, { disableClusteringAtZoom: 16, chunkedLoading: true, animate: false, removeOutsideVisibleBounds: true })) : L.layerGroup());
+            customerLayer = mkCluster().addTo(map);
+            onuLayer = mkCluster().addTo(map);
             odpLayer = L.layerGroup().addTo(map);
             cableLayer = L.layerGroup().addTo(map);
             backboneLayer = L.layerGroup().addTo(map);
