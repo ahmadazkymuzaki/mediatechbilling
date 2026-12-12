@@ -63,6 +63,21 @@ router.get('/api/whatsapp/health', adminAuth, (req, res) => {
     }
 });
 
+// Log WhatsApp permanen (pesan masuk/keluar, keputusan bot, koneksi, peringatan) dengan filter dan pencarian
+router.get('/api/whatsapp/logs', adminAuth, async (req, res) => {
+    try {
+        const waLog = require('../services/waEventLog');
+        const [rows, stats] = await Promise.all([
+            waLog.query({ kind: String(req.query.kind || ''), q: String(req.query.q || ''), limit: req.query.limit, beforeId: req.query.before_id }),
+            waLog.stats()
+        ]);
+        res.json({ success: true, rows, stats });
+    } catch (error) {
+        logger.error('[WA-LOGS] Error:', error);
+        res.status(500).json({ success: false, message: 'Gagal membaca log WhatsApp' });
+    }
+});
+
 // Level log Baileys; berlaku pada sambungan berikutnya
 router.post('/api/whatsapp/log-level', adminAuth, (req, res) => {
     const level = String((req.body || {}).level || '').toLowerCase();

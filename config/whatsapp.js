@@ -481,6 +481,15 @@ async function resolveWhatsAppVersion() {
  * Pesan masuk yang gagal didekripsi (kunci sesi tidak sinkron) datang tanpa isi dan dulu terbuang diam-diam.
  * Dicatat ke status; bila beruntun, koneksi disambung ulang (sesi TIDAK dihapus) dan admin diberi tahu bila berulang.
  */
+function evLog(kind, level, text, peer) {
+    try { return require('../services/waEventLog').log(kind, level, text, peer); } catch (_) { return null; }
+}
+try {
+    // Semua log Baileys + catatan pemantau ikut tersimpan permanen
+    require('../services/waLogBuffer').setSink((kind, level, text) => evLog(kind, level === 'warn' || level === 'error' || level === 'fatal' ? (level === 'fatal' ? 'error' : level) : 'info', text));
+    require('../services/waEventLog').startPruneTimer();
+} catch (_) {}
+
 function monitorInboundHealth(messages) {
     const health = require('../services/waInboundHealth');
     let bad = 0;
@@ -490,7 +499,7 @@ function monitorInboundHealth(messages) {
             bad += 1;
             const note = `[INBOUND] Pesan masuk tidak bisa didekripsi (dari ${String(m.key && m.key.remoteJid || '').split('@')[0].slice(0, 4)}***).`;
             console.warn(`[WHATSAPP]${note}`);
-            try { require('../services/waLogBuffer').push('warn', note); } catch (_) {}
+            try { require('../services/waLogBuffer').push('warn', note, Date.now(), 'sys'); } catch (_) {}
         }
     }
     const snap = health.snapshot();
@@ -498,7 +507,7 @@ function monitorInboundHealth(messages) {
     if (!bad || !health.shouldHeal()) return;
     const repeated = health.markHeal();
     console.warn('[WHATSAPP][INBOUND] Pesan masuk gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).');
-    try { require('../services/waLogBuffer').push('warn', '[INBOUND] Gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).'); } catch (_) {}
+    try { require('../services/waLogBuffer').push('warn', '[INBOUND] Gagal dibaca beruntun - menyambung ulang (sesi dipertahankan).', Date.now(), 'sys'); } catch (_) {}
     auditService.logSystemEvent({
         service: 'WHATSAPP_BAILEYS', category: 'NETWORK', event: 'WHATSAPP_INBOUND_UNDECRYPTABLE', severity: 'WARNING',
         status: 'RECONNECTING', message: 'Pesan masuk tidak bisa didekripsi beruntun; koneksi disambung ulang', metadata: snap
@@ -980,6 +989,21 @@ async function _connectToWhatsApp(options = {}) {
         }
 
         const newSock = makeWASocket(socketConfig);
+        // Catat semua pesan keluar (balasan bot, notifikasi, antrean) ke log permanen
+        try {
+            const rawSend = newSock.sendMessage.bind(newSock);
+            newSock.sendMessage = async (jid, content, ...rest) => {
+                const evLogger = require('../services/waEventLog');
+                try {
+                    const result = await rawSend(jid, content, ...rest);
+                    evLog('out', 'info', evLogger.describeOutgoing(content), jid);
+                    return result;
+                } catch (sendErr) {
+                    evLog('out', 'error', `GAGAL KIRIM: ${sendErr && sendErr.message} | ${evLogger.describeOutgoing(content)}`, jid);
+                    throw sendErr;
+                }
+            };
+        } catch (_) {}
         sock = newSock;
         syncSocketAcrossModules(newSock);
 
@@ -1047,6 +1071,7 @@ async function _connectToWhatsApp(options = {}) {
             // Tangani koneksi terbuka
             if (connection === 'open') {
                 console.log('WhatsApp terhubung!');
+                evLog('conn', 'info', 'WhatsApp terhubung');
                 isConnecting = false;
                 reconnectAttempts = 0;
                 consecutive405Attempts = 0;
@@ -1120,6 +1145,7 @@ async function _connectToWhatsApp(options = {}) {
                 const statusCode = disconnectError?.output?.statusCode
                     ?? (disconnectError instanceof Boom ? disconnectError.output?.statusCode : null);
                 const errMsg = disconnectError?.message || 'Koneksi terputus';
+                evLog('conn', 'warn', `Koneksi terputus (kode ${statusCode ?? '-'}): ${errMsg}`);
 
                 if (isLoggingOut) {
                     console.log('Koneksi WhatsApp ditutup karena proses logout manual.');
@@ -1340,10 +1366,12 @@ async function _connectToWhatsApp(options = {}) {
                 for (const message of messages) {
                     if (!message.key.fromMe && message.message) {
                         try {
+                            evLog('in', 'info', require('../services/waEventLog').describeContent(message), message.key.remoteJid);
                             console.log('Pesan masuk:', JSON.stringify(message, null, 2));
                             await handleIncomingMessage(newSock, message);
                         } catch (error) {
                             console.error('Error handling incoming message:', error);
+                            evLog('sys', 'error', `Error memproses pesan: ${error && error.message}`, message.key && message.key.remoteJid);
                         }
                     }
                 }
@@ -3412,12 +3440,14 @@ async function handleIncomingMessage(sock, message) {
         // Admin dan teknisi tetap dilayani agar perintah operasional masih bisa dipakai.
         if (botSwitch.shouldStaySilent({ settings, isAdmin, isTechnician })) {
             console.log(`🤖 [MASTER SWITCH] Bot nonaktif, pesan dari ${senderNumber} tidak dibalas.`);
+            evLog('skip', 'info', 'Dilewati: saklar bot nonaktif, pelanggan tidak dibalas', remoteJid);
             return;
         }
 
         // Saklar "Balas admin via WA": mati = nomor admin tidak dibalas bot sama sekali
         if (isAdmin && !require('./settingsManager').parseStrictBoolean(getSetting('bot_admin_reply', true), true)) {
             console.log(`🤖 [ADMIN-SWITCH] Balasan untuk admin dimatikan, pesan dari ${senderNumber} diabaikan.`);
+            evLog('skip', 'info', 'Dilewati: balasan untuk admin dimatikan', remoteJid);
             return;
         }
 
