@@ -128,3 +128,20 @@ test('snapshot tidak dibuat bila pemantauan belum berjalan sepanjang bulan itu',
     await run(`INSERT INTO pppoe_downtime_meta VALUES ('started_at','2026-07-20 00:00:00')`);
     assert.strictEqual(await dt.ensureSnapshot(Date.UTC(2026, 7, 2)), null);
 });
+
+test('router tak terjangkau lalu kembali: pelanggan yang masih offline dihitung sejak terakhir terlihat online', async () => {
+    await run('DELETE FROM downtime_logs'); await run('DELETE FROM pppoe_downtime_state'); await run('DELETE FROM pppoe_downtime_meta');
+    await dt.reconcile([snap({ active: new Map([act('budi', 9000)]), secrets: new Map([sec('budi')]), uptimeSec: 50000 })], T0);
+    await dt.reconcile([{ router: 'R1', ok: false }], T0 + 2 * MIN);       // router restart, tak terbaca
+    await dt.reconcile([{ router: 'R1', ok: false }], T0 + 4 * MIN);
+    // router kembali (uptime 60 dtk) tetapi budi belum tersambung
+    await dt.reconcile([snap({ secrets: new Map([sec('budi')]), uptimeSec: 60 })], T0 + 6 * MIN);
+    let r = await get(`SELECT * FROM downtime_logs WHERE username='budi'`);
+    assert.strictEqual(r.disconnect_time, '2026-07-10 07:00:00'); // terakhir terlihat online, bukan waktu poll
+    assert.strictEqual(r.reason, 'router_restart');
+    assert.strictEqual(r.reconnect_time, null);
+    // tersambung 2 menit kemudian
+    await dt.reconcile([snap({ active: new Map([act('budi', 30)]), secrets: new Map([sec('budi')]), uptimeSec: 180 })], T0 + 8 * MIN);
+    r = await get(`SELECT * FROM downtime_logs WHERE username='budi'`);
+    assert.strictEqual(r.duration_seconds, 7 * 60 + 30);
+});

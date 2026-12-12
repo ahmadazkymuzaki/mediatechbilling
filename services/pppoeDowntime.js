@@ -172,9 +172,12 @@ async function reconcile(snapshots, now = deps.now()) {
                 state.set(k, { username: k, online: 1, seen_at: wib(now) });
             } else {
                 if (!open) {
-                    const floor = st && seenMs != null ? seenMs - 5000 : now - 24 * 3600 * 1000;
-                    const disc = (lastLogout != null && lastLogout <= now && lastLogout >= floor) ? lastLogout : now;
-                    await insertRow(d, { username: secret.name, customerId: cust.id, disconnectMs: disc, reconnectMs: null, reason, routerReason: secret.reason });
+                    const wasOnline = Boolean(st && st.online === 1 && seenMs != null);
+                    const floor = wasOnline ? seenMs - 5000 : now - 24 * 3600 * 1000;
+                    let disc = now, why = reason;
+                    if (lastLogout != null && lastLogout <= now && lastLogout >= floor) disc = lastLogout;
+                    else if (wasOnline) { disc = seenMs; if (restarted && !isolir) why = 'router_restart'; } // terakhir terlihat online; router/server sempat tak terbaca
+                    await insertRow(d, { username: secret.name, customerId: cust.id, disconnectMs: disc, reconnectMs: null, reason: why, routerReason: secret.reason });
                     const fresh = await d.dbGet(`SELECT id, username, disconnect_time FROM downtime_logs WHERE source = 'poll' AND reconnect_time IS NULL AND username = ? ORDER BY id DESC LIMIT 1`, [secret.name]);
                     if (fresh) openRows.set(k, fresh);
                     sum.opened += 1;
