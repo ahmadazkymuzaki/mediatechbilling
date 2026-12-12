@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= typeof title !== 'undefined' ? title : 'GIS Integration' %> - MediaTechBilling</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="https://unpkg.com/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/gis-integration.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="saas-page-header">
+            <div>
+                <div class="text-uppercase fw-bold mb-1" style="font-size: 0.7rem; letter-spacing: 0.08em; color: var(--saas-primary);">Infra &amp; Mapping</div>
+                <h1 class="saas-page-title">GIS Integration</h1>
+                <p class="saas-page-subtitle">Hubungkan data jaringan ke Google Earth, Google Maps, dan file KML/KMZ/GeoJSON/CSV. Billing tetap sumber data utama.</p>
+            </div>
+            <div class="saas-page-actions">
+                <a href="/admin/billing/mapping-new" class="btn saas-btn-secondary"><i class="bi bi-geo-alt-fill text-primary"></i> Peta Jaringan</a>
+                <button class="btn btn-primary" id="btnSyncNow" data-perm="gis.sync"><i class="bi bi-arrow-repeat"></i> Sinkron dari Billing</button>
+            </div>
+        </div>
+
+        <div id="gisBanner" class="alert alert-warning d-none"></div>
+
+        <div class="row g-3 mb-3">
+            <div class="col-6 col-xl-3"><div class="gis-card"><div class="gis-kpi-label">Objek GIS</div><div class="gis-kpi" id="kpiTotal">-</div><div class="gis-note" id="kpiTotalNote">memuat...</div></div></div>
+            <div class="col-6 col-xl-3"><div class="gis-card"><div class="gis-kpi-label">Konflik terbuka</div><div class="gis-kpi" id="kpiConflicts">-</div><div class="gis-note">menunggu keputusan Anda</div></div></div>
+            <div class="col-6 col-xl-3"><div class="gis-card"><div class="gis-kpi-label">Antrean worker</div><div class="gis-kpi" id="kpiJobs">-</div><div class="gis-note" id="kpiJobsNote">&nbsp;</div></div></div>
+            <div class="col-6 col-xl-3"><div class="gis-card"><div class="gis-kpi-label">Tautan aktif</div><div class="gis-kpi" id="kpiTokens">-</div><div class="gis-note">token Earth / Maps</div></div></div>
+        </div>
+
+        <div class="row g-3">
+            <div class="col-xl-6">
+                <div class="gis-card" data-perm="gis.view">
+                    <h2><i class="bi bi-layers text-primary"></i> Layer &amp; Ekspor</h2>
+                    <table class="gis-table"><thead><tr><th>Layer</th><th class="text-end">Objek</th></tr></thead><tbody id="layersBody"><tr><td colspan="2" class="gis-note">memuat...</td></tr></tbody></table>
+                    <div class="mt-3 d-flex flex-wrap gap-2 align-items-center" data-perm="gis.export">
+                        <span class="gis-note me-1">Unduh semua:</span>
+                        <a class="btn btn-sm btn-outline-primary" href="/api/gis/export?format=kml">KML</a>
+                        <a class="btn btn-sm btn-outline-primary" href="/api/gis/export?format=kmz">KMZ</a>
+                        <a class="btn btn-sm btn-outline-primary" href="/api/gis/export?format=geojson">GeoJSON</a>
+                        <a class="btn btn-sm btn-outline-primary" href="/api/gis/export?format=csv">CSV</a>
+                    </div>
+                    <div class="gis-note mt-2">Ekspor tidak memuat telepon, alamat, PPPoE/ONU, kredensial, atau IP perangkat.</div>
+                </div>
+            </div>
+
+            <div class="col-xl-6">
+                <div class="gis-card" data-perm="gis.import">
+                    <h2><i class="bi bi-box-arrow-in-down text-success"></i> Impor File</h2>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <input type="file" id="importFile" class="form-control form-control-sm" style="max-width: 280px" accept=".kml,.kmz,.geojson,.json,.csv">
+                        <button class="btn btn-sm btn-primary" id="btnPreview">Preview (tidak menyimpan)</button>
+                    </div>
+                    <div class="gis-note mt-2">Maks 20 MB. Tidak ada yang dihapus. Perubahan pada objek yang sudah ada hanya diterapkan bila revisi cocok, selain itu menjadi konflik.</div>
+                    <div id="previewBox" class="mt-3 d-none"></div>
+                </div>
+            </div>
+
+            <div class="col-12" data-perm="gis.view">
+                <div class="gis-card">
+                    <h2><i class="bi bi-exclamation-triangle text-warning"></i> Konflik Sinkronisasi</h2>
+                    <div id="conflictsBox"><div class="gis-note">memuat...</div></div>
+                    <div id="conflictDetail" class="mt-3 d-none"></div>
+                </div>
+            </div>
+
+            <div class="col-xl-7" data-perm="gis.token.manage">
+                <div class="gis-card">
+                    <h2><i class="bi bi-link-45deg text-info"></i> Tautan Google Earth / Google Maps</h2>
+                    <form id="tokenForm" class="row g-2 align-items-end">
+                        <div class="col-md-4"><label class="form-label gis-note mb-1">Nama</label><input class="form-control form-control-sm" id="tkLabel" maxlength="100" placeholder="mis. Tim lapangan"></div>
+                        <div class="col-md-3"><label class="form-label gis-note mb-1">Untuk</label><select class="form-select form-select-sm" id="tkPurpose"><option value="google_earth">Google Earth Pro</option><option value="google_maps">Google Maps (GeoJSON)</option></select></div>
+                        <div class="col-md-2"><label class="form-label gis-note mb-1">Hari</label><input type="number" class="form-control form-control-sm" id="tkDays" value="90" min="1" max="365"></div>
+                        <div class="col-md-3"><button class="btn btn-sm btn-primary w-100" type="submit">Buat tautan</button></div>
+                        <div class="col-12">
+                            <div class="gis-note mb-1">Layer yang dibagikan:</div>
+                            <div id="tkLayers" class="d-flex flex-wrap gap-2"></div>
+                            <div class="gis-note mt-1">Layer pelanggan tidak dicentang secara bawaan; bila dipilih, nama pelanggan tetap disamarkan.</div>
+                        </div>
+                    </form>
+                    <div id="tokenCreated" class="alert alert-success mt-3 d-none"></div>
+                    <table class="gis-table mt-3"><thead><tr><th>Nama</th><th>Untuk</th><th>Berlaku s/d</th><th>Dipakai</th><th></th></tr></thead><tbody id="tokensBody"></tbody></table>
+                </div>
+            </div>
+
+            <div class="col-xl-5">
+                <div class="gis-card" data-perm="gis.view">
+                    <h2><i class="bi bi-cpu text-secondary"></i> Antrean &amp; Worker</h2>
+                    <div id="jobsStats" class="gis-note mb-2"></div>
+                    <table class="gis-table"><thead><tr><th>Job</th><th>Status</th><th>Coba</th><th></th></tr></thead><tbody id="jobsBody"></tbody></table>
+                    <div class="mt-2 d-flex gap-2" data-perm="gis.sync"><button class="btn btn-sm btn-outline-secondary" id="btnQueueSync">Antrekan sinkron ke worker</button></div>
+                    <div class="gis-note mt-2">Worker berjalan sebagai proses terpisah (PM2: <span class="gis-mono">mediatech-gis-worker</span>). Bila antrean tidak berkurang, periksa worker.</div>
+                </div>
+            </div>
+
+            <div class="col-12">
+                <div class="gis-card">
+                    <h2><i class="bi bi-info-circle text-primary"></i> Yang bisa dan tidak bisa</h2>
+                    <ul class="gis-note mb-0" style="line-height:1.7">
+                        <li><b>Google Earth Pro</b>: membaca otomatis lewat tautan di atas (hanya baca, diperbarui tiap 5 menit).</li>
+                        <li><b>Google Earth Web &amp; My Maps</b>: tidak ada API dua arah. Alurnya lewat file: unduh KML/KMZ di sini, impor di sana; hasil edit diunggah kembali lewat Impor File.</li>
+                        <li><b>Google Maps (Data Layer)</b>: pakai tautan GeoJSON. API key Google Maps disimpan di server (<span class="gis-mono">.env</span>), bukan di halaman ini.</li>
+                        <li>Perubahan dari luar <b>tidak</b> langsung mengubah billing; selalu lewat preview, deteksi konflik, dan keputusan Anda.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+        <div id="gisToast"></div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script src="/js/gis-integration.js"></script>
+</body>
+</html>

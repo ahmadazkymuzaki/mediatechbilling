@@ -488,6 +488,12 @@ require('./services/subscriberVoucher').start();
 const adminMappingNewRouter = require('./routes/adminMappingNew');
 app.use('/admin', blockTechnicianAccess, adminMappingNewRouter);
 app.use('/admin', blockTechnicianAccess, require('./routes/adminMapLayers'));
+app.use('/admin', blockTechnicianAccess, require('./routes/adminGis'));
+
+// GIS Bridge (M2): tautan NetworkLink Google Earth (publik, token baca-saja). Harus di atas router admin.
+app.use('/api/gis/google-earth', require('./routes/gisPublic').createGisPublicRouter({
+    limiter: require('./middleware/security').createRateLimiter({ windowMs: 60 * 1000, max: 60, keyPrefix: 'gis-earth', message: 'Terlalu banyak permintaan.' })
+}));
 
 // GIS Bridge (M1): impor/ekspor KML/KMZ/GeoJSON/CSV. Database terpisah (mediatech_gis.sqlite), hanya login admin.
 app.use('/api/gis', blockTechnicianAccess, require('./routes/gisApi').createGisRouter({

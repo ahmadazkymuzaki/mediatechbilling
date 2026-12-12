@@ -88,7 +88,7 @@ const close = (srv) => new Promise((r) => srv.close(r));
 
 test('API: tanpa login ditolak 401 untuk semua endpoint', async () => {
     const g = await openGisDb(':memory:'); const repo = new GisRepository(g);
-    const srv = await startApp(createGisRouter({ auth: (q, s) => s.status(401).json({ success: false }), getRepo: async () => repo }));
+    const srv = await startApp(createGisRouter({ assumeRole: 'super_admin',  auth: (q, s) => s.status(401).json({ success: false }), getRepo: async () => repo }));
     for (const [m, p] of [['GET', '/api/gis/health'], ['GET', '/api/gis/features'], ['GET', '/api/gis/export'], ['POST', '/api/gis/import/preview'], ['POST', '/api/gis/sync/billing'], ['GET', '/api/gis/conflicts']]) {
         assert.equal((await req(srv, m, p)).status, 401, `${m} ${p}`);
     }
@@ -97,7 +97,7 @@ test('API: tanpa login ditolak 401 untuk semua endpoint', async () => {
 
 test('API: alur impor preview -> apply -> ekspor, validasi parameter, dan penanganan error aman', async () => {
     const g = await openGisDb(':memory:'); const repo = new GisRepository(g);
-    const srv = await startApp(createGisRouter({ getRepo: async () => repo }));
+    const srv = await startApp(createGisRouter({ assumeRole: 'super_admin',  getRepo: async () => repo }));
     const gj = JSON.stringify({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'Point', coordinates: [109.2, -7.4] }, properties: { name: 'ODP X', layer: 'ODP', code: 'X1' } }] });
     const m = multipart('baru.geojson', gj);
     const prev = await req(srv, 'POST', '/api/gis/import/preview', m);
@@ -129,7 +129,7 @@ test('API: alur impor preview -> apply -> ekspor, validasi parameter, dan penang
 });
 
 test('API: error internal tidak membocorkan detail ke klien', async () => {
-    const srv = await startApp(createGisRouter({ getRepo: async () => { throw new Error('SQLITE path C:\\rahasia\\gis.sqlite'); } }));
+    const srv = await startApp(createGisRouter({ assumeRole: 'super_admin',  getRepo: async () => { throw new Error('SQLITE path C:\\rahasia\\gis.sqlite'); } }));
     const r = await req(srv, 'GET', '/api/gis/health');
     assert.equal(r.status, 500); assert.ok(!r.buf.toString().includes('rahasia'));
     await close(srv);
@@ -138,7 +138,7 @@ test('API: error internal tidak membocorkan detail ke klien', async () => {
 test('API: sinkron billing memakai penyedia yang disuntikkan dan memfilter nama layer', async () => {
     const g = await openGisDb(':memory:'); const repo = new GisRepository(g);
     let seen = null;
-    const srv = await startApp(createGisRouter({ getRepo: async () => repo, syncBilling: async (r, o) => { seen = o; return { ok: true }; } }));
+    const srv = await startApp(createGisRouter({ assumeRole: 'super_admin',  getRepo: async () => repo, syncBilling: async (r, o) => { seen = o; return { ok: true }; } }));
     const r = await req(srv, 'POST', '/api/gis/sync/billing', { body: JSON.stringify({ layers: ['odp', 'users; DROP', 'poles'] }), headers: { 'Content-Type': 'application/json' } });
     assert.equal(r.status, 200); assert.deepEqual(seen.layers, ['odp', 'poles']);
     await close(srv); await g.close();

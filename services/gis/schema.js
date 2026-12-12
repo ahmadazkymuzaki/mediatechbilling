@@ -2,7 +2,7 @@
  * Skema database GIS (mediatech_gis.sqlite). Hanya CREATE ... IF NOT EXISTS / ALTER ADD COLUMN.
  * Database billing TIDAK disentuh. Kolom tambahan di luar spesifikasi dasar ditandai "(+)".
  */
-const SCHEMA_VERSION = 1;
+const SCHEMA_VERSION = 3;
 
 const STATEMENTS = [
     `CREATE TABLE IF NOT EXISTS gis_meta (key TEXT PRIMARY KEY, value TEXT)`,
@@ -189,6 +189,33 @@ const STATEMENTS = [
         deleted_revision INTEGER,
         deleted_at TEXT NOT NULL DEFAULT (datetime('now')),
         propagated_providers_json TEXT
+    )`,
+
+    // Token akses baca-saja (M2). Hanya hash SHA-256 yang disimpan, token asli tampil sekali saat dibuat.
+    `CREATE TABLE IF NOT EXISTS gis_access_tokens (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        token_hash TEXT NOT NULL UNIQUE,
+        token_prefix TEXT NOT NULL,
+        label TEXT,
+        purpose TEXT NOT NULL DEFAULT 'google_earth',
+        scope_json TEXT,
+        expires_at TEXT,
+        revoked_at TEXT,
+        created_by TEXT,
+        last_used_at TEXT,
+        use_count INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    )`,
+
+    // Izin GIS per admin (menimpa bawaan peran). Disimpan di database GIS, bukan di billing.
+    `CREATE TABLE IF NOT EXISTS gis_permission_overrides (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        subject TEXT NOT NULL,
+        permission TEXT NOT NULL,
+        allowed INTEGER NOT NULL,
+        updated_by TEXT,
+        updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+        UNIQUE(subject, permission)
     )`,
 
     `CREATE TABLE IF NOT EXISTS gis_audit_logs (

@@ -600,6 +600,9 @@
                  <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
                     <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
                 </button>
+                <a href="/admin/gis" class="btn btn-outline-secondary d-flex align-items-center gap-2 shadow-sm fw-medium" title="Impor/ekspor KML, tautan Google Earth, sinkronisasi">
+                    <i class="bi bi-globe-asia-australia"></i> GIS
+                </a>
                 <a href="/admin/billing/monitoring-map" target="_blank" class="btn btn-outline-info d-flex align-items-center gap-2 shadow-sm fw-medium" title="Buka Mode Layar Penuh">
                     <i class="fas fa-expand-arrows-alt"></i> NOC View
                 </a>
@@ -1163,7 +1166,21 @@
         function showDetail(html, latlng) {
             if (!latlng) { renderToExternalPanel(html); return; }
             if (!detailPopup) detailPopup = L.popup({ offset: [0, -26], autoPanPadding: [40, 70], maxWidth: 340, className: 'mtb-detail-popup' });
-            detailPopup.setLatLng(latlng).setContent(html).openOn(map);
+            detailPopup.setLatLng(latlng).setContent(html + navFooter(html, latlng)).openOn(map);
+        }
+
+        // Tautan navigasi Google Maps (URL publik resmi, tanpa API key) untuk teknisi di lapangan.
+        function navFooter(html, latlng) {
+            try {
+                if (/spinner-border|gagal dimuat/.test(html)) return '';
+                const la = Array.isArray(latlng) ? Number(latlng[0]) : Number(latlng.lat);
+                const ln = Array.isArray(latlng) ? Number(latlng[1]) : Number(latlng.lng);
+                if (!Number.isFinite(la) || !Number.isFinite(ln)) return '';
+                const q = la.toFixed(6) + ',' + ln.toFixed(6);
+                return '<div class="px-3 py-2 border-top d-flex gap-3" style="font-size:.78rem">'
+                    + '<a href="https://www.google.com/maps/dir/?api=1&destination=' + q + '&travelmode=driving" target="_blank" rel="noopener noreferrer"><i class="bi bi-sign-turn-right me-1"></i>Navigasi</a>'
+                    + '<a href="https://www.google.com/maps/search/?api=1&query=' + q + '" target="_blank" rel="noopener noreferrer"><i class="bi bi-box-arrow-up-right me-1"></i>Google Maps</a></div>';
+            } catch (e) { return ''; }
         }
 
         function renderMarkerList(features, group, iconFn, htmlFn) {
