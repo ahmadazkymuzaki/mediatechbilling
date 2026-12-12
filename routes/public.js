@@ -11,14 +11,16 @@ const logger = require('../config/logger');
 const { router: publicVoucherRouter } = require('./publicVoucher');
 
 const THEMES_DIR = path.resolve(__dirname, '../views/public/themes');
+const seoLanding = require('../config/seoLanding');
 
 function resolveRequestBaseUrl(req, settings) {
+    // Domain publik selalu https (proxy sering meneruskan http ke aplikasi); localhost/IP tetap apa adanya.
     if (settings && settings.app_url && String(settings.app_url).trim()) {
-        return String(settings.app_url).trim().replace(/\/$/, '');
+        return seoLanding.forceHttpsForPublicHost(String(settings.app_url).trim());
     }
     const proto = (req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
     const host = req.get('host');
-    return host ? `${proto}://${host}` : '';
+    return host ? seoLanding.forceHttpsForPublicHost(`${proto}://${host}`) : '';
 }
 
 async function fetchCoverageAreasSafe() {
@@ -151,6 +153,81 @@ router.get('/preview-theme/:theme', async (req, res) => {
     }
 });
 
+// Daftar wilayah publik (tanpa area yang dikecualikan) untuk halaman SEO & sitemap
+async function fetchPublicCoverageAreas() {
+    const { buildCorporateSiteContext } = require('../config/corporateWebsite');
+    const areas = await fetchCoverageAreasSafe();
+    return buildCorporateSiteContext({ coverageAreas: areas }).coverageAreas.map((a) => ({ name: a.name }));
+}
+
+async function loadSeoBundle(req) {
+    const settings = getSettingsWithCache();
+    const [webSettings, packages, coverageAreas] = await Promise.all([
+        billingManager.getWebSettings(),
+        billingManager.getPublicPackages(),
+        fetchCoverageAreasSafe()
+    ]);
+    const baseUrl = resolveRequestBaseUrl(req, settings) || 'https://mediatechdigital.net';
+    // Hanya paket aktif DAN publik yang boleh tampil di halaman SEO (paket privat tetap privat)
+    const publicOnly = (packages || []).filter((p) => Number(p.is_active) === 1 && Number(p.is_public) === 1);
+    const corporateSite = buildCorporateSiteContext({ webSettings, settings, packages: publicOnly, coverageAreas, baseUrl });
+    const regions = seoLanding.listRegions(corporateSite.coverageAreas.map((a) => ({ name: a.name })));
+    return { corporateSite, regions, baseUrl };
+}
+
+// Route: Hub area layanan
+router.get('/area-layanan', async (req, res) => {
+    try {
+        const { corporateSite, regions, baseUrl } = await loadSeoBundle(req);
+        const brand = corporateSite.brand.name;
+        const names = regions.filter((r) => r.type === 'desa').slice(0, 6).map((r) => r.name).join(', ');
+        res.set('Cache-Control', 'public, max-age=600').render('public/seo-area', {
+            corporateSite,
+            hub: {
+                title: `Area Layanan Internet WiFi Banyumas & Kebasen | ${brand}`,
+                description: `Daftar wilayah layanan internet fiber optik ${brand}: Banyumas, Kebasen${names ? ', ' + names : ''}, dan sekitarnya. Cek ketersediaan pasang WiFi di lokasi Anda.`,
+                keywords: 'area layanan internet banyumas, pasang wifi banyumas, pasang wifi kebasen, internet desa',
+                canonicalUrl: `${baseUrl}${seoLanding.HUB_PATH}`,
+                ogImageUrl: corporateSite.meta.ogImageUrl,
+                h1: 'Area Layanan Internet & Pasang WiFi',
+                lead: `${brand} melayani pemasangan internet fiber optik di wilayah Banyumas, Kebasen, dan desa-desa sekitarnya. Pilih wilayah Anda untuk melihat paket dan cara pemasangan.`,
+                regions,
+                prefix: seoLanding.PAGE_PREFIX,
+                waUrl: corporateSite.contact.hasWhatsapp ? corporateSite.contact.coverageInquiryUrl : '#contact',
+                breadcrumbs: [
+                    { name: 'Beranda', url: `${baseUrl}/` },
+                    { name: 'Area Layanan', url: `${baseUrl}${seoLanding.HUB_PATH}` }
+                ],
+                jsonLd: seoLanding.buildHomeJsonLd({ site: corporateSite, baseUrl, regions })
+            },
+            layout: false
+        });
+    } catch (error) {
+        logger.error('Error loading area hub:', error);
+        res.status(500).send('Sedang terjadi pemeliharaan sistem.');
+    }
+});
+
+// Route: Halaman SEO lokal "Pasang WiFi <wilayah>"
+router.get('/pasang-wifi-:slug', async (req, res, next) => {
+    try {
+        const { corporateSite, regions, baseUrl } = await loadSeoBundle(req);
+        const region = regions.find((r) => r.slug === String(req.params.slug || '').toLowerCase());
+        if (!region) return next();
+        const page = seoLanding.buildAreaPage({ region, site: corporateSite, regions, baseUrl });
+        res.set('Cache-Control', 'public, max-age=600').render('public/seo-area', {
+            corporateSite,
+            page,
+            prefix: seoLanding.PAGE_PREFIX,
+            hubPath: seoLanding.HUB_PATH,
+            layout: false
+        });
+    } catch (error) {
+        logger.error('Error loading SEO area page:', error);
+        res.status(500).send('Sedang terjadi pemeliharaan sistem.');
+    }
+});
+
 // Route: Privacy Policy
 router.get('/privacy', async (req, res) => {
     try {
@@ -217,10 +294,13 @@ router.get('/robots.txt', (req, res) => {
 });
 
 // Route: SEO sitemap.xml
-router.get('/sitemap.xml', (req, res) => {
+router.get('/sitemap.xml', async (req, res) => {
     const settings = getSettingsWithCache();
     const baseUrl = resolveRequestBaseUrl(req, settings) || 'https://mediatechdigital.net';
     const today = localDate(new Date());
+    const areaPaths = seoLanding.sitemapPaths(
+        seoLanding.listRegions(await fetchPublicCoverageAreas())
+    );
 
     const publicPages = [
         { path: '/', priority: '1.0', changefreq: 'weekly' },
@@ -228,7 +308,8 @@ router.get('/sitemap.xml', (req, res) => {
         { path: '/status', priority: '0.6', changefreq: 'daily' },
         { path: '/speedtest', priority: '0.6', changefreq: 'monthly' },
         { path: '/privacy', priority: '0.4', changefreq: 'yearly' },
-        { path: '/terms', priority: '0.4', changefreq: 'yearly' }
+        { path: '/terms', priority: '0.4', changefreq: 'yearly' },
+        ...areaPaths
     ];
 
     const xml = [

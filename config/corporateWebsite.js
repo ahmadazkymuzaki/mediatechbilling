@@ -64,9 +64,9 @@ const CORPORATE_BASE_CONFIG = {
     },
 
     seo: {
-        title: 'MediaTech Digital — Konektivitas Internet, Infrastruktur Fiber Optik & Solusi Teknologi Digital',
-        description: 'MediaTech Digital menghadirkan layanan Internet Service Provider (ISP), pembangunan infrastruktur jaringan fiber optik, konektivitas wilayah dan desa, konsultasi TI, pengembangan web, serta solusi media digital.',
-        keywords: 'MediaTech Digital, Internet Service Provider, ISP, Fiber Optik, Jaringan FTTH, Internet Desa, Konsultasi IT, Web Development, Solusi Digital'
+        title: 'Pasang WiFi Banyumas & Kebasen — Internet Fiber Optik | MediaTech Digital',
+        description: 'Pasang WiFi di Banyumas dan Kebasen dengan internet fiber optik MediaTech Digital: cepat, stabil, dipasang teknisi, cek ketersediaan gratis lewat WhatsApp. Juga infrastruktur jaringan, konsultasi TI, dan solusi digital.',
+        keywords: 'pasang wifi banyumas, pasang wifi kebasen, internet fiber optik banyumas, provider internet kebasen, langganan wifi rumah, MediaTech Digital, ISP, FTTH, internet desa'
     },
 
     navigation: [
@@ -81,7 +81,7 @@ const CORPORATE_BASE_CONFIG = {
 
     hero: {
         eyebrow: 'Infrastructure & Digital Technology Partner',
-        headline: 'Connecting People, Empowering Digital Future.',
+        headline: 'Pasang WiFi Fiber Optik di Banyumas & Kebasen.',
         subheadline: 'MediaTech Digital menghadirkan solusi konektivitas internet, infrastruktur jaringan, dan teknologi digital untuk mendukung masyarakat serta bisnis di era digital.',
         primaryCta: {
             label: 'Jelajahi Layanan',
