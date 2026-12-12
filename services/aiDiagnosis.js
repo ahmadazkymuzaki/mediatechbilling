@@ -68,7 +68,7 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
 
     if (status === 'inactive') {
         kesimpulan.push('Akun pelanggan berstatus NONAKTIF.');
-        langkah.push('Arahkan pelanggan menghubungi admin untuk pengaktifan kembali.');
+        langkah.push('Sampaikan bahwa permintaan pengaktifan kembali akan kami teruskan ke tim dan dikabari di chat ini. Jangan menyuruh pelanggan menghubungi admin (percakapan ini sudah dengan admin).');
         return { kesimpulan, langkah };
     }
     if (diIsolir) {
@@ -87,7 +87,7 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
     if (mikrotik?.tersedia) {
         if (mikrotik.nonaktif) {
             kesimpulan.push('Akun PPPoE pelanggan dinonaktifkan di router.');
-            langkah.push('Arahkan pelanggan menghubungi admin.');
+            langkah.push('Sampaikan bahwa akun sedang dinonaktifkan dan akan kami teruskan ke tim untuk dicek, dikabari di chat ini. Jangan menyuruh pelanggan menghubungi admin.');
         } else if (mikrotik.online) {
             kesimpulan.push(`Koneksi PPPoE pelanggan AKTIF (online${mikrotik.uptime ? `, sudah tersambung ${mikrotik.uptime}` : ''}). Jalur dari sisi kami normal.`);
             langkah.push('Kemungkinan masalah di WiFi atau perangkat pelanggan: minta restart modem (cabut adaptor 10 detik), cek apakah semua perangkat atau hanya satu, dan dekatkan perangkat ke modem.');
@@ -102,21 +102,21 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
         const rx = modem?.redaman_dbm;
         if (rx !== null && rx !== undefined && rx <= -27) {
             kesimpulan.push(`Redaman optik sangat tinggi (${rx} dBm): indikasi kabel fiber atau konektor bermasalah.`);
-            langkah.push('Minta pelanggan memeriksa kabel fiber (tidak tertekuk/putus) lalu tawarkan kunjungan teknisi.');
+            langkah.push('Minta pelanggan memeriksa kabel fiber (tidak tertekuk/putus) dan lampu LOS pada modem, lalu restart modem. Jangan langsung menawarkan kunjungan; bila sudah dicoba dan tetap offline, akhiri balasan dengan penanda [[TIKET]] (jangan menulis sendiri tawaran kunjungan atau jadwal; sistem yang menambahkan kalimat tindak lanjutnya).');
         } else if (rx !== null && rx !== undefined) {
             kesimpulan.push(`Redaman optik masih wajar (${rx} dBm) tetapi akun offline: modem/ONU kemungkinan mati atau perlu restart.`);
-            langkah.push('Minta pelanggan cek lampu modem: PON/LINK mati atau LOS merah berarti jalur fiber putus (teknisi); jika lampu normal, cabut adaptor 10 detik lalu pasang kembali dan tunggu 2-3 menit.');
+            langkah.push('Minta pelanggan menyebut LABEL lampu modem yang menyala (Power, PON/LINK, LOS, Internet) dan apakah ada yang merah atau berkedip; jangan menyimpulkan dari warna saja. Jika lampu normal, minta cabut adaptor 10 detik lalu pasang kembali dan tunggu 2-3 menit. Jangan langsung menawarkan kunjungan; bila sudah dicoba dan tetap offline, akhiri balasan dengan penanda [[TIKET]] (jangan menulis sendiri tawaran kunjungan atau jadwal; sistem yang menambahkan kalimat tindak lanjutnya) atau bila LOS merah menyala terus.');
         } else {
-            langkah.push('Minta pelanggan cek lampu modem (power, PON/LINK, LOS merah) dan restart modem (cabut adaptor 10 detik). Jika tetap offline, tawarkan kunjungan teknisi.');
+            langkah.push('Minta pelanggan menyebut LABEL lampu modem yang menyala (Power, PON/LINK, LOS, Internet), lalu restart modem (cabut adaptor 10 detik) dan cek kabel serta adaptor. Jangan langsung menawarkan kunjungan; bila sudah dicoba dan tetap offline, akhiri balasan dengan penanda [[TIKET]] (jangan menulis sendiri tawaran kunjungan atau jadwal; sistem yang menambahkan kalimat tindak lanjutnya).');
         }
     }
     if (mikrotik?.tersedia && mikrotik.online && modem?.redaman_dbm !== null && modem?.redaman_dbm !== undefined && modem.redaman_dbm <= -25) {
         kesimpulan.push(`Redaman optik agak tinggi (${modem.redaman_dbm} dBm): bisa membuat koneksi tidak stabil.`);
-        langkah.push('Jika masalah berulang, sarankan pengecekan fiber oleh teknisi.');
+        langkah.push('Jika masalah berulang, katakan akan kami catat untuk pengecekan fiber oleh tim.');
     }
     if (!kesimpulan.length) {
         kesimpulan.push('Tidak ada data diagnosis otomatis untuk pelanggan ini.');
-        langkah.push('Tanyakan detail keluhan (sejak kapan, semua perangkat atau satu, lampu modem) dan arahkan ke admin bila belum selesai.');
+        langkah.push('Tanyakan detail keluhan (sejak kapan, semua perangkat atau satu, label lampu modem). Bila perlu keputusan manusia, katakan akan kami teruskan ke tim dan dikabari di chat ini; jangan menyuruh pelanggan menghubungi admin.');
     }
     return { kesimpulan, langkah };
 }
@@ -134,9 +134,10 @@ function upstreamNotice() {
  * @param customer baris pelanggan (sudah berisi recent_invoices bila ada)
  * @param text     pesan pelanggan; cek MikroTik/ACS hanya dilakukan bila terkait koneksi
  */
-async function diagnose(customer, text) {
+async function diagnose(customer, text, history = []) {
     const unpaid = (customer.recent_invoices || []).filter((i) => ['unpaid', 'overdue'].includes(String(i.status).toLowerCase()));
-    const live = needsNetworkCheck(text);
+    // lanjutan percakapan keluhan (mis. "ada 3 titik") tetap dicek langsung bila pesan sebelumnya soal koneksi
+    const live = needsNetworkCheck(text) || (history || []).some((h) => h.role === 'user' && needsNetworkCheck(h.content));
     const [mikrotik, modem] = live
         ? await Promise.all([
             withTimeout((deps.pppoeStatus || pppoeStatus)(customer), 6000).catch((e) => ({ tersedia: false, alasan: `pengecekan gagal (${e.message})` })),

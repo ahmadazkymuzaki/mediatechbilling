@@ -213,8 +213,8 @@ class AgentWhatsAppIntegration {
             let history = [];
             try {
                 if (customer) {
-                    diagnosis = await aiDiagnosis.diagnose(customer, text);
                     history = aiDiagnosis.buildHistory(await billingManager.getChatbotLogs(customer.id, 12), text);
+                    diagnosis = await aiDiagnosis.diagnose(customer, text, history);
                 } else {
                     const notice = aiDiagnosis.upstreamNotice();
                     if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };
@@ -227,15 +227,22 @@ class AgentWhatsAppIntegration {
             const aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
 
             // 6. Log bot response and send
+            let finalReply = aiResponse;
             if (aiResponse) {
+                // penanda [[TIKET]] dari AI: tiket dibuat hanya bila syarat pasti terpenuhi; penanda tidak pernah sampai ke pelanggan
+                const out = require('../services/aiEscalation').finalize({ reply: aiResponse, customer, diagnosis, history, lastMessage: text });
+                finalReply = out.text || aiResponse;
+                if (out.ticket) console.log(`🎫 [AI-TIKET] Tiket ${out.ticket.id} dibuat untuk ${customer.name}`);
+            }
+            if (finalReply) {
                 await billingManager.logChatbotMessage(
                     customer ? customer.id : null,
                     senderNumber || (customer ? customer.phone : null),
                     'bot',
-                    aiResponse
+                    finalReply
                 ).catch(err => console.error(`❌ [LOG] Failed to log bot response: ${err.message}`));
 
-                await this.sendMessage(from, aiResponse);
+                await this.sendMessage(from, finalReply);
                 message._agentProcessed = true;
                 return true;
             }

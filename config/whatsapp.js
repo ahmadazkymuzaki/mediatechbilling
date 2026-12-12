@@ -3224,6 +3224,21 @@ async function handleIncomingMessage(sock, message) {
             // The prompt said: "Jika OFF, bot akan diam total (Tidur)."
             // I'll skip AI logic if disabled.
         } else {
+            // 0. Pesan teks berurutan dari pelanggan digabung: tunggu sampai selesai mengetik, lalu jawab sekali
+            if (!isAdmin && !isTechnician && messageText && !remoteJid.includes('@g.us')) {
+                const seconds = Math.min(Math.max(Number(getSetting('bot_batch_seconds', 8)) || 0, 0), 30);
+                const hasMedia = !!(realMsg && (realMsg.imageMessage || realMsg.documentMessage));
+                const isCommandText = /^[\/#!]/.test(messageText.trim()) || require('../services/customerSelfCommands').isCommand(messageText);
+                if (seconds > 0 && !hasMedia && !isCommandText) {
+                    const combined = await require('../utils/messageBatcher').collect(senderNumber || senderLid || remoteJid, messageText, { quietMs: seconds * 1000, maxMs: Math.max(seconds * 4000, 20000) });
+                    if (combined === null) {
+                        console.log(`⏳ [BATCH] Pesan lanjutan dari ${senderNumber || senderLid} digabung, menunggu pengirim selesai`);
+                        return;
+                    }
+                    messageText = combined;
+                }
+            }
+
             // 1a. Bukti pembayaran (gambar) dari pelanggan: dibalas dengan templat tetap, tanpa bergantung AI
             if (!isAdmin && !isTechnician) {
                 try {

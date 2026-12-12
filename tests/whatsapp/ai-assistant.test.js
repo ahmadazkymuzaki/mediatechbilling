@@ -63,7 +63,10 @@ test('diagnosis: aturan pasti untuk isolir, nonaktif, gangguan massal, online, o
     assert.match(online.kesimpulan[0], /AKTIF.*3d2h/);
     const farOff = diag.conclude({ customer: c(), mikrotik: { tersedia: true, online: false }, modem: { redaman_dbm: -29 } });
     assert.match(farOff.kesimpulan.join(' '), /sangat tinggi/);
-    assert.match(farOff.langkah.join(' '), /teknisi/);
+    // redaman buruk: cek kabel/LOS dan restart dulu, tidak langsung menawarkan kunjungan; tiket lewat penanda
+    assert.match(farOff.langkah.join(' '), /LOS/);
+    assert.match(farOff.langkah.join(' '), /Jangan langsung menawarkan kunjungan/);
+    assert.match(farOff.langkah.join(' '), /\[\[TIKET\]\]/);
     const okRx = diag.conclude({ customer: c(), mikrotik: { tersedia: true, online: false }, modem: { redaman_dbm: -20 } });
     assert.match(okRx.kesimpulan.join(' '), /wajar/);
     const profileIsolir = diag.conclude({ customer: c(), mikrotik: { tersedia: true, online: true, profil: 'ISOLIR-BLOKIR' } });
