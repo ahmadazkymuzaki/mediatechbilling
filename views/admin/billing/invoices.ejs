@@ -1665,11 +1665,24 @@
     </script>
     <script src="/js/admin-main.js"></script>
     <script src="/js/admin-filter-panel.js"></script>
+    <script src="/js/admin-dt-search.js"></script>
     <script>
         $(function () {
             var t, $q = $("#invoiceSearch");
             setTimeout(function () { if (typeof dt !== "undefined" && dt) $q.val(dt.search()); }, 400);
-            $q.on("input", function () { clearTimeout(t); t = setTimeout(function () { if (typeof dt !== "undefined" && dt) dt.search($q.val()).draw(); }, 350); });
+            var guard = AdmDtSearch.attach({
+                getDt: function () { return (typeof dt !== "undefined") ? dt : null; },
+                getValue: function () { return $q.val(); },
+                notify: function (msg, type) { if (typeof showToast === "function") showToast(msg, type === "warning" ? "error" : type); },
+                log: function (m) { console.warn("[invoices-search] " + m); }
+            });
+            $q.on("input", guard.onInput);
+            // Kegagalan permintaan (sesi habis, JSON rusak, server error) tampil sebagai pesan, bukan membuat tabel macet
+            if ($.fn.dataTable) $.fn.dataTable.ext.errMode = function (settings, helpPage, message) {
+                console.error("[invoices] DataTables: " + message);
+                guard.unstick();
+                if (typeof showToast === "function") showToast("Gagal memuat daftar tagihan. Bila berulang, muat ulang halaman (sesi mungkin berakhir).", "error");
+            };
             $("#btnResetAllFilters").on("click", function () { $q.val(""); });
         });
     </script>
