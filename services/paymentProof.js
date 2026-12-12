@@ -16,6 +16,10 @@ const PROOF_WORDS = /\b(bukti|transfer|tf|bayar|dibayar|pembayaran|lunas|struk|r
 const EXT = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const OPEN_STATUS = ['unpaid', 'partial', 'partially_paid', 'overdue'];
 
+const INVOICE_RE = /\bINV[-_A-Z0-9]*\d[-_A-Z0-9]*/i;
+/** Nomor invoice yang disebut di keterangan gambar (huruf besar), atau ''. */
+const invoiceNoOf = (text) => ((String(text || '').match(INVOICE_RE) || [''])[0]).toUpperCase();
+
 const rupiah = (n) => `Rp ${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
 
 /** { mime } bila pesan berisi gambar (foto atau dokumen gambar), selain itu null. */
@@ -32,7 +36,7 @@ function isProof(real, caption) {
     if (!imageOf(real)) return false;
     const text = String(caption || '').trim();
     if (!text) return true;
-    return PROOF_WORDS.test(text);
+    return PROOF_WORDS.test(text) || !!invoiceNoOf(text);
 }
 
 const limiter = (() => {
@@ -85,7 +89,7 @@ async function readProof(buffer, mime) {
  * @returns {Promise<null | {reply: string, notice: {text: string, buffer: Buffer, mime: string} | null}>}
  * null = jangan membalas (dibatasi karena terlalu sering).
  */
-async function handle({ real, senderNumber, senderLid, download }) {
+async function handle({ real, senderNumber, senderLid, download, caption }) {
     if (!limiter(senderNumber || senderLid || 'x')) return null;
     const image = imageOf(real);
     const { dbAll, dbGet, dbRun } = deps.db || require('./dbService');
@@ -121,15 +125,36 @@ async function handle({ real, senderNumber, senderLid, download }) {
     const open = invoices.filter((i) => OPEN_STATUS.includes(String(i.status).toLowerCase()));
     const waiting = invoices.filter((i) => String(i.status).toLowerCase() === 'pending_verification');
 
+    const wanted = invoiceNoOf(caption);
+    // pengirim tidak terdaftar menyebut nomor invoice: dicocokkan ke invoice itu (admin tetap memverifikasi)
+    const viaInvoice = !customer && wanted
+        ? await dbGet('SELECT i.id, i.invoice_number, i.amount, i.status, i.payment_proof, c.name AS customer_name FROM invoices i LEFT JOIN customers c ON c.id = i.customer_id WHERE UPPER(i.invoice_number) = ?', [wanted])
+        : null;
+
     let reply, state, target = null;
     if (!customer) {
-        state = 'unknown';
-        reply = 'Terima kasih, gambar sudah kami terima dan diteruskan ke admin. Nomor ini belum terhubung ke akun pelanggan, mohon sebutkan nama atau ID pelanggan Anda agar bisa kami cocokkan.';
+        if (viaInvoice && viaInvoice.payment_proof === filename) {
+            return { reply: 'Bukti pembayaran ini sudah kami terima sebelumnya. Mohon menunggu verifikasi admin ya.', notice: null };
+        }
+        if (viaInvoice && OPEN_STATUS.includes(String(viaInvoice.status).toLowerCase()) && !viaInvoice.payment_proof && !(ai && ai.bukti === false)) {
+            const result = await dbRun(`UPDATE invoices SET payment_proof = ?, status = 'pending_verification', payment_method = 'Manual' WHERE id = ? AND LOWER(status) IN ('${OPEN_STATUS.join("','")}') AND (payment_proof IS NULL OR payment_proof = '')`, [filename, viaInvoice.id]);
+            if (result && result.changes) {
+                state = 'by_invoice';
+                target = viaInvoice;
+                reply = `Terima kasih, bukti pembayaran untuk tagihan ${viaInvoice.invoice_number} sudah kami terima dan diteruskan ke admin untuk diverifikasi.`;
+            }
+        }
+        if (!state) {
+            state = 'unknown';
+            reply = 'Terima kasih, gambar sudah kami terima dan diteruskan ke admin. Nomor ini belum terhubung ke akun pelanggan, mohon sebutkan nama atau ID pelanggan Anda agar bisa kami cocokkan.'
+                + (wanted ? ` Nomor invoice ${wanted} belum bisa kami cocokkan otomatis.` : '');
+        }
     } else if (ai && ai.bukti === false) {
         state = 'not_proof';
         reply = `Terima kasih ${sapaan}, gambarnya sudah kami terima dan diteruskan ke admin. Bila ini bukti pembayaran, mohon sebutkan nomor tagihan atau bulannya ya.`;
-    } else if (open.length === 1) {
-        target = open[0];
+    } else if (open.length === 1 || open.some((i) => String(i.invoice_number).toUpperCase() === wanted)) {
+        // pelanggan terdaftar boleh menunjuk tagihan lewat nomor invoice di keterangan
+        target = open.find((i) => String(i.invoice_number).toUpperCase() === wanted) || open[0];
         const result = await dbRun(`UPDATE invoices SET payment_proof = ?, status = 'pending_verification', payment_method = 'Manual' WHERE id = ? AND LOWER(status) IN ('${OPEN_STATUS.join("','")}')`, [filename, target.id]);
         state = result && result.changes ? 'attached' : 'saved';
         reply = state === 'attached'
@@ -146,7 +171,7 @@ async function handle({ real, senderNumber, senderLid, download }) {
         reply = `Terima kasih ${sapaan}, bukti sudah kami terima. Saat ini tidak ada tagihan belum lunas pada akun Kakak; bukti ini kami teruskan ke admin untuk dicek.`;
     }
 
-    const label = { attached: 'Tagihan dipindah ke "Menunggu Verifikasi"', saved: 'Bukti disimpan, status tagihan belum diubah', multiple: 'Lebih dari satu tagihan terbuka, status BELUM diubah (cocokkan manual)', already_pending: 'Sudah ada pembayaran menunggu verifikasi', no_invoice: 'Tidak ada tagihan terbuka', not_proof: 'AI menilai gambar ini bukan bukti bayar, status BELUM diubah', unknown: 'Nomor pengirim tidak terdaftar' }[state];
+    const label = { attached: 'Tagihan dipindah ke "Menunggu Verifikasi"', saved: 'Bukti disimpan, status tagihan belum diubah', multiple: 'Lebih dari satu tagihan terbuka, status BELUM diubah (cocokkan manual)', already_pending: 'Sudah ada pembayaran menunggu verifikasi', no_invoice: 'Tidak ada tagihan terbuka', not_proof: 'AI menilai gambar ini bukan bukti bayar, status BELUM diubah', unknown: 'Nomor pengirim tidak terdaftar', by_invoice: viaInvoice ? `PENGIRIM TIDAK TERDAFTAR. Dipasang ke tagihan ${viaInvoice.invoice_number} (a.n. ${viaInvoice.customer_name || '-'}, ${rupiah(viaInvoice.amount)}) hanya berdasarkan nomor invoice di keterangan: cocokkan nama/nominal sebelum menyetujui` : '' }[state];
     const lines = ['💳 *BUKTI BAYAR VIA WHATSAPP*', ''];
     lines.push(customer ? `Pelanggan: ${customer.name} (ID ${customer.id})${customer.phone ? ` · ${customer.phone}` : ''}` : `Pengirim: ${senderNumber || senderLid || '-'}`);
     if (open.length) lines.push(`Tagihan terbuka: ${open.slice(0, 5).map((i) => `${i.invoice_number} ${rupiah(i.amount)}`).join(', ')}`);
@@ -168,4 +193,4 @@ function targets({ group, admins }) {
     return (Array.isArray(admins) ? admins : []).map(jidOf).filter(Boolean);
 }
 
-module.exports = { deps, imageOf, isProof, handle, readProof, jidOf, targets, GROUP_RE };
+module.exports = { deps, imageOf, isProof, handle, readProof, jidOf, targets, GROUP_RE, invoiceNoOf };

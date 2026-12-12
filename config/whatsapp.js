@@ -3234,6 +3234,7 @@ async function handleIncomingMessage(sock, message) {
                             real: realForProof,
                             senderNumber,
                             senderLid,
+                            caption: messageText,
                             download: () => downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
                         });
                         if (out) {
@@ -3257,6 +3258,27 @@ async function handleIncomingMessage(sock, message) {
                     logger.error(`[BUKTI-BAYAR] ${proofErr.message}`);
                     try { await sendFormattedMessage(remoteJid, 'Maaf, bukti pembayaran belum bisa kami proses saat ini. Mohon kirim ulang sebentar lagi atau hubungi admin.'); } catch (_) { /* abaikan */ }
                     return;
+                }
+            }
+
+            // 1a-2. Teks dari nomor tidak terdaftar (komplain / konfirmasi bayar): diteruskan ke grup staf, dibalas templat tetap
+            if (!isAdmin && !isTechnician) {
+                try {
+                    const unknown = await require('../services/unknownSender').handle({ text: messageText, senderNumber, senderLid, remoteJid });
+                    if (unknown) {
+                        if (unknown.reply) await sendFormattedMessage(remoteJid, unknown.reply);
+                        for (const n of unknown.notices) {
+                            try {
+                                await sock.sendMessage(n.jid, { text: n.text });
+                            } catch (notifyErr) {
+                                logger.error(`[NOMOR-BARU] gagal meneruskan ke ${n.jid.endsWith('@g.us') ? 'grup staf' : 'admin'}: ${notifyErr.message}`);
+                            }
+                        }
+                        console.log(`🆕 [NOMOR-BARU] pesan dari ${senderNumber || senderLid} diteruskan ke staf`);
+                        return;
+                    }
+                } catch (unknownErr) {
+                    logger.error(`[NOMOR-BARU] ${unknownErr.message}`);
                 }
             }
 
