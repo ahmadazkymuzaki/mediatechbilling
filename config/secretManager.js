@@ -27,6 +27,7 @@ const SECRET_KEY_ENV_MAP = {
     'zte_provisioning_key': 'ZTE_PROVISIONING_KEY',
     'bot_ai.gemini_key': 'GEMINI_API_KEY',
     'bot_ai.claude_key': 'ANTHROPIC_API_KEY',
+    'bot_ai.openai_key': 'OPENAI_API_KEY',
     'google_drive.client_secret': 'GOOGLE_DRIVE_CLIENT_SECRET',
     'google_drive.refresh_token': 'GOOGLE_DRIVE_REFRESH_TOKEN'
 };

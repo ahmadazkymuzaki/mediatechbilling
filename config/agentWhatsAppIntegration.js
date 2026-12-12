@@ -2,12 +2,14 @@ const AgentWhatsAppCommands = require('./agentWhatsAppCommands');
 const billingManager = require('./billing');
 const geminiAi = require('../services/geminiAi');
 const troubleReport = require('./troubleReport');
+const aiDiagnosis = require('../services/aiDiagnosis');
 const { getSetting } = require('./settingsManager');
 
 class AgentWhatsAppIntegration {
     constructor(whatsappGateway) {
         this.commands = new AgentWhatsAppCommands();
         this.whatsappGateway = whatsappGateway;
+        this.aiLimiter = aiDiagnosis.createLimiter();
     }
 
     // Initialize WhatsApp integration
@@ -137,6 +139,13 @@ class AgentWhatsAppIntegration {
                 return true; 
             }
 
+            // Pembatas: satu pengirim paling banyak 8 balasan AI per 10 menit; selebihnya tidak dibalas
+            if (!this.aiLimiter(senderNumber || phoneNumber).allowed) {
+                console.log(`🤖 [AI] Batas balasan tercapai untuk ${senderNumber || phoneNumber}, pesan tidak dibalas`);
+                message._agentProcessed = true;
+                return true;
+            }
+
             // If customer found, enrich with additional data for AI context
             if (customer) {
                 // Fetch recent invoices
@@ -196,8 +205,23 @@ class AgentWhatsAppIntegration {
                 payment_info: customer.payment_info || {}
             } : null;
 
+            // Diagnosis (tagihan, status PPPoE di MikroTik, redaman ACS, gangguan jaringan) dan riwayat chat
+            let diagnosis = null;
+            let history = [];
+            try {
+                if (customer) {
+                    diagnosis = await aiDiagnosis.diagnose(customer, text);
+                    history = aiDiagnosis.buildHistory(await billingManager.getChatbotLogs(customer.id, 12), text);
+                } else {
+                    const notice = aiDiagnosis.upstreamNotice();
+                    if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };
+                }
+            } catch (diagErr) {
+                console.error(`❌ [AI-DIAG] ${diagErr.message}`);
+            }
+
             // 5. Generate response
-            const aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt);
+            const aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
 
             // 6. Log bot response and send
             if (aiResponse) {
@@ -213,8 +237,10 @@ class AgentWhatsAppIntegration {
                 return true;
             }
 
-            // If everything fails, let main handler process it
-            return false;
+            // Semua model AI gagal: pelanggan tidak dibalas (bukan pesan error), dan handler utama tidak ikut membalas
+            console.warn(`🤖 [AI] Tidak ada balasan untuk ${senderNumber}: semua model AI gagal`);
+            message._agentProcessed = true;
+            return true;
         } catch (error) {
             console.error('Error processing agent WhatsApp message:', error);
             return false;

@@ -1,0 +1,189 @@
+/**
+ * Diagnosis jaringan pelanggan untuk asisten AI. Semua pengecekan HANYA membaca (MikroTik print, data ACS,
+ * database). Kesimpulan dibuat dengan aturan pasti, bukan ditebak AI, lalu diberikan ke AI sebagai
+ * data otoritatif. Tidak ada kata sandi atau data pelanggan lain yang ikut.
+ */
+const logger = require('../config/logger');
+const { getSetting } = require('../config/settingsManager');
+
+const deps = {};
+const NETWORK_INTENT = /(internet|inet|wifi|wi-fi|lambat|lemot|lelet|mati|putus|down|offline|los\b|merah|gangguan|error|ngelag|lag|ping|buffering|loading|tidak bisa|ga bisa|gak bisa|nggak bisa|koneksi|sinyal|modem|router|onu|buka)/i;
+
+const needsNetworkCheck = (text) => NETWORK_INTENT.test(String(text || ''));
+
+const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+/** Status sesi PPPoE di MikroTik (print saja). */
+async function pppoeStatus(customer) {
+    const username = String(customer.pppoe_username || '').trim();
+    if (!username) return { tersedia: false, alasan: 'pelanggan tidak memakai akun PPPoE (mis. IP statis)' };
+    if (getSetting('user_auth_mode', 'mikrotik') === 'radius') return { tersedia: false, alasan: 'autentikasi memakai RADIUS' };
+    const { dbAll } = require('./dbService');
+    const { getMikrotikConnection } = require('../config/mikrotik');
+    const routers = customer.router_id
+        ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [customer.router_id])
+        : await dbAll('SELECT * FROM routers WHERE is_active = 1');
+    let reached = 0;
+    for (const router of routers) {
+        try {
+            const conn = await getMikrotikConnection(router);
+            if (!conn) continue;
+            reached += 1;
+            const active = (await conn.write('/ppp/active/print', [`?name=${username}`]))[0];
+            const secret = (await conn.write('/ppp/secret/print', [`?name=${username}`]))[0];
+            if (active) return { tersedia: true, online: true, ip: active.address || '', uptime: active.uptime || '', router: router.name, profil: secret?.profile || '', nonaktif: secret?.disabled === 'true' };
+            if (secret) return { tersedia: true, online: false, router: router.name, profil: secret.profile || '', nonaktif: secret.disabled === 'true' };
+        } catch (error) {
+            logger.warn(`[AI-DIAG] router ${router.name}: ${error.message}`);
+        }
+    }
+    return reached
+        ? { tersedia: true, online: false, router: null, profil: '', nonaktif: false, catatan: 'akun tidak ditemukan di router' }
+        : { tersedia: false, alasan: 'router tidak dapat dihubungi' };
+}
+
+async function modemData(customer) {
+    try {
+        const info = (await require('./customerModemInfo').loadModemInfo([customer])).get(customer.id);
+        if (!info) return null;
+        const rx = Number(String(info.rx ?? '').replace(',', '.'));
+        return { merk: info.merk || '', model: info.model || '', ssid: info.ssid || '', redaman_dbm: Number.isFinite(rx) && info.rx !== '' ? rx : null, terakhir_online_acs: info.lastInform || '' };
+    } catch (_) {
+        return null;
+    }
+}
+
+const rupiah = (n) => `Rp ${Math.round(Number(n) || 0).toLocaleString('id-ID')}`;
+
+/** Aturan pasti -> { kesimpulan: [...], langkah: [...] } */
+function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = null, upstream = null }) {
+    const kesimpulan = [];
+    const langkah = [];
+    const status = String(customer.status || '').toLowerCase();
+    const isolirProfile = String(getSetting('isolir_profile', 'isolir')).toLowerCase();
+    const diIsolir = status === 'suspended' || (mikrotik?.tersedia && String(mikrotik.profil || '').toLowerCase().startsWith(isolirProfile));
+    const total = tagihanBelumLunas.reduce((sum, i) => sum + (Number(i.amount) || 0), 0);
+
+    if (status === 'inactive') {
+        kesimpulan.push('Akun pelanggan berstatus NONAKTIF.');
+        langkah.push('Arahkan pelanggan menghubungi admin untuk pengaktifan kembali.');
+        return { kesimpulan, langkah };
+    }
+    if (diIsolir) {
+        kesimpulan.push(`Layanan sedang DIISOLIR${tagihanBelumLunas.length ? ` karena ada ${tagihanBelumLunas.length} tagihan belum lunas (total ${rupiah(total)})` : ''}.`);
+        langkah.push('Pelanggan perlu melunasi tagihan; setelah pembayaran terkonfirmasi, layanan dibuka otomatis.');
+        langkah.push('Jangan sarankan restart modem karena penyebabnya tagihan, bukan perangkat.');
+        return { kesimpulan, langkah };
+    }
+    if (upstream?.aktif) {
+        kesimpulan.push(upstream.jenis === 'down'
+            ? 'Sedang ada GANGGUAN JARINGAN PENYEDIA: internet belum dapat digunakan. Tim sedang menangani.'
+            : 'Sedang ada GANGGUAN pada jaringan utama penyedia; internet berjalan lewat jalur cadangan sehingga bisa lebih lambat.');
+        langkah.push('Sampaikan bahwa ini gangguan massal dan sedang ditangani; tidak perlu restart modem atau membuat laporan baru.');
+        return { kesimpulan, langkah };
+    }
+    if (mikrotik?.tersedia) {
+        if (mikrotik.nonaktif) {
+            kesimpulan.push('Akun PPPoE pelanggan dinonaktifkan di router.');
+            langkah.push('Arahkan pelanggan menghubungi admin.');
+        } else if (mikrotik.online) {
+            kesimpulan.push(`Koneksi PPPoE pelanggan AKTIF (online${mikrotik.uptime ? `, sudah tersambung ${mikrotik.uptime}` : ''}). Jalur dari sisi kami normal.`);
+            langkah.push('Kemungkinan masalah di WiFi atau perangkat pelanggan: minta restart modem (cabut adaptor 10 detik), cek apakah semua perangkat atau hanya satu, dan dekatkan perangkat ke modem.');
+            langkah.push('Bila hanya situs/aplikasi tertentu yang lambat, minta sebutkan situs/aplikasinya.');
+        } else {
+            kesimpulan.push('Koneksi PPPoE pelanggan OFFLINE (tidak tersambung ke router).');
+        }
+    } else if (mikrotik) {
+        kesimpulan.push(`Status koneksi tidak dapat dicek otomatis (${mikrotik.alasan}).`);
+    }
+    if (mikrotik?.tersedia && !mikrotik.online && !mikrotik.nonaktif) {
+        const rx = modem?.redaman_dbm;
+        if (rx !== null && rx !== undefined && rx <= -27) {
+            kesimpulan.push(`Redaman optik sangat tinggi (${rx} dBm): indikasi kabel fiber atau konektor bermasalah.`);
+            langkah.push('Minta pelanggan memeriksa kabel fiber (tidak tertekuk/putus) lalu tawarkan kunjungan teknisi.');
+        } else if (rx !== null && rx !== undefined) {
+            kesimpulan.push(`Redaman optik masih wajar (${rx} dBm) tetapi akun offline: modem/ONU kemungkinan mati atau perlu restart.`);
+            langkah.push('Minta pelanggan cek lampu modem: PON/LINK mati atau LOS merah berarti jalur fiber putus (teknisi); jika lampu normal, cabut adaptor 10 detik lalu pasang kembali dan tunggu 2-3 menit.');
+        } else {
+            langkah.push('Minta pelanggan cek lampu modem (power, PON/LINK, LOS merah) dan restart modem (cabut adaptor 10 detik). Jika tetap offline, tawarkan kunjungan teknisi.');
+        }
+    }
+    if (mikrotik?.tersedia && mikrotik.online && modem?.redaman_dbm !== null && modem?.redaman_dbm !== undefined && modem.redaman_dbm <= -25) {
+        kesimpulan.push(`Redaman optik agak tinggi (${modem.redaman_dbm} dBm): bisa membuat koneksi tidak stabil.`);
+        langkah.push('Jika masalah berulang, sarankan pengecekan fiber oleh teknisi.');
+    }
+    if (!kesimpulan.length) {
+        kesimpulan.push('Tidak ada data diagnosis otomatis untuk pelanggan ini.');
+        langkah.push('Tanyakan detail keluhan (sejak kapan, semua perangkat atau satu, lampu modem) dan arahkan ke admin bila belum selesai.');
+    }
+    return { kesimpulan, langkah };
+}
+
+function upstreamNotice() {
+    try {
+        const alert = require('./upstreamAlert').config();
+        return alert.active ? { aktif: true, jenis: alert.reason === 'down' ? 'down' : 'backup', sejak: alert.since } : { aktif: false };
+    } catch (_) {
+        return { aktif: false };
+    }
+}
+
+/**
+ * @param customer baris pelanggan (sudah berisi recent_invoices bila ada)
+ * @param text     pesan pelanggan; cek MikroTik/ACS hanya dilakukan bila terkait koneksi
+ */
+async function diagnose(customer, text) {
+    const unpaid = (customer.recent_invoices || []).filter((i) => ['unpaid', 'overdue'].includes(String(i.status).toLowerCase()));
+    const live = needsNetworkCheck(text);
+    const [mikrotik, modem] = live
+        ? await Promise.all([
+            withTimeout((deps.pppoeStatus || pppoeStatus)(customer), 6000).catch((e) => ({ tersedia: false, alasan: `pengecekan gagal (${e.message})` })),
+            withTimeout((deps.modemData || modemData)(customer), 4000).catch(() => null)])
+        : [null, null];
+    const upstream = upstreamNotice();
+    const verdict = (live || upstream.aktif || String(customer.status).toLowerCase() !== 'active')
+        ? conclude({ customer, tagihanBelumLunas: unpaid, mikrotik, modem, upstream }) : null;
+    return { dicek_langsung: live, mikrotik, modem, gangguan_jaringan: upstream, ...(verdict || {}) };
+}
+
+/**
+ * Riwayat chat (baris chatbot_logs, terbaru dulu) -> pesan berurutan lama ke baru untuk AI.
+ * Pesan user yang sedang dijawab dibuang, hanya 30 menit terakhir, bergantian user/assistant.
+ */
+function buildHistory(rows, currentText, now = Date.now(), windowMs = 30 * 60 * 1000, limit = 6) {
+    const list = [...(rows || [])];
+    if (list[0] && list[0].sender === 'user' && String(list[0].message) === String(currentText)) list.shift();
+    const recent = list.filter((r) => {
+        const t = Date.parse(String(r.created_at || '').replace(' ', 'T') + 'Z');
+        return Number.isFinite(t) && now - t <= windowMs && r.message;
+    }).slice(0, limit).reverse();
+    const out = [];
+    for (const r of recent) {
+        const role = r.sender === 'bot' ? 'assistant' : 'user';
+        if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += `\n${r.message}`;
+        else out.push({ role, content: String(r.message) });
+    }
+    while (out.length && out[0].role !== 'user') out.shift();
+    if (out.length && out[out.length - 1].role === 'user') out.pop(); // akan diikuti pesan user terbaru
+    return out;
+}
+
+/**
+ * Batas balasan AI per pengirim agar tagihan API tidak membengkak oleh spam.
+ * Mengembalikan { allowed }. Pesan yang melewati batas tidak dibalas sama sekali.
+ */
+function createLimiter({ max = 8, windowMs = 10 * 60 * 1000 } = {}) {
+    const hits = new Map();
+    return (key, now = Date.now()) => {
+        const recent = (hits.get(key) || []).filter((t) => now - t < windowMs);
+        const allowed = recent.length < max;
+        if (allowed) recent.push(now);
+        hits.set(key, recent);
+        if (hits.size > 5000) {
+            for (const [k, v] of hits) if (!v.some((t) => now - t < windowMs)) { hits.delete(k); }
+        }
+        return { allowed };
+    };
+}
+
+module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, pppoeStatus };

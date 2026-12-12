@@ -1,0 +1,112 @@
+/**
+ * Rantai failover AI: Claude, Gemini, dan OpenAI (atau API yang kompatibel). Bila satu model gagal
+ * (kunci salah, kuota habis, timeout, model dicabut), otomatis lanjut ke model berikutnya.
+ * Kunci API hanya dibaca dari pengaturan/.env dan tidak pernah dicatat ke log.
+ */
+const axios = require('axios');
+const { GoogleGenerativeAI } = require('@google/generative-ai');
+const { getSetting } = require('../config/settingsManager');
+const logger = require('../config/logger');
+
+const DEFAULT_MODELS = {
+    claude: ['claude-sonnet-5-5', 'claude-haiku-5-5'],
+    gemini: ['gemini-flash-latest', 'gemini-2.5-flash'],
+    openai: ['gpt-4o-mini']
+};
+const ORDER = ['claude', 'gemini', 'openai'];
+const TIMEOUT_MS = 15000;
+const BREAKER = { failures: 2, pauseMs: 2 * 60 * 1000 };
+
+const keyOf = {
+    claude: () => getSetting('bot_ai.claude_key') || process.env.ANTHROPIC_API_KEY || '',
+    gemini: () => getSetting('bot_ai.gemini_key') || process.env.GEMINI_API_KEY || '',
+    openai: () => getSetting('bot_ai.openai_key') || process.env.OPENAI_API_KEY || ''
+};
+
+const modelsOf = (provider) => {
+    const custom = String(getSetting(`bot_ai.${provider}_model`, '') || '').trim();
+    return [...new Set([custom, ...DEFAULT_MODELS[provider]].filter(Boolean))];
+};
+
+/** Urutan percobaan: provider pilihan admin dulu, lalu sisanya yang punya kunci. */
+function plan() {
+    const first = getSetting('bot_ai.provider', 'gemini');
+    const providers = [first, ...ORDER.filter((p) => p !== first)].filter((p) => ORDER.includes(p) && keyOf[p]());
+    return providers.flatMap((provider) => modelsOf(provider).map((model) => ({ provider, model })));
+}
+
+const state = new Map(); // "provider:model" -> { fails, until }
+const isPaused = (id) => (state.get(id)?.until || 0) > Date.now();
+function record(id, ok) {
+    if (ok) return state.delete(id);
+    const entry = state.get(id) || { fails: 0, until: 0 };
+    entry.fails += 1;
+    if (entry.fails >= BREAKER.failures) { entry.until = Date.now() + BREAKER.pauseMs; entry.fails = 0; }
+    state.set(id, entry);
+}
+
+const brief = (error) => {
+    const status = error?.response?.status;
+    return status ? `HTTP ${status}` : String(error?.message || error).slice(0, 120);
+};
+
+const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
+
+// history: [{ role: 'user' | 'assistant', content }] dan diakhiri pesan user terbaru
+const callers = {
+    async claude({ model, system, messages, maxTokens }) {
+        const res = await axios.post('https://api.anthropic.com/v1/messages',
+            { model, max_tokens: maxTokens, system, messages },
+            { headers: { 'x-api-key': keyOf.claude(), 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }, timeout: TIMEOUT_MS });
+        const text = res.data?.content?.map((c) => c.text).filter(Boolean).join('\n');
+        if (!text) throw new Error('respons kosong');
+        return text;
+    },
+    async gemini({ model, system, messages }) {
+        const client = new GoogleGenerativeAI(keyOf.gemini());
+        const generative = client.getGenerativeModel({ model, systemInstruction: system });
+        const contents = messages.map((m) => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+        const result = await withTimeout(generative.generateContent({ contents }), TIMEOUT_MS);
+        const text = (await result.response).text();
+        if (!text) throw new Error('respons kosong');
+        return text;
+    },
+    async openai({ model, system, messages, maxTokens }) {
+        const base = String(getSetting('bot_ai.openai_base_url', '') || 'https://api.openai.com/v1').replace(/\/+$/, '');
+        if (!/^https:\/\//i.test(base)) throw new Error('openai_base_url harus https');
+        const res = await axios.post(`${base}/chat/completions`,
+            { model, max_tokens: maxTokens, messages: [{ role: 'system', content: system }, ...messages] },
+            { headers: { Authorization: `Bearer ${keyOf.openai()}`, 'content-type': 'application/json' }, timeout: TIMEOUT_MS });
+        const text = res.data?.choices?.[0]?.message?.content;
+        if (!text) throw new Error('respons kosong');
+        return text;
+    }
+};
+
+/**
+ * @returns {Promise<{text: string, provider: string, model: string}>} melempar error bila semua model gagal
+ */
+async function complete({ system, messages, maxTokens = 1024 }) {
+    const attempts = plan();
+    if (!attempts.length) throw new Error('Belum ada API key AI yang diisi.');
+    // model yang sedang "istirahat" dilewati, kecuali semuanya istirahat
+    const ready = attempts.filter((a) => !isPaused(`${a.provider}:${a.model}`));
+    const queue = ready.length ? ready : attempts;
+    const errors = [];
+    for (const { provider, model } of queue) {
+        const id = `${provider}:${model}`;
+        try {
+            const text = await callers[provider]({ model, system, messages, maxTokens });
+            record(id, true);
+            if (errors.length) logger.warn(`[AI] ${id} dipakai setelah gagal: ${errors.join('; ')}`);
+            return { text, provider, model };
+        } catch (error) {
+            record(id, false);
+            errors.push(`${id} (${brief(error)})`);
+        }
+    }
+    logger.error(`[AI] semua model gagal: ${errors.join('; ')}`);
+    throw new Error('Semua model AI gagal dihubungi.');
+}
+
+module.exports = { complete, plan, callers, state, DEFAULT_MODELS };

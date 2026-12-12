@@ -110,6 +110,7 @@ router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
         bot_ai_provider, 
         bot_ai_gemini_key, 
         bot_ai_claude_key, 
+        bot_ai_openai_key, 
         bot_ai_persona_ceo, 
         bot_ai_persona_cs 
     } = req.body;
@@ -140,9 +141,10 @@ router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
         const updatedBotAi = {
             ...prevAi,
             name: bot_ai_name,
-            provider: bot_ai_provider || 'gemini',
+            provider: ['gemini', 'claude', 'openai'].includes(bot_ai_provider) ? bot_ai_provider : 'gemini',
             gemini_key: pickKey(bot_ai_gemini_key, prevAi.gemini_key),
             claude_key: pickKey(bot_ai_claude_key, prevAi.claude_key),
+            openai_key: pickKey(bot_ai_openai_key, prevAi.openai_key),
             persona_ceo: bot_ai_persona_ceo,
             persona_cs: bot_ai_persona_cs
         };
