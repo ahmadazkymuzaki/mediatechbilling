@@ -535,7 +535,7 @@ Terima kasih atas pembayaran Anda.`,
             const footerSeparator = '\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n';
             const footerInfo = footerSeparator + getSetting('footer_info', 'Powered by Alijaya Digital Network');
             
-            const fullMessage = `${companyHeader}${message}${footerInfo}`;
+            const fullMessage = `${require('../utils/waHeader').withHeader(companyHeader, message)}${footerInfo}`;
             
             // If imagePath provided and exists, try to send as image with caption (via serialized queue)
             const waQueue = require('../services/whatsappOutboundQueue');
@@ -713,7 +713,7 @@ Terima kasih atas pembayaran Anda.`,
             const companyHeader = getSetting('company_header', '📱 SISTEM BILLING 📱\n\n');
             const footerSeparator = '\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n';
             const footerInfo = footerSeparator + getSetting('footer_info', 'Powered by Alijaya Digital Network');
-            const fullMessage = `${companyHeader}${message}${footerInfo}`;
+            const fullMessage = `${require('../utils/waHeader').withHeader(companyHeader, message)}${footerInfo}`;
 
             for (const gid of ids) {
                 try {

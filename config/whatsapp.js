@@ -205,7 +205,7 @@ function formatWithHeaderFooter(message) {
         const FOOTER_INFO = FOOTER_SEPARATOR + getSetting('footer_info', "Powered by Alijaya Digital Network");
 
         // Format pesan dengan header dan footer yang konsisten
-        const formattedMessage = `${COMPANY_HEADER}${message}${FOOTER_INFO}`;
+        const formattedMessage = `${require('../utils/waHeader').withHeader(COMPANY_HEADER, message)}${FOOTER_INFO}`;
 
         return formattedMessage;
     } catch (error) {

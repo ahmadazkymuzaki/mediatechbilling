@@ -151,12 +151,15 @@ class AgentWhatsAppIntegration {
                 // Fetch recent invoices
                 try {
                     const invoices = await billingManager.getInvoicesByCustomer(customer.id);
+                    const { getQuickPayDirectLink } = require('./message-templates');
                     customer.recent_invoices = invoices ? invoices.slice(0, 5).map(inv => ({
                         number: inv.invoice_number,
                         amount: inv.amount,
                         status: inv.status,
                         due_date: inv.due_date,
-                        type: inv.invoice_type
+                        type: inv.invoice_type,
+                        // tagihan belum lunas bisa dibayar online lewat QuickPay (tanpa login)
+                        payment_link: ['paid', 'cancelled'].includes(String(inv.status).toLowerCase()) ? undefined : getQuickPayDirectLink(inv.invoice_number)
                     })) : [];
                 } catch (invErr) {
                     console.error(`❌ [GEMINI] Failed to fetch invoices: ${invErr.message}`);
@@ -196,7 +199,7 @@ class AgentWhatsAppIntegration {
                 username: customer.username,
                 package: customer.package_name,
                 status: customer.status,
-                payment_status: customer.payment_status,
+                payment_status: ({ overdue: 'Belum dibayar dan lewat jatuh tempo', unpaid: 'Belum dibayar', paid: 'Lunas', no_invoice: 'Belum ada tagihan' })[customer.payment_status] || 'Tidak diketahui',
                 is_online: customer.is_online ? "Online" : "Offline",
                 last_seen: customer.last_seen,
                 address: customer.address,

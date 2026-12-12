@@ -48,6 +48,8 @@ async function findCustomer({ senderNumber, senderLid }) {
 const NOT_FOUND = '❌ *Nomor ini belum terhubung ke akun pelanggan.*\n\nSilakan hubungi admin agar nomor WhatsApp Anda didaftarkan, lalu coba lagi.';
 const STATUS = { active: 'Aktif', suspended: 'Isolir (ada tagihan belum dibayar)', inactive: 'Nonaktif' };
 
+const payLink = (number) => (deps.quickPayLink || require('../config/message-templates').getQuickPayDirectLink)(number);
+
 async function unpaidOf(customer) {
     const { dbAll } = deps.db || require('./dbService');
     return dbAll("SELECT invoice_number AS number, amount, due_date FROM invoices WHERE customer_id = ? AND LOWER(status) IN ('unpaid','overdue') ORDER BY due_date", [customer.id]);
@@ -76,7 +78,7 @@ async function tagihanText(customer) {
     const lines = ['💰 *TAGIHAN ANDA*', ''];
     if (!unpaid.length) lines.push('Tidak ada tagihan tertunggak. Terima kasih! 🙏');
     else {
-        lines.push(...unpaid.slice(0, 6).map((i) => `• ${i.number} — ${rupiah(i.amount)} (jatuh tempo ${String(i.due_date || '-').slice(0, 10)})`));
+        lines.push(...unpaid.slice(0, 6).map((i) => `• ${i.number} — ${rupiah(i.amount)} (jatuh tempo ${String(i.due_date || '-').slice(0, 10)})\n  Bayar online: ${payLink(i.number)}`));
         lines.push('', `Total: *${rupiah(unpaid.reduce((s, i) => s + (Number(i.amount) || 0), 0))}*`);
         const bank = get('payment_bank_name', ''), rek = get('payment_account_number', ''), an = get('payment_account_holder', '');
         if (bank && rek) lines.push('', `Pembayaran: ${bank} ${rek}${an ? ` a.n. ${an}` : ''}`, 'Kirim bukti transfer ke sini setelah membayar.');
