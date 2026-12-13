@@ -63,7 +63,11 @@
             try { window.localStorage.setItem(KEY, on ? '1' : '0'); } catch (e) { /* abaikan */ }
         },
         refresh: function (layer) {
-            if (layer && layer._mtbRawUrl) layer.setUrl(transform(layer._mtbRawUrl));
-        }
+            if (!layer || !layer._mtbRawUrl) return;
+            var nextUrl = transform(layer._mtbRawUrl);
+            layer.setUrl(nextUrl, false);
+            if (layer._map && typeof layer.redraw === 'function') layer.redraw();
+        },
+        transform: transform
     };
 })();

@@ -885,7 +885,7 @@
 
     <!-- Leaflet JS -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-    <script src="/js/map-tiles.js"></script>
+    <script src="/js/map-tiles.js?v=2"></script>
 
     <!-- Leaflet MarkerCluster JS -->
     <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
@@ -950,24 +950,33 @@
             map.on('focus', function() { map.scrollWheelZoom.enable(); });
             map.on('blur', function() { map.scrollWheelZoom.disable(); });
 
-            // Add enhanced tile layers
-            lightThemeMap = L.tileLayer('http://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
-                maxZoom: 20,
-                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
-                attribution: '\u00a9 Google Maps'
-            });
-            
-            darkThemeMap = L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
-                attribution: '\u00a9 OpenStreetMap \u00a9 CartoDB',
-                subdomains: 'abcd',
-                maxZoom: 20
-            });
+            // Add enhanced tile layers (default: sembunyikan nama tempat & logo bisnis)
+            const initialLabelsOn = (window.MTBTiles && typeof MTBTiles.labels === 'function') ? MTBTiles.labels() : false;
+            const cleanPoiStyle = '&apistyle=' + encodeURIComponent('s.t:2|p.v:off,s.t:4|p.v:off');
+            const roadUrl = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + (initialLabelsOn ? '' : cleanPoiStyle);
+            const satUrl = 'https://{s}.google.com/vt/lyrs=' + (initialLabelsOn ? 'y' : 's') + '&x={x}&y={y}&z={z}';
 
-            satelliteTheme = L.tileLayer('http://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}', {
+            lightThemeMap = L.tileLayer(roadUrl, {
                 maxZoom: 20,
                 subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
                 attribution: '\u00a9 Google Maps'
             });
+            lightThemeMap._mtbRawUrl = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
+            
+            darkThemeMap = L.tileLayer(roadUrl, {
+                attribution: '\u00a9 Google Maps',
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                maxZoom: 20,
+                className: 'mtb-tiles-dark'
+            });
+            darkThemeMap._mtbRawUrl = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}';
+
+            satelliteTheme = L.tileLayer(satUrl, {
+                maxZoom: 20,
+                subdomains: ['mt0', 'mt1', 'mt2', 'mt3'],
+                attribution: '\u00a9 Google Maps'
+            });
+            satelliteTheme._mtbRawUrl = 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
 
             // Set default base map based on theme
             const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
@@ -1426,11 +1435,27 @@
                 });
             });
             const labelsEl = document.getElementById('checkPlaceLabels');
-            if (labelsEl && window.MTBTiles) {
-                labelsEl.checked = MTBTiles.labels();
+            if (labelsEl) {
+                const applyPlaceLabels = (on) => {
+                    if (window.MTBTiles && typeof MTBTiles.setLabels === 'function') {
+                        MTBTiles.setLabels(on);
+                    } else {
+                        try { window.localStorage.setItem('mtb_map_labels', on ? '1' : '0'); } catch (e) {}
+                    }
+                    const cleanPoi = '&apistyle=' + encodeURIComponent('s.t:2|p.v:off,s.t:4|p.v:off');
+                    const rUrl = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + (on ? '' : cleanPoi);
+                    const sUrl = 'https://{s}.google.com/vt/lyrs=' + (on ? 'y' : 's') + '&x={x}&y={y}&z={z}';
+                    [[lightThemeMap, rUrl], [darkThemeMap, rUrl], [satelliteTheme, sUrl]].forEach(([layer, url]) => {
+                        if (!layer) return;
+                        layer.setUrl(url, false);
+                        if (map && map.hasLayer(layer) && typeof layer.redraw === 'function') layer.redraw();
+                    });
+                };
+                labelsEl.checked = (window.MTBTiles && typeof MTBTiles.labels === 'function')
+                    ? MTBTiles.labels()
+                    : (window.localStorage.getItem('mtb_map_labels') === '1');
                 labelsEl.addEventListener('change', function () {
-                    MTBTiles.setLabels(this.checked);
-                    [lightThemeMap, darkThemeMap, satelliteTheme].forEach(l => MTBTiles.refresh(l));
+                    applyPlaceLabels(this.checked);
                 });
             }
             const hideEl = document.getElementById('checkHideDefault');
