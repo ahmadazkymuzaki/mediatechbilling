@@ -265,6 +265,7 @@ function createGisRouter(deps = {}) {
         // Token asli hanya ditampilkan sekali di respons ini
         res.status(201).json({ success: true, ...out,
             network_link_url: out.purpose === 'google_earth' ? `${base}/api/gis/google-earth/network-link/${out.token}.kml` : null,
+            map_url: out.purpose === 'google_maps' ? `${base}/gis/peta/${out.token}` : null,
             geojson_url: out.purpose === 'google_maps' ? `${base}/api/gis/google-maps/geojson?token=${out.token}` : null,
             warning: 'Simpan tautan ini sekarang; token tidak dapat ditampilkan lagi. Siapa pun yang memegang tautan dapat melihat data layer terpilih (nama pelanggan disamarkan).' });
     }));

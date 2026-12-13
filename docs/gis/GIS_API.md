@@ -19,6 +19,7 @@ Semua di bawah `/api/gis` memerlukan **login admin** (sesi) kecuali disebut lain
 | `GET/POST /tokens`, `DELETE /tokens/:id` | token.manage | tautan Earth/Maps |
 | `GET /permissions/me` | (login) | izin efektif Anda |
 | `GET/PUT /permissions` | permissions.manage | kelola izin per admin |
+| `GET /gis/peta/:token` (di luar `/api/gis`) | token `google_maps` | Halaman peta web bersama (HTML, baca-saja, CSP ketat, 404 seragam) |
 | `GET /google-maps/geojson` | view **atau** token `google_maps` | Data Layer Maps JS |
 | `GET /google-earth/network-link/:token.kml`, `/google-earth/data/:token.kml?layer=&BBOX=` | **token** (publik) | NetworkLink Earth Pro |
 

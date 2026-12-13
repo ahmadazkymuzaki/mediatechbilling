@@ -34,4 +34,6 @@ Akun NOC dan tanpa sesi **ditolak** (403). `super_admin` dapat menimpa per admin
 - Semua perubahan penting tercatat di `gis_audit_logs` (siapa, apa, sebelum/sesudah).
 
 ## Rahasia & konfigurasi
+Halaman peta web (`/gis/peta/:token`): token `google_maps`, tanpa skrip inline (CSP `default-src 'none'`, tanpa `unsafe-inline` untuk skrip), konfigurasi disisipkan sebagai JSON yang di-escape, `no-store`, `noindex`, `Referrer-Policy: no-referrer`, token ke API lewat header (bukan query), tautan Navigasi dibatasi ke `https://www.google.com/maps/`, rate limit 60/menit. API key Google hanya dikirim ke halaman dengan token valid dan divalidasi formatnya.
+
 Tidak ada rahasia di repo/frontend. `GOOGLE_MAPS_API_KEY` (bila dipakai) hanya di `.env` server; batasi per domain di Google Cloud. Lihat `GIS_DEPLOYMENT.md`.

@@ -74,7 +74,7 @@
             }).join('');
         }
         var rows = j.tokens.map(function (t) {
-            return '<tr><td>' + esc(t.label || '(tanpa nama)') + '<div class="gis-note gis-mono">' + esc(t.token_prefix) + '...</div></td><td>' + esc(t.purpose === 'google_earth' ? 'Earth Pro' : 'Maps')
+            return '<tr><td>' + esc(t.label || '(tanpa nama)') + '<div class="gis-note gis-mono">' + esc(t.token_prefix) + '...</div></td><td>' + esc(t.purpose === 'google_earth' ? 'Earth Pro' : 'Peta web')
                 + '</td><td>' + esc(fmtDate(t.expires_at)) + (t.active ? '' : ' <span class="badge text-bg-secondary">nonaktif</span>') + '</td><td>' + t.use_count + 'x</td><td>'
                 + (t.active ? '<button class="btn btn-sm btn-outline-danger" data-revoke="' + t.id + '">Cabut</button>' : '') + '</td></tr>';
         }).join('');
@@ -193,10 +193,10 @@
         if (!layers.length) return toast('Pilih minimal satu layer.', 'warning');
         try {
             var j = await post('/tokens', { label: $('tkLabel').value, purpose: $('tkPurpose').value, days: Number($('tkDays').value) || 90, layers: layers });
-            var url = j.network_link_url || j.geojson_url;
+            var url = j.map_url || j.network_link_url || j.geojson_url;
             var box = $('tokenCreated');
             box.classList.remove('d-none');
-            box.innerHTML = '<div class="fw-bold mb-1">Tautan dibuat - salin sekarang, tidak akan ditampilkan lagi.</div><div class="gis-mono mb-2" id="tkUrl"></div><button class="btn btn-sm btn-success" id="tkCopy">Salin</button> <span class="gis-note">' + esc(j.warning) + '</span>';
+            box.innerHTML = '<div class="fw-bold mb-1">' + (j.map_url ? 'Tautan peta dibuat - buka di HP/browser mana pun. ' : '') + 'Salin sekarang, tidak akan ditampilkan lagi.</div><div class="gis-mono mb-2" id="tkUrl"></div><button class="btn btn-sm btn-success" id="tkCopy">Salin</button> <span class="gis-note">' + esc(j.warning) + '</span>';
             $('tkUrl').textContent = url;
             $('tkCopy').onclick = function () {
                 navigator.clipboard.writeText(url).then(function () { toast('Tautan disalin.', 'success'); }).catch(function () { toast('Salin manual dari kotak di atas.', 'warning'); });

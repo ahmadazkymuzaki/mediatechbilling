@@ -49,8 +49,19 @@ Penting:
 - Siapa pun yang memegang tautan dapat melihat layer yang dipilih (hanya baca). **Jangan bagikan sembarangan.**
 - Tautan bocor atau tidak dipakai lagi? Klik **Cabut** pada daftar tautan. Efeknya langsung.
 
-## D. API key Google Maps (hanya jika memakai Maps JavaScript)
-Tidak diperlukan untuk Google Earth. Bila kelak dibutuhkan:
+## C2. Peta web untuk tim lapangan (buka di HP atau browser, tanpa login)
+Cara paling praktis membagikan peta ke teknisi atau mitra.
+1. Di halaman **GIS Integration**, bagian "Tautan", pilih **Untuk: Peta web untuk tim**.
+2. Centang layer yang boleh dilihat (cukup ODC, ODP, Tiang, kabel; layer Pelanggan jangan dicentang untuk pihak luar). Klik **Buat tautan** dan salin hasilnya sekarang, karena tidak ditampilkan lagi.
+3. Kirim tautan itu (bentuknya `https://domain-anda/gis/peta/...`). Penerima cukup membukanya, tanpa akun billing.
+4. Di halaman itu penerima bisa: mencari nama/kode (mis. ODP-12), menyalakan atau mematikan layer, mengetuk objek untuk melihat info, **Navigasi** ke Google Maps, menyalin koordinat, dan memakai tombol lokasi saya. Data dimuat ulang otomatis tiap 5 menit.
+5. Halaman bersifat baca-saja. Tautan bisa dicabut kapan saja di tabel Tautan (efeknya langsung: halaman menjadi 404).
+
+Peta dasar: bila `GOOGLE_MAPS_API_KEY` terisi di `.env` server (bagian D), halaman memakai Google Maps. Bila kosong atau key ditolak Google, halaman otomatis memakai OpenStreetMap, jadi tetap berfungsi tanpa key.
+Pastikan `GIS_PUBLIC_BASE_URL=https://domain-anda` terisi agar tautan memakai https.
+
+## D. API key Google Maps (opsional, untuk Peta web)
+Tidak diperlukan untuk Google Earth, dan tidak wajib untuk Peta web (ada OpenStreetMap sebagai cadangan). Bila ingin tampilan Google Maps:
 1. Buka **console.cloud.google.com** dan buat project.
 2. Aktifkan **Maps JavaScript API**.
 3. Buat **API key** di menu Credentials.
@@ -58,8 +69,8 @@ Tidak diperlukan untuk Google Earth. Bila kelak dibutuhkan:
 5. Google biasanya mewajibkan akun penagihan (ada kuota gratis bulanan).
 6. Simpan di `.env` **server** sebagai `GOOGLE_MAPS_API_KEY=...`. Jangan ditaruh di repo, chat, atau file yang dibagikan.
 
-Untuk Data Layer Maps, buat tautan dengan **Untuk: Google Maps (GeoJSON)**; atau dari halaman admin (sudah login) langsung:
-`map.data.loadGeoJson('/api/gis/google-maps/geojson?layer=odp,odc')`.
+Key dibatasi per domain, jadi aman dipakai di halaman peta: server hanya menyisipkannya ke halaman yang tokennya valid, dan tidak pernah ada di repo.
+Untuk pengembang: data mentah tersedia di `/api/gis/google-maps/geojson` (token dikirim lewat header `Authorization: Bearer`).
 
 ## E. Google Earth Web dan My Maps (tanpa API)
 Google tidak menyediakan sinkron langsung. Alurnya lewat file:

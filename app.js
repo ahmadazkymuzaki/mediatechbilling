@@ -490,6 +490,11 @@ app.use('/admin', blockTechnicianAccess, adminMappingNewRouter);
 app.use('/admin', blockTechnicianAccess, require('./routes/adminMapLayers'));
 app.use('/admin', blockTechnicianAccess, require('./routes/adminGis'));
 
+// GIS Bridge: halaman peta web bersama bertoken (publik, baca-saja)
+app.use('/gis', require('./routes/gisMapPage').createGisMapPageRouter({
+    limiter: require('./middleware/security').createRateLimiter({ windowMs: 60 * 1000, max: 60, keyPrefix: 'gis-map', message: 'Terlalu banyak permintaan.' })
+}));
+
 // GIS Bridge (M2): tautan NetworkLink Google Earth (publik, token baca-saja). Harus di atas router admin.
 app.use('/api/gis/google-earth', require('./routes/gisPublic').createGisPublicRouter({
     limiter: require('./middleware/security').createRateLimiter({ windowMs: 60 * 1000, max: 60, keyPrefix: 'gis-earth', message: 'Terlalu banyak permintaan.' })
