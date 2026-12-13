@@ -883,7 +883,7 @@
                                     <span class="cust-name">${customer.name}</span>
                                     <span class="cust-info">${customer.phone} - ${customer.id}</span>
                                 `;
-                                div.onclick = () => selectCustomer(customer.id, customer.name);
+                                div.onclick = () => selectCustomer(customer);
                                 customerSearchResults.appendChild(div);
                             });
                             customerSearchResults.style.display = 'block';
@@ -905,13 +905,37 @@
             });
         }
 
-        function selectCustomer(id, name) {
-            selectedCustomerId.value = id;
+        function selectCustomer(idOrObj, maybeName) {
+            const c = (idOrObj && typeof idOrObj === 'object') ? idOrObj : { id: idOrObj, name: maybeName };
+            selectedCustomerId.value = c.id || '';
             customerSearchInput.value = '';
             customerSearchResults.style.display = 'none';
-            selectedCustomerDisplay.textContent = name;
+            selectedCustomerDisplay.textContent = c.name || '';
             selectedCustomerBadge.classList.remove('d-none');
             customerSearchInput.classList.add('d-none');
+
+            const form = document.getElementById('addCableForm');
+            if (!form) return;
+            const setVal = (sel, val) => {
+                const el = form.querySelector(sel);
+                if (el && val !== null && val !== undefined && String(val).trim() !== '') el.value = val;
+            };
+            if (c.odp_id) setVal('select[name="odp_id"]', c.odp_id);
+            if (c.port_number) setVal('input[name="port_number"]', c.port_number);
+            if (c.cable_length) setVal('input[name="cable_length"]', c.cable_length);
+            if (c.onu_sn) setVal('input[name="ont_sn"]', c.onu_sn);
+            if (c.odp_attenuation !== null && c.odp_attenuation !== undefined && c.odp_attenuation !== '') {
+                const nOdp = parseFloat(String(c.odp_attenuation).replace(/[^0-9.-]/g, ''));
+                if (Number.isFinite(nOdp)) setVal('input[name="odp_attenuation"]', nOdp);
+            }
+            if (c.house_attenuation !== null && c.house_attenuation !== undefined && c.house_attenuation !== '') {
+                const nHouse = parseFloat(String(c.house_attenuation).replace(/[^0-9.-]/g, ''));
+                if (Number.isFinite(nHouse)) setVal('input[name="house_attenuation"]', nHouse);
+            }
+            if (c.join_date) {
+                const d = String(c.join_date).slice(0, 10);
+                if (/^\d{4}-\d{2}-\d{2}$/.test(d)) setVal('input[name="installation_date"]', d);
+            }
         }
 
         window.clearSelectedCustomer = function() {

@@ -2173,18 +2173,29 @@ router.get('/api/customers/search', adminAuth, async (req, res) => {
         const db = getDatabase();
         
         let sql = `
-            SELECT id, name, phone, address, username, pppoe_username 
-            FROM customers 
-            WHERE status != 'deleted'
+            SELECT c.id, c.name, c.phone, c.address, c.username, c.pppoe_username,
+                   c.odp_id, c.port_number, c.cable_length, c.cable_type, c.join_date,
+                   COALESCE(NULLIF(TRIM(c.onu_sn), ''),
+                       (SELECT sn FROM olt_onus WHERE customer_id = c.id AND sn IS NOT NULL AND TRIM(sn) != '' ORDER BY id DESC LIMIT 1),
+                       (SELECT serial_number FROM onu_devices WHERE customer_id = c.id AND serial_number IS NOT NULL AND TRIM(serial_number) != '' ORDER BY id DESC LIMIT 1)
+                   ) as onu_sn,
+                   COALESCE(
+                       (SELECT rx_power FROM olt_onus WHERE customer_id = c.id AND rx_power IS NOT NULL AND TRIM(rx_power) != '' ORDER BY id DESC LIMIT 1),
+                       (SELECT last_rx_power FROM onu_devices WHERE customer_id = c.id AND last_rx_power IS NOT NULL AND TRIM(last_rx_power) != '' ORDER BY id DESC LIMIT 1)
+                   ) as house_attenuation,
+                   o.input_attenuation as odp_attenuation
+            FROM customers c
+            LEFT JOIN odps o ON c.odp_id = o.id
+            WHERE c.status != 'deleted'
         `;
         let params = [];
 
         if (queryStr && queryStr.length >= 2) {
-            sql += ` AND (name LIKE ? OR phone LIKE ? OR username LIKE ? OR pppoe_username LIKE ?)`;
+            sql += ` AND (c.name LIKE ? OR c.phone LIKE ? OR c.username LIKE ? OR c.pppoe_username LIKE ?)`;
             params.push(`%${queryStr}%`, `%${queryStr}%`, `%${queryStr}%`, `%${queryStr}%`);
         }
         
-        sql += ` ORDER BY name LIMIT 15`;
+        sql += ` ORDER BY c.name LIMIT 15`;
         
         const customers = await new Promise((resolve, reject) => {
             db.all(sql, params, (err, rows) => {
