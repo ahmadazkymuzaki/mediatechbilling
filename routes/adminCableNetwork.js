@@ -99,93 +99,99 @@ db.close();
 // Idempotent helper: pastikan odp_connections mendukung sumber langsung dari OLT (from_type, from_olt_id)
 // sekaligus mengizinkan from_odp_id bernilai NULL tanpa menghapus data lama.
 function ensureOdpConnectionsOltSupport(db) {
-    return new Promise((resolve) => {
-        db.all('PRAGMA table_info(odp_connections)', [], (err, cols) => {
-            if (err || !Array.isArray(cols) || cols.length === 0) return resolve(false);
-            const byName = new Map(cols.map(c => [c.name, c]));
-            const hasFromType = byName.has('from_type');
-            const hasFromOltId = byName.has('from_olt_id');
-            const fromOdpCol = byName.get('from_odp_id');
-            const needsRebuild = !hasFromType || !hasFromOltId || (fromOdpCol && fromOdpCol.notnull === 1);
+    const runQ = (sql) => new Promise((ok, no) => db.run(sql, (e) => (e ? no(e) : ok())));
+    const allQ = (sql) => new Promise((ok, no) => db.all(sql, [], (e, r) => (e ? no(e) : ok(r || []))));
 
-            if (!needsRebuild) {
-                db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = \'OLT\' AND from_olt_id IS NOT NULL', () => resolve(true));
-                return;
+    return (async () => {
+        const cols = await allQ('PRAGMA table_info(odp_connections)');
+        if (!cols.length) return false;
+        const byName = new Map(cols.map(c => [c.name, c]));
+        const hasFromType = byName.has('from_type');
+        const hasFromOltId = byName.has('from_olt_id');
+        const fromOdpCol = byName.get('from_odp_id');
+        const needsRebuild = !hasFromType || !hasFromOltId || (fromOdpCol && fromOdpCol.notnull === 1);
+
+        if (!needsRebuild) {
+            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND from_olt_id IS NOT NULL");
+            return true;
+        }
+
+        const existingCols = new Set(cols.map(c => c.name));
+        const colExpr = (name, fallback = 'NULL') => existingCols.has(name) ? name : fallback;
+
+        let inTx = false;
+        try {
+            await runQ('PRAGMA foreign_keys = OFF');
+            await runQ('BEGIN TRANSACTION');
+            inTx = true;
+            await runQ('DROP TABLE IF EXISTS odp_connections_new');
+            await runQ(`
+                CREATE TABLE odp_connections_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    from_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
+                    from_odp_id INTEGER,
+                    from_olt_id INTEGER,
+                    to_odp_id INTEGER NOT NULL,
+                    connection_type VARCHAR(50) DEFAULT 'fiber' CHECK (connection_type IN ('fiber', 'copper', 'wireless', 'microwave')),
+                    cable_length DECIMAL(8,2),
+                    cable_capacity VARCHAR(20) DEFAULT '1G' CHECK (cable_capacity IN ('100M', '1G', '10G', '100G')),
+                    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive', 'damaged')),
+                    installation_date DATE,
+                    notes TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    polyline_geojson TEXT,
+                    coordinates TEXT,
+                    tube_core_mapping TEXT,
+                    FOREIGN KEY (from_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
+                    FOREIGN KEY (from_olt_id) REFERENCES olts(id) ON DELETE CASCADE,
+                    FOREIGN KEY (to_odp_id) REFERENCES odps(id) ON DELETE CASCADE
+                )
+            `);
+            await runQ(`
+                INSERT INTO odp_connections_new (
+                    id, from_type, from_odp_id, from_olt_id, to_odp_id,
+                    connection_type, cable_length, cable_capacity, status,
+                    installation_date, notes, created_at, updated_at,
+                    polyline_geojson, coordinates, tube_core_mapping
+                )
+                SELECT
+                    id,
+                    COALESCE(${colExpr('from_type', "'ODP'")}, 'ODP'),
+                    from_odp_id,
+                    ${colExpr('from_olt_id', 'NULL')},
+                    to_odp_id,
+                    ${colExpr('connection_type', "'fiber'")},
+                    ${colExpr('cable_length', 'NULL')},
+                    ${colExpr('cable_capacity', "'1G'")},
+                    ${colExpr('status', "'active'")},
+                    ${colExpr('installation_date', 'NULL')},
+                    ${colExpr('notes', 'NULL')},
+                    ${colExpr('created_at', 'CURRENT_TIMESTAMP')},
+                    ${colExpr('updated_at', 'CURRENT_TIMESTAMP')},
+                    ${colExpr('polyline_geojson', 'NULL')},
+                    ${colExpr('coordinates', 'NULL')},
+                    ${colExpr('tube_core_mapping', 'NULL')}
+                FROM odp_connections
+            `);
+            await runQ('DROP TABLE odp_connections');
+            await runQ('ALTER TABLE odp_connections_new RENAME TO odp_connections');
+            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND from_odp_id IS NOT NULL");
+            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND from_olt_id IS NOT NULL");
+            await runQ('COMMIT');
+            inTx = false;
+            logger.info('Migrated odp_connections to support direct OLT uplink sources.');
+            return true;
+        } catch (err) {
+            if (inTx) {
+                try { await runQ('ROLLBACK'); } catch (_) { /* ignore */ }
             }
-
-            const existingCols = new Set(cols.map(c => c.name));
-            const sel = (name, fallback = 'NULL') => existingCols.has(name) ? name : `${fallback} AS ${name}`;
-
-            db.serialize(() => {
-                db.run('PRAGMA foreign_keys = OFF');
-                db.run('BEGIN TRANSACTION');
-                db.run('DROP TABLE IF EXISTS odp_connections_new');
-                db.run(`
-                    CREATE TABLE odp_connections_new (
-                        id INTEGER PRIMARY KEY AUTOINCREMENT,
-                        from_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
-                        from_odp_id INTEGER,
-                        from_olt_id INTEGER,
-                        to_odp_id INTEGER NOT NULL,
-                        connection_type VARCHAR(50) DEFAULT 'fiber' CHECK (connection_type IN ('fiber', 'copper', 'wireless', 'microwave')),
-                        cable_length DECIMAL(8,2),
-                        cable_capacity VARCHAR(20) DEFAULT '1G' CHECK (cable_capacity IN ('100M', '1G', '10G', '100G')),
-                        status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive', 'damaged')),
-                        installation_date DATE,
-                        notes TEXT,
-                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                        polyline_geojson TEXT,
-                        coordinates TEXT,
-                        tube_core_mapping TEXT,
-                        FOREIGN KEY (from_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
-                        FOREIGN KEY (from_olt_id) REFERENCES olts(id) ON DELETE CASCADE,
-                        FOREIGN KEY (to_odp_id) REFERENCES odps(id) ON DELETE CASCADE
-                    )
-                `);
-                db.run(`
-                    INSERT INTO odp_connections_new (
-                        id, from_type, from_odp_id, from_olt_id, to_odp_id,
-                        connection_type, cable_length, cable_capacity, status,
-                        installation_date, notes, created_at, updated_at,
-                        polyline_geojson, coordinates, tube_core_mapping
-                    )
-                    SELECT
-                        id,
-                        COALESCE(${existingCols.has('from_type') ? 'from_type' : "'ODP'"}, 'ODP'),
-                        from_odp_id,
-                        ${sel('from_olt_id', 'NULL')},
-                        to_odp_id,
-                        ${sel('connection_type', "'fiber'")},
-                        ${sel('cable_length', 'NULL')},
-                        ${sel('cable_capacity', "'1G'")},
-                        ${sel('status', "'active'")},
-                        ${sel('installation_date', 'NULL')},
-                        ${sel('notes', 'NULL')},
-                        ${sel('created_at', 'CURRENT_TIMESTAMP')},
-                        ${sel('updated_at', 'CURRENT_TIMESTAMP')},
-                        ${sel('polyline_geojson', 'NULL')},
-                        ${sel('coordinates', 'NULL')},
-                        ${sel('tube_core_mapping', 'NULL')}
-                    FROM odp_connections
-                `);
-                db.run('DROP TABLE odp_connections');
-                db.run('ALTER TABLE odp_connections_new RENAME TO odp_connections');
-                db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND from_odp_id IS NOT NULL");
-                db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND from_olt_id IS NOT NULL");
-                db.run('COMMIT', (commitErr) => {
-                    db.run('PRAGMA foreign_keys = ON');
-                    if (commitErr) {
-                        logger.error('Failed migrating odp_connections for OLT support:', commitErr);
-                        db.run('ROLLBACK', () => resolve(false));
-                    } else {
-                        logger.info('Migrated odp_connections to support direct OLT uplink sources.');
-                        resolve(true);
-                    }
-                });
-            });
-        });
-    });
+            logger.error('Failed migrating odp_connections for OLT support:', err);
+            return false;
+        } finally {
+            try { await runQ('PRAGMA foreign_keys = ON'); } catch (_) { /* ignore */ }
+        }
+    })();
 }
 
 function parseFromSource(body) {
