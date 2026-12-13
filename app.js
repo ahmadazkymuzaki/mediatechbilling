@@ -615,12 +615,16 @@ const adminFnmsSplicingRouter = require('./routes/adminFnmsSplicing');
 const adminFnmsSplittersRouter = require('./routes/adminFnmsSplitters');
 const adminFnmsTraceRouter = require('./routes/adminFnmsTrace');
 const adminFnmsOutagesRouter = require('./routes/adminFnmsOutages');
+const adminFnmsGisRouter = require('./routes/adminFnmsGis');
+const technicianFnmsRouter = require('./routes/technicianFnms');
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminCableNetworkRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsCablesRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsSplicingRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsSplittersRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsTraceRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsOutagesRouter);
+app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsGisRouter);
+app.use('/technician/fnms', technicianFnmsRouter);
 
 // Import dan gunakan route adminCollectors
 const adminCollectorsRouter = require('./routes/adminCollectors');
