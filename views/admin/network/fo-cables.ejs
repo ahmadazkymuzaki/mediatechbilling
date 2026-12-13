@@ -293,6 +293,87 @@
         </div>
     </div>
 
+    <!-- Modal Manajemen Core FO (Diagram & Tabel) -->
+    <div class="modal fade" id="coresModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="coresModalTitle">Inventaris Core FO</h5>
+                        <small class="text-secondary" id="coresModalSub"></small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <!-- Diagram Warna Core -->
+                    <div class="p-3 mb-3 rounded-3 border bg-light-subtle">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="small fw-bold text-uppercase text-secondary">Diagram Core (Klik core untuk alokasi / edit)</span>
+                            <div class="d-flex flex-wrap gap-2 small" id="coreStatsBadges"></div>
+                        </div>
+                        <div id="coreDiagramContainer" class="d-flex flex-wrap gap-2"></div>
+                    </div>
+
+                    <!-- Form Alokasi Core Terpilih -->
+                    <form id="coreAllocForm" class="row g-2 p-3 mb-3 rounded-3 border d-none">
+                        <input type="hidden" id="allocCoreId">
+                        <input type="hidden" id="allocCableId">
+                        <div class="col-12 d-flex justify-content-between align-items-center">
+                            <strong class="small text-primary" id="allocCoreTitle">Alokasi Core</strong>
+                            <button type="button" class="btn-close small" onclick="document.getElementById('coreAllocForm').classList.add('d-none')"></button>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Status</label>
+                            <select class="form-select form-select-sm" id="allocStatus">
+                                <% (typeof coreStatuses !== 'undefined' ? coreStatuses : ['Available','In Use','Reserved','Spare','Damaged','Dark Fiber']).forEach(st => { %>
+                                    <option value="<%= st %>"><%= st %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Keperluan / Assignment</label>
+                            <input type="text" class="form-control form-control-sm" id="allocLabel" placeholder="Misal: Metro Astinet / Feeder OLT">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Sumber</label>
+                            <input type="text" class="form-control form-control-sm" id="allocSource" placeholder="POP Metro">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Tujuan</label>
+                            <input type="text" class="form-control form-control-sm" id="allocDest" placeholder="OLT Pusat">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Ref Koneksi</label>
+                            <input type="text" class="form-control form-control-sm" id="allocRef" placeholder="SFP-01">
+                        </div>
+                        <div class="col-md-1 d-flex align-items-end">
+                            <button type="submit" class="btn btn-sm btn-primary w-100 fw-bold">Simpan</button>
+                        </div>
+                    </form>
+
+                    <!-- Tabel Core -->
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Core</th>
+                                    <th>Tube</th>
+                                    <th>Warna</th>
+                                    <th>Status</th>
+                                    <th>Assignment</th>
+                                    <th>Sumber → Tujuan</th>
+                                    <th>Ref</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="coresTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script>
         const INITIAL_CABLES = <%- JSON.stringify(cables || []) %>;
@@ -332,6 +413,7 @@
                     <td class="fw-semibold">${Math.round(Number(c.computed_length_m || 0))} m</td>
                     <td>${statusBadge(c.status)}</td>
                     <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="openCoresModal(${Number(c.id)})" title="Manajemen Core FO"><i class="bi bi-grid-3x3-gap"></i> Core</button>
                         <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openSegmentsModal(${Number(c.id)})" title="Kelola Segmen"><i class="bi bi-signpost-split"></i></button>
                         <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="openCableModal(${Number(c.id)})" title="Edit Kabel"><i class="bi bi-pencil"></i></button>
                         <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteCable(${Number(c.id)})" title="Hapus"><i class="bi bi-trash"></i></button>
@@ -548,6 +630,107 @@
             if (!json.success) return alert(json.message || 'Gagal impor');
             alert(`Berhasil mengimpor ${json.imported || 0} jalur backbone ke Inventaris Kabel FO.`);
             loadCables();
+        }
+
+        let currentCoreList = [];
+        function coreBadgeClass(st) {
+            if (st === 'Available') return 'bg-success-subtle text-success';
+            if (st === 'In Use') return 'bg-primary text-white';
+            if (st === 'Reserved') return 'bg-warning text-dark';
+            if (st === 'Damaged') return 'bg-danger text-white';
+            if (st === 'Dark Fiber') return 'bg-dark text-white';
+            return 'bg-secondary text-white';
+        }
+
+        async function openCoresModal(cableId) {
+            document.getElementById('coreAllocForm').classList.add('d-none');
+            await refreshCoresModal(cableId);
+            new bootstrap.Modal(document.getElementById('coresModal')).show();
+        }
+
+        async function refreshCoresModal(cableId) {
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${cableId}/cores`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal memuat core');
+            const { cable, cores, stats } = json;
+            currentCoreList = cores || [];
+            document.getElementById('coresModalTitle').textContent = `${cable.cable_code} — Inventaris Core (${cable.fiber_count} Core)`;
+            document.getElementById('coresModalSub').textContent = `${cable.name} • ${cable.category} • ${cable.cable_type || 'Figure 8'}`;
+            document.getElementById('coreStatsBadges').innerHTML =
+                `<span class="badge bg-success">Available: ${stats.Available || 0}</span>` +
+                `<span class="badge bg-primary">In Use: ${stats['In Use'] || 0}</span>` +
+                `<span class="badge bg-warning text-dark">Reserved: ${stats.Reserved || 0}</span>` +
+                `<span class="badge bg-danger">Damaged: ${stats.Damaged || 0}</span>`;
+
+            document.getElementById('coreDiagramContainer').innerHTML = currentCoreList.map(c => {
+                const usedRing = c.status === 'In Use' ? 'border-primary border-2' : (c.status === 'Damaged' ? 'border-danger border-2' : 'border');
+                return `<button type="button" class="btn btn-sm bg-body ${usedRing} d-flex align-items-center gap-2 px-2 py-1" onclick="selectCoreForAlloc(${Number(c.id)}, ${Number(cable.id)})" title="Core ${c.core_number} (${c.core_color}) - ${c.status}">
+                    <span style="width:12px;height:12px;border-radius:50%;background:${esc(c.core_hex)};border:1px solid rgba(0,0,0,0.25);display:inline-block;"></span>
+                    <span class="fw-bold small">#${Number(c.core_number)}</span>
+                    <span class="badge ${coreBadgeClass(c.status)}" style="font-size:10px;">${esc(c.status)}</span>
+                </button>`;
+            }).join('');
+
+            document.getElementById('coresTableBody').innerHTML = currentCoreList.map(c => `
+                <tr>
+                    <td class="fw-bold">#${Number(c.core_number)}</td>
+                    <td class="small">Tube ${Number(c.tube_number)} (${esc(c.tube_color)})</td>
+                    <td><span class="d-inline-flex align-items-center gap-1 small"><span style="width:10px;height:10px;border-radius:50%;background:${esc(c.core_hex)};border:1px solid rgba(0,0,0,0.25);display:inline-block;"></span>${esc(c.core_color)}</span></td>
+                    <td><span class="badge ${coreBadgeClass(c.status)}">${esc(c.status)}</span></td>
+                    <td class="small fw-semibold">${esc(c.assignment_label || '-')}</td>
+                    <td class="small">${c.source_label || c.dest_label ? `${esc(c.source_label || '-')} → ${esc(c.dest_label || '-')}` : '-'}</td>
+                    <td class="small font-monospace">${esc(c.connection_ref || '-')}</td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="selectCoreForAlloc(${Number(c.id)}, ${Number(cable.id)})">Alokasi</button>
+                        ${c.status !== 'Available' ? `<button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" onclick="releaseCoreBtn(${Number(c.id)}, ${Number(cable.id)})">Lepas</button>` : ''}
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        function selectCoreForAlloc(coreId, cableId) {
+            const c = currentCoreList.find(x => Number(x.id) === Number(coreId));
+            if (!c) return;
+            document.getElementById('allocCoreId').value = c.id;
+            document.getElementById('allocCableId').value = cableId;
+            document.getElementById('allocCoreTitle').textContent = `Core #${c.core_number} (${c.core_color}, Tube ${c.tube_number})`;
+            document.getElementById('allocStatus').value = c.status === 'Available' ? 'In Use' : c.status;
+            document.getElementById('allocLabel').value = c.assignment_label || '';
+            document.getElementById('allocSource').value = c.source_label || '';
+            document.getElementById('allocDest').value = c.dest_label || '';
+            document.getElementById('allocRef').value = c.connection_ref || '';
+            document.getElementById('coreAllocForm').classList.remove('d-none');
+        }
+
+        document.getElementById('coreAllocForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const coreId = document.getElementById('allocCoreId').value;
+            const cableId = document.getElementById('allocCableId').value;
+            const payload = {
+                status: document.getElementById('allocStatus').value,
+                assignment_label: document.getElementById('allocLabel').value.trim(),
+                source_label: document.getElementById('allocSource').value.trim(),
+                dest_label: document.getElementById('allocDest').value.trim(),
+                connection_ref: document.getElementById('allocRef').value.trim()
+            };
+            const res = await fetch(`/admin/cable-network/api/fo-cores/${coreId}`, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal mengalokasikan core');
+            document.getElementById('coreAllocForm').classList.add('d-none');
+            await refreshCoresModal(cableId);
+        });
+
+        async function releaseCoreBtn(coreId, cableId) {
+            if (!confirm('Lepaskan core ini kembali menjadi Available?')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-cores/${coreId}/release`, { method: 'POST', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal melepas core');
+            await refreshCoresModal(cableId);
         }
 
         renderCablesTable(INITIAL_CABLES);

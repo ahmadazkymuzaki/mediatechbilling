@@ -10,6 +10,7 @@ const { adminAuth } = require('./adminAuth');
 const { getSetting } = require('../config/settingsManager');
 const cacheManager = require('../config/cacheManager');
 const fnmsCable = require('../services/fnmsCableService');
+const fnmsCore = require('../services/fnmsCoreService');
 
 const DB_PATH = path.join(__dirname, '../data/billing.db');
 
@@ -18,7 +19,7 @@ function withDb(fn) {
         const db = new sqlite3.Database(DB_PATH, sqlite3.OPEN_READWRITE, (err) => {
             if (err) return reject(err);
             Promise.resolve()
-                .then(() => fnmsCable.ensureTables(db, DB_PATH))
+                .then(() => fnmsCore.ensureTables(db, DB_PATH))
                 .then(() => fn(db))
                 .then(
                     (val) => db.close(() => resolve(val)),
@@ -52,7 +53,8 @@ router.get('/fo-cables', adminAuth, async (req, res) => {
             catalog: data.catalog,
             categories: fnmsCable.CABLE_CATEGORIES,
             statuses: fnmsCable.CABLE_STATUSES,
-            cableTypes: fnmsCable.CABLE_TYPES
+            cableTypes: fnmsCable.CABLE_TYPES,
+            coreStatuses: fnmsCore.CORE_STATUSES
         });
     } catch (error) {
         console.error('Error loading fo-cables page:', error);
@@ -108,7 +110,11 @@ router.get('/api/fo-cables/:id', adminAuth, async (req, res) => {
 router.post('/api/fo-cables', adminAuth, async (req, res) => {
     try {
         const actor = (req.session && req.session.adminUsername) || 'admin';
-        const cable = await withDb((db) => fnmsCable.createCable(db, req.body || {}, actor));
+        const cable = await withDb(async (db) => {
+            const c = await fnmsCable.createCable(db, req.body || {}, actor);
+            await fnmsCore.ensureCoresForCable(db, c.id);
+            return c;
+        });
         invalidateMapCaches();
         res.status(201).json({ success: true, data: cable });
     } catch (error) {
@@ -121,7 +127,11 @@ router.put('/api/fo-cables/:id', adminAuth, async (req, res) => {
     try {
         const id = parseInt(req.params.id, 10);
         if (!id) return res.status(400).json({ success: false, message: 'ID kabel tidak valid' });
-        const cable = await withDb((db) => fnmsCable.updateCable(db, id, req.body || {}));
+        const cable = await withDb(async (db) => {
+            const c = await fnmsCable.updateCable(db, id, req.body || {});
+            if (c) await fnmsCore.ensureCoresForCable(db, c.id);
+            return c;
+        });
         if (!cable) return res.status(404).json({ success: false, message: 'Kabel tidak ditemukan' });
         invalidateMapCaches();
         res.json({ success: true, data: cable });
@@ -192,6 +202,52 @@ router.delete('/api/fo-segments/:segId', adminAuth, async (req, res) => {
         res.json({ success: true });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// ===== Phase D: Fiber Core Management =====
+router.get('/api/fo-cables/:id/cores', adminAuth, async (req, res) => {
+    try {
+        const id = parseInt(req.params.id, 10);
+        if (!id) return res.status(400).json({ success: false, message: 'ID kabel tidak valid' });
+        const result = await withDb(async (db) => {
+            const cable = await fnmsCable.getCableWithSegments(db, id);
+            if (!cable) return null;
+            const cores = await fnmsCore.ensureCoresForCable(db, id);
+            const stats = await fnmsCore.getCoreStatsByCable(db, id);
+            return { cable, cores, stats };
+        });
+        if (!result) return res.status(404).json({ success: false, message: 'Kabel tidak ditemukan' });
+        res.json({ success: true, ...result });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.put('/api/fo-cores/:coreId', adminAuth, async (req, res) => {
+    try {
+        const coreId = parseInt(req.params.coreId, 10);
+        if (!coreId) return res.status(400).json({ success: false, message: 'ID core tidak valid' });
+        const actor = (req.session && req.session.adminUsername) || 'admin';
+        const updated = await withDb((db) => fnmsCore.allocateCore(db, coreId, req.body || {}, actor));
+        res.json({ success: true, data: updated });
+    } catch (error) {
+        const conflict = /sedang digunakan/i.test(error.message);
+        const notFound = /tidak ditemukan/i.test(error.message);
+        res.status(conflict ? 409 : (notFound ? 404 : 500)).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/api/fo-cores/:coreId/release', adminAuth, async (req, res) => {
+    try {
+        const coreId = parseInt(req.params.coreId, 10);
+        if (!coreId) return res.status(400).json({ success: false, message: 'ID core tidak valid' });
+        const actor = (req.session && req.session.adminUsername) || 'admin';
+        const updated = await withDb((db) => fnmsCore.releaseCore(db, coreId, actor));
+        res.json({ success: true, data: updated });
+    } catch (error) {
+        const notFound = /tidak ditemukan/i.test(error.message);
+        res.status(notFound ? 404 : 500).json({ success: false, message: error.message });
     }
 });
 
