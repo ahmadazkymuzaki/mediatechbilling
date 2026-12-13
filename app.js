@@ -175,6 +175,17 @@ app.use(i18n);
 app.use(passport.initialize());
 app.use(passport.session());
 
+// Scan Guard: deteksi scanning path (dirb/gobuster/bot) dan blokir IP sementara. Mode via SCAN_GUARD_MODE=off|log|block (default log).
+// Blokir tampil & dapat dibuka di Admin > Security. Lihat docs/SCAN_GUARD.md
+app.use(require('./services/scanGuard').createScanGuard({
+    logger: require('./config/logger'),
+    blocker: {
+        getBlock: (ip) => require('./services/authSecurityService').authSecurityService.getScanBlock(ip),
+        block: (args) => require('./services/authSecurityService').authSecurityService.autoBlockIpFromScan(args)
+    }
+}));
+
+
 // Request context tracking (request_id, IP, User-Agent, role correlation)
 const { requestContextMiddleware } = require('./utils/requestContext');
 app.use(requestContextMiddleware);

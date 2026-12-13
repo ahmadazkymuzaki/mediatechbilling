@@ -2103,6 +2103,49 @@ class AuthSecurityService {
         return { unlocked: true, row };
     }
 
+    /**
+     * Penjaga scanning (services/scanGuard.js). Hanya mengenali blokir yang dibuat oleh SCAN_GUARD,
+     * sehingga blokir manual admin tidak ikut memengaruhi akses situs secara umum.
+     */
+    getScanBlock(clientIp) {
+        const ip = normalizeIpAddress(clientIp);
+        if (!ip) return null;
+        const entry = this._getActiveLockFromCache(`manual_ip:${ip}`);
+        return entry && entry.createdBy === 'SCAN_GUARD' ? entry : null;
+    }
+
+    async autoBlockIpFromScan({ ip, reason, durationMs, details = {} }) {
+        await this.ensureInitialized();
+        const clean = normalizeIpAddress(ip);
+        if (!clean) return null;
+        const existing = this._getActiveLockFromCache(`manual_ip:${clean}`);
+        // Jangan menimpa blokir manual buatan admin
+        if (existing && existing.createdBy !== 'SCAN_GUARD') return existing;
+        const entry = await this._setLockout({
+            lockKey: `manual_ip:${clean}`,
+            lockType: 'IP_MANUAL_EMERGENCY',
+            targetValue: clean,
+            portal: 'all',
+            reason: String(reason || 'Scan otomatis terdeteksi').slice(0, 300),
+            failureCount: 0,
+            durationMs: durationMs || null,
+            createdBy: 'SCAN_GUARD'
+        });
+        await this.recordSecurityEvent({
+            eventType: CANONICAL_EVENTS.IP_RATE_LIMITED,
+            username: 'SCAN_GUARD',
+            role: 'System',
+            portal: 'all',
+            ipAddress: clean,
+            endpoint: null,
+            severity: 'HIGH',
+            authStatus: 'BLOCKED',
+            reason: `Blokir otomatis (scan): ${String(reason || '').slice(0, 200)}`,
+            metadata: { blockedTarget: clean, ...details }
+        });
+        return entry;
+    }
+
     async manualBlockIp({ ipOrCidr, reason = 'Diblokir manual oleh Administrator', durationMinutes = 0 }, req = null) {
         await this.ensureInitialized();
         const parsed = parseAndNormalizeIpOrCidr(ipOrCidr);
