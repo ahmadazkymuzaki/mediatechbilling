@@ -1120,7 +1120,35 @@
             return R * c; 
         }
 
-        // Fetch OSRM auto-routing
+        // Sambungkan ujung rute OSRM langsung ke titik koordinat Sumber & Tujuan jika jalan mentok/putus
+        function stitchGeoJsonToEndpoints(route, startLatLng, endLatLng) {
+            if (!route || !route.geometry || !Array.isArray(route.geometry.coordinates) || !route.geometry.coordinates.length) return route;
+            const coords = route.geometry.coordinates.slice();
+            let extraDist = 0;
+            const first = coords[0];
+            if (startLatLng && first) {
+                const dStart = calculateHaversine(startLatLng[0], startLatLng[1], first[1], first[0]);
+                if (dStart > 5) {
+                    coords.unshift([Number(startLatLng[1]), Number(startLatLng[0])]);
+                    extraDist += dStart;
+                }
+            }
+            const last = coords[coords.length - 1];
+            if (endLatLng && last) {
+                const dEnd = calculateHaversine(last[1], last[0], endLatLng[0], endLatLng[1]);
+                if (dEnd > 5) {
+                    coords.push([Number(endLatLng[1]), Number(endLatLng[0])]);
+                    extraDist += dEnd;
+                }
+            }
+            return {
+                ...route,
+                distance: (Number(route.distance) || 0) + extraDist,
+                geometry: { type: 'LineString', coordinates: coords }
+            };
+        }
+
+        // Fetch OSRM auto-routing (dengan penyambungan lurus ke titik asli jika jalan mentok)
         async function updateDistanceEstimates(modalType) {
             const prefix = modalType === 'add' ? '' : 'edit';
             const fromSel = document.getElementById(prefix ? 'editFromOdp' : 'fromOdp');
@@ -1148,12 +1176,13 @@
                         const data = await res.json();
                         
                         if(data.code === 'Ok' && data.routes.length > 0) {
-                            const dist = data.routes[0].distance;
+                            const stitched = stitchGeoJsonToEndpoints(data.routes[0], [fromLat, fromLng], [toLat, toLng]);
+                            const dist = stitched.distance;
                             lengthInput.value = Math.round(dist); // jarak di set ke kolom input
                             
                             if(geoJsonInput) {
-                                // Simpan geojson melengkung otomatis
-                                geoJsonInput.value = JSON.stringify(data.routes[0].geometry);
+                                // Simpan geojson melengkung otomatis (tersambung penuh ke titik awal & akhir)
+                                geoJsonInput.value = JSON.stringify(stitched.geometry);
                             }
 
                             const preview = document.getElementById('connectionPreview');
@@ -1595,13 +1624,16 @@
                     const data = await res.json();
                     if (seq !== fetchSeq) return;
                     if (data.code === 'Ok' && Array.isArray(data.routes) && data.routes.length > 0) {
-                        candidateRoutes = data.routes.map((r, i) => ({
-                            distance: r.distance,
-                            geometry: r.geometry,
-                            label: viaPts.length > 0
-                                ? `Via ${viaPts.length} Titik${data.routes.length > 1 ? ' #' + (i + 1) : ''}`
-                                : (i === 0 ? 'Opsi 1' : `Opsi ${i + 1}`)
-                        }));
+                        candidateRoutes = data.routes.map((rawR, i) => {
+                            const r = stitchGeoJsonToEndpoints(rawR, a, b);
+                            return {
+                                distance: r.distance,
+                                geometry: r.geometry,
+                                label: viaPts.length > 0
+                                    ? `Via ${viaPts.length} Titik${data.routes.length > 1 ? ' #' + (i + 1) : ''}`
+                                    : (i === 0 ? 'Opsi 1' : `Opsi ${i + 1}`)
+                            };
+                        });
                         selectRoute(0, true);
                         if (fitAfter) {
                             const bounds = L.latLngBounds(allPts);

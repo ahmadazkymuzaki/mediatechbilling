@@ -43,18 +43,47 @@ function parseJsonSafe(value) {
  * @param {Array} fallback dua titik [[lat,lng],[lat,lng]]
  * @returns {Array<[number, number]>} kosong bila tidak ada garis valid (minimal 2 titik)
  */
+function approxDistMeters(a, b) {
+    const R = 6371000;
+    const rad = Math.PI / 180;
+    const dLat = (b[0] - a[0]) * rad;
+    const dLng = (b[1] - a[1]) * rad;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a[0] * rad) * Math.cos(b[0] * rad) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.atan2(Math.sqrt(s), Math.sqrt(1 - s));
+}
+
+/**
+ * Jika rute dari OSRM berhenti di ujung jalan (jalan mentok / tidak terpetakan di OSM),
+ * sambungkan garis lurus ke koordinat asli titik Sumber dan Tujuan agar kabel tidak putus.
+ */
+function stitchEndpoints(line, fallback) {
+    if (!Array.isArray(line) || line.length < 2 || !Array.isArray(fallback) || fallback.length < 2) return line;
+    const out = line.slice();
+    const start = toLatLngPair(fallback[0]);
+    const end = toLatLngPair(fallback[1]);
+    if (start) {
+        const dStart = approxDistMeters(start, out[0]);
+        if (dStart > 8 && dStart < 5000) out.unshift(start);
+    }
+    if (end) {
+        const dEnd = approxDistMeters(end, out[out.length - 1]);
+        if (dEnd > 8 && dEnd < 5000) out.push(end);
+    }
+    return out;
+}
+
 function resolveLineCoords(coordinates, polylineGeojson, fallback) {
     const direct = normalizeLatLngList(parseJsonSafe(coordinates));
-    if (direct.length >= 2) return direct;
+    if (direct.length >= 2) return stitchEndpoints(direct, fallback);
 
     const gj = parseJsonSafe(polylineGeojson);
     if (gj && Array.isArray(gj.coordinates)) {
         const fromGeo = normalizeLatLngList(gj.coordinates.map(c => (Array.isArray(c) ? [c[1], c[0]] : null)));
-        if (fromGeo.length >= 2) return fromGeo;
+        if (fromGeo.length >= 2) return stitchEndpoints(fromGeo, fallback);
     }
 
     const fb = normalizeLatLngList(fallback);
     return fb.length >= 2 ? fb : [];
 }
 
-module.exports = { resolveLineCoords, normalizeLatLngList };
+module.exports = { resolveLineCoords, normalizeLatLngList, stitchEndpoints };
