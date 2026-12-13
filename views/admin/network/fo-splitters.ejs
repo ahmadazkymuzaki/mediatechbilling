@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fnms-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .spl-port-chip {
+            border-radius: 10px;
+            padding: 8px 10px;
+            border: 1px solid var(--card-border);
+            font-size: 12px;
+            min-width: 120px;
+        }
+        .spl-port-chip.is-used {
+            border-color: #2563eb;
+            background: rgba(37, 99, 235, 0.08);
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main">Splitter &amp; Koneksi Fiber Pelanggan</h3>
+                <p class="text-secondary mb-0 small">Kelola perangkat Splitter (1:2 – 1:64), kapasitas port, serta relasi jalur fiber pelanggan existing.</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/admin/cable-network/odp" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                    <i class="bi bi-server me-1"></i> Data ODP / ODC
+                </a>
+                <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-bold" onclick="openSplitterModal()">
+                    <i class="bi bi-diagram-3 me-1"></i> + Tambah Splitter
+                </button>
+                <button type="button" class="btn btn-primary btn-sm px-3 fw-bold" onclick="openCustomerLinkModal()">
+                    <i class="bi bi-person-lines-fill me-1"></i> + Hubungkan Pelanggan
+                </button>
+            </div>
+        </div>
+
+        <ul class="nav nav-tabs mb-3" role="tablist">
+            <li class="nav-item">
+                <button class="nav-link active fw-bold" data-bs-toggle="tab" data-bs-target="#tabSplitters" type="button">Perangkat Splitter (<%= splitters.length %>)</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tabCustLinks" type="button">Koneksi Fiber Pelanggan (<%= links.length %>)</button>
+            </li>
+        </ul>
+
+        <div class="tab-content">
+            <div class="tab-pane fade show active" id="tabSplitters">
+                <div class="fnms-card p-0 overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Kode</th>
+                                    <th>Nama Splitter</th>
+                                    <th>Induk (ODC/ODP)</th>
+                                    <th>Rasio</th>
+                                    <th>Port Terpakai</th>
+                                    <th>Kabel Input</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!splitters.length) { %>
+                                    <tr><td colspan="7" class="text-center text-secondary py-4">Belum ada Splitter terdaftar.</td></tr>
+                                <% } else { splitters.forEach(s => { %>
+                                    <tr>
+                                        <td class="font-monospace fw-bold text-primary"><%= s.code %></td>
+                                        <td class="fw-bold"><%= s.name %></td>
+                                        <td><span class="badge bg-info-subtle text-info"><%= s.parent_type %></span> <%= s.parent_odp_name || ('#' + (s.parent_id || '-')) %></td>
+                                        <td><span class="badge bg-primary-subtle text-primary"><%= s.ratio %></span></td>
+                                        <td><b><%= s.used_ports %></b> / <%= s.total_ports %></td>
+                                        <td class="small"><%= s.input_cable_code ? `${s.input_cable_code} #${s.input_core_number}` : '-' %></td>
+                                        <td class="text-end text-nowrap">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="viewSplitterPorts(<%= s.id %>)"><i class="bi bi-grid"></i> Port</button>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSplitter(<%= s.id %>)"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    </tr>
+                                <% }) } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="tab-pane fade" id="tabCustLinks">
+                <div class="fnms-card p-0 overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Pelanggan</th>
+                                    <th>POP / OLT / PON</th>
+                                    <th>ODC → ODP</th>
+                                    <th>Splitter / Port</th>
+                                    <th>Dropcore / ONU</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (!links.length) { %>
+                                    <tr><td colspan="6" class="text-center text-secondary py-4">Belum ada relasi fiber pelanggan yang dicatat.</td></tr>
+                                <% } else { links.forEach(l => { %>
+                                    <tr>
+                                        <td>
+                                            <div class="fw-bold"><%= l.customer_name %></div>
+                                            <small class="text-secondary"><%= l.pppoe_username || '-' %></small>
+                                        </td>
+                                        <td class="small"><%= l.pop_name || '-' %> → <%= l.olt_name || '-' %> <%= l.pon_port ? '(' + l.pon_port + ')' : '' %></td>
+                                        <td class="small"><%= l.odc_name || '-' %> → <%= l.odp_name || '-' %></td>
+                                        <td class="small"><%= l.splitter_code ? `${l.splitter_code} (${l.splitter_ratio}) Port #${l.splitter_port_number || '-'}` : '-' %></td>
+                                        <td class="small font-monospace"><%= l.dropcore_code || '-' %> / <%= l.onu_sn || '-' %></td>
+                                        <td class="text-end text-nowrap">
+                                            <% if (l.latitude && l.longitude) { %>
+                                                <a href="/admin/billing/mapping-new?focus=<%= l.latitude %>,<%= l.longitude %>,18" class="btn btn-sm btn-outline-success py-0 px-2">Peta</a>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }) } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Tambah Splitter -->
+    <div class="modal fade" id="splitterModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="splitterForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Tambah Splitter FO</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold">Kode (opsional)</label>
+                        <input type="text" class="form-control form-control-sm" id="splCode" placeholder="Otomatis (SPL-001)">
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label small fw-bold">Nama Splitter *</label>
+                        <input type="text" class="form-control form-control-sm" id="splName" required placeholder="Misal: Splitter ODP-01">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Induk (ODC / ODP)</label>
+                        <select class="form-select form-select-sm" id="splParent">
+                            <option value="ODP:">Tanpa Induk</option>
+                            <% (catalog.odps || []).forEach(o => { const t = String(o.type || 'ODP').toUpperCase() === 'ODC' ? 'ODC' : 'ODP'; %>
+                                <option value="<%= t %>:<%= o.id %>"><%= t %> — <%= o.name %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Rasio Splitter *</label>
+                        <select class="form-select form-select-sm" id="splRatio">
+                            <% ratios.forEach(r => { %><option value="<%= r %>"><%= r %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">Kabel Input (Opsional)</label>
+                        <select class="form-select form-select-sm" id="splInputCable">
+                            <option value="">Pilih Kabel Input...</option>
+                            <% cables.forEach(c => { %><option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %></option><% }) %>
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold">Simpan Splitter</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Visualisasi Port Splitter -->
+    <div class="modal fade" id="splitterPortsModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="splPortsTitle">Port Splitter</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div id="splPortsGrid" class="d-flex flex-wrap gap-2"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Hubungkan Pelanggan -->
+    <div class="modal fade" id="custLinkModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <form id="custLinkForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Hubungkan Koneksi Fiber Pelanggan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Pelanggan Existing *</label>
+                        <select class="form-select form-select-sm" id="linkCustId" required>
+                            <option value="">Pilih Pelanggan...</option>
+                            <% customers.forEach(c => { %><option value="<%= c.id %>"><%= c.name %> (<%= c.pppoe_username || '-' %>)</option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">POP / Metro</label>
+                        <select class="form-select form-select-sm" id="linkPopId">
+                            <option value="">Pilih POP / Metro...</option>
+                            <% (catalog.metros || []).forEach(m => { %><option value="<%= m.id %>"><%= m.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">OLT</label>
+                        <select class="form-select form-select-sm" id="linkOltId">
+                            <option value="">Pilih OLT...</option>
+                            <% (catalog.olts || []).forEach(o => { %><option value="<%= o.id %>"><%= o.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">PON Port</label>
+                        <input type="text" class="form-control form-control-sm" id="linkPonPort" placeholder="0/1/1">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">ODC</label>
+                        <select class="form-select form-select-sm" id="linkOdcId">
+                            <option value="">Pilih ODC...</option>
+                            <% (catalog.odps || []).filter(o => String(o.type || '').toUpperCase() === 'ODC').forEach(o => { %><option value="<%= o.id %>"><%= o.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">ODP</label>
+                        <select class="form-select form-select-sm" id="linkOdpId">
+                            <option value="">Pilih ODP...</option>
+                            <% (catalog.odps || []).filter(o => String(o.type || '').toUpperCase() !== 'ODC').forEach(o => { %><option value="<%= o.id %>"><%= o.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Splitter</label>
+                        <select class="form-select form-select-sm" id="linkSplitterId">
+                            <option value="">Pilih Splitter...</option>
+                            <% splitters.forEach(s => { %><option value="<%= s.id %>"><%= s.code %> — <%= s.name %> (<%= s.ratio %>)</option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label small fw-bold">Port #</label>
+                        <input type="number" class="form-control form-control-sm" id="linkPortNum" min="1" placeholder="1">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Kabel Dropcore</label>
+                        <select class="form-select form-select-sm" id="linkDropCableId">
+                            <option value="">Pilih Kabel...</option>
+                            <% cables.forEach(c => { %><option value="<%= c.id %>"><%= c.cable_code %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">ONU SN</label>
+                        <input type="text" class="form-control form-control-sm" id="linkOnuSn" placeholder="ZTEG...">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold">Simpan Koneksi</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        function openSplitterModal() { new bootstrap.Modal(document.getElementById('splitterModal')).show(); }
+        function openCustomerLinkModal() { new bootstrap.Modal(document.getElementById('custLinkModal')).show(); }
+
+        document.getElementById('splitterForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const [pType, pId] = document.getElementById('splParent').value.split(':');
+            const res = await fetch('/admin/cable-network/api/fo-splitters', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    code: document.getElementById('splCode').value.trim(),
+                    name: document.getElementById('splName').value.trim(),
+                    parent_type: pType,
+                    parent_id: pId ? Number(pId) : null,
+                    ratio: document.getElementById('splRatio').value,
+                    input_cable_id: document.getElementById('splInputCable').value ? Number(document.getElementById('splInputCable').value) : null
+                })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        });
+
+        async function viewSplitterPorts(id) {
+            const res = await fetch(`/admin/cable-network/api/fo-splitters/${id}`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            const sp = json.data;
+            document.getElementById('splPortsTitle').textContent = `${sp.code} — ${sp.name} (${sp.ratio})`;
+            document.getElementById('splPortsGrid').innerHTML = (sp.ports || []).map(p => `
+                <div class="spl-port-chip ${p.status === 'In Use' ? 'is-used' : ''}">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <strong>Port #${Number(p.port_number)}</strong>
+                        <span class="badge bg-${p.status === 'In Use' ? 'primary' : 'success-subtle text-success'}">${esc(p.status)}</span>
+                    </div>
+                    <div class="small text-truncate">${esc(p.customer_name || 'Kosong')}</div>
+                </div>
+            `).join('');
+            new bootstrap.Modal(document.getElementById('splitterPortsModal')).show();
+        }
+
+        async function deleteSplitter(id) {
+            if (!confirm('Hapus splitter ini?')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-splitters/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        }
+
+        document.getElementById('custLinkForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const custId = document.getElementById('linkCustId').value;
+            const res = await fetch(`/admin/cable-network/api/fo-customer-links/${custId}`, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    pop_metro_id: document.getElementById('linkPopId').value || null,
+                    olt_id: document.getElementById('linkOltId').value || null,
+                    pon_port: document.getElementById('linkPonPort').value.trim() || null,
+                    odc_id: document.getElementById('linkOdcId').value || null,
+                    odp_id: document.getElementById('linkOdpId').value || null,
+                    splitter_id: document.getElementById('linkSplitterId').value || null,
+                    splitter_port_number: document.getElementById('linkPortNum').value || null,
+                    dropcore_cable_id: document.getElementById('linkDropCableId').value || null,
+                    onu_sn: document.getElementById('linkOnuSn').value.trim() || null
+                })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        });
+    </script>
+</body>
+</html>
