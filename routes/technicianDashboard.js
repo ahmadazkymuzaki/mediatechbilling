@@ -2424,29 +2424,35 @@ router.get('/api/mapping-data', technicianAuth, async (req, res) => {
         const db = billingManager.db;
 
         // 1. Get ODPs data
+        const { loadLayer } = require('../utils/mapLayers');
         const odps = await new Promise((resolve, reject) => {
             db.all(`
                 SELECT o.id, o.name, o.code, o.capacity, o.used_ports, o.status,
-                       o.latitude, o.longitude, o.address, o.notes
+                       o.latitude, o.longitude, o.address, o.notes,
+                       o.parent_odp_id, o.uplink_source, COALESCE(o.type, 'ODP') as type
                 FROM odps o
                 WHERE o.latitude IS NOT NULL AND o.longitude IS NOT NULL
                 ORDER BY o.name
             `, (err, rows) => {
-                if (err) reject(err);
-                else resolve(rows || []);
+                if (err) {
+                    db.all(`SELECT o.id, o.name, o.code, o.capacity, o.used_ports, o.status, o.latitude, o.longitude, o.address, o.notes FROM odps o WHERE o.latitude IS NOT NULL AND o.longitude IS NOT NULL ORDER BY o.name`,
+                        (e2, r2) => (e2 ? reject(e2) : resolve(r2 || [])));
+                } else resolve(rows || []);
             });
         });
 
-        // 2. Get customers data (Filtered by area)
+        // 2. Get customers data (Filtered by area; jika teknisi belum dibatasi area, tampilkan semua)
+        const hasAreaRestriction = assignedAreaIds.length > 0;
         const customers = await new Promise((resolve, reject) => {
             db.all(`
                 SELECT c.id, c.name, c.phone, c.email, c.address, c.latitude, c.longitude,
                        c.pppoe_username, c.status, c.package_id, c.odp_id,
-                       o.name as odp_name, c.coverage_area_id
+                       p.name as package_name, o.name as odp_name, c.coverage_area_id
                 FROM customers c
+                LEFT JOIN packages p ON c.package_id = p.id
                 LEFT JOIN odps o ON c.odp_id = o.id
                 WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL
-                  AND (c.coverage_area_id IN (${areaFilter}))
+                  ${hasAreaRestriction ? `AND (c.coverage_area_id IN (${areaFilter}))` : ''}
                 ORDER BY c.name
             `, (err, rows) => {
                 if (err) reject(err);
@@ -2454,75 +2460,58 @@ router.get('/api/mapping-data', technicianAuth, async (req, res) => {
             });
         });
 
-        // 3. Get cables data (Filtered by area)
-        const cablesRaw = await new Promise((resolve, reject) => {
-            db.all(`
-                SELECT c.id, c.customer_id, c.odp_id, c.cable_length, c.cable_type,
-                       c.status, c.port_number, c.notes,
-                       o.name as odp_name, o.latitude as odp_lat, o.longitude as odp_lng,
-                       cust.name as customer_name, cust.latitude as customer_lat, cust.longitude as customer_lng
-                FROM cable_routes c
-                LEFT JOIN odps o ON c.odp_id = o.id
-                LEFT JOIN customers cust ON c.customer_id = cust.id
-                WHERE o.latitude IS NOT NULL AND o.longitude IS NOT NULL
-                  AND cust.latitude IS NOT NULL AND cust.longitude IS NOT NULL
-                  AND (cust.coverage_area_id IN (${areaFilter}))
-                ORDER BY c.id
-            `, (err, rows) => {
-                if (err) reject(err);
-                else resolve(rows || []);
+        // 3. Get complete dropcore & backbone/distribution/sub-ODP topology (including custom waypoints)
+        const allowedCustomerIds = new Set(customers.map(c => Number(c.id)));
+        const [cableFeats, backboneFeats] = await Promise.all([
+            loadLayer(db, 'cables').catch(() => []),
+            loadLayer(db, 'backbone').catch(() => [])
+        ]);
+
+        const formattedCables = cableFeats
+            .filter(f => !hasAreaRestriction || !f.properties.customer_id || allowedCustomerIds.has(Number(f.properties.customer_id)))
+            .map(f => {
+                const p = f.properties || {};
+                const coords = f._line || [];
+                const first = coords[0] || [], last = coords[coords.length - 1] || [];
+                return {
+                    id: p.id,
+                    name: `Cable-${p.id}`,
+                    coordinates: coords,
+                    start_lat: first[0],
+                    start_lng: first[1],
+                    end_lat: last[0],
+                    end_lng: last[1],
+                    length: p.length,
+                    tier: p.tier || 'dropcore',
+                    type: 'Dropcore',
+                    status: p.status || 'connected',
+                    customer_status: p.customer_status || 'active',
+                    from_odp: p.from,
+                    to_customer: p.to,
+                    suspect: p.suspect || 0
+                };
             });
+
+        const formattedBackbone = backboneFeats.map(f => {
+            const p = f.properties || {};
+            const coords = f._line || [];
+            const first = coords[0] || [], last = coords[coords.length - 1] || [];
+            return {
+                id: p.id,
+                name: p.name,
+                coordinates: coords,
+                start_lat: first[0],
+                start_lng: first[1],
+                end_lat: last[0],
+                end_lng: last[1],
+                length: p.length,
+                tier: p.tier || 'backbone',
+                type: p.type,
+                status: p.status || 'active',
+                from_odp: p.from,
+                to_odp: p.to
+            };
         });
-
-        // 4. Get backbone data
-        const backboneRaw = await new Promise((resolve, reject) => {
-            db.all(`
-                SELECT oc.id, (o1.name || ' -> ' || o2.name) as name, 
-                       oc.from_odp_id, oc.to_odp_id, oc.connection_type, oc.cable_length,
-                       oc.status, oc.cable_capacity, oc.notes,
-                       o1.name as start_odp_name, o1.latitude as start_lat, o1.longitude as start_lng,
-                       o2.name as end_odp_name, o2.latitude as end_lat, o2.longitude as end_lng
-                FROM odp_connections oc
-                LEFT JOIN odps o1 ON oc.from_odp_id = o1.id
-                LEFT JOIN odps o2 ON oc.to_odp_id = o2.id
-                WHERE o1.latitude IS NOT NULL AND o1.longitude IS NOT NULL
-                  AND o2.latitude IS NOT NULL AND o2.longitude IS NOT NULL
-                ORDER BY oc.id
-            `, (err, rows) => {
-                if (err) reject(err);
-                else resolve(rows || []);
-            });
-        });
-
-        // Format data for response
-        const formattedCables = cablesRaw.map(cable => ({
-            id: cable.id,
-            name: `Cable-${cable.id}`,
-            start_lat: cable.odp_lat,
-            start_lng: cable.odp_lng,
-            end_lat: cable.customer_lat,
-            end_lng: cable.customer_lng,
-            length: cable.cable_length,
-            type: cable.cable_type,
-            status: cable.status,
-            from_odp: cable.odp_name,
-            to_customer: cable.customer_name
-        }));
-
-        const formattedBackbone = backboneRaw.map(bb => ({
-            id: bb.id,
-            name: bb.name,
-            start_lat: bb.start_lat,
-            start_lng: bb.start_lng,
-            end_lat: bb.end_lat,
-            end_lng: bb.end_lng,
-            length: bb.cable_length,
-            type: bb.connection_type,
-            status: bb.status,
-            capacity: bb.cable_capacity,
-            from_odp: bb.start_odp_name,
-            to_odp: bb.end_odp_name
-        }));
 
         res.json({
             success: true,

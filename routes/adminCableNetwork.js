@@ -7,6 +7,14 @@ const { adminAuth } = require('./adminAuth');
 const { getSetting } = require('../config/settingsManager');
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
 const CableNetworkUtils = require('../utils/cableNetworkUtils');
+const cacheManager = require('../config/cacheManager');
+
+function invalidateMapCache() {
+    try {
+        cacheManager.del('mapping:new_api_data');
+        ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'cables', 'backbone'].forEach(k => cacheManager.del(`maplayer:${k}`));
+    } catch (_) { /* ignore */ }
+}
 const multer = require('multer');
 const ExcelJS = require('exceljs');
 const fs = require('fs');
@@ -374,6 +382,7 @@ router.post('/odp', adminAuth, async (req, res) => {
             db.close();
         }
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'ODP berhasil ditambahkan' + (enable_connection ? ' dengan koneksi kabel' : ''),
@@ -478,6 +487,7 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
             db.close();
         }
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'ODP berhasil diperbarui',
@@ -552,6 +562,7 @@ router.delete('/odp/:id', adminAuth, async (req, res) => {
         
         db.close();
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: `ODP "${existingODP.name}" berhasil dihapus. Semua kabel yang terhubung juga terhapus.`
@@ -839,6 +850,7 @@ router.post('/cables', adminAuth, async (req, res) => {
         
         db.close();
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'Jalur kabel berhasil ditambahkan dan disinkronkan ke pelanggan',
@@ -878,6 +890,7 @@ router.put('/cables/:id/status', adminAuth, async (req, res) => {
         
         db.close();
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'Status kabel berhasil diperbarui'
@@ -969,6 +982,7 @@ router.put('/cables/:id', adminAuth, async (req, res) => {
         
         db.close();
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'Cable route berhasil diperbarui dan disinkronkan',
@@ -1023,6 +1037,7 @@ router.delete('/cables/:id', adminAuth, async (req, res) => {
         });
 
         db.close();
+        invalidateMapCache();
         res.json({ success: true, message: 'Jalur kabel berhasil dihapus dan data pelanggan di-reset' });
         
     } catch (error) {
@@ -1718,6 +1733,7 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
         
         db.close();
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'ODP connection berhasil ditambahkan',
@@ -1778,6 +1794,7 @@ router.put('/api/odp-connections/:id', adminAuth, async (req, res) => {
             });
         }
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'ODP connection berhasil diupdate'
@@ -1814,6 +1831,7 @@ router.delete('/api/odp-connections/:id', adminAuth, async (req, res) => {
             });
         }
         
+        invalidateMapCache();
         res.json({
             success: true,
             message: 'ODP connection berhasil dihapus'

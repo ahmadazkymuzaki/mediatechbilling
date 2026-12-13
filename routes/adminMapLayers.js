@@ -113,6 +113,8 @@ router.put('/api/map/location/:type/:id', adminAuth, async (req, res) => {
         const ok = await setDeviceLocation(db, type, id, lat, lng);
         if (!ok) return res.status(404).json({ success: false, message: 'Perangkat tidak ditemukan' });
         cacheManager.del(cacheKey(type));
+        cacheManager.del(cacheKey('backbone'));
+        cacheManager.del('mapping:new_api_data');
         res.json({ success: true });
     } catch (error) {
         const bad = /tidak valid/.test(error.message);

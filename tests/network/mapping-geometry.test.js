@@ -21,4 +21,5 @@ test('JSON rusak atau titik tidak valid jatuh ke garis lurus fallback', () => {
 
 test('tanpa garis valid mengembalikan array kosong', () => {
     assert.deepStrictEqual(resolveLineCoords(null, null, [[null, null], [null, null]]), []);
+    assert.deepStrictEqual(resolveLineCoords(null, null, [[0, 0], [-7.5, 109.2]]), []);
 });

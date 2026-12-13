@@ -10,6 +10,8 @@
     
     <!-- Leaflet CSS -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <link rel="stylesheet" href="/css/map-ui.css" />
 
     <!-- Fonts (Plus Jakarta Sans) -->
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -386,23 +388,23 @@
                     </div>
                     
                     <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="cableLayer">
+                        <input class="form-check-input" type="checkbox" id="cableLayer" checked>
                         <label class="form-check-label" for="cableLayer">
-                            <span class="stat-icon cable" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-bezier2"></i></span> Rute Kabel Klien
+                            <span class="stat-icon cable" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-bezier2"></i></span> Rute Kabel Klien (Dropcore)
                         </label>
                     </div>
                     
                     <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="backboneLayer">
+                        <input class="form-check-input" type="checkbox" id="backboneLayer" checked>
                         <label class="form-check-label" for="backboneLayer">
-                            <span class="stat-icon backbone" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-diagram-3-fill"></i></span> Kabel Backbone
+                            <span class="stat-icon backbone" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-diagram-3-fill"></i></span> Distribusi &amp; Backbone ODP
                         </label>
                     </div>
                     
                     <div class="form-check mt-3 pt-2 border-top">
-                        <input class="form-check-input" type="checkbox" id="powerSavingMode" checked>
+                        <input class="form-check-input" type="checkbox" id="powerSavingMode">
                         <label class="form-check-label" for="powerSavingMode">
-                            <span class="stat-icon bg-secondary" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-lightning-charge"></i></span> Power Saving (Hemat Data)
+                            <span class="stat-icon bg-secondary" style="width: 24px; height: 24px; font-size: 12px;"><i class="bi bi-lightning-charge"></i></span> Power Saving (Matikan Animasi)
                         </label>
                     </div>
 
@@ -478,28 +480,31 @@
     <!-- Scripts -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/js/map-tiles.js"></script>
+    <script src="/js/mtb-network-cables.js"></script>
     <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     
     <script>
         // Global variables
         let map;
+        let mtbCableCtrl = null;
         let networkData = {};
         let customerLayer, odpLayer, cableLayer, backboneLayer;
         let isInitialLoad = true;
-        let animationFrames = [];
+        const DEFAULT_PT = [-6.2088, 106.8456];
+        const isDefaultPt = (o) => o && Math.abs(Number(o.latitude) - DEFAULT_PT[0]) < 1e-4 && Math.abs(Number(o.longitude) - DEFAULT_PT[1]) < 1e-4;
+        const escTech = (v) => String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
         function initMap() {
-            console.log('🗺️ Initializing technician mapping...');
-            
             try {
-                // Initialize Map with preferCanvas
                 map = L.map('map', { zoomControl: false, preferCanvas: true }).setView([-6.2088, 106.8456], 13);
-                // Relocate zoom control to top-right to avoid mobile nav clash
                 L.control.zoom({ position: 'topright' }).addTo(map);
-                console.log('✅ Map instance created successfully');
+                mtbCableCtrl = MTBNetworkMap.setup(map);
+                mtbCableCtrl.setBasemapMode('light');
+                const psEl = document.getElementById('powerSavingMode');
+                if (psEl) psEl.checked = !mtbCableCtrl.isAnimEnabled();
             } catch (error) {
-                console.error('❌ Error creating map:', error);
+                console.error('Error creating map:', error);
                 return;
             }
             
@@ -563,211 +568,106 @@
         }
         
         function renderNetworkData() {
-            // Cancel existing animations
-            animationFrames.forEach(frame => cancelAnimationFrame(frame));
-            animationFrames = [];
-
             customerLayer.clearLayers();
             odpLayer.clearLayers();
             cableLayer.clearLayers();
             backboneLayer.clearLayers();
-            
-            const odpMarkers = [];
-            const customerMarkers = [];
 
-            // ODPs (Canvas CircleMarkers)
+            // ODPs & ODCs (Zoom-Adaptive Markers)
             if (networkData.odps && networkData.odps.length > 0) {
                 networkData.odps.forEach((odp) => {
-                    if (odp.latitude && odp.longitude) {
-                        const marker = L.circleMarker([odp.latitude, odp.longitude], {
-                            radius: 7, fillColor: '#F59E0B', color: '#FFFFFF', weight: 2, opacity: 1, fillOpacity: 0.9
-                        }).bindPopup(`
+                    if (odp.latitude && odp.longitude && !isDefaultPt(odp)) {
+                        const isOdc = String(odp.type || '').toUpperCase() === 'ODC';
+                        const icon = isOdc ? MTBNetworkMap.icons.odc(odp) : MTBNetworkMap.icons.odp(odp);
+                        L.marker([odp.latitude, odp.longitude], { icon }).bindPopup(`
                             <div class="leaflet-popup-content-inner">
-                                <h6><i class="bi bi-lightning-charge-fill text-warning"></i> ${odp.name || 'ODP'}</h6>
-                                <p><strong>Kode:</strong> ${odp.code || '-'}</p>
-                                <p><strong>Kapasitas:</strong> ${odp.capacity || '-'} ports</p>
-                                <p><strong>Terpakai:</strong> ${odp.used_ports || 0}</p>
-                                <p><strong>Status:</strong> <span class="badge ${odp.status === 'active' ? 'bg-success' : 'bg-secondary'}">${odp.status || '-'}</span></p>
+                                <h6><i class="bi bi-diagram-3-fill text-primary"></i> ${escTech(odp.name || 'ODP')}</h6>
+                                <p><strong>Kode:</strong> ${escTech(odp.code || '-')}</p>
+                                <p><strong>Kapasitas:</strong> ${Number(odp.used_ports || 0)} / ${Number(odp.capacity || 0)} port</p>
+                                <p><strong>Status:</strong> <span class="badge ${odp.status === 'active' ? 'bg-success' : 'bg-secondary'}">${escTech(odp.status || '-')}</span></p>
                             </div>
-                        `);
-                        odpMarkers.push(marker);
+                        `).addTo(odpLayer);
                     }
                 });
             }
-            if (odpMarkers.length > 0) { L.layerGroup(odpMarkers).addTo(odpLayer); }
-            
-            // Customers (Canvas CircleMarkers)
+
+            // Customers (Zoom-Adaptive Pins, skip default Jakarta placeholder)
             if (networkData.customers && networkData.customers.length > 0) {
                 networkData.customers.forEach((customer) => {
-                    if (customer.latitude && customer.longitude) {
-                        let onuColor = customer.status === 'suspended' ? '#F59E0B' : (customer.status === 'inactive' ? '#EF4444' : '#10B981');
-                        
-                        const marker = L.circleMarker([customer.latitude, customer.longitude], {
-                            radius: 6, fillColor: onuColor, color: '#FFFFFF', weight: 2, opacity: 1, fillOpacity: 0.9
+                    if (customer.latitude && customer.longitude && !isDefaultPt(customer)) {
+                        L.marker([customer.latitude, customer.longitude], {
+                            icon: MTBNetworkMap.icons.customer(customer.status)
                         }).bindPopup(`
                             <div class="leaflet-popup-content-inner">
-                                <h6><i class="bi bi-person-fill text-primary"></i> ${customer.name || 'Customer'}</h6>
-                                <p><strong>Username:</strong> ${customer.pppoe_username || '-'}</p>
-                                <p><strong>Paket:</strong> ${customer.package_name || '-'}</p>
-                                <p><strong>ODP:</strong> ${customer.odp_name || '-'}</p>
-                                <p><strong>Status:</strong> <span class="badge ${customer.status === 'active' ? 'bg-success' : 'bg-warning'}">${customer.status || '-'}</span></p>
+                                <h6><i class="bi bi-person-fill text-primary"></i> ${escTech(customer.name || 'Pelanggan')}</h6>
+                                <p><strong>Username:</strong> ${escTech(customer.pppoe_username || '-')}</p>
+                                <p><strong>Paket:</strong> ${escTech(customer.package_name || '-')}</p>
+                                <p><strong>ODP:</strong> ${escTech(customer.odp_name || '-')}</p>
+                                <p><strong>Status:</strong> <span class="badge ${customer.status === 'active' ? 'bg-success' : 'bg-warning'}">${escTech(customer.status || '-')}</span></p>
                             </div>
-                        `);
-                        customerMarkers.push(marker);
+                        `).addTo(customerLayer);
                     }
                 });
             }
-            if (customerMarkers.length > 0) { L.layerGroup(customerMarkers).addTo(customerLayer); }
-            
-            // Cables
-            if (networkData.cables && networkData.cables.length > 0) {
-                networkData.cables.forEach((cable) => {
-                    if (cable.start_lat && cable.start_lng && cable.end_lat && cable.end_lng) {
-                        let cableStatus = 'connected';
-                        if (networkData.customers) {
-                            const connectedCustomer = networkData.customers.find(c => c.name === cable.to_customer);
-                            if (connectedCustomer && connectedCustomer.status === 'inactive') cableStatus = 'disconnected';
-                        }
-                        
-                        L.polyline([ [cable.start_lat, cable.start_lng], [cable.end_lat, cable.end_lng] ], {
-                            color: cableStatus === 'connected' ? '#10B981' : '#EF4444',
-                            weight: cableStatus === 'connected' ? 4 : 3,
-                            opacity: 0.9,
-                            className: cableStatus === 'connected' ? 'cable-line-connected' : 'cable-line-disconnected'
-                        }).bindPopup(`
-                            <div class="leaflet-popup-content-inner">
-                                <h6><i class="bi bi-bezier2 text-primary"></i> Rute Kabel Klien</h6>
-                                <p><strong>Dari:</strong> ${cable.from_odp || '-'}</p>
-                                <p><strong>Ke:</strong> ${cable.to_customer || '-'}</p>
-                                <p><strong>Panjang:</strong> ${cable.length || '-'} meter</p>
-                            </div>
-                        `).addTo(cableLayer);
+
+            // Dropcore Cables (ODP -> Pelanggan)
+            if (mtbCableCtrl && networkData.cables && networkData.cables.length > 0) {
+                mtbCableCtrl.drawCables(networkData.cables, cableLayer, {
+                    isBackbone: false,
+                    hideSuspect: true,
+                    onClick: function (cable, status, tier, ev) {
+                        L.popup()
+                            .setLatLng(ev.latlng)
+                            .setContent(`
+                                <div class="leaflet-popup-content-inner">
+                                    <h6><i class="bi bi-bezier2 text-success"></i> ${escTech(MTBNetworkMap.tierLabel(tier, 'Rute Kabel Klien'))}</h6>
+                                    <p><strong>Dari ODP:</strong> ${escTech(cable.from_odp || cable.from || '-')}</p>
+                                    <p><strong>Ke Pelanggan:</strong> ${escTech(cable.to_customer || cable.to || '-')}</p>
+                                    <p><strong>Panjang:</strong> ${escTech(cable.length || '-')} m</p>
+                                </div>`)
+                            .openOn(map);
                     }
                 });
             }
-            
-            // Backbone
-            if (networkData.backbone && networkData.backbone.length > 0) {
-                networkData.backbone.forEach((backbone) => {
-                    if (backbone.start_lat && backbone.start_lng && backbone.end_lat && backbone.end_lng) {
-                        let isInactive = backbone.status === 'inactive';
-                        L.polyline([ [backbone.start_lat, backbone.start_lng], [backbone.end_lat, backbone.end_lng] ], {
-                            color: !isInactive ? '#3B82F6' : '#6B7280',
-                            weight: !isInactive ? 5 : 3,
-                            opacity: 0.9,
-                            className: !isInactive ? 'backbone-line-active' : 'backbone-line-inactive'
-                        }).bindPopup(`
-                            <div class="leaflet-popup-content-inner">
-                                <h6><i class="bi bi-diagram-3-fill text-primary"></i> Jalur Backbone</h6>
-                                <p><strong>Dari ODP:</strong> ${backbone.from_odp || '-'}</p>
-                                <p><strong>Ke ODP:</strong> ${backbone.to_odp || '-'}</p>
-                                <p><strong>Kapasitas:</strong> ${backbone.capacity || '-'} Core</p>
-                            </div>
-                        `).addTo(backboneLayer);
+
+            // Backbone / Distribution / Sub-ODP Cables
+            if (mtbCableCtrl && networkData.backbone && networkData.backbone.length > 0) {
+                mtbCableCtrl.drawCables(networkData.backbone, backboneLayer, {
+                    isBackbone: true,
+                    hideSuspect: false,
+                    onClick: function (backbone, status, tier, ev) {
+                        L.popup()
+                            .setLatLng(ev.latlng)
+                            .setContent(`
+                                <div class="leaflet-popup-content-inner">
+                                    <h6><i class="bi bi-diagram-3-fill text-primary"></i> ${escTech(MTBNetworkMap.tierLabel(tier, 'Jalur Backbone'))}</h6>
+                                    <p><strong>Dari:</strong> ${escTech(backbone.from_odp || backbone.from || '-')}</p>
+                                    <p><strong>Ke:</strong> ${escTech(backbone.to_odp || backbone.to || '-')}</p>
+                                </div>`)
+                            .openOn(map);
                     }
                 });
             }
-            
+
             if (isInitialLoad) {
                 fitToBounds();
                 isInitialLoad = false;
             }
-            setTimeout(() => { addDataFlowAnimations(); }, 1000);
         }
         
         function fitToBounds() {
             if (!map) return;
-            const bounds = L.latLngBounds();
-            let hasData = false;
-            
-            if (networkData.odps) networkData.odps.forEach(o => { if(o.latitude) { bounds.extend([o.latitude, o.longitude]); hasData = true; } });
-            if (networkData.customers) networkData.customers.forEach(c => { if(c.latitude) { bounds.extend([c.latitude, c.longitude]); hasData = true; } });
-            
-            if (hasData) map.fitBounds(bounds, { padding: [20, 20] });
+            const pts = [];
+            if (networkData.odps) networkData.odps.forEach(o => { if (o.latitude && o.longitude && !isDefaultPt(o)) pts.push([Number(o.latitude), Number(o.longitude)]); });
+            if (networkData.customers) networkData.customers.forEach(c => { if (c.latitude && c.longitude && !isDefaultPt(c)) pts.push([Number(c.latitude), Number(c.longitude)]); });
+            if (pts.length) map.fitBounds(L.latLngBounds(pts), { padding: [24, 24], maxZoom: 17 });
             else map.setView([-6.2088, 106.8456], 13);
         }
-        
-        // Data Flow Animation System
-        function addDataFlowAnimations() {
-            const isPowerSaving = document.getElementById('powerSavingMode').checked;
-            
-            // Clear existing animations regardless of mode
-            animationFrames.forEach(frame => cancelAnimationFrame(frame));
-            animationFrames = [];
-            
-            // If power saving is on, don't add new animations
-            if (isPowerSaving) {
-                console.log('⚡ Power Saving Mode active: Data flow animations disabled.');
-                return;
-            }
 
-            let activeCables = 0;
-            if (cableLayer) cableLayer.eachLayer(layer => { if (layer instanceof L.Polyline) activeCables++; });
-            
-            // Throttle to prevent mobile device crash
-            if (activeCables > 200) {
-                console.warn(`[PERFORMANCE] Skipping data-flow animation. Too many active cables (${activeCables} > 200).`);
-                return;
-            }
-
-            if (cableLayer) cableLayer.eachLayer(layer => { if (layer instanceof L.Polyline) createDataFlowAnimation(layer, 'cable'); });
-            if (backboneLayer) backboneLayer.eachLayer(layer => { if (layer instanceof L.Polyline) createDataFlowAnimation(layer, 'backbone'); });
-        }
-
-        // Listener for Power Saving toggle
+        // Listener for Power Saving toggle (mengatur animasi CSS tanpa loop JS)
         document.getElementById('powerSavingMode').addEventListener('change', function() {
-            if (this.checked) {
-                // Clear animations
-                animationFrames.forEach(frame => cancelAnimationFrame(frame));
-                animationFrames = [];
-                // Also need to clear the actual marker layers from the map
-                if (cableLayer) cableLayer.eachLayer(layer => { if (layer instanceof L.CircleMarker && layer.options.radius === 3) cableLayer.removeLayer(layer); });
-                if (backboneLayer) backboneLayer.eachLayer(layer => { if (layer instanceof L.CircleMarker && layer.options.radius === 3) backboneLayer.removeLayer(layer); });
-            } else {
-                addDataFlowAnimations();
-            }
+            if (mtbCableCtrl) mtbCableCtrl.setAnimEnabled(!this.checked);
         });
-        
-        function createDataFlowAnimation(polyline, type) {
-            const latlngs = polyline.getLatLngs();
-            if (!latlngs || latlngs.length < 2) return;
-            
-            const startLatLng = latlngs[0], endLatLng = latlngs[latlngs.length - 1];
-            const numMarkers = Math.min(3, Math.floor(latlngs.length / 2));
-            const animatedMarkers = [];
-            
-            for (let i = 0; i < numMarkers; i++) {
-                const index = Math.floor((i + 1) * latlngs.length / (numMarkers + 1));
-                const point = latlngs[index];
-                if (point) {
-                    const am = L.circleMarker(point, {
-                        radius: 3, fillColor: type === 'cable' ? '#10B981' : '#3B82F6', color: '#FFFFFF', weight: 1, fillOpacity: 1
-                    });
-                    type === 'cable' ? cableLayer.addLayer(am) : backboneLayer.addLayer(am);
-                    animatedMarkers.push(am);
-                }
-            }
-            
-            animatedMarkers.forEach((am, index) => {
-                let progress = 0; const speed = type === 'backbone' ? 0.003 : 0.005;
-                setTimeout(() => {
-                    function animate() {
-                        if (!map.hasLayer(am)) return; // Prevents memory leak when layer is cleared
-                        progress += speed;
-                        if (progress <= 1) {
-                            am.setLatLng([startLatLng.lat + (endLatLng.lat - startLatLng.lat) * progress, startLatLng.lng + (endLatLng.lng - startLatLng.lng) * progress]);
-                            animationFrames.push(requestAnimationFrame(animate));
-                        } else {
-                            progress = 0; am.setLatLng(startLatLng);
-                            setTimeout(() => { 
-                                if(map.hasLayer(am)) animationFrames.push(requestAnimationFrame(animate)); 
-                            }, 1000);
-                        }
-                    }
-                    if(map.hasLayer(am)) animationFrames.push(requestAnimationFrame(animate));
-                }, index * 200);
-            });
-        }
         
         function updateStatistics() {
             document.getElementById('odpCount').textContent = networkData.odps ? networkData.odps.length : 0;
@@ -791,9 +691,16 @@
             
             $('#baseMapSelect').change(function() {
                 map.eachLayer(l => { if(l instanceof L.TileLayer) map.removeLayer(l); });
-                if(this.value === 'light') L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
-                else if(this.value === 'satellite') L.tileLayer('http://{s}.google.com/vt/lyrs=s,h&x={x}&y={y}&z={z}', {maxZoom: 20, subdomains:['mt0','mt1','mt2','mt3']}).addTo(map);
-                else L.tileLayer('http://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {maxZoom: 20, subdomains:['mt0','mt1','mt2','mt3']}).addTo(map);
+                if(this.value === 'light') {
+                    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png').addTo(map);
+                    if (mtbCableCtrl) mtbCableCtrl.setBasemapMode('light');
+                } else if(this.value === 'satellite') {
+                    L.tileLayer('http://{s}.google.com/vt/lyrs=s,h&x={x}&y={y}&z={z}', {maxZoom: 20, subdomains:['mt0','mt1','mt2','mt3']}).addTo(map);
+                    if (mtbCableCtrl) mtbCableCtrl.setBasemapMode('satellite');
+                } else {
+                    L.tileLayer('http://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {maxZoom: 20, subdomains:['mt0','mt1','mt2','mt3']}).addTo(map);
+                    if (mtbCableCtrl) mtbCableCtrl.setBasemapMode('light');
+                }
             });
             
             // Mobile Modal Toggles

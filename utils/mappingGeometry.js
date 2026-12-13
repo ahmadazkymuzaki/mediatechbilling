@@ -14,6 +14,7 @@ function toLatLngPair(p) {
     const lng = Number(p[1]);
     if (!isFiniteNumber(lat) || !isFiniteNumber(lng)) return null;
     if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return null;
+    if (lat === 0 && lng === 0) return null;
     return [lat, lng];
 }
 

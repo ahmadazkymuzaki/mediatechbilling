@@ -14,6 +14,7 @@ const path = require('path');
 const { adminAuth } = require('./adminAuth');
 const cacheManager = require('../config/cacheManager');
 const { resolveLineCoords } = require('../utils/mappingGeometry');
+const { loadLayer } = require('../utils/mapLayers');
 
 // ============================================================================
 // HELPER FUNCTIONS
@@ -206,7 +207,7 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             }
         };
 
-        const [customers, customerMapRows, odps, cables, backboneCables, pppoeResult, modemDevicesResult] = await Promise.all([
+        const [customers, customerMapRows, odps, olts, cableFeats, backboneFeats, pppoeResult, modemDevicesResult] = await Promise.all([
             // 1. Load customers basic
             new Promise((resolve) => {
                 db.all(`
@@ -230,112 +231,42 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                 `, [], (err, rows) => resolve(rows || []));
             }),
             
-            // 3. Load ODPs
+            // 3. Load ODPs & ODCs
             new Promise((resolve) => {
                 db.all(`
                     SELECT id, name, code, latitude, longitude, address, 
-                           capacity, used_ports, status, installation_date
+                           capacity, used_ports, status, installation_date,
+                           parent_odp_id, uplink_source, COALESCE(type, 'ODP') as type
                     FROM odps 
                     ORDER BY name
-                `, [], (err, rows) => resolve(rows || []));
-            }),
-            
-            // 4. Load cables with coordinates
-            new Promise((resolve) => {
-                db.all(`
-                    SELECT cr.id, cr.customer_id, cr.odp_id, cr.cable_length, cr.cable_type, 
-                           cr.installation_date, cr.status, cr.port_number, cr.notes, cr.coordinates,
-                           c.name as customer_name, c.phone as customer_phone,
-                           c.latitude as customer_latitude, c.longitude as customer_longitude,
-                           o.name as odp_name, o.code as odp_code,
-                           o.latitude as odp_latitude, o.longitude as odp_longitude
-                    FROM cable_routes cr
-                    LEFT JOIN customers c ON cr.customer_id = c.id
-                    LEFT JOIN odps o ON cr.odp_id = o.id
-                    WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL 
-                    AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL
-                    ORDER BY cr.id
                 `, [], (err, rows) => {
-                    if (err && err.message.includes('no such column')) {
-                        // Fallback if coordinates column does not exist
-                        db.all(`
-                            SELECT cr.id, cr.customer_id, cr.odp_id, cr.cable_length, cr.cable_type, 
-                                   cr.installation_date, cr.status, cr.port_number, cr.notes, NULL as coordinates,
-                                   c.name as customer_name, c.phone as customer_phone,
-                                   c.latitude as customer_latitude, c.longitude as customer_longitude,
-                                   o.name as odp_name, o.code as odp_code,
-                                   o.latitude as odp_latitude, o.longitude as odp_longitude
-                            FROM cable_routes cr
-                            LEFT JOIN customers c ON cr.customer_id = c.id
-                            LEFT JOIN odps o ON cr.odp_id = o.id
-                            WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL 
-                            AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL
-                            ORDER BY cr.id
-                        `, [], (e, r) => resolve(r || []));
+                    if (err) {
+                        db.all(`SELECT id, name, code, latitude, longitude, address, capacity, used_ports, status, installation_date FROM odps ORDER BY name`, [], (e2, r2) => resolve(r2 || []));
                     } else {
                         resolve(rows || []);
                     }
                 });
             }),
-            
-            // 5. Load Backbone cables (kolom opsional dicek dulu agar query tidak gagal diam-diam)
-            (async () => {
-                const hasColumn = (table, col) => new Promise((ok) => {
-                    db.all(`PRAGMA table_info(${table})`, [], (e, cols) => ok(!e && Array.isArray(cols) && cols.some(c => c.name === col)));
-                });
-                const [segHasCoords, connHasCoords, connHasGeo] = await Promise.all([
-                    hasColumn('network_segments', 'coordinates'),
-                    hasColumn('odp_connections', 'coordinates'),
-                    hasColumn('odp_connections', 'polyline_geojson')
-                ]);
-                const run = (sql) => new Promise((ok) => {
-                    db.all(sql, [], (err, rows) => {
-                        if (err) console.error('Mapping: query backbone gagal:', err.message);
-                        ok(rows || []);
-                    });
-                });
-                const segSql = `
-                    SELECT ns.id, ns.name, ns.start_odp_id, ns.end_odp_id, ns.cable_length,
-                           ns.segment_type, ns.installation_date, ns.status, ns.notes,
-                           ${segHasCoords ? 'ns.coordinates' : 'NULL'} as coordinates,
-                           NULL as polyline_geojson,
-                           start_odp.name as start_odp_name, start_odp.code as start_odp_code,
-                           start_odp.latitude as start_odp_latitude, start_odp.longitude as start_odp_longitude,
-                           end_odp.name as end_odp_name, end_odp.code as end_odp_code,
-                           end_odp.latitude as end_odp_latitude, end_odp.longitude as end_odp_longitude,
-                           'network_segments' as source_table
-                    FROM network_segments ns
-                    LEFT JOIN odps start_odp ON ns.start_odp_id = start_odp.id
-                    LEFT JOIN odps end_odp ON ns.end_odp_id = end_odp.id
-                    WHERE start_odp.latitude IS NOT NULL AND start_odp.longitude IS NOT NULL
-                      AND end_odp.latitude IS NOT NULL AND end_odp.longitude IS NOT NULL`;
-                const connSql = `
-                    SELECT oc.id + 10000 as id,
-                           'Connection-' || from_odp.name || '-' || to_odp.name as name,
-                           oc.from_odp_id as start_odp_id, oc.to_odp_id as end_odp_id,
-                           oc.cable_length, oc.connection_type as segment_type,
-                           oc.installation_date, oc.status, oc.notes,
-                           ${connHasCoords ? 'oc.coordinates' : 'NULL'} as coordinates,
-                           ${connHasGeo ? 'oc.polyline_geojson' : 'NULL'} as polyline_geojson,
-                           from_odp.name as start_odp_name, from_odp.code as start_odp_code,
-                           from_odp.latitude as start_odp_latitude, from_odp.longitude as start_odp_longitude,
-                           to_odp.name as end_odp_name, to_odp.code as end_odp_code,
-                           to_odp.latitude as end_odp_latitude, to_odp.longitude as end_odp_longitude,
-                           'odp_connections' as source_table
-                    FROM odp_connections oc
-                    LEFT JOIN odps from_odp ON oc.from_odp_id = from_odp.id
-                    LEFT JOIN odps to_odp ON oc.to_odp_id = to_odp.id
-                    WHERE from_odp.latitude IS NOT NULL AND from_odp.longitude IS NOT NULL
-                      AND to_odp.latitude IS NOT NULL AND to_odp.longitude IS NOT NULL
-                      AND oc.status = 'active'`;
-                const [segs, conns] = await Promise.all([run(segSql), run(connSql)]);
-                return segs.concat(conns);
-            })(),
 
-            // 6. Active PPPoE sessions
+            // 4. Load placed OLTs (tanpa pernah memilih username/password)
+            new Promise((resolve) => {
+                db.all(`
+                    SELECT id, name, ip_address, brand, latitude, longitude
+                    FROM olts
+                    WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+                `, [], (err, rows) => resolve(err ? [] : (rows || [])));
+            }),
+            
+            // 5. Load all Dropcore cables (cable_routes + auto-derived customers.odp_id)
+            loadLayer(db, 'cables').catch(() => []),
+            
+            // 6. Load all Backbone/Distribution/Sub-ODP/Feeder cables
+            loadLayer(db, 'backbone').catch(() => []),
+
+            // 7. Active PPPoE sessions
             getMikrotikActiveConnectionsWithTimeout(),
 
-            // 7. ACS devices cached
+            // 8. ACS devices cached
             (async () => {
                 try {
                     const { getDevicesCached } = require('../services/modem');
@@ -429,52 +360,42 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             foto_modem: formatPhotoUrl(c.foto_modem)
         }));
 
-        // Format Cable Routes
-        const formattedCables = cables.map(cable => {
-            let coords;
-            if (cable.coordinates) {
-                try {
-                    coords = JSON.parse(cable.coordinates);
-                } catch (e) {
-                    coords = [[cable.odp_latitude, cable.odp_longitude], [cable.customer_latitude, cable.customer_longitude]];
-                }
-            } else {
-                coords = [[cable.odp_latitude, cable.odp_longitude], [cable.customer_latitude, cable.customer_longitude]];
-            }
-
+        // Format Cable Routes (dari loadLayer 'cables')
+        const formattedCables = (cableFeats || []).map(f => {
+            const p = f.properties || {};
+            const cust = namesById.get(p.customer_id) || {};
             return {
-                id: cable.id,
-                coordinates: coords,
-                from: cable.odp_name,
-                to: cable.customer_name,
-                type: 'Access Cable',
-                length: cable.cable_length || 'N/A',
-                status: cable.status,
-                customer_name: cable.customer_name,
-                customer_phone: cable.customer_phone,
-                odp_name: cable.odp_name,
-                port_number: cable.port_number,
-                notes: cable.notes
+                id: p.id,
+                customer_id: p.customer_id || null,
+                odp_id: p.odp_id || null,
+                coordinates: f._line || (f.geometry && f.geometry.coordinates ? f.geometry.coordinates.map(c => [c[1], c[0]]) : []),
+                from: p.from,
+                to: p.to,
+                tier: p.tier || 'dropcore',
+                type: 'Dropcore (ODP → Pelanggan)',
+                length: p.length || 'N/A',
+                status: p.status || 'connected',
+                customer_status: p.customer_status || cust.status || 'active',
+                customer_name: p.to,
+                customer_phone: cust.phone || null,
+                odp_name: p.from,
+                port_number: p.port || null,
+                suspect: p.suspect || 0
             };
         });
         
-        const formattedBackboneCables = backboneCables.map(cable => {
-            const coords = resolveLineCoords(
-                cable.coordinates,
-                cable.polyline_geojson,
-                [[cable.start_odp_latitude, cable.start_odp_longitude], [cable.end_odp_latitude, cable.end_odp_longitude]]
-            );
-
+        const formattedBackboneCables = (backboneFeats || []).map(f => {
+            const p = f.properties || {};
             return {
-                id: cable.id,
-                coordinates: coords,
-                from: cable.start_odp_name,
-                to: cable.end_odp_name,
-                type: cable.segment_type || 'Backbone',
-                length: cable.cable_length || 'N/A',
-                status: cable.status,
-                name: cable.name,
-                notes: cable.notes
+                id: p.id,
+                coordinates: f._line || (f.geometry && f.geometry.coordinates ? f.geometry.coordinates.map(c => [c[1], c[0]]) : []),
+                from: p.from,
+                to: p.to,
+                tier: p.tier || 'backbone',
+                type: p.type || 'Backbone',
+                length: p.length || 'N/A',
+                status: p.status || 'active',
+                name: p.name || `${p.from || '?'} → ${p.to || '?'}`
             };
         });
 
@@ -485,16 +406,18 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
             onlineONU: onuDevices.filter(d => d.status === 'Online').length,
             offlineONU: onuDevices.filter(d => d.status === 'Offline').length,
             totalODP: odps.length,
-            totalCables: cables.length,
-            totalBackboneCables: backboneCables.length,
-            connectedCables: cables.filter(c => c.status === 'connected').length,
-            disconnectedCables: cables.filter(c => c.status === 'disconnected').length
+            totalCables: formattedCables.length + formattedBackboneCables.length,
+            totalAccessCables: formattedCables.length,
+            totalBackboneCables: formattedBackboneCables.length,
+            connectedCables: formattedCables.filter(c => c.status === 'connected').length,
+            disconnectedCables: formattedCables.filter(c => c.status === 'disconnected').length
         };
 
         const responsePayload = {
             customers: formattedCustomers,
             onuDevices,
             odps,
+            olts,
             cables: formattedCables,
             backboneCables: formattedBackboneCables,
             statistics
@@ -533,66 +456,82 @@ router.post('/api/mapping/update-cable', adminAuth, async (req, res) => {
         const db = new sqlite3.Database(dbPath);
         const coordinatesStr = JSON.stringify(coordinates);
 
-        await new Promise((resolve, reject) => {
-            let query = '';
-            let queryId = id;
-            let tableName = '';
-
-            // Tentukan tabel berdasarkan tipe (access / backbone)
-            if (type === 'access') {
-                tableName = 'cable_routes';
-                query = `UPDATE cable_routes SET coordinates = ? WHERE id = ?`;
-            } else if (type === 'backbone') {
-                // Perhatikan union all id+10000 di saat select
-                if (id >= 10000) {
-                    tableName = 'odp_connections';
-                    query = `UPDATE odp_connections SET coordinates = ? WHERE id = ?`;
-                    queryId = id - 10000;
-                } else {
-                    tableName = 'network_segments';
-                    query = `UPDATE network_segments SET coordinates = ? WHERE id = ?`;
-                }
-            }
-
-            if (!query) {
-                return reject(new Error('Tipe kabel tidak valid'));
-            }
-
-            // Fungsi eksekusi agar bisa di-retry jika kolom belum ada
-            const executeQuery = () => {
-                db.run(query, [coordinatesStr, queryId], function(err) {
-                    if (err) {
-                        // Jika kolom coordinates belum ada di tabel, buat kolomnya secara otomatis
-                        if (err.message.includes('no such column')) {
-                            console.log(`⚠️ Kolom 'coordinates' belum ada. Menambahkan otomatis ke tabel ${tableName}...`);
-                            db.run(`ALTER TABLE ${tableName} ADD COLUMN coordinates TEXT`, (alterErr) => {
-                                if (alterErr) {
-                                    reject(alterErr);
-                                } else {
-                                    console.log(`✅ Kolom 'coordinates' berhasil ditambahkan ke ${tableName}. Mengulang save...`);
-                                    db.run(query, [coordinatesStr, queryId], (retryErr) => {
-                                        if (retryErr) reject(retryErr);
-                                        else resolve();
-                                    });
-                                }
-                            });
-                        } else {
-                            reject(err);
-                        }
-                    } else {
-                        resolve();
-                    }
-                });
-            };
-
-            executeQuery();
+        let savedId = id;
+        const ensureCol = (tbl, col) => new Promise((ok) => {
+            db.run(`ALTER TABLE ${tbl} ADD COLUMN ${col} TEXT`, () => ok());
         });
+        const runSql = (sql, params = []) => new Promise((ok, no) => {
+            db.run(sql, params, function (err) { return err ? no(err) : ok(this); });
+        });
+        const getSql = (sql, params = []) => new Promise((ok, no) => {
+            db.get(sql, params, (err, row) => (err ? no(err) : ok(row)));
+        });
+
+        const rawId = String(id);
+        if (type === 'access') {
+            await ensureCol('cable_routes', 'coordinates');
+            const mCust = rawId.match(/^cust:(\d+)$/);
+            if (mCust) {
+                const custId = Number(mCust[1]);
+                const cust = await getSql(`SELECT id, odp_id, port_number, cable_length, cable_status FROM customers WHERE id = ?`, [custId]);
+                if (!cust || !cust.odp_id) {
+                    db.close();
+                    return res.status(404).json({ success: false, message: 'Pelanggan belum terhubung ke ODP' });
+                }
+                const existing = await getSql(`SELECT id FROM cable_routes WHERE customer_id = ?`, [custId]);
+                if (existing) {
+                    await runSql(`UPDATE cable_routes SET coordinates = ?, odp_id = ? WHERE id = ?`, [coordinatesStr, cust.odp_id, existing.id]);
+                    savedId = existing.id;
+                } else {
+                    const ins = await runSql(
+                        `INSERT INTO cable_routes (customer_id, odp_id, cable_length, cable_type, status, port_number, coordinates) VALUES (?, ?, ?, 'Drop Core', ?, ?, ?)`,
+                        [cust.id, cust.odp_id, cust.cable_length || null, cust.cable_status || 'connected', cust.port_number || null, coordinatesStr]
+                    );
+                    savedId = ins.lastID;
+                }
+            } else {
+                await runSql(`UPDATE cable_routes SET coordinates = ? WHERE id = ?`, [coordinatesStr, Number(rawId)]);
+            }
+        } else if (type === 'backbone') {
+            const mOdp = rawId.match(/^odp:(\d+):(\d+)$/);
+            const mOlt = rawId.match(/^olt:(\d+):(\d+)$/);
+            if (mOdp) {
+                await ensureCol('odp_connections', 'coordinates');
+                const fromId = Number(mOdp[1]), toId = Number(mOdp[2]);
+                const existing = await getSql(
+                    `SELECT id FROM odp_connections WHERE (from_odp_id = ? AND to_odp_id = ?) OR (from_odp_id = ? AND to_odp_id = ?)`,
+                    [fromId, toId, toId, fromId]
+                );
+                if (existing) {
+                    await runSql(`UPDATE odp_connections SET coordinates = ? WHERE id = ?`, [coordinatesStr, existing.id]);
+                    savedId = existing.id + 10000;
+                } else {
+                    const ins = await runSql(
+                        `INSERT INTO odp_connections (from_odp_id, to_odp_id, connection_type, status, coordinates) VALUES (?, ?, 'fiber', 'active', ?)`,
+                        [fromId, toId, coordinatesStr]
+                    );
+                    savedId = ins.lastID + 10000;
+                }
+            } else if (mOlt) {
+                await ensureCol('odps', 'uplink_coordinates');
+                await runSql(`UPDATE odps SET uplink_coordinates = ? WHERE id = ?`, [coordinatesStr, Number(mOlt[2])]);
+            } else if (Number(rawId) >= 10000) {
+                await ensureCol('odp_connections', 'coordinates');
+                await runSql(`UPDATE odp_connections SET coordinates = ? WHERE id = ?`, [coordinatesStr, Number(rawId) - 10000]);
+            } else {
+                await ensureCol('network_segments', 'coordinates');
+                await runSql(`UPDATE network_segments SET coordinates = ? WHERE id = ?`, [coordinatesStr, Number(rawId)]);
+            }
+        } else {
+            db.close();
+            return res.status(400).json({ success: false, message: 'Tipe kabel tidak valid' });
+        }
 
         db.close();
         cacheManager.del('mapping:new_api_data');
         cacheManager.del('maplayer:cables');
         cacheManager.del('maplayer:backbone');
-        res.json({ success: true, message: 'Rute kabel berhasil disimpan' });
+        res.json({ success: true, id: savedId, message: 'Rute kabel berhasil disimpan' });
 
     } catch (error) {
         console.error('❌ Error saving cable route:', error);
@@ -676,6 +615,7 @@ router.post('/update-odp', adminAuth, async (req, res) => {
         
         try {
             cacheManager.del('mapping:new_api_data');
+            ['odp', 'odc', 'cables', 'backbone'].forEach(k => cacheManager.del(`maplayer:${k}`));
             cacheManager.invalidatePattern('modem:*');
         } catch (e) {}
         
@@ -713,6 +653,7 @@ router.post('/update-customer', adminAuth, async (req, res) => {
         
         try {
             cacheManager.del('mapping:new_api_data');
+            ['odp', 'odc', 'cables', 'backbone'].forEach(k => cacheManager.del(`maplayer:${k}`));
             cacheManager.invalidatePattern('modem:*');
         } catch (e) {}
         

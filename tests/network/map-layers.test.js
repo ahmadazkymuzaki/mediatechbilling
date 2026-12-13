@@ -118,3 +118,29 @@ test('setDeviceLocation menolak tipe tak dikenal, koordinat tidak valid, dan tit
     await assert.rejects(() => L.setDeviceLocation(db, 'olt', 1, -6.2088, 106.8456), /tidak valid/);
     await assert.rejects(() => L.setDeviceLocation(db, 'olt', 1, 'abc', 109.2), /tidak valid/);
 });
+
+test('auto-derive hierarki penuh: OLT->ODC, ODC->ODP, Parent ODP->Sub-ODP, dan ODP->Pelanggan tanpa duplikasi', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE olts (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, brand TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT, parent_odp_id INT, uplink_source TEXT)');
+    await run('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, status TEXT, odp_id INT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE cable_routes (id INTEGER PRIMARY KEY, customer_id INT, odp_id INT, status TEXT, port_number INT, cable_length INT)');
+    await run('CREATE TABLE network_segments (id INTEGER PRIMARY KEY, name TEXT, start_odp_id INT, end_odp_id INT, segment_type TEXT, cable_length INT, status TEXT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_odp_id INT, to_odp_id INT, connection_type TEXT, cable_length INT, status TEXT)');
+
+    await run("INSERT INTO olts VALUES (1,'PUSAT','10.0.0.1','Hioso',-7.50,109.20)");
+    await run("INSERT INTO odps VALUES (10,'ODC-UTAMA','ODC-01','active',144,12,-7.51,109.21,'ODC',NULL,'OLT:1')");
+    await run("INSERT INTO odps VALUES (20,'ODP-INDUK','ODP-01','active',16,4,-7.52,109.22,'ODP',NULL,'ODC:10')");
+    await run("INSERT INTO odps VALUES (21,'SUB-ODP-1','ODP-01A','active',8,2,-7.53,109.23,'ODP',20,'')");
+    await run("INSERT INTO customers VALUES (101,'Pelanggan A','active',21,-7.535,109.235),(102,'Pelanggan Default','active',21,-6.2088,106.8456)");
+
+    const bb = await L.loadLayer(db, 'backbone');
+    const tiers = bb.map(f => f.properties.tier).sort();
+    assert.deepStrictEqual(tiers, ['distribution', 'feeder', 'subodp']);
+
+    const cab = await L.loadLayer(db, 'cables');
+    assert.strictEqual(cab.length, 1);
+    assert.strictEqual(cab[0].properties.id, 'cust:101');
+    assert.strictEqual(cab[0].properties.from, 'SUB-ODP-1');
+    assert.strictEqual(cab[0].properties.to, 'Pelanggan A');
+});

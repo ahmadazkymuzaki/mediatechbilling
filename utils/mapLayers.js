@@ -116,15 +116,28 @@ async function loadLayer(db, layer) {
             feats.push(f);
         }
     } else if (layer === 'odp' || layer === 'odc') {
-        const hasType = await hasColumn(db, 'odps', 'type');
+        const [hasType, hasParent, hasUplink, hasAddr] = await Promise.all([
+            hasColumn(db, 'odps', 'type'),
+            hasColumn(db, 'odps', 'parent_odp_id'),
+            hasColumn(db, 'odps', 'uplink_source'),
+            hasColumn(db, 'odps', 'address')
+        ]);
         const rows = await all(db, `SELECT id, name, code, status, capacity, used_ports, latitude, longitude,
+            ${hasAddr ? 'address' : 'NULL as address'},
+            ${hasParent ? 'parent_odp_id' : 'NULL as parent_odp_id'},
+            ${hasUplink ? 'uplink_source' : 'NULL as uplink_source'},
             ${hasType ? 'type' : "'ODP' as type"} FROM odps WHERE latitude IS NOT NULL AND longitude IS NOT NULL`);
         for (const r of rows) {
             if (!validPoint(r.latitude, r.longitude)) continue;
             const isOdc = String(r.type || '').toUpperCase() === 'ODC';
             if ((layer === 'odc') !== isOdc) continue;
             const f = pointFeature(Number(r.latitude), Number(r.longitude), {
-                id: r.id, name: r.name, code: r.code, status: r.status, capacity: r.capacity, used_ports: r.used_ports
+                id: r.id, name: r.name, code: r.code, status: r.status,
+                capacity: r.capacity, used_ports: r.used_ports,
+                address: r.address || null,
+                parent_odp_id: r.parent_odp_id || null,
+                uplink_source: r.uplink_source || null,
+                is_sub_odp: !isOdc && r.parent_odp_id ? 1 : 0
             });
             f._pt = [Number(r.latitude), Number(r.longitude)];
             feats.push(f);
@@ -155,53 +168,248 @@ async function loadLayer(db, layer) {
             feats.push(f);
         }
     } else if (layer === 'cables') {
-        const hasCoords = await hasColumn(db, 'cable_routes', 'coordinates');
-        const rows = await all(db, `SELECT cr.id, cr.status, cr.port_number, cr.cable_length,
+        const [hasCoords, hasCustCableLen, hasCustPort, hasCustCableStatus] = await Promise.all([
+            hasColumn(db, 'cable_routes', 'coordinates'),
+            hasColumn(db, 'customers', 'cable_length'),
+            hasColumn(db, 'customers', 'port_number'),
+            hasColumn(db, 'customers', 'cable_status')
+        ]);
+        const rows = await all(db, `SELECT cr.id, cr.customer_id, cr.odp_id, cr.status, cr.port_number, cr.cable_length,
                 ${hasCoords ? 'cr.coordinates' : 'NULL'} as coordinates,
-                c.name as customer_name, c.latitude as clat, c.longitude as clng,
+                c.name as customer_name, c.status as customer_status, c.latitude as clat, c.longitude as clng,
                 o.name as odp_name, o.latitude as olat, o.longitude as olng
             FROM cable_routes cr
             JOIN customers c ON cr.customer_id = c.id
             JOIN odps o ON cr.odp_id = o.id`);
+        const linkedCustomers = new Set();
+        const classifyDropStatus = (cableStatus, custStatus) => {
+            const cs = String(cableStatus || '').toLowerCase();
+            const us = String(custStatus || '').toLowerCase();
+            if (cs === 'disconnected' || cs === 'damaged' || cs === 'cut' || us === 'inactive' || us === 'deleted') return 'disconnected';
+            if (cs === 'maintenance' || us === 'suspended' || us === 'isolated') return 'warning';
+            return 'connected';
+        };
         for (const r of rows) {
-            const line = resolveLineCoords(r.coordinates, null, [[r.olat, r.olng], [r.clat, r.clng]]);
+            if (r.customer_id) linkedCustomers.add(Number(r.customer_id));
+            const fb = (validPoint(r.olat, r.olng) && validPoint(r.clat, r.clng)) ? [[r.olat, r.olng], [r.clat, r.clng]] : [];
+            const line = resolveLineCoords(r.coordinates, null, fb);
+            if (line.length < 2) continue;
+            const suspect = (validPoint(r.clat, r.clng) && isDefaultPoint(Number(r.clat), Number(r.clng))) ? 1 : 0;
+            const f = lineFeature(line, {
+                id: r.id,
+                customer_id: r.customer_id,
+                odp_id: r.odp_id,
+                tier: 'dropcore',
+                status: classifyDropStatus(r.status, r.customer_status),
+                raw_status: r.status || 'connected',
+                customer_status: r.customer_status || 'active',
+                port: r.port_number,
+                length: r.cable_length,
+                from: r.odp_name,
+                to: r.customer_name,
+                suspect
+            });
+            f._line = line;
+            feats.push(f);
+        }
+
+        // Fallback otomatis: pelanggan yang sudah punya odp_id valid tapi belum tercatat di cable_routes
+        const directCusts = await all(db, `SELECT c.id as customer_id, c.odp_id, c.name as customer_name, c.status as customer_status,
+                c.latitude as clat, c.longitude as clng,
+                ${hasCustPort ? 'c.port_number' : 'NULL'} as port_number,
+                ${hasCustCableLen ? 'c.cable_length' : 'NULL'} as cable_length,
+                ${hasCustCableStatus ? 'c.cable_status' : "'connected'"} as cable_status,
+                o.name as odp_name, o.latitude as olat, o.longitude as olng
+            FROM customers c
+            JOIN odps o ON c.odp_id = o.id
+            WHERE c.odp_id IS NOT NULL AND c.odp_id != '' AND c.odp_id != 0
+              AND c.latitude IS NOT NULL AND c.longitude IS NOT NULL
+              AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL`).catch(() => []);
+        for (const r of directCusts) {
+            if (linkedCustomers.has(Number(r.customer_id))) continue;
+            if (!validPoint(r.olat, r.olng) || !validPoint(r.clat, r.clng)) continue;
+            if (isDefaultPoint(Number(r.clat), Number(r.clng)) || isDefaultPoint(Number(r.olat), Number(r.olng))) continue;
+            const line = resolveLineCoords(null, null, [[r.olat, r.olng], [r.clat, r.clng]]);
             if (line.length < 2) continue;
             const f = lineFeature(line, {
-                id: r.id, status: r.status, port: r.port_number, length: r.cable_length,
-                from: r.odp_name, to: r.customer_name
+                id: `cust:${r.customer_id}`,
+                customer_id: r.customer_id,
+                odp_id: r.odp_id,
+                tier: 'dropcore',
+                derived: 1,
+                status: classifyDropStatus(r.cable_status, r.customer_status),
+                raw_status: r.cable_status || 'connected',
+                customer_status: r.customer_status || 'active',
+                port: r.port_number || null,
+                length: r.cable_length || null,
+                from: r.odp_name,
+                to: r.customer_name,
+                suspect: 0
             });
             f._line = line;
             feats.push(f);
         }
     } else if (layer === 'backbone') {
-        const [segHas, connHasC, connHasG] = await Promise.all([
+        const [segHas, connHasC, connHasG, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
             hasColumn(db, 'network_segments', 'coordinates'),
             hasColumn(db, 'odp_connections', 'coordinates'),
-            hasColumn(db, 'odp_connections', 'polyline_geojson')
+            hasColumn(db, 'odp_connections', 'polyline_geojson'),
+            hasColumn(db, 'odps', 'type'),
+            hasColumn(db, 'odps', 'parent_odp_id'),
+            hasColumn(db, 'odps', 'uplink_source'),
+            hasColumn(db, 'odps', 'uplink_coordinates'),
+            hasColumn(db, 'olts', 'latitude')
         ]);
-        const seg = await all(db, `SELECT ns.id, ns.name, ns.segment_type, ns.status, ns.cable_length,
+        const pairKey = (a, b) => `${Math.min(Number(a), Number(b))}:${Math.max(Number(a), Number(b))}`;
+        const seenPairs = new Set();
+        const classifyTier = (fromType, toType, segType) => {
+            const ft = String(fromType || '').toUpperCase();
+            const tt = String(toType || '').toUpperCase();
+            const st = String(segType || '').toLowerCase();
+            if (ft === 'OLT' || tt === 'OLT' || /feeder|trunk/.test(st)) return 'feeder';
+            if (ft === 'ODC' || tt === 'ODC' || /distribusi|distribution/.test(st)) return 'distribution';
+            if (/sub|cascade|odp/.test(st) || (ft === 'ODP' && tt === 'ODP')) return 'subodp';
+            return 'backbone';
+        };
+
+        const seg = await all(db, `SELECT ns.id, ns.name, ns.start_odp_id as aid, ns.end_odp_id as bid,
+                ns.segment_type, ns.status, ns.cable_length,
                 ${segHas ? 'ns.coordinates' : 'NULL'} as coordinates, NULL as geo,
-                a.name as from_name, a.latitude as alat, a.longitude as alng,
-                b.name as to_name, b.latitude as blat, b.longitude as blng
+                a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
+                b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
             FROM network_segments ns
             JOIN odps a ON ns.start_odp_id = a.id JOIN odps b ON ns.end_odp_id = b.id`).catch(() => []);
-        const conn = await all(db, `SELECT oc.id + 10000 as id, oc.connection_type as segment_type, oc.status, oc.cable_length,
+        const conn = await all(db, `SELECT oc.id + 10000 as id, NULL as name, oc.from_odp_id as aid, oc.to_odp_id as bid,
+                oc.connection_type as segment_type, oc.status, oc.cable_length,
                 ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
                 ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
-                a.name as from_name, a.latitude as alat, a.longitude as alng,
-                b.name as to_name, b.latitude as blat, b.longitude as blng
+                a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
+                b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
             FROM odp_connections oc
-            JOIN odps a ON oc.from_odp_id = a.id JOIN odps b ON oc.to_odp_id = b.id
-            WHERE oc.status = 'active'`).catch(() => []);
+            JOIN odps a ON oc.from_odp_id = a.id JOIN odps b ON oc.to_odp_id = b.id`).catch(() => []);
+
         for (const r of seg.concat(conn)) {
-            const line = resolveLineCoords(r.coordinates, r.geo, [[r.alat, r.alng], [r.blat, r.blng]]);
+            const fb = (validPoint(r.alat, r.alng) && validPoint(r.blat, r.blng)) ? [[r.alat, r.alng], [r.blat, r.blng]] : [];
+            let line = resolveLineCoords(r.coordinates, r.geo, fb);
             if (line.length < 2) continue;
+            if (r.aid && r.bid) seenPairs.add(pairKey(r.aid, r.bid));
+            let fromName = r.from_name, toName = r.to_name;
+            // Jika garis lurus antara ODP dan ODC terbalik (ODP -> ODC), arahkan dari ODC -> ODP agar aliran data benar
+            if (!r.coordinates && !r.geo && String(r.atype || '').toUpperCase() !== 'ODC' && String(r.btype || '').toUpperCase() === 'ODC') {
+                line = line.slice().reverse();
+                fromName = r.to_name;
+                toName = r.from_name;
+            }
+            const tier = classifyTier(r.atype, r.btype, r.segment_type);
             const f = lineFeature(line, {
-                id: r.id, name: r.name || `${r.from_name} - ${r.to_name}`, type: r.segment_type,
-                status: r.status, length: r.cable_length, from: r.from_name, to: r.to_name
+                id: r.id,
+                name: r.name || `${fromName} → ${toName}`,
+                type: r.segment_type || (tier === 'distribution' ? 'Distribusi ODC → ODP' : 'Jalur Antar ODP'),
+                tier,
+                status: r.status || 'active',
+                length: r.cable_length,
+                from: fromName,
+                to: toName
             });
             f._line = line;
             feats.push(f);
+        }
+
+        // Auto-derive dari hierarki parent_odp_id (ODC -> ODP maupun Parent ODP -> Sub-ODP)
+        if (odpHasParent) {
+            const subLinks = await all(db, `SELECT c.id as cid, c.name as cname, c.latitude as clat, c.longitude as clng, c.status as cstatus,
+                    ${odpHasType ? 'c.type' : "'ODP'"} as ctype,
+                    p.id as pid, p.name as pname, p.latitude as plat, p.longitude as plng,
+                    ${odpHasType ? 'p.type' : "'ODP'"} as ptype
+                FROM odps c
+                JOIN odps p ON c.parent_odp_id = p.id
+                WHERE c.parent_odp_id IS NOT NULL AND c.id != c.parent_odp_id`).catch(() => []);
+            for (const r of subLinks) {
+                const key = pairKey(r.pid, r.cid);
+                if (seenPairs.has(key)) continue;
+                if (!validPoint(r.plat, r.plng) || !validPoint(r.clat, r.clng)) continue;
+                const line = resolveLineCoords(null, null, [[r.plat, r.plng], [r.clat, r.clng]]);
+                if (line.length < 2) continue;
+                seenPairs.add(key);
+                const isFromOdc = String(r.ptype || '').toUpperCase() === 'ODC';
+                const tier = isFromOdc ? 'distribution' : 'subodp';
+                const f = lineFeature(line, {
+                    id: `odp:${r.pid}:${r.cid}`,
+                    name: `${r.pname} → ${r.cname}`,
+                    type: isFromOdc ? 'Distribusi ODC → ODP' : 'Sub-ODP (ODP → ODP)',
+                    tier,
+                    derived: 1,
+                    status: r.cstatus === 'inactive' ? 'inactive' : 'active',
+                    length: null,
+                    from: r.pname,
+                    to: r.cname
+                });
+                f._line = line;
+                feats.push(f);
+            }
+        }
+
+        // Auto-derive dari uplink_source ("ODC:<id>" atau "OLT:<id>")
+        if (odpHasUplink) {
+            const uplinkRows = await all(db, `SELECT id, name, latitude, longitude, status, uplink_source,
+                    ${odpHasType ? 'type' : "'ODP'"} as type,
+                    ${odpHasUplinkCoords ? 'uplink_coordinates' : 'NULL'} as uplink_coordinates
+                FROM odps
+                WHERE uplink_source IS NOT NULL AND TRIM(uplink_source) != ''`).catch(() => []);
+            if (uplinkRows.length) {
+                const allOdps = new Map((await all(db, `SELECT id, name, latitude, longitude, ${odpHasType ? 'type' : "'ODP'"} as type FROM odps`).catch(() => [])).map(o => [Number(o.id), o]));
+                const allOlts = oltHasLat
+                    ? new Map((await all(db, `SELECT id, name, latitude, longitude FROM olts WHERE latitude IS NOT NULL AND longitude IS NOT NULL`).catch(() => [])).map(o => [Number(o.id), o]))
+                    : new Map();
+
+                for (const r of uplinkRows) {
+                    if (!validPoint(r.latitude, r.longitude)) continue;
+                    const src = String(r.uplink_source || '').trim();
+                    const mOdc = src.match(/^ODC:(\d+)$/i);
+                    const mOlt = src.match(/^OLT:(\d+)$/i);
+                    if (mOdc) {
+                        const odc = allOdps.get(Number(mOdc[1]));
+                        if (!odc || Number(odc.id) === Number(r.id) || !validPoint(odc.latitude, odc.longitude)) continue;
+                        const key = pairKey(odc.id, r.id);
+                        if (seenPairs.has(key)) continue;
+                        const line = resolveLineCoords(r.uplink_coordinates, null, [[odc.latitude, odc.longitude], [r.latitude, r.longitude]]);
+                        if (line.length < 2) continue;
+                        seenPairs.add(key);
+                        const f = lineFeature(line, {
+                            id: `odp:${odc.id}:${r.id}`,
+                            name: `${odc.name} → ${r.name}`,
+                            type: 'Distribusi ODC → ODP',
+                            tier: 'distribution',
+                            derived: 1,
+                            status: r.status === 'inactive' ? 'inactive' : 'active',
+                            length: null,
+                            from: odc.name,
+                            to: r.name
+                        });
+                        f._line = line;
+                        feats.push(f);
+                    } else if (mOlt) {
+                        const olt = allOlts.get(Number(mOlt[1]));
+                        if (!olt || !validPoint(olt.latitude, olt.longitude)) continue;
+                        const line = resolveLineCoords(r.uplink_coordinates, null, [[olt.latitude, olt.longitude], [r.latitude, r.longitude]]);
+                        if (line.length < 2) continue;
+                        const isTargetOdc = String(r.type || '').toUpperCase() === 'ODC';
+                        const f = lineFeature(line, {
+                            id: `olt:${olt.id}:${r.id}`,
+                            name: `OLT ${olt.name} → ${r.name}`,
+                            type: isTargetOdc ? 'Feeder OLT → ODC' : 'Feeder OLT → ODP',
+                            tier: 'feeder',
+                            derived: 1,
+                            status: r.status === 'inactive' ? 'inactive' : 'active',
+                            length: null,
+                            from: `OLT ${olt.name}`,
+                            to: r.name
+                        });
+                        f._line = line;
+                        feats.push(f);
+                    }
+                }
+            }
         }
     }
     return feats;
