@@ -7811,8 +7811,10 @@ router.get('/invoices/:id/payment-history', adminAuth, async (req, res) => {
             `SELECT p.id, p.amount, p.payment_method, p.reference_number, p.notes,
                     p.payment_date AS created_at,
                     p.proof_image,
-                    a.username AS admin_name
+                    a.username AS admin_name,
+                    i.invoice_number, i.payment_proof AS invoice_proof
              FROM payments p
+             LEFT JOIN invoices i ON i.id = p.invoice_id
              LEFT JOIN transactions t ON (t.payment_id = p.id OR t.income_id = p.id) AND t.invoice_id = p.invoice_id
              LEFT JOIN admins a ON a.id = t.admin_id
              WHERE p.invoice_id = ?
@@ -7820,7 +7822,8 @@ router.get('/invoices/:id/payment-history', adminAuth, async (req, res) => {
              ORDER BY p.payment_date ASC`,
             [id]
         );
-        res.json({ success: true, data: payments });
+        // Pembayaran ACC WhatsApp/QuickPay lama tanpa proof_image: arahkan ke berkas asli di invoices.payment_proof
+        res.json({ success: true, data: require('../services/verificationHistory').withFallbackProof(payments) });
     } catch (error) {
         logger.error('Error fetching payment history:', error);
         res.status(500).json({ success: false, message: error.message });

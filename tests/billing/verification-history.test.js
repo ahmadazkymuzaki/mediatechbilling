@@ -37,6 +37,7 @@ test.before(async () => {
     // Kolom/tabel yang ditambahkan modul lain saat aplikasi berjalan penuh (sama seperti tes tunggakan).
     await dbRun(`CREATE TABLE IF NOT EXISTS transactions (id INTEGER PRIMARY KEY, invoice_id INTEGER, type TEXT, category TEXT, amount REAL,
         payment_method TEXT, status TEXT, collector_id INTEGER, admin_id INTEGER, timestamp TEXT, customer_id INTEGER, payment_id INTEGER)`);
+    await dbRun('ALTER TABLE transactions ADD COLUMN income_id INTEGER').catch(() => {});
     for (const column of ['reference_number TEXT', 'notes TEXT', 'proof_image TEXT']) await dbRun(`ALTER TABLE payments ADD COLUMN ${column}`).catch(() => {});
     for (const column of ['unique_code INTEGER DEFAULT 0', 'payment_proof TEXT', 'confirmed_by INTEGER']) await dbRun(`ALTER TABLE invoices ADD COLUMN ${column}`).catch(() => {});
     await dbRun(`CREATE TABLE IF NOT EXISTS payment_confirmations (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice_id INTEGER NOT NULL, customer_id INTEGER NOT NULL,
@@ -110,6 +111,45 @@ test('waktu ACC WhatsApp memakai WIB dari transaksi, bukan payment_date yang bis
     const fb = (await manualApprovals(rawDb))[0];
     assert.notEqual(fb.verified_at, trx.t, 'tanpa transaksi jatuh ke payment_date, tidak error');
     assert.ok(fb.verified_at);
+});
+
+test('endpoint riwayat pembayaran: ACC lama tanpa proof_image diarahkan ke berkas asli; yang tidak aman/biasa tidak', async () => {
+    const express = require('express');
+    const http = require('http');
+    await seed();
+    await approveLikeRoute({ id: 1, cust: 1, no: 'INV-1' }, 7, 'muzaki'); // proof_image kosong (ACC sebelum perbaikan)
+    await approveLikeRoute({ id: 2, cust: 2, no: 'INV-2' }, 7, 'muzaki');
+    await dbRun("UPDATE payments SET proof_image = 'proof-adopted.jpg' WHERE invoice_id = 2"); // sudah punya bukti hasil salinan
+    await dbRun("UPDATE invoices SET payment_proof = '../../etc/passwd' WHERE id = 3");
+    await dbRun("INSERT INTO payments (invoice_id, amount, payment_method, reference_number) VALUES (3, 5000, 'Cash', 'CASH-1')");
+    const app = express();
+    app.use((req, _res, next) => { req.session = { isAdmin: true, adminUser: 'muzaki' }; next(); });
+    app.use('/admin/billing', require('../../routes/adminBilling'));
+    const server = await new Promise((r) => { const sv = app.listen(0, '127.0.0.1', () => r(sv)); });
+    const get = (p) => new Promise((resolve, reject) => http.get({ host: '127.0.0.1', port: server.address().port, path: p, agent: false, headers: { accept: 'application/json' } }, (res) => {
+        const c = []; res.on('data', (d) => c.push(d)); res.on('end', () => resolve(JSON.parse(Buffer.concat(c).toString())));
+    }).on('error', reject));
+    try {
+        const one = (await get('/admin/billing/invoices/1/payment-history')).data;
+        assert.equal(one.length, 1);
+        assert.equal(one[0].proof_url, '/uploads/payments/wa-1-abc.jpg');
+        assert.equal(one[0].admin_name, 'muzaki');
+        assert.ok(!('invoice_proof' in one[0]) && !('invoice_number' in one[0]), 'kolom bantu tidak bocor');
+        const two = (await get('/admin/billing/invoices/2/payment-history')).data;
+        assert.equal(two[0].proof_image, 'proof-adopted.jpg'); assert.ok(!two[0].proof_url, 'yang sudah punya bukti tidak diubah');
+        const three = (await get('/admin/billing/invoices/3/payment-history')).data;
+        assert.ok(!three[0].proof_url, 'pembayaran biasa & nama berkas tidak aman tidak diberi proof_url');
+    } finally { server.close(); }
+});
+
+test('withFallbackProof: hanya rujukan VERIFIED-<no invoice> dan nama berkas aman', () => {
+    const { withFallbackProof } = require('../../services/verificationHistory');
+    const base = { id: 1, proof_image: null, invoice_number: 'INV-9', invoice_proof: 'wa-1-x.jpg', reference_number: 'VERIFIED-INV-9' };
+    assert.equal(withFallbackProof([base])[0].proof_url, '/uploads/payments/wa-1-x.jpg');
+    for (const bad of [{ reference_number: 'VERIFIED-INV-8' }, { reference_number: 'CASH' }, { proof_image: 'a.jpg' }, { invoice_proof: '../x.jpg' }, { invoice_proof: 'a/b.jpg' }, { invoice_proof: 'a..b/../c' }, { invoice_proof: null }, { invoice_proof: '' }]) {
+        assert.ok(!withFallbackProof([{ ...base, ...bad }])[0].proof_url, JSON.stringify(bad));
+    }
+    assert.deepEqual(withFallbackProof(null), []);
 });
 
 test('verifiersByInvoice: masukan tidak valid aman, tanpa injeksi', async () => {

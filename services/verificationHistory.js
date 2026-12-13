@@ -84,4 +84,23 @@ async function buildApprovedList(db, confirmations) {
     return [...portal, ...extra].sort((a, b) => ts(b.verified_at || b.created_at) - ts(a.verified_at || a.created_at));
 }
 
-module.exports = { verifiersByInvoice, manualApprovals, buildApprovedList, VERIFIER_SQL };
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,150}$/;
+
+/**
+ * Riwayat pembayaran per invoice: pembayaran hasil ACC WhatsApp/QuickPay yang lama belum punya proof_image
+ * (di-ACC sebelum bukti ikut diteruskan), padahal berkas aslinya masih ada di invoices.payment_proof.
+ * Beri proof_url ke berkas asli itu agar kolom Bukti tidak kosong. Hanya MEMBACA; tidak mengubah data.
+ * Rujukan pembayarannya harus tepat 'VERIFIED-<no invoice>' dan nama berkas harus aman.
+ */
+function withFallbackProof(rows) {
+    return (rows || []).map((r) => {
+        const { invoice_number: invoiceNumber, invoice_proof: invoiceProof, ...rest } = r;
+        if (!rest.proof_image && invoiceNumber && rest.reference_number === `VERIFIED-${invoiceNumber}`
+            && typeof invoiceProof === 'string' && SAFE_NAME.test(invoiceProof) && !invoiceProof.includes('..')) {
+            rest.proof_url = `/uploads/payments/${invoiceProof}`;
+        }
+        return rest;
+    });
+}
+
+module.exports = { verifiersByInvoice, manualApprovals, buildApprovedList, withFallbackProof, VERIFIER_SQL };
