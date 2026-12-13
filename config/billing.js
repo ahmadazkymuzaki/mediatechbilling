@@ -3626,6 +3626,17 @@ class BillingManager {
                     `, [newAmountPaid, newStatus, paymentMethod, paymentDate, inv.id]);
                 }
 
+                // Catat verifikator (kolom Konfirmasi Pembayaran). Pernyataan terpisah dan toleran: kegagalan di sini
+                // (mis. kolom confirmed_by belum ada di database tertentu) tidak boleh menggagalkan pembayaran.
+                const confirmerId = Number.isInteger(Number(adminId)) && Number(adminId) > 0 ? Number(adminId) : null;
+                if (confirmerId) {
+                    try {
+                        await db.run('UPDATE invoices SET confirmed_by = ? WHERE id = ?', [confirmerId, inv.id]);
+                    } catch (confirmErr) {
+                        console.warn('[billing] confirmed_by tidak dapat dicatat:', confirmErr.message);
+                    }
+                }
+
                 // Record Payment Detail
                 const pResult = await db.run(`
                     INSERT INTO payments (invoice_id, amount, payment_method, reference_number, notes, proof_image)

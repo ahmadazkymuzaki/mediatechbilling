@@ -10075,7 +10075,7 @@ router.post('/api/verify-manual/reject', adminAuth, async (req, res) => {
 router.get('/confirmations', adminAuth, getAppSettings, async (req, res) => {
     try {
         const { status } = req.query;
-        const confirmations = await billingManager.getPaymentConfirmations({ status: status || 'pending' });
+        let confirmations = await billingManager.getPaymentConfirmations({ status: status || 'pending' });
 
         // Satu halaman untuk semua bukti bayar manual: konfirmasi dari portal pelanggan (payment_confirmations)
         // dan bukti yang membuat tagihan "menunggu verifikasi" (QuickPay web / WhatsApp). Riwayat hanya ada untuk konfirmasi portal.
@@ -10095,6 +10095,14 @@ router.get('/confirmations', adminAuth, getAppSettings, async (req, res) => {
             w.alsoPortal = portalInvoiceIds.has(Number(w.id));
         });
         confirmations.forEach((pc) => { pc.source = PORTAL; pc.alsoWaiting = pc.status === 'pending' && waitingInvoiceIds.has(Number(pc.invoice_id)); });
+        // Tab Approved: tambahkan riwayat ACC WhatsApp/QuickPay (tidak punya baris konfirmasi) dan nama verifikator
+        if ((status || 'pending') === 'approved') {
+            try {
+                confirmations = await require('../services/verificationHistory').buildApprovedList(db, confirmations);
+            } catch (histErr) {
+                logger.warn('Riwayat verifikasi WhatsApp/QuickPay tidak dapat dimuat:', histErr.message);
+            }
+        }
 
         res.render('admin/billing/confirmations', {
             title: 'Verifikasi Pembayaran',
