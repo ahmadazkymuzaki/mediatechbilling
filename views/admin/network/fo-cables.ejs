@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fo-stat-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .fo-table-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        .seg-step-badge {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: #2563eb;
+            color: #fff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            font-weight: 700;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main" style="letter-spacing:-0.4px;">Inventaris Kabel FO &amp; Segmen</h3>
+                <p class="text-secondary mb-0 small">Kelola kabel fiber optic terpusat, jumlah core, metode instalasi, dan segmen jalur fisik antar titik.</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/admin/billing/mapping-new" class="btn btn-outline-secondary btn-sm px-3 fw-semibold d-flex align-items-center gap-1">
+                    <i class="bi bi-map"></i> Peta Terpusat
+                </a>
+                <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-semibold d-flex align-items-center gap-1" onclick="importLegacy()">
+                    <i class="bi bi-cloud-download"></i> Impor dari Backbone Existing
+                </button>
+                <button type="button" class="btn btn-primary btn-sm px-3 fw-bold d-flex align-items-center gap-1" onclick="openCableModal()">
+                    <i class="bi bi-plus-lg"></i> Tambah Kabel FO
+                </button>
+            </div>
+        </div>
+
+        <!-- Ringkasan -->
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="fo-stat-card">
+                    <div class="small text-secondary fw-semibold">Total Kabel FO</div>
+                    <div class="fs-4 fw-extrabold text-primary" id="statTotalCables"><%= cables.length %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fo-stat-card">
+                    <div class="small text-secondary fw-semibold">Total Core Terinventaris</div>
+                    <div class="fs-4 fw-extrabold text-info" id="statTotalCores"><%= cables.reduce((a, c) => a + (Number(c.fiber_count) || 0), 0) %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fo-stat-card">
+                    <div class="small text-secondary fw-semibold">Total Panjang</div>
+                    <div class="fs-4 fw-extrabold text-success" id="statTotalLength"><%= Math.round(cables.reduce((a, c) => a + (Number(c.computed_length_m) || 0), 0)) %> m</div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fo-stat-card">
+                    <div class="small text-secondary fw-semibold">Bermasalah / Maintenance</div>
+                    <div class="fs-4 fw-extrabold text-danger" id="statIssueCables"><%= cables.filter(c => ['damaged','disconnected','maintenance'].includes(c.status)).length %></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Filter Bar -->
+        <div class="fo-stat-card mb-3">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-4">
+                    <input type="text" id="searchCableInput" class="form-control form-control-sm" placeholder="Cari kode kabel, nama, atau titik asal/tujuan..." oninput="loadCables()">
+                </div>
+                <div class="col-md-3">
+                    <select id="filterCategory" class="form-select form-select-sm" onchange="loadCables()">
+                        <option value="">Semua Kategori</option>
+                        <% categories.forEach(cat => { %>
+                            <option value="<%= cat %>"><%= cat %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select id="filterStatus" class="form-select form-select-sm" onchange="loadCables()">
+                        <option value="">Semua Status</option>
+                        <% statuses.forEach(st => { %>
+                            <option value="<%= st %>"><%= st %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="col-md-2 text-md-end">
+                    <button type="button" class="btn btn-sm btn-outline-secondary w-100" onclick="resetFilters()">Reset</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Tabel Kabel -->
+        <div class="fo-table-card">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Kode</th>
+                            <th>Nama Kabel</th>
+                            <th>Kategori</th>
+                            <th>Tipe / Core</th>
+                            <th>Rute Awal → Akhir</th>
+                            <th>Segmen</th>
+                            <th>Panjang</th>
+                            <th>Status</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cablesTableBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Tambah / Edit Kabel FO -->
+    <div class="modal fade" id="cableModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="cableForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="cableModalTitle">Tambah Kabel FO</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <input type="hidden" id="cableId">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Kode Kabel (opsional)</label>
+                        <input type="text" class="form-control form-control-sm" id="cableCode" placeholder="Otomatis jika kosong">
+                    </div>
+                    <div class="col-md-8">
+                        <label class="form-label small fw-bold">Nama Kabel *</label>
+                        <input type="text" class="form-control form-control-sm" id="cableName" required placeholder="Misal: Backbone POP Metro - OLT Pusat">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Kategori</label>
+                        <select class="form-select form-select-sm" id="cableCategory">
+                            <% categories.forEach(cat => { %><option value="<%= cat %>"><%= cat %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Jenis Kabel</label>
+                        <select class="form-select form-select-sm" id="cableType">
+                            <% cableTypes.forEach(t => { %><option value="<%= t %>"><%= t %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Jumlah Core *</label>
+                        <input type="number" class="form-control form-control-sm" id="cableFiberCount" min="1" max="288" value="12" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Pabrikan</label>
+                        <input type="text" class="form-control form-control-sm" id="cableManufacturer" placeholder="Furukawa / ZTT / Global">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Metode Instalasi</label>
+                        <select class="form-select form-select-sm" id="cableMethod">
+                            <option value="Aerial">Aerial (Tiang)</option>
+                            <option value="Underground">Underground</option>
+                            <option value="Duct">Duct</option>
+                            <option value="Direct Buried">Direct Buried</option>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Status</label>
+                        <select class="form-select form-select-sm" id="cableStatus">
+                            <% statuses.forEach(st => { %><option value="<%= st %>"><%= st %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Titik Awal</label>
+                        <input type="text" class="form-control form-control-sm" id="cableStartLabel" placeholder="Misal: POP Metro Astinet">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Titik Akhir</label>
+                        <input type="text" class="form-control form-control-sm" id="cableEndLabel" placeholder="Misal: OLT Pusat">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Panjang Awal (m)</label>
+                        <input type="number" step="0.1" class="form-control form-control-sm" id="cableLength" value="0">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Tanggal Instalasi</label>
+                        <input type="date" class="form-control form-control-sm" id="cableInstallDate">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Kepemilikan</label>
+                        <input type="text" class="form-control form-control-sm" id="cableOwnership" value="Milik Sendiri">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">Catatan</label>
+                        <textarea class="form-control form-control-sm" id="cableNotes" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold">Simpan Kabel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Kelola Segmen Fisik Kabel -->
+    <div class="modal fade" id="segmentsModal" tabindex="-1">
+        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <div>
+                        <h5 class="modal-title fw-bold" id="segmentsModalTitle">Segmen Jalur Kabel</h5>
+                        <small class="text-secondary" id="segmentsModalSub"></small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="addSegmentForm" class="row g-2 p-3 mb-3 rounded-3 border bg-light-subtle">
+                        <input type="hidden" id="segCableId">
+                        <div class="col-md-2">
+                            <label class="form-label small fw-bold">Urutan</label>
+                            <input type="number" class="form-control form-control-sm" id="segOrder" min="1" value="1">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Nama Segmen</label>
+                            <input type="text" class="form-control form-control-sm" id="segName" placeholder="Misal: POP → Tiang 001">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Dari Titik</label>
+                            <select class="form-select form-select-sm" id="segFromEndpoint"></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Ke Titik</label>
+                            <select class="form-select form-select-sm" id="segToEndpoint"></select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Status Segmen</label>
+                            <select class="form-select form-select-sm" id="segStatus">
+                                <% statuses.forEach(st => { %><option value="<%= st %>"><%= st %></option><% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Panjang (m, 0 = otomatis)</label>
+                            <input type="number" step="0.1" class="form-control form-control-sm" id="segLength" value="0">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">GeoJSON Rute (Opsional)</label>
+                            <input type="text" class="form-control form-control-sm" id="segGeoJson" placeholder='Kosongkan untuk garis lurus antar titik'>
+                        </div>
+                        <div class="col-md-2 d-flex align-items-end">
+                            <button type="submit" class="btn btn-sm btn-primary w-100 fw-bold">+ Tambah Segmen</button>
+                        </div>
+                    </form>
+
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>#</th>
+                                    <th>Nama Segmen</th>
+                                    <th>Dari → Ke</th>
+                                    <th>Panjang</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="segmentsTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const INITIAL_CABLES = <%- JSON.stringify(cables || []) %>;
+        const ENDPOINT_CATALOG = <%- JSON.stringify(catalog || {}) %>;
+        let currentCables = INITIAL_CABLES;
+
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function statusBadge(st) {
+            const s = String(st || 'active').toLowerCase();
+            if (s === 'active') return '<span class="badge bg-success">active</span>';
+            if (s === 'standby') return '<span class="badge bg-info text-dark">standby</span>';
+            if (s === 'maintenance') return '<span class="badge bg-warning text-dark">maintenance</span>';
+            if (s === 'damaged' || s === 'disconnected') return `<span class="badge bg-danger">${esc(s)}</span>`;
+            return `<span class="badge bg-secondary">${esc(s)}</span>`;
+        }
+
+        function renderCablesTable(list) {
+            const tbody = document.getElementById('cablesTableBody');
+            if (!list.length) {
+                tbody.innerHTML = '<tr><td colspan="9" class="text-center text-secondary py-4">Belum ada data kabel FO. Klik <b>Tambah Kabel FO</b> atau <b>Impor dari Backbone Existing</b>.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = list.map(c => `
+                <tr>
+                    <td class="font-monospace fw-bold text-primary">${esc(c.cable_code)}</td>
+                    <td>
+                        <div class="fw-bold">${esc(c.name)}</div>
+                        <small class="text-secondary">${esc(c.installation_method || 'Aerial')}${c.manufacturer ? ' • ' + esc(c.manufacturer) : ''}</small>
+                    </td>
+                    <td><span class="badge bg-primary-subtle text-primary">${esc(c.category)}</span></td>
+                    <td>${esc(c.cable_type || 'Figure 8')} • <b>${Number(c.fiber_count)}C</b></td>
+                    <td class="small">${esc(c.start_label || c.start_node_type || '-')} → ${esc(c.end_label || c.end_node_type || '-')}</td>
+                    <td><button type="button" class="btn btn-sm btn-outline-info py-0 px-2" onclick="openSegmentsModal(${Number(c.id)})">${Number(c.segment_count || 0)} segmen</button></td>
+                    <td class="fw-semibold">${Math.round(Number(c.computed_length_m || 0))} m</td>
+                    <td>${statusBadge(c.status)}</td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="openSegmentsModal(${Number(c.id)})" title="Kelola Segmen"><i class="bi bi-signpost-split"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="openCableModal(${Number(c.id)})" title="Edit Kabel"><i class="bi bi-pencil"></i></button>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteCable(${Number(c.id)})" title="Hapus"><i class="bi bi-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        async function loadCables() {
+            const q = document.getElementById('searchCableInput').value;
+            const category = document.getElementById('filterCategory').value;
+            const status = document.getElementById('filterStatus').value;
+            const params = new URLSearchParams();
+            if (q) params.set('q', q);
+            if (category) params.set('category', category);
+            if (status) params.set('status', status);
+            const res = await fetch('/admin/cable-network/api/fo-cables?' + params.toString(), { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal memuat data');
+            currentCables = json.data || [];
+            renderCablesTable(currentCables);
+        }
+
+        function resetFilters() {
+            document.getElementById('searchCableInput').value = '';
+            document.getElementById('filterCategory').value = '';
+            document.getElementById('filterStatus').value = '';
+            loadCables();
+        }
+
+        function openCableModal(id) {
+            const c = id ? currentCables.find(x => Number(x.id) === Number(id)) : null;
+            document.getElementById('cableModalTitle').textContent = c ? `Edit Kabel ${c.cable_code}` : 'Tambah Kabel FO';
+            document.getElementById('cableId').value = c ? c.id : '';
+            document.getElementById('cableCode').value = c ? c.cable_code : '';
+            document.getElementById('cableName').value = c ? c.name : '';
+            document.getElementById('cableCategory').value = c ? c.category : 'Backbone';
+            document.getElementById('cableType').value = c ? (c.cable_type || 'Figure 8') : 'Figure 8';
+            document.getElementById('cableFiberCount').value = c ? c.fiber_count : 12;
+            document.getElementById('cableManufacturer').value = c ? (c.manufacturer || '') : '';
+            document.getElementById('cableMethod').value = c ? (c.installation_method || 'Aerial') : 'Aerial';
+            document.getElementById('cableStatus').value = c ? c.status : 'active';
+            document.getElementById('cableStartLabel').value = c ? (c.start_label || '') : '';
+            document.getElementById('cableEndLabel').value = c ? (c.end_label || '') : '';
+            document.getElementById('cableLength').value = c ? (c.total_length_m || 0) : 0;
+            document.getElementById('cableInstallDate').value = c ? (c.installation_date || '') : '';
+            document.getElementById('cableOwnership').value = c ? (c.ownership || 'Milik Sendiri') : 'Milik Sendiri';
+            document.getElementById('cableNotes').value = c ? (c.notes || '') : '';
+            new bootstrap.Modal(document.getElementById('cableModal')).show();
+        }
+
+        document.getElementById('cableForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const id = document.getElementById('cableId').value;
+            const payload = {
+                cable_code: document.getElementById('cableCode').value.trim(),
+                name: document.getElementById('cableName').value.trim(),
+                category: document.getElementById('cableCategory').value,
+                cable_type: document.getElementById('cableType').value,
+                fiber_count: Number(document.getElementById('cableFiberCount').value),
+                manufacturer: document.getElementById('cableManufacturer').value.trim(),
+                installation_method: document.getElementById('cableMethod').value,
+                status: document.getElementById('cableStatus').value,
+                start_label: document.getElementById('cableStartLabel').value.trim(),
+                end_label: document.getElementById('cableEndLabel').value.trim(),
+                total_length_m: Number(document.getElementById('cableLength').value) || 0,
+                installation_date: document.getElementById('cableInstallDate').value || null,
+                ownership: document.getElementById('cableOwnership').value.trim(),
+                notes: document.getElementById('cableNotes').value.trim()
+            };
+            const url = id ? `/admin/cable-network/api/fo-cables/${id}` : '/admin/cable-network/api/fo-cables';
+            const res = await fetch(url, {
+                method: id ? 'PUT' : 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal menyimpan kabel');
+            bootstrap.Modal.getInstance(document.getElementById('cableModal')).hide();
+            loadCables();
+        });
+
+        async function deleteCable(id) {
+            if (!confirm('Hapus kabel FO ini beserta seluruh segmennya?')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal menghapus');
+            loadCables();
+        }
+
+        function populateEndpointSelect(selId) {
+            const sel = document.getElementById(selId);
+            const groups = [
+                { label: 'POP / Metro', type: 'METRO', items: ENDPOINT_CATALOG.metros || [] },
+                { label: 'Router / MikroTik', type: 'ROUTER', items: ENDPOINT_CATALOG.routers || [] },
+                { label: 'OLT', type: 'OLT', items: ENDPOINT_CATALOG.olts || [] },
+                { label: 'ODC / ODP', type: 'ODP', items: ENDPOINT_CATALOG.odps || [] },
+                { label: 'Tiang (Pole)', type: 'POLE', items: ENDPOINT_CATALOG.poles || [] },
+                { label: 'Joint Closure', type: 'CLOSURE', items: ENDPOINT_CATALOG.closures || [] }
+            ];
+            let html = '<option value="POINT:">Titik Bebas (Manual)</option>';
+            groups.forEach(g => {
+                if (!g.items.length) return;
+                html += `<optgroup label="${esc(g.label)}">`;
+                g.items.forEach(it => {
+                    const t = g.type === 'ODP' && String(it.type || '').toUpperCase() === 'ODC' ? 'ODC' : g.type;
+                    html += `<option value="${t}:${it.id}" data-label="${esc(it.name)}">${esc(it.name)}</option>`;
+                });
+                html += '</optgroup>';
+            });
+            sel.innerHTML = html;
+        }
+
+        async function openSegmentsModal(cableId) {
+            populateEndpointSelect('segFromEndpoint');
+            populateEndpointSelect('segToEndpoint');
+            document.getElementById('segCableId').value = cableId;
+            await refreshSegmentsModal(cableId);
+            new bootstrap.Modal(document.getElementById('segmentsModal')).show();
+        }
+
+        async function refreshSegmentsModal(cableId) {
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${cableId}`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal memuat segmen');
+            const c = json.data;
+            document.getElementById('segmentsModalTitle').textContent = `${c.cable_code} — ${c.name}`;
+            document.getElementById('segmentsModalSub').textContent = `${c.category} • ${c.fiber_count} Core • Total Panjang: ${Math.round(c.total_length_m || 0)} m`;
+            document.getElementById('segOrder').value = (c.segments ? c.segments.length : 0) + 1;
+            const tbody = document.getElementById('segmentsTableBody');
+            if (!c.segments || !c.segments.length) {
+                tbody.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-3">Belum ada segmen fisik untuk kabel ini.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = c.segments.map(s => `
+                <tr>
+                    <td><span class="seg-step-badge">${Number(s.segment_order)}</span></td>
+                    <td class="fw-semibold">${esc(s.segment_name || '-')}</td>
+                    <td class="small">${esc(s.from_label || s.from_node_type)} → ${esc(s.to_label || s.to_node_type)}</td>
+                    <td>${Math.round(Number(s.length_m || 0))} m</td>
+                    <td>${statusBadge(s.status)}</td>
+                    <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-sm btn-outline-warning py-0 px-2" onclick="toggleSegStatus(${Number(s.id)}, '${s.status === 'active' ? 'damaged' : 'active'}', ${Number(cableId)})" title="Ubah Status">${s.status === 'active' ? 'Tandai Putus' : 'Set Aktif'}</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSegment(${Number(s.id)}, ${Number(cableId)})"><i class="bi bi-trash"></i></button>
+                    </td>
+                </tr>
+            `).join('');
+        }
+
+        document.getElementById('addSegmentForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const cableId = document.getElementById('segCableId').value;
+            const fromSel = document.getElementById('segFromEndpoint');
+            const toSel = document.getElementById('segToEndpoint');
+            const [fromType, fromId] = fromSel.value.split(':');
+            const [toType, toId] = toSel.value.split(':');
+            const fromLabel = fromSel.options[fromSel.selectedIndex]?.getAttribute('data-label') || fromType;
+            const toLabel = toSel.options[toSel.selectedIndex]?.getAttribute('data-label') || toType;
+
+            const payload = {
+                segment_order: Number(document.getElementById('segOrder').value) || 1,
+                segment_name: document.getElementById('segName').value.trim() || `${fromLabel} → ${toLabel}`,
+                from_node_type: fromType,
+                from_node_id: fromId ? Number(fromId) : null,
+                from_label: fromLabel,
+                to_node_type: toType,
+                to_node_id: toId ? Number(toId) : null,
+                to_label: toLabel,
+                status: document.getElementById('segStatus').value,
+                length_m: Number(document.getElementById('segLength').value) || 0,
+                coordinates_geojson: document.getElementById('segGeoJson').value.trim() || null
+            };
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${cableId}/segments`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal menambah segmen');
+            document.getElementById('segName').value = '';
+            document.getElementById('segGeoJson').value = '';
+            await refreshSegmentsModal(cableId);
+            loadCables();
+        });
+
+        async function toggleSegStatus(segId, nextStatus, cableId) {
+            const res = await fetch(`/admin/cable-network/api/fo-segments/${segId}`, {
+                method: 'PUT',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status: nextStatus })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal update status');
+            await refreshSegmentsModal(cableId);
+            loadCables();
+        }
+
+        async function deleteSegment(segId, cableId) {
+            if (!confirm('Hapus segmen ini?')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-segments/${segId}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal menghapus segmen');
+            await refreshSegmentsModal(cableId);
+            loadCables();
+        }
+
+        async function importLegacy() {
+            if (!confirm('Impor koneksi Backbone existing (odp_connections) ke Inventaris Kabel FO tanpa menghapus data lama?')) return;
+            const res = await fetch('/admin/cable-network/api/fo-cables/import-legacy', { method: 'POST', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message || 'Gagal impor');
+            alert(`Berhasil mengimpor ${json.imported || 0} jalur backbone ke Inventaris Kabel FO.`);
+            loadCables();
+        }
+
+        renderCablesTable(INITIAL_CABLES);
+    </script>
+</body>
+</html>

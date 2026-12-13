@@ -332,6 +332,25 @@ async function loadLayer(db, layer) {
             f._pt = [Number(r.latitude), Number(r.longitude)];
             feats.push(f);
         }
+        // 5. Segmen kabel FO (fo_cable_segments) berstatus damaged/disconnected
+        if (await hasColumn(db, 'fo_cable_segments', 'coordinates_geojson')) {
+            const brokenSegs = await all(db, `SELECT s.id, s.segment_name, s.status, s.coordinates_geojson, c.cable_code, c.name as cable_name
+                FROM fo_cable_segments s JOIN fo_cables c ON s.cable_id = c.id
+                WHERE lower(COALESCE(s.status,'')) IN ('damaged', 'disconnected')`).catch(() => []);
+            for (const r of brokenSegs) {
+                const line = resolveLineCoords(null, r.coordinates_geojson, []);
+                if (!line.length) continue;
+                const mid = line[Math.floor(line.length / 2)];
+                const f = pointFeature(mid[0], mid[1], {
+                    id: `foseg:${r.id}`, title: `Segmen Bermasalah: ${r.cable_code} (${r.segment_name || '#' + r.id})`,
+                    outage_type: r.status === 'damaged' ? 'Fiber Cut / Damaged' : 'Disconnected',
+                    severity: 'critical', status: r.status, affected_customers: 0,
+                    detail: r.cable_name, source: 'fo_cable_segments'
+                });
+                f._pt = [mid[0], mid[1]];
+                feats.push(f);
+            }
+        }
     } else if (layer === 'cables') {
         const [hasCoords, hasCustCableLen, hasCustPort, hasCustCableStatus] = await Promise.all([
             hasColumn(db, 'cable_routes', 'coordinates'),
@@ -413,6 +432,29 @@ async function loadLayer(db, layer) {
             });
             f._line = line;
             feats.push(f);
+        }
+
+        // Segmen FO Dropcore dari fo_cable_segments (jika tabel sudah ada)
+        if (await hasColumn(db, 'fo_cable_segments', 'coordinates_geojson')) {
+            const foDrops = await all(db, `SELECT s.id, s.segment_name, s.from_label, s.to_label, s.length_m, s.status, s.coordinates_geojson, c.cable_code, c.name as cable_name
+                FROM fo_cable_segments s
+                JOIN fo_cables c ON s.cable_id = c.id
+                WHERE c.category = 'Dropcore'`).catch(() => []);
+            for (const r of foDrops) {
+                const line = resolveLineCoords(null, r.coordinates_geojson, []);
+                if (line.length < 2) continue;
+                const f = lineFeature(line, {
+                    id: `foseg:${r.id}`,
+                    tier: 'dropcore',
+                    status: r.status === 'damaged' || r.status === 'disconnected' ? 'disconnected' : (r.status === 'maintenance' ? 'warning' : 'connected'),
+                    length: r.length_m || null,
+                    from: r.from_label || r.cable_code,
+                    to: r.to_label || r.segment_name || r.cable_name,
+                    suspect: 0
+                });
+                f._line = line;
+                feats.push(f);
+            }
         }
     } else if (layer === 'backbone') {
         const [segHas, connHasC, connHasG, connHasFromType, connHasFromOlt, connHasToType, connHasToOlt, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
@@ -732,6 +774,38 @@ async function loadLayer(db, layer) {
                         feats.push(f);
                     }
                 }
+            }
+        }
+
+        // Segmen FO Inventaris Terpusat (fo_cables + fo_cable_segments, kategori non-Dropcore)
+        if (await hasColumn(db, 'fo_cable_segments', 'coordinates_geojson')) {
+            const foSegs = await all(db, `SELECT s.id, s.cable_id, s.segment_order, s.segment_name, s.from_label, s.to_label,
+                    s.length_m, s.status, s.coordinates_geojson,
+                    c.cable_code, c.name as cable_name, c.category, c.fiber_count, c.legacy_connection_id
+                FROM fo_cable_segments s
+                JOIN fo_cables c ON s.cable_id = c.id
+                WHERE c.category != 'Dropcore'
+                ORDER BY c.id ASC, s.segment_order ASC`).catch(() => []);
+            for (const r of foSegs) {
+                if (r.legacy_connection_id) continue; // sudah tergambar dari odp_connections
+                const line = resolveLineCoords(null, r.coordinates_geojson, []);
+                if (line.length < 2) continue;
+                const cat = String(r.category || '').toLowerCase();
+                const tier = cat === 'distribution' ? 'distribution' : 'feeder';
+                const f = lineFeature(line, {
+                    id: `foseg:${r.id}`,
+                    cable_id: r.cable_id,
+                    cable_code: r.cable_code,
+                    name: `${r.cable_code}: ${r.segment_name || ('Segmen #' + r.segment_order)}`,
+                    type: `${r.category} (${r.fiber_count} Core)`,
+                    tier,
+                    status: r.status === 'active' ? 'active' : r.status,
+                    length: r.length_m || null,
+                    from: r.from_label || '-',
+                    to: r.to_label || '-'
+                });
+                f._line = line;
+                feats.push(f);
             }
         }
     }
