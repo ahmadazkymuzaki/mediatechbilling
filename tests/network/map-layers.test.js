@@ -144,3 +144,21 @@ test('auto-derive hierarki penuh: OLT->ODC, ODC->ODP, Parent ODP->Sub-ODP, dan O
     assert.strictEqual(cab[0].properties.from, 'SUB-ODP-1');
     assert.strictEqual(cab[0].properties.to, 'Pelanggan A');
 });
+
+test('odp_connections dengan sumber langsung OLT tergambar sebagai feeder tanpa duplikasi', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE olts (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, brand TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT, parent_odp_id INT, uplink_source TEXT)');
+    await run('CREATE TABLE network_segments (id INTEGER PRIMARY KEY, name TEXT, start_odp_id INT, end_odp_id INT, segment_type TEXT, cable_length INT, status TEXT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_type TEXT, from_odp_id INT, from_olt_id INT, to_odp_id INT, connection_type TEXT, cable_length INT, status TEXT)');
+
+    await run("INSERT INTO olts VALUES (1,'PUSAT','10.0.0.1','Hioso',-7.50,109.20)");
+    await run("INSERT INTO odps VALUES (10,'ODP-KTG-1','KTG-1','active',8,2,-7.52,109.22,'ODP',NULL,'OLT:1')");
+    await run("INSERT INTO odp_connections VALUES (1,'OLT',NULL,1,10,'fiber',250,'active')");
+
+    const bb = await L.loadLayer(db, 'backbone');
+    assert.strictEqual(bb.length, 1);
+    assert.strictEqual(bb[0].properties.tier, 'feeder');
+    assert.strictEqual(bb[0].properties.from, 'OLT PUSAT');
+    assert.strictEqual(bb[0].properties.to, 'ODP-KTG-1');
+});

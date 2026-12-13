@@ -250,10 +250,12 @@ async function loadLayer(db, layer) {
             feats.push(f);
         }
     } else if (layer === 'backbone') {
-        const [segHas, connHasC, connHasG, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
+        const [segHas, connHasC, connHasG, connHasFromType, connHasFromOlt, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
             hasColumn(db, 'network_segments', 'coordinates'),
             hasColumn(db, 'odp_connections', 'coordinates'),
             hasColumn(db, 'odp_connections', 'polyline_geojson'),
+            hasColumn(db, 'odp_connections', 'from_type'),
+            hasColumn(db, 'odp_connections', 'from_olt_id'),
             hasColumn(db, 'odps', 'type'),
             hasColumn(db, 'odps', 'parent_odp_id'),
             hasColumn(db, 'odps', 'uplink_source'),
@@ -262,6 +264,7 @@ async function loadLayer(db, layer) {
         ]);
         const pairKey = (a, b) => `${Math.min(Number(a), Number(b))}:${Math.max(Number(a), Number(b))}`;
         const seenPairs = new Set();
+        const seenOltPairs = new Set();
         const classifyTier = (fromType, toType, segType) => {
             const ft = String(fromType || '').toUpperCase();
             const tt = String(toType || '').toUpperCase();
@@ -272,30 +275,52 @@ async function loadLayer(db, layer) {
             return 'backbone';
         };
 
-        const seg = await all(db, `SELECT ns.id, ns.name, ns.start_odp_id as aid, ns.end_odp_id as bid,
+        const seg = await all(db, `SELECT ns.id, ns.name, 'ODP' as from_kind, ns.start_odp_id as aid, ns.end_odp_id as bid,
                 ns.segment_type, ns.status, ns.cable_length,
                 ${segHas ? 'ns.coordinates' : 'NULL'} as coordinates, NULL as geo,
                 a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
                 b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
             FROM network_segments ns
             JOIN odps a ON ns.start_odp_id = a.id JOIN odps b ON ns.end_odp_id = b.id`).catch(() => []);
-        const conn = await all(db, `SELECT oc.id + 10000 as id, NULL as name, oc.from_odp_id as aid, oc.to_odp_id as bid,
+
+        const connOdp = await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'ODP' as from_kind,
+                oc.from_odp_id as aid, oc.to_odp_id as bid,
                 oc.connection_type as segment_type, oc.status, oc.cable_length,
                 ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
                 ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
                 a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
                 b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
             FROM odp_connections oc
-            JOIN odps a ON oc.from_odp_id = a.id JOIN odps b ON oc.to_odp_id = b.id`).catch(() => []);
+            JOIN odps a ON oc.from_odp_id = a.id JOIN odps b ON oc.to_odp_id = b.id
+            ${connHasFromType ? "WHERE COALESCE(oc.from_type, 'ODP') = 'ODP'" : ''}`).catch(() => []);
 
-        for (const r of seg.concat(conn)) {
+        const connOlt = (connHasFromType && connHasFromOlt && oltHasLat)
+            ? await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'OLT' as from_kind,
+                    oc.from_olt_id as aid, oc.to_odp_id as bid,
+                    oc.connection_type as segment_type, oc.status, oc.cable_length,
+                    ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
+                    ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
+                    'OLT ' || o.name as from_name, o.latitude as alat, o.longitude as alng, 'OLT' as atype,
+                    b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
+                FROM odp_connections oc
+                JOIN olts o ON oc.from_olt_id = o.id
+                JOIN odps b ON oc.to_odp_id = b.id
+                WHERE oc.from_type = 'OLT'
+                  AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL`).catch(() => [])
+            : [];
+
+        for (const r of seg.concat(connOdp, connOlt)) {
             const fb = (validPoint(r.alat, r.alng) && validPoint(r.blat, r.blng)) ? [[r.alat, r.alng], [r.blat, r.blng]] : [];
             let line = resolveLineCoords(r.coordinates, r.geo, fb);
             if (line.length < 2) continue;
-            if (r.aid && r.bid) seenPairs.add(pairKey(r.aid, r.bid));
+            if (r.from_kind === 'OLT' && r.aid && r.bid) {
+                seenOltPairs.add(`${r.aid}:${r.bid}`);
+            } else if (r.aid && r.bid) {
+                seenPairs.add(pairKey(r.aid, r.bid));
+            }
             let fromName = r.from_name, toName = r.to_name;
             // Jika garis lurus antara ODP dan ODC terbalik (ODP -> ODC), arahkan dari ODC -> ODP agar aliran data benar
-            if (!r.coordinates && !r.geo && String(r.atype || '').toUpperCase() !== 'ODC' && String(r.btype || '').toUpperCase() === 'ODC') {
+            if (r.from_kind !== 'OLT' && !r.coordinates && !r.geo && String(r.atype || '').toUpperCase() !== 'ODC' && String(r.btype || '').toUpperCase() === 'ODC') {
                 line = line.slice().reverse();
                 fromName = r.to_name;
                 toName = r.from_name;
@@ -304,7 +329,7 @@ async function loadLayer(db, layer) {
             const f = lineFeature(line, {
                 id: r.id,
                 name: r.name || `${fromName} → ${toName}`,
-                type: r.segment_type || (tier === 'distribution' ? 'Distribusi ODC → ODP' : 'Jalur Antar ODP'),
+                type: r.segment_type || (tier === 'feeder' ? 'Feeder OLT → ODP' : (tier === 'distribution' ? 'Distribusi ODC → ODP' : 'Jalur Antar ODP')),
                 tier,
                 status: r.status || 'active',
                 length: r.cable_length,
@@ -391,6 +416,8 @@ async function loadLayer(db, layer) {
                     } else if (mOlt) {
                         const olt = allOlts.get(Number(mOlt[1]));
                         if (!olt || !validPoint(olt.latitude, olt.longitude)) continue;
+                        if (seenOltPairs.has(`${olt.id}:${r.id}`)) continue;
+                        seenOltPairs.add(`${olt.id}:${r.id}`);
                         const line = resolveLineCoords(r.uplink_coordinates, null, [[olt.latitude, olt.longitude], [r.latitude, r.longitude]]);
                         if (line.length < 2) continue;
                         const isTargetOdc = String(r.type || '').toUpperCase() === 'ODC';

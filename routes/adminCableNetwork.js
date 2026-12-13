@@ -96,6 +96,126 @@ db.serialize(() => {
 });
 db.close();
 
+// Idempotent helper: pastikan odp_connections mendukung sumber langsung dari OLT (from_type, from_olt_id)
+// sekaligus mengizinkan from_odp_id bernilai NULL tanpa menghapus data lama.
+function ensureOdpConnectionsOltSupport(db) {
+    return new Promise((resolve) => {
+        db.all('PRAGMA table_info(odp_connections)', [], (err, cols) => {
+            if (err || !Array.isArray(cols) || cols.length === 0) return resolve(false);
+            const byName = new Map(cols.map(c => [c.name, c]));
+            const hasFromType = byName.has('from_type');
+            const hasFromOltId = byName.has('from_olt_id');
+            const fromOdpCol = byName.get('from_odp_id');
+            const needsRebuild = !hasFromType || !hasFromOltId || (fromOdpCol && fromOdpCol.notnull === 1);
+
+            if (!needsRebuild) {
+                db.run('CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = \'OLT\' AND from_olt_id IS NOT NULL', () => resolve(true));
+                return;
+            }
+
+            const existingCols = new Set(cols.map(c => c.name));
+            const sel = (name, fallback = 'NULL') => existingCols.has(name) ? name : `${fallback} AS ${name}`;
+
+            db.serialize(() => {
+                db.run('PRAGMA foreign_keys = OFF');
+                db.run('BEGIN TRANSACTION');
+                db.run(`
+                    CREATE TABLE IF NOT EXISTS odp_connections_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        from_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
+                        from_odp_id INTEGER,
+                        from_olt_id INTEGER,
+                        to_odp_id INTEGER NOT NULL,
+                        connection_type VARCHAR(50) DEFAULT 'fiber' CHECK (connection_type IN ('fiber', 'copper', 'wireless', 'microwave')),
+                        cable_length DECIMAL(8,2),
+                        cable_capacity VARCHAR(20) DEFAULT '1G' CHECK (cable_capacity IN ('100M', '1G', '10G', '100G')),
+                        status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive', 'damaged')),
+                        installation_date DATE,
+                        notes TEXT,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        polyline_geojson TEXT,
+                        coordinates TEXT,
+                        tube_core_mapping TEXT,
+                        FOREIGN KEY (from_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
+                        FOREIGN KEY (from_olt_id) REFERENCES olts(id) ON DELETE CASCADE,
+                        FOREIGN KEY (to_odp_id) REFERENCES odps(id) ON DELETE CASCADE
+                    )
+                `);
+                db.run(`
+                    INSERT INTO odp_connections_new (
+                        id, from_type, from_odp_id, from_olt_id, to_odp_id,
+                        connection_type, cable_length, cable_capacity, status,
+                        installation_date, notes, created_at, updated_at,
+                        polyline_geojson, coordinates, tube_core_mapping
+                    )
+                    SELECT
+                        id,
+                        COALESCE(${sel('from_type', "'ODP'")}, 'ODP'),
+                        from_odp_id,
+                        ${sel('from_olt_id', 'NULL')},
+                        to_odp_id,
+                        ${sel('connection_type', "'fiber'")},
+                        ${sel('cable_length', 'NULL')},
+                        ${sel('cable_capacity', "'1G'")},
+                        ${sel('status', "'active'")},
+                        ${sel('installation_date', 'NULL')},
+                        ${sel('notes', 'NULL')},
+                        ${sel('created_at', 'CURRENT_TIMESTAMP')},
+                        ${sel('updated_at', 'CURRENT_TIMESTAMP')},
+                        ${sel('polyline_geojson', 'NULL')},
+                        ${sel('coordinates', 'NULL')},
+                        ${sel('tube_core_mapping', 'NULL')}
+                    FROM odp_connections
+                `);
+                db.run('DROP TABLE odp_connections');
+                db.run('ALTER TABLE odp_connections_new RENAME TO odp_connections');
+                db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND from_odp_id IS NOT NULL");
+                db.run("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND from_olt_id IS NOT NULL");
+                db.run('COMMIT', (commitErr) => {
+                    db.run('PRAGMA foreign_keys = ON');
+                    if (commitErr) {
+                        logger.error('Failed migrating odp_connections for OLT support:', commitErr);
+                        db.run('ROLLBACK', () => resolve(false));
+                    } else {
+                        logger.info('Migrated odp_connections to support direct OLT uplink sources.');
+                        resolve(true);
+                    }
+                });
+            });
+        });
+    });
+}
+
+function parseFromSource(body) {
+    const raw = String((body && (body.from_source || body.from_odp_id)) || '').trim();
+    if (!raw) return null;
+    const mOlt = raw.match(/^OLT:(\d+)$/i);
+    if (mOlt) return { from_type: 'OLT', from_olt_id: Number(mOlt[1]), from_odp_id: null };
+    const mOdp = raw.match(/^ODP:(\d+)$/i);
+    if (mOdp) return { from_type: 'ODP', from_odp_id: Number(mOdp[1]), from_olt_id: null };
+    if (/^\d+$/.test(raw)) return { from_type: 'ODP', from_odp_id: Number(raw), from_olt_id: null };
+    return null;
+}
+
+const ODP_CONNECTIONS_SELECT = `
+    SELECT oc.*,
+           COALESCE(oc.from_type, 'ODP') as from_type,
+           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN 'OLT:' || oc.from_olt_id ELSE 'ODP:' || oc.from_odp_id END as from_source_value,
+           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN COALESCE(from_olt.name, 'OLT #' || oc.from_olt_id) ELSE from_odp.name END as from_odp_name,
+           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN 'OLT-' || oc.from_olt_id ELSE from_odp.code END as from_odp_code,
+           from_olt.name as from_olt_name,
+           from_olt.latitude as from_olt_latitude,
+           from_olt.longitude as from_olt_longitude,
+           to_odp.name as to_odp_name,
+           to_odp.code as to_odp_code
+    FROM odp_connections oc
+    LEFT JOIN odps from_odp ON oc.from_odp_id = from_odp.id
+    LEFT JOIN olts from_olt ON oc.from_olt_id = from_olt.id
+    JOIN odps to_odp ON oc.to_odp_id = to_odp.id
+    ORDER BY oc.created_at DESC
+`;
+
 // ===== CABLE NETWORK DASHBOARD =====
 
 // GET: Halaman utama Cable Network
@@ -1583,20 +1703,13 @@ router.get('/api/odp/:id/splicing', adminAuth, async (req, res) => {
 router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
     try {
         const db = getDatabase();
+        await ensureOdpConnectionsOltSupport(db);
         
-        // Ambil data ODP connections
+        // Ambil data ODP connections (mendukung sumber OLT maupun ODP/ODC)
         const connections = await new Promise((resolve, reject) => {
-            db.all(`
-                SELECT oc.*, 
-                       from_odp.name as from_odp_name, from_odp.code as from_odp_code,
-                       to_odp.name as to_odp_name, to_odp.code as to_odp_code
-                FROM odp_connections oc
-                JOIN odps from_odp ON oc.from_odp_id = from_odp.id
-                JOIN odps to_odp ON oc.to_odp_id = to_odp.id
-                ORDER BY oc.created_at DESC
-            `, [], (err, rows) => {
+            db.all(ODP_CONNECTIONS_SELECT, [], (err, rows) => {
                 if (err) reject(err);
-                else resolve(rows);
+                else resolve(rows || []);
             });
         });
         
@@ -1604,7 +1717,18 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
         const odps = await new Promise((resolve, reject) => {
             db.all('SELECT * FROM odps WHERE status = "active" ORDER BY name', [], (err, rows) => {
                 if (err) reject(err);
-                else resolve(rows);
+                else resolve(rows || []);
+            });
+        });
+
+        // Ambil data OLT untuk dropdown sumber (tanpa username/password)
+        const olts = await new Promise((resolve) => {
+            db.all('SELECT id, name, ip_address, brand, latitude, longitude FROM olts ORDER BY name', [], (err, rows) => {
+                if (err) {
+                    db.all('SELECT id, name, ip_address, brand, NULL as latitude, NULL as longitude FROM olts ORDER BY name', [], (e2, r2) => resolve(r2 || []));
+                } else {
+                    resolve(rows || []);
+                }
             });
         });
         
@@ -1614,6 +1738,7 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
             title: 'ODP Backbone Connections',
             connections: connections,
             odps: odps,
+            olts: olts,
             settings: req.appSettings
         });
         
@@ -1630,19 +1755,12 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
 router.get('/api/odp-connections', adminAuth, async (req, res) => {
     try {
         const db = getDatabase();
+        await ensureOdpConnectionsOltSupport(db);
         
         const connections = await new Promise((resolve, reject) => {
-            db.all(`
-                SELECT oc.*, 
-                       from_odp.name as from_odp_name, from_odp.code as from_odp_code,
-                       to_odp.name as to_odp_name, to_odp.code as to_odp_code
-                FROM odp_connections oc
-                JOIN odps from_odp ON oc.from_odp_id = from_odp.id
-                JOIN odps to_odp ON oc.to_odp_id = to_odp.id
-                ORDER BY oc.created_at DESC
-            `, [], (err, rows) => {
+            db.all(ODP_CONNECTIONS_SELECT, [], (err, rows) => {
                 if (err) reject(err);
-                else resolve(rows);
+                else resolve(rows || []);
             });
         });
         
@@ -1662,56 +1780,48 @@ router.get('/api/odp-connections', adminAuth, async (req, res) => {
     }
 });
 
-// POST: Tambah ODP connection
+// POST: Tambah ODP connection (mendukung sumber OLT maupun ODP/ODC)
 router.post('/api/odp-connections', adminAuth, async (req, res) => {
     try {
-        const { from_odp_id, to_odp_id, connection_type, cable_length, cable_capacity, status, installation_date, notes, polyline_geojson, tube_core_mapping } = req.body;
-        
-        // Validasi
-        if (!from_odp_id || !to_odp_id) {
+        const { to_odp_id, connection_type, cable_length, cable_capacity, status, installation_date, notes, polyline_geojson, tube_core_mapping } = req.body;
+        const source = parseFromSource(req.body);
+        const toOdpIdNum = Number(to_odp_id);
+
+        if (!source || !Number.isInteger(toOdpIdNum) || toOdpIdNum <= 0) {
             return res.status(400).json({
                 success: false,
-                message: 'From ODP dan To ODP harus diisi'
+                message: 'Sumber (OLT / ODP) dan ODP Tujuan harus diisi'
             });
         }
         
-        if (from_odp_id === to_odp_id) {
+        if (source.from_type === 'ODP' && source.from_odp_id === toOdpIdNum) {
             return res.status(400).json({
                 success: false,
-                message: 'From ODP dan To ODP tidak boleh sama'
+                message: 'ODP Sumber dan ODP Tujuan tidak boleh sama'
             });
         }
         
         const db = getDatabase();
-
-        // Ensure optional columns exist (idempotent)
-        try {
-            await new Promise((resolve) => {
-                db.run('ALTER TABLE odp_connections ADD COLUMN polyline_geojson TEXT', () => resolve());
-            });
-        } catch (_) { /* ignore */ }
-        try {
-            await new Promise((resolve) => {
-                db.run('ALTER TABLE odp_connections ADD COLUMN tube_core_mapping TEXT', () => resolve());
-            });
-        } catch (_) { /* ignore */ }
+        await ensureOdpConnectionsOltSupport(db);
         
         // Cek apakah connection sudah ada
         const existingConnection = await new Promise((resolve, reject) => {
-            db.get(`
-                SELECT id FROM odp_connections 
-                WHERE (from_odp_id = ? AND to_odp_id = ?) OR (from_odp_id = ? AND to_odp_id = ?)
-            `, [from_odp_id, to_odp_id, to_odp_id, from_odp_id], (err, row) => {
-                if (err) reject(err);
-                else resolve(row);
-            });
+            if (source.from_type === 'OLT') {
+                db.get(`SELECT id FROM odp_connections WHERE from_type = 'OLT' AND from_olt_id = ? AND to_odp_id = ?`,
+                    [source.from_olt_id, toOdpIdNum], (err, row) => err ? reject(err) : resolve(row));
+            } else {
+                db.get(`SELECT id FROM odp_connections WHERE COALESCE(from_type, 'ODP') = 'ODP' AND ((from_odp_id = ? AND to_odp_id = ?) OR (from_odp_id = ? AND to_odp_id = ?))`,
+                    [source.from_odp_id, toOdpIdNum, toOdpIdNum, source.from_odp_id], (err, row) => err ? reject(err) : resolve(row));
+            }
         });
         
         if (existingConnection) {
             db.close();
             return res.status(400).json({
                 success: false,
-                message: 'Connection antara ODP ini sudah ada'
+                message: source.from_type === 'OLT'
+                    ? 'Koneksi dari OLT ini ke ODP tujuan sudah ada'
+                    : 'Connection antara ODP ini sudah ada'
             });
         }
         
@@ -1719,12 +1829,13 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
         const result = await new Promise((resolve, reject) => {
             db.run(`
                 INSERT INTO odp_connections (
-                    from_odp_id, to_odp_id, connection_type, cable_length, cable_capacity, status, 
+                    from_type, from_odp_id, from_olt_id, to_odp_id, connection_type, cable_length, cable_capacity, status, 
                     installation_date, notes, polyline_geojson, tube_core_mapping
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-                from_odp_id, to_odp_id, connection_type, cable_length, cable_capacity, status, 
-                installation_date, notes, polyline_geojson || null, req.body.tube_core_mapping || null
+                source.from_type, source.from_odp_id, source.from_olt_id, toOdpIdNum,
+                connection_type || 'fiber', cable_length || null, cable_capacity || '1G', status || 'active',
+                installation_date || null, notes || '', polyline_geojson || null, tube_core_mapping || null
             ], function(err) {
                 if (err) reject(err);
                 else resolve({ id: this.lastID });
@@ -1736,7 +1847,7 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
         invalidateMapCache();
         res.json({
             success: true,
-            message: 'ODP connection berhasil ditambahkan',
+            message: source.from_type === 'OLT' ? 'Koneksi dari OLT berhasil ditambahkan' : 'ODP connection berhasil ditambahkan',
             data: { id: result.id }
         });
         
@@ -1749,36 +1860,42 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
     }
 });
 
-// PUT: Update ODP connection
+// PUT: Update ODP connection (mendukung sumber OLT maupun ODP/ODC)
 router.put('/api/odp-connections/:id', adminAuth, async (req, res) => {
     try {
         const { id } = req.params;
-        const { from_odp_id, to_odp_id, connection_type, cable_length, cable_capacity, status, installation_date, notes, polyline_geojson } = req.body;
+        const { to_odp_id, connection_type, cable_length, cable_capacity, status, installation_date, notes, polyline_geojson, tube_core_mapping } = req.body;
+        const source = parseFromSource(req.body);
+        const toOdpIdNum = Number(to_odp_id);
+
+        if (!source || !Number.isInteger(toOdpIdNum) || toOdpIdNum <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'Sumber (OLT / ODP) dan ODP Tujuan harus diisi'
+            });
+        }
+        if (source.from_type === 'ODP' && source.from_odp_id === toOdpIdNum) {
+            return res.status(400).json({
+                success: false,
+                message: 'ODP Sumber dan ODP Tujuan tidak boleh sama'
+            });
+        }
         
         const db = getDatabase();
-
-        // Ensure optional columns exist (idempotent)
-        try {
-            await new Promise((resolve) => {
-                db.run('ALTER TABLE odp_connections ADD COLUMN polyline_geojson TEXT', () => resolve());
-            });
-        } catch (_) { /* ignore */ }
-        try {
-            await new Promise((resolve) => {
-                db.run('ALTER TABLE odp_connections ADD COLUMN tube_core_mapping TEXT', () => resolve());
-            });
-        } catch (_) { /* ignore */ }
+        await ensureOdpConnectionsOltSupport(db);
         
         const result = await new Promise((resolve, reject) => {
             db.run(`
                 UPDATE odp_connections 
-                SET from_odp_id = ?, to_odp_id = ?, connection_type = ?, cable_length = ?, 
-                    cable_capacity = ?, status = ?, installation_date = ?, notes = ?, 
-                    polyline_geojson = ?, tube_core_mapping = ?, updated_at = CURRENT_TIMESTAMP
+                SET from_type = ?, from_odp_id = ?, from_olt_id = ?, to_odp_id = ?,
+                    connection_type = ?, cable_length = ?, cable_capacity = ?, status = ?,
+                    installation_date = ?, notes = ?, polyline_geojson = ?, tube_core_mapping = ?,
+                    updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             `, [
-                from_odp_id, to_odp_id, connection_type, cable_length, cable_capacity, status, 
-                installation_date, notes, polyline_geojson || null, req.body.tube_core_mapping || null, id
+                source.from_type, source.from_odp_id, source.from_olt_id, toOdpIdNum,
+                connection_type || 'fiber', cable_length || null, cable_capacity || '1G', status || 'active',
+                installation_date || null, notes || '', polyline_geojson || null, tube_core_mapping || null, id
             ], function(err) {
                 if (err) reject(err);
                 else resolve({ changes: this.changes });

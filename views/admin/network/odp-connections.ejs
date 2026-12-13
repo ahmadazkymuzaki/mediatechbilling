@@ -100,8 +100,14 @@
 
                             <div class="odp-path-box flex-grow-1">
                                 <div class="odp-endpoint">
-                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">SUMBER</small>
-                                    <h6 class="mb-1 mt-2 fw-bold text-primary text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(99,102,241,0.3);" title="<%= connection.from_odp_name %>"><%= connection.from_odp_name %></h6>
+                                    <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">
+                                        <% if (connection.from_type === 'OLT') { %>
+                                            <span class="badge bg-dark text-info border border-info border-opacity-25 me-1" style="font-size: 0.6rem;">OLT</span>SUMBER
+                                        <% } else { %>
+                                            SUMBER
+                                        <% } %>
+                                    </small>
+                                    <h6 class="mb-1 mt-2 fw-bold <%= connection.from_type === 'OLT' ? 'text-info' : 'text-primary' %> text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(99,102,241,0.3);" title="<%= connection.from_odp_name %>"><%= connection.from_odp_name %></h6>
                                 </div>
                                 <div class="path-divider">
                                     <i class="bi bi-arrow-right"></i>
@@ -230,17 +236,27 @@
                         <input type="hidden" id="polylineGeoJson" name="polyline_geojson" value='{"type": "LineString", "coordinates": []}'>
 
                         <div class="col-md-6">
-                            <label for="fromOdp" class="form-label text-primary">ODP Sumber (Pusat) *</label>
-                            <select class="form-select border-primary border-opacity-25" style="color: var(--text-main) !important;" id="fromOdp" name="from_odp_id" required>
-                                <option value="">Pilih ODP Sumber</option>
-                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
-                                    <% odps.forEach(odp => { %>
-                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
-                                    <% }); %>
-                                <% } else { %>
-                                    <option value="" disabled>Data ODP belum tersedia / kosong</option>
+                            <label for="fromOdp" class="form-label text-primary">Sumber (OLT / ODP Pusat) *</label>
+                            <select class="form-select border-primary border-opacity-25" style="color: var(--text-main) !important;" id="fromOdp" name="from_source" required>
+                                <option value="">Pilih Sumber (OLT / ODP)</option>
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Server / Sumber Utama)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                        <% }); %>
+                                    </optgroup>
                                 <% } %>
+                                <optgroup label="ODP / ODC (Pusat)">
+                                    <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                        <% odps.forEach(odp => { %>
+                                            <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                        <% }); %>
+                                    <% } else { %>
+                                        <option value="" disabled>Data ODP belum tersedia / kosong</option>
+                                    <% } %>
+                                </optgroup>
                             </select>
+                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">Pilih <strong>OLT</strong> langsung jika kabel feeder ditarik dari server tanpa perlu membuat ODP.</small>
                         </div>
                         <div class="col-md-6">
                             <label for="toOdp" class="form-label text-info">ODP Tujuan (Cabang) *</label>
@@ -386,14 +402,23 @@
                     
                     <div class="row g-4">
                         <div class="col-md-6">
-                            <label for="editFromOdp" class="form-label text-primary">Dari ODP (Pusat)</label>
-                            <select class="form-select bg-light text-main" id="editFromOdp" name="from_odp_id" required>
-                                <option value="">Pilih ODP Sumber</option>
-                                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
-                                    <% odps.forEach(odp => { %>
-                                        <option value="<%= odp.id %>" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
-                                    <% }); %>
+                            <label for="editFromOdp" class="form-label text-primary">Sumber (OLT / ODP Pusat)</label>
+                            <select class="form-select bg-light text-main" id="editFromOdp" name="from_source" required>
+                                <option value="">Pilih Sumber (OLT / ODP)</option>
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Server / Sumber Utama)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                        <% }); %>
+                                    </optgroup>
                                 <% } %>
+                                <optgroup label="ODP / ODC (Pusat)">
+                                    <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                        <% odps.forEach(odp => { %>
+                                            <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
+                                        <% }); %>
+                                    <% } %>
+                                </optgroup>
                             </select>
                         </div>
                         <div class="col-md-6">
@@ -503,6 +528,28 @@
         // Set Global Data
         const allConnections = <%- typeof connections !== 'undefined' ? JSON.stringify(connections) : '[]' %>;
         const allOdps = <%- typeof odps !== 'undefined' ? JSON.stringify(odps) : '[]' %>;
+        const allOlts = <%- typeof olts !== 'undefined' ? JSON.stringify(olts) : '[]' %>;
+
+        function getSourceNode(valueOrConn) {
+            if (!valueOrConn) return null;
+            if (typeof valueOrConn === 'object') {
+                if (valueOrConn.from_type === 'OLT') {
+                    return allOlts.find(x => String(x.id) === String(valueOrConn.from_olt_id)) || null;
+                }
+                return allOdps.find(x => String(x.id) === String(valueOrConn.from_odp_id)) || null;
+            }
+            const raw = String(valueOrConn);
+            const mOlt = raw.match(/^OLT:(\d+)$/i);
+            if (mOlt) return allOlts.find(x => String(x.id) === mOlt[1]) || null;
+            const mOdp = raw.match(/^ODP:(\d+)$/i);
+            if (mOdp) return allOdps.find(x => String(x.id) === mOdp[1]) || null;
+            return allOdps.find(x => String(x.id) === raw) || null;
+        }
+
+        function getSourceCoord(val) {
+            const node = getSourceNode(val);
+            return node && node.latitude && node.longitude ? [Number(node.latitude), Number(node.longitude)] : null;
+        }
 
         // Custom Toast Helper Modern
         function showToast(type, title, message) {
@@ -705,6 +752,24 @@
                 });
             }
 
+            // OLT Custom Icon
+            const oltIcon = L.divIcon({
+                className: 'custom-olt-icon',
+                html: '<div style="background:#0f172a; border:2px solid #38bdf8; border-radius:8px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; color:#38bdf8; box-shadow:0 4px 10px rgba(15,23,42,0.45);"><i class="bx bx-chip"></i></div>',
+                iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+
+            // Draw placed OLTs
+            allOlts.forEach(olt => {
+                if (olt.latitude && olt.longitude) {
+                    L.marker([olt.latitude, olt.longitude], { icon: oltIcon })
+                     .bindPopup(`<div class="map-popup-header">OLT ${olt.name}</div><div class="map-popup-body"><b>IP:</b> ${olt.ip_address || '-'}<br><b>Merek:</b> ${olt.brand || '-'}</div>`)
+                     .addTo(mapMain);
+                    bounds.extend([olt.latitude, olt.longitude]);
+                    hasData = true;
+                }
+            });
+
             // Draw ODPs
             allOdps.forEach(odp => {
                 if(odp.latitude && odp.longitude) {
@@ -731,13 +796,13 @@
                         } catch(e) {}
                     }
 
-                    const fromOdp = allOdps.find(o => o.id == conn.from_odp_id);
+                    const fromNode = getSourceNode(conn);
                     const toOdp = allOdps.find(o => o.id == conn.to_odp_id);
 
                     // Jika tidak ada data rute, coba request auto-routing dari OSRM secara real-time
-                    if (latlngs.length === 0 && fromOdp && toOdp && fromOdp.latitude && toOdp.latitude) {
+                    if (latlngs.length === 0 && fromNode && toOdp && fromNode.latitude && toOdp.latitude) {
                         try {
-                            const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${fromOdp.longitude},${fromOdp.latitude};${toOdp.longitude},${toOdp.latitude}?overview=full&geometries=geojson`);
+                            const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${fromNode.longitude},${fromNode.latitude};${toOdp.longitude},${toOdp.latitude}?overview=full&geometries=geojson`);
                             const data = await res.json();
                             if(data.code === 'Ok' && data.routes.length > 0) {
                                 latlngs = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
@@ -745,7 +810,7 @@
                         } catch (e) {
                             // Fallback jika API OSRM gagal (garis lurus)
                             latlngs = [
-                                [parseFloat(fromOdp.latitude), parseFloat(fromOdp.longitude)],
+                                [parseFloat(fromNode.latitude), parseFloat(fromNode.longitude)],
                                 [parseFloat(toOdp.latitude), parseFloat(toOdp.longitude)]
                             ];
                         }
@@ -753,15 +818,16 @@
 
                     // Gambar garis dan animasinya
                     if (latlngs.length >= 2) {
-                        const color = conn.status === 'active' ? '#10b981' : (conn.status === 'maintenance' ? '#f59e0b' : '#ef4444');
+                        const isOlt = conn.from_type === 'OLT';
+                        const color = conn.status === 'active' ? (isOlt ? '#7c3aed' : '#10b981') : (conn.status === 'maintenance' ? '#f59e0b' : '#ef4444');
                         
                         L.polyline(latlngs, {
                             color: color,
-                            weight: 4,
+                            weight: isOlt ? 5 : 4,
                             dashArray: '10, 8',
                             className: 'cable-line'
                         })
-                        .bindPopup(`<div class="map-popup-header">Koneksi Backbone</div><div class="map-popup-body"><b>Rute:</b> <span class="text-main">${conn.from_odp_name} &rarr; ${conn.to_odp_name}</span><br><b>Status:</b> ${conn.status}<br><b>Kapasitas:</b> ${conn.cable_capacity}</div>`)
+                        .bindPopup(`<div class="map-popup-header">${isOlt ? 'Feeder OLT' : 'Koneksi Backbone'}</div><div class="map-popup-body"><b>Rute:</b> <span class="text-main">${isOlt ? 'OLT ' : ''}${conn.from_odp_name} &rarr; ${conn.to_odp_name}</span><br><b>Status:</b> ${conn.status}<br><b>Kapasitas:</b> ${conn.cable_capacity}</div>`)
                         .addTo(mapMain);
 
                         // Jalankan Animasi Berbelok!
@@ -863,19 +929,20 @@
             }
 
             const dataToExport = allConnections.map(c => {
-                const fromOdp = allOdps.find(o => o.id == c.from_odp_id) || {};
+                const fromNode = getSourceNode(c) || {};
                 const toOdp = allOdps.find(o => o.id == c.to_odp_id) || {};
                 
                 return {
                     'ID Koneksi': c.id,
-                    'Dari ODP (Sumber)': c.from_odp_name,
-                    'Koordinat Sumber': fromOdp.latitude ? `${fromOdp.latitude}, ${fromOdp.longitude}` : '-',
+                    'Tipe Sumber': c.from_type === 'OLT' ? 'OLT' : 'ODP',
+                    'Sumber (OLT / ODP)': c.from_odp_name,
+                    'Koordinat Sumber': fromNode.latitude ? `${fromNode.latitude}, ${fromNode.longitude}` : '-',
                     'Ke ODP (Tujuan)': c.to_odp_name,
                     'Koordinat Tujuan': toOdp.latitude ? `${toOdp.latitude}, ${toOdp.longitude}` : '-',
-                    'Tipe Media': c.connection_type.toUpperCase(),
+                    'Tipe Media': (c.connection_type || 'fiber').toUpperCase(),
                     'Kapasitas': c.cable_capacity,
                     'Panjang Aktual (m)': c.cable_length || '-',
-                    'Status': c.status.toUpperCase(),
+                    'Status': (c.status || 'active').toUpperCase(),
                     'Tanggal Instalasi': c.installation_date || '-',
                     'Catatan Tambahan': c.notes || '-'
                 };
@@ -1009,7 +1076,7 @@
             };
             
             safeSetVal('editConnectionId', conn.id);
-            safeSetVal('editFromOdp', conn.from_odp_id);
+            safeSetVal('editFromOdp', conn.from_source_value || (conn.from_type === 'OLT' ? `OLT:${conn.from_olt_id}` : `ODP:${conn.from_odp_id}`));
             safeSetVal('editToOdp', conn.to_odp_id);
             safeSetVal('editConnectionType', conn.connection_type);
             safeSetVal('editCableCapacity', conn.cable_capacity);
@@ -1066,6 +1133,8 @@
             const toSel = document.getElementById('toOdp');
             
             const getOdpCoord = (id) => {
+                const src = getSourceCoord(id);
+                if (src) return src;
                 const o = allOdps.find(x => String(x.id) === String(id));
                 return o && o.latitude && o.longitude ? [Number(o.latitude), Number(o.longitude)] : null;
             };
