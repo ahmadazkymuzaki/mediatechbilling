@@ -99,6 +99,19 @@ test('konfirmasi portal approved + ACC WhatsApp digabung, terbaru dulu; pembayar
     assert.deepEqual(list.map((r) => r.verifier), ['muzaki', 'ngizatun']);
 });
 
+test('waktu ACC WhatsApp memakai WIB dari transaksi, bukan payment_date yang bisa berupa UTC', async () => {
+    await seed();
+    await approveLikeRoute({ id: 1, cust: 1, no: 'INV-1' }, 7, 'muzaki');
+    const trx = await dbGet('SELECT timestamp t FROM transactions WHERE invoice_id = 1');
+    await dbRun("UPDATE payments SET payment_date = datetime(payment_date, '-7 hours') WHERE invoice_id = 1"); // meniru default UTC di database produksi
+    const r = (await manualApprovals(rawDb))[0];
+    assert.equal(r.verified_at, trx.t); assert.equal(r.payment_date, trx.t); assert.equal(r.created_at, trx.t);
+    await dbRun('DELETE FROM transactions');
+    const fb = (await manualApprovals(rawDb))[0];
+    assert.notEqual(fb.verified_at, trx.t, 'tanpa transaksi jatuh ke payment_date, tidak error');
+    assert.ok(fb.verified_at);
+});
+
 test('verifiersByInvoice: masukan tidak valid aman, tanpa injeksi', async () => {
     await seed();
     assert.equal((await verifiersByInvoice(rawDb, ["1; DROP TABLE invoices", null, -1, 'x'])).size, 0);

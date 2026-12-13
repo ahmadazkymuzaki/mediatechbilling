@@ -35,7 +35,8 @@ async function manualApprovals(db, { limit = 200 } = {}) {
         SELECT p.id AS payment_id, p.invoice_id, p.amount, p.payment_date, p.notes, p.proof_image AS adopted_proof,
                i.invoice_number, i.payment_proof, i.non_customer_name,
                c.name AS customer_name, c.username AS customer_username,
-               ${VERIFIER_SQL} AS verifier
+               ${VERIFIER_SQL} AS verifier,
+               (SELECT t.timestamp FROM transactions t WHERE t.payment_id = p.id AND t.invoice_id = p.invoice_id AND t.type = 'Income' ORDER BY t.id LIMIT 1) AS trx_time
         FROM payments p
         JOIN invoices i ON i.id = p.invoice_id
         LEFT JOIN customers c ON c.id = i.customer_id
@@ -43,6 +44,8 @@ async function manualApprovals(db, { limit = 200 } = {}) {
           AND NOT EXISTS (SELECT 1 FROM payment_confirmations pc WHERE pc.invoice_id = p.invoice_id AND pc.status = 'approved')
         ORDER BY p.id DESC
         LIMIT ?`, [lim]);
+    // payments.payment_date mengikuti default kolom di database (di sebagian database berupa UTC), sedangkan
+    // transactions.timestamp selalu dicatat kode dalam WIB. Pakai yang WIB bila ada.
     return rows.map((r) => ({
         id: `vm-${r.payment_id}`,
         kind: 'verify_manual',
@@ -55,15 +58,15 @@ async function manualApprovals(db, { limit = 200 } = {}) {
         amount_paid: Number(r.amount || 0),
         bank_name: null,
         collector_name: null,
-        payment_date: r.payment_date,
-        created_at: r.payment_date,
+        payment_date: r.trx_time || r.payment_date,
+        created_at: r.trx_time || r.payment_date,
         notes: r.notes || '',
         // berkas asli (private_uploads/payments) tetap ada di invoices.payment_proof
         proof_image: r.payment_proof || '',
         proof_base: '/uploads/payments/',
         source: sourceOf(r.payment_proof),
         verifier: r.verifier || null,
-        verified_at: r.payment_date
+        verified_at: r.trx_time || r.payment_date
     }));
 }
 
