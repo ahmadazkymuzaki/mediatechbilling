@@ -119,8 +119,9 @@ function ensureOdpConnectionsOltSupport(db) {
             db.serialize(() => {
                 db.run('PRAGMA foreign_keys = OFF');
                 db.run('BEGIN TRANSACTION');
+                db.run('DROP TABLE IF EXISTS odp_connections_new');
                 db.run(`
-                    CREATE TABLE IF NOT EXISTS odp_connections_new (
+                    CREATE TABLE odp_connections_new (
                         id INTEGER PRIMARY KEY AUTOINCREMENT,
                         from_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
                         from_odp_id INTEGER,
@@ -151,7 +152,7 @@ function ensureOdpConnectionsOltSupport(db) {
                     )
                     SELECT
                         id,
-                        COALESCE(${sel('from_type', "'ODP'")}, 'ODP'),
+                        COALESCE(${existingCols.has('from_type') ? 'from_type' : "'ODP'"}, 'ODP'),
                         from_odp_id,
                         ${sel('from_olt_id', 'NULL')},
                         to_odp_id,
