@@ -115,7 +115,7 @@
                             <div class="row text-center mb-3 rounded-3 p-2 mx-0 border border-secondary border-opacity-10" style="background: var(--input-bg);">
                                 <div class="col-4 border-end border-secondary border-opacity-10">
                                     <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Tipe</small>
-                                    <h6 class="mb-0 mt-1 fw-bold text-main" style="font-size: 0.85rem;"><%= connection.connection_type.toUpperCase() %></h6>
+                                    <h6 class="mb-0 mt-1 fw-bold text-main" style="font-size: 0.85rem;"><%= (connection.connection_type || 'fiber').toUpperCase() %></h6>
                                 </div>
                                 <div class="col-4 border-end border-secondary border-opacity-10">
                                     <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Jarak</small>
@@ -132,9 +132,24 @@
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <small class="text-muted fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">Mapping Core Fiber</small>
                                     <% 
+                                        const fiberPalette = {
+                                            1: { name: 'Blue', hex: '#2563eb' },
+                                            2: { name: 'Orange', hex: '#ea580c' },
+                                            3: { name: 'Green', hex: '#16a34a' },
+                                            4: { name: 'Brown', hex: '#854d0e' },
+                                            5: { name: 'Slate', hex: '#475569' },
+                                            6: { name: 'White', hex: '#f8f9fa' },
+                                            7: { name: 'Red', hex: '#dc2626' },
+                                            8: { name: 'Black', hex: '#212529' },
+                                            9: { name: 'Yellow', hex: '#ca8a04' },
+                                            10: { name: 'Violet', hex: '#7c3aed' },
+                                            11: { name: 'Rose', hex: '#db2777' },
+                                            12: { name: 'Aqua', hex: '#0891b2' }
+                                        };
                                         let mapping = [];
                                         try { 
-                                            mapping = connection.tube_core_mapping ? JSON.parse(connection.tube_core_mapping) : []; 
+                                            const parsed = connection.tube_core_mapping ? JSON.parse(connection.tube_core_mapping) : [];
+                                            mapping = Array.isArray(parsed) ? parsed : [];
                                         } catch(e) {}
                                     %>
                                     <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-10" style="font-size: 0.65rem;">
@@ -143,10 +158,21 @@
                                 </div>
                                 <div class="d-flex flex-wrap gap-1">
                                     <% if (mapping.length > 0) { %>
-                                        <% mapping.slice(0, 12).forEach(core => { %>
+                                        <% mapping.slice(0, 12).forEach(core => {
+                                            const item = core || {};
+                                            const tubeInfo = fiberPalette[Number(item.tube)];
+                                            const coreInfo = fiberPalette[Number(item.core)];
+                                            const tubeLabel = String(item.tubeColor || (tubeInfo ? tubeInfo.name : item.tube) || '-');
+                                            const coreLabel = String(item.coreColor || (coreInfo ? coreInfo.name : item.core) || '-');
+                                            const coreLower = coreLabel.toLowerCase();
+                                            const dotBg = coreInfo
+                                                ? coreInfo.hex
+                                                : (coreLower === 'white' ? '#f8f9fa' : (coreLower === 'black' ? '#212529' : (coreLabel !== '-' ? coreLabel : '#64748b')));
+                                            const dotShadow = coreLower === 'white' ? 'rgba(0,0,0,0.18)' : dotBg;
+                                        %>
                                             <div class="core-dot-sm" 
-                                                 title="Tube: <%= core.tubeColor %>, Core: <%= core.coreColor %>, Status: <%= core.status %>"
-                                                 style="width: 10px; height: 10px; border-radius: 50%; background: <%= core.coreColor.toLowerCase() === 'white' ? '#f8f9fa' : (core.coreColor.toLowerCase() === 'black' ? '#212529' : core.coreColor) %>; border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 0 5px <%= core.coreColor.toLowerCase() === 'white' ? 'rgba(0,0,0,0.1)' : core.coreColor %>;"
+                                                 title="Tube: <%= tubeLabel %>, Core: <%= coreLabel %>, Status: <%= item.status || '-' %>"
+                                                 style="width: 10px; height: 10px; border-radius: 50%; background: <%= dotBg %>; border: 1px solid rgba(0,0,0,0.15); box-shadow: 0 0 5px <%= dotShadow %>;"
                                                  data-bs-toggle="tooltip">
                                             </div>
                                         <% }); %>
