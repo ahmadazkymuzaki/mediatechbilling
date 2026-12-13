@@ -692,6 +692,16 @@
                             <span class="mtb-switch"><input type="checkbox" id="checkOLT" checked><span class="mtb-switch-track"></span></span>
                         </div>
                         <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-success-subtle text-success"><i class="bi bi-hdd-rack"></i></span>
+                            <label class="mtb-layer-name" for="checkRouter" style="cursor:pointer;margin:0">MikroTik / Router</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkRouter" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-danger-subtle text-danger"><i class="bi bi-globe2"></i></span>
+                            <label class="mtb-layer-name" for="checkMetro" style="cursor:pointer;margin:0">Metro / Upstream</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkMetro" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
                             <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-wifi"></i></span>
                             <label class="mtb-layer-name" for="checkONU" style="cursor:pointer;margin:0">ONU<small>Status live, dimuat saat dinyalakan</small></label>
                             <span class="mtb-switch"><input type="checkbox" id="checkONU"><span class="mtb-switch-track"></span></span>
@@ -923,7 +933,7 @@
         let map;
         let mtbCableCtrl = null;
         let networkData = {};
-        let customerLayer, onuLayer, odpLayer, odcLayer, poleLayer, apLayer, oltLayer, cableLayer, backboneLayer;
+        let customerLayer, onuLayer, odpLayer, odcLayer, poleLayer, apLayer, oltLayer, routerLayer, metroLayer, cableLayer, backboneLayer;
         let lightThemeMap, darkThemeMap, satelliteTheme;
         let isInitialLoad = true;
         let animationRunId = 0;
@@ -998,6 +1008,8 @@
             poleLayer = L.markerClusterGroup(Object.assign({}, custClusterOpts, { maxClusterRadius: 36, disableClusteringAtZoom: 17 })).addTo(map);
             apLayer = L.layerGroup().addTo(map);
             oltLayer = L.layerGroup().addTo(map);
+            routerLayer = L.layerGroup().addTo(map);
+            metroLayer = L.layerGroup().addTo(map);
             cableLayer = L.layerGroup().addTo(map);
             backboneLayer = L.layerGroup().addTo(map);
 
@@ -1069,6 +1081,8 @@
             poles: { group: () => poleLayer, toggle: 'checkPoles', line: false },
             ap: { group: () => apLayer, toggle: 'checkAP', line: false },
             olt: { group: () => oltLayer, toggle: 'checkOLT', line: false },
+            router: { group: () => routerLayer, toggle: 'checkRouter', line: false },
+            metro: { group: () => metroLayer, toggle: 'checkMetro', line: false },
             cables: { group: () => cableLayer, toggle: 'checkCables', line: true },
             backbone: { group: () => backboneLayer, toggle: 'checkCables', line: true }
         };
@@ -1137,6 +1151,10 @@
             } else if (name === 'ap' || name === 'olt') {
                 const isOlt = name === 'olt';
                 renderMarkerList(features, group, f => createDeviceIcon(isOlt, P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas ${isOlt ? 'fa-server text-info' : 'fa-broadcast-tower text-success'} me-2"></i> ${isOlt ? 'OLT' : 'Access Point'} ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>IP</strong><span>${esc(P(f).ip || 'N/A')}</span></p><p><strong>Merek</strong><span>${esc(P(f).brand || 'N/A')}</span></p></div></div>`);
+            } else if (name === 'router') {
+                renderMarkerList(features, group, f => MTBNetworkMap.icons.router(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="bi bi-hdd-rack text-success me-2"></i> MikroTik ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>IP</strong><span>${esc(P(f).ip || 'N/A')}</span></p></div></div>`);
+            } else if (name === 'metro') {
+                renderMarkerList(features, group, f => MTBNetworkMap.icons.metro(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="bi bi-globe2 text-danger me-2"></i> Metro ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Provider</strong><span>${esc(P(f).provider || '-')}</span></p><p><strong>Kapasitas</strong><span>${esc(P(f).capacity || '-')}</span></p></div></div>`);
             } else if (name === 'cables') {
                 renderCables(features.map(f => ({
                     id: P(f).id,
@@ -1217,7 +1235,7 @@
         }
 
         // Tautan dari halaman lain: ?layers=odp,poles,... dan ?focus=lat,lng[,zoom]
-        const URL_LAYER_TOGGLES = { customers: 'checkCust', odp: 'checkODP', poles: 'checkPoles', ap: 'checkAP', olt: 'checkOLT', cables: 'checkCables', onu: 'checkONU' };
+        const URL_LAYER_TOGGLES = { customers: 'checkCust', odp: 'checkODP', poles: 'checkPoles', ap: 'checkAP', olt: 'checkOLT', router: 'checkRouter', metro: 'checkMetro', cables: 'checkCables', onu: 'checkONU' };
         let urlFocus = null;
 
         function applyUrlParams() {
@@ -1285,7 +1303,7 @@
                 if (!json.success) throw new Error('gagal');
                 items = json.items || [];
             } catch (e) { showMapNotice('Daftar perangkat gagal dimuat.'); return; }
-            if (!items.length) { showMapNotice('Semua OLT dan Access Point sudah punya lokasi.'); return; }
+            if (!items.length) { showMapNotice('Semua perangkat (OLT, AP, MikroTik, Metro) sudah punya lokasi.'); return; }
 
             const box = document.querySelector('.map-container');
             const card = document.createElement('div');
@@ -1301,7 +1319,8 @@
             items.forEach(it => {
                 const o = document.createElement('option');
                 o.value = it.type + ':' + it.id;
-                o.textContent = (it.type === 'olt' ? 'OLT ' : 'AP ') + it.name;
+                const prefix = it.type === 'olt' ? 'OLT ' : (it.type === 'router' ? 'MikroTik ' : (it.type === 'metro' ? 'Metro ' : 'AP '));
+                o.textContent = prefix + it.name;
                 sel.appendChild(o);
             });
             const hint = document.createElement('span');
@@ -1387,7 +1406,7 @@
         }
 
         function bindLayerToggles() {
-            const groups = { checkCust: ['customers'], checkODP: ['odp', 'odc'], checkPoles: ['poles'], checkAP: ['ap'], checkOLT: ['olt'], checkCables: ['cables', 'backbone'] };
+            const groups = { checkCust: ['customers'], checkODP: ['odp', 'odc'], checkPoles: ['poles'], checkAP: ['ap'], checkOLT: ['olt'], checkRouter: ['router'], checkMetro: ['metro'], checkCables: ['cables', 'backbone'] };
             Object.keys(groups).forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
@@ -1726,6 +1745,10 @@
             if (customerLayer) customerLayer.clearLayers();
             if (onuLayer) onuLayer.clearLayers();
             if (odpLayer) odpLayer.clearLayers();
+            if (apLayer) apLayer.clearLayers();
+            if (oltLayer) oltLayer.clearLayers();
+            if (routerLayer) routerLayer.clearLayers();
+            if (metroLayer) metroLayer.clearLayers();
             if (cableLayer) cableLayer.clearLayers();
             if (backboneLayer) backboneLayer.clearLayers();
         }

@@ -503,6 +503,28 @@
                 popupAnchor: [0, -16]
             });
         },
+        router: function (router) {
+            var r = router || {};
+            var label = r.name ? ('MikroTik ' + r.name) : 'MikroTik';
+            return L.divIcon({
+                className: 'mtb-div-icon custom-device-icon',
+                html: '<div class="mtb-node-anchor"><div class="mtb-node-router"><i class="bi bi-hdd-rack"></i></div><span class="mtb-node-badge">' + esc(label) + '</span></div>',
+                iconSize: [30, 30],
+                iconAnchor: [15, 15],
+                popupAnchor: [0, -16]
+            });
+        },
+        metro: function (metro) {
+            var m = metro || {};
+            var label = m.name ? ('Metro ' + m.name) : 'Metro';
+            return L.divIcon({
+                className: 'mtb-div-icon custom-device-icon',
+                html: '<div class="mtb-node-anchor"><div class="mtb-node-metro"><i class="bi bi-globe2"></i></div><span class="mtb-node-badge">' + esc(label) + '</span></div>',
+                iconSize: [30, 30],
+                iconAnchor: [15, 15],
+                popupAnchor: [0, -16]
+            });
+        },
         ap: function () {
             return L.divIcon({
                 className: 'mtb-div-icon custom-device-icon',

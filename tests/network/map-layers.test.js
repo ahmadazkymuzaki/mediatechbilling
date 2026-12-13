@@ -182,3 +182,27 @@ test('rantai penuh Metro -> MikroTik -> OLT tergambar di layer backbone', async 
     assert.ok(bb.some(f => f.properties.from === 'Metro Astinet' && f.properties.to === 'MikroTik CCR-X86'));
     assert.ok(bb.some(f => f.properties.from === 'MikroTik CCR-X86' && f.properties.to === 'OLT OLT-PUSAT'));
 });
+
+test('layer router dan metro tampil di peta tanpa membocorkan kredensial', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE routers (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, username TEXT, password TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE metro_sources (id INTEGER PRIMARY KEY, name TEXT, provider TEXT, capacity TEXT, latitude REAL, longitude REAL)');
+    await run("INSERT INTO routers VALUES (1,'MEDIATECH','223.25.110.134','admin','supersecret',-7.54,109.22)");
+    await run("INSERT INTO metro_sources VALUES (1,'Astinet','Telkom','10G',-7.53,109.21)");
+
+    const rFeats = await L.loadLayer(db, 'router');
+    assert.strictEqual(rFeats.length, 1);
+    assert.strictEqual(rFeats[0].properties.name, 'MEDIATECH');
+    assert.strictEqual(rFeats[0].properties.ip, '223.25.110.134');
+    assert.ok(!JSON.stringify(rFeats).includes('supersecret'));
+    assert.ok(!JSON.stringify(rFeats).includes('admin'));
+
+    const mFeats = await L.loadLayer(db, 'metro');
+    assert.strictEqual(mFeats.length, 1);
+    assert.strictEqual(mFeats[0].properties.name, 'Astinet');
+    assert.strictEqual(mFeats[0].properties.provider, 'Telkom');
+    assert.strictEqual(mFeats[0].properties.capacity, '10G');
+
+    const b = L.computeBounds({ router: rFeats, metro: mFeats });
+    assert.ok(b && b[0][0] <= -7.54 && b[1][0] >= -7.53);
+});

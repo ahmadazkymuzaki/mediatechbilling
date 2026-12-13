@@ -4,7 +4,7 @@
  */
 const { resolveLineCoords } = require('./mappingGeometry');
 
-const LAYERS = ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'cables', 'backbone'];
+const LAYERS = ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro', 'cables', 'backbone'];
 // Tabel perangkat yang boleh diberi koordinat dari peta (daftar putih)
 const DEVICE_TABLES = { ap: 'access_points', olt: 'olts', router: 'routers', metro: 'metro_sources' };
 const MAX_FEATURES = 5000;
@@ -163,6 +163,36 @@ async function loadLayer(db, layer) {
             if (!validPoint(r.latitude, r.longitude)) continue;
             const f = pointFeature(Number(r.latitude), Number(r.longitude), {
                 id: r.id, name: r.name, ip: r.ip_address, brand: r.brand
+            });
+            f._pt = [Number(r.latitude), Number(r.longitude)];
+            feats.push(f);
+        }
+    } else if (layer === 'router') {
+        if (!(await hasColumn(db, 'routers', 'latitude'))) return feats;
+        const hasIp = await hasColumn(db, 'routers', 'ip_address');
+        // Jangan pernah memilih kolom username/password
+        const rows = await all(db, `SELECT id, name, ${hasIp ? 'ip_address' : 'NULL as ip_address'}, latitude, longitude FROM routers
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL`).catch(() => []);
+        for (const r of rows) {
+            if (!validPoint(r.latitude, r.longitude)) continue;
+            const f = pointFeature(Number(r.latitude), Number(r.longitude), {
+                id: r.id, name: r.name, ip: r.ip_address || null
+            });
+            f._pt = [Number(r.latitude), Number(r.longitude)];
+            feats.push(f);
+        }
+    } else if (layer === 'metro') {
+        if (!(await hasColumn(db, 'metro_sources', 'latitude'))) return feats;
+        const [hasProvider, hasCap] = await Promise.all([
+            hasColumn(db, 'metro_sources', 'provider'),
+            hasColumn(db, 'metro_sources', 'capacity')
+        ]);
+        const rows = await all(db, `SELECT id, name, ${hasProvider ? 'provider' : 'NULL as provider'}, ${hasCap ? 'capacity' : 'NULL as capacity'}, latitude, longitude FROM metro_sources
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL`).catch(() => []);
+        for (const r of rows) {
+            if (!validPoint(r.latitude, r.longitude)) continue;
+            const f = pointFeature(Number(r.latitude), Number(r.longitude), {
+                id: r.id, name: r.name, provider: r.provider || null, capacity: r.capacity || null
             });
             f._pt = [Number(r.latitude), Number(r.longitude)];
             feats.push(f);
@@ -597,7 +627,7 @@ function toCollection(features, { bbox = null, zoom = null } = {}) {
 function computeBounds(featuresByLayer) {
     const calc = (skipSuspect) => {
         let s = 90, n = -90, w = 180, e = -180, any = false;
-        for (const name of ['customers', 'odp', 'odc', 'poles', 'ap', 'olt']) {
+        for (const name of ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro']) {
             for (const f of featuresByLayer[name] || []) {
                 if (!f._pt || (skipSuspect && f.properties && f.properties.suspect)) continue;
                 const [la, lo] = f._pt;
