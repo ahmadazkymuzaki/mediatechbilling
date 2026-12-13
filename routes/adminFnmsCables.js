@@ -7,7 +7,7 @@ const router = express.Router();
 const path = require('path');
 const sqlite3 = require('sqlite3').verbose();
 const { adminAuth } = require('./adminAuth');
-const { getAppSettings } = require('../config/settingsManager');
+const { getSetting } = require('../config/settingsManager');
 const cacheManager = require('../config/cacheManager');
 const fnmsCable = require('../services/fnmsCableService');
 
@@ -35,7 +35,7 @@ function invalidateMapCaches() {
     cacheManager.del('mapping:new_api_data');
 }
 
-router.get('/fo-cables', adminAuth, getAppSettings, async (req, res) => {
+router.get('/fo-cables', adminAuth, async (req, res) => {
     try {
         const data = await withDb(async (db) => {
             const [cables, catalog] = await Promise.all([
@@ -47,7 +47,7 @@ router.get('/fo-cables', adminAuth, getAppSettings, async (req, res) => {
         res.render('admin/network/fo-cables', {
             title: 'Inventaris Kabel FO & Segmen',
             page: 'fo-cables',
-            appSettings: req.appSettings,
+            appSettings: req.appSettings || { company_header: getSetting('company_header', 'MediaTech Billing') },
             cables: data.cables,
             catalog: data.catalog,
             categories: fnmsCable.CABLE_CATEGORIES,
