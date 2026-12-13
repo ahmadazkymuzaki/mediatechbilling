@@ -217,14 +217,21 @@ async function assignSplitterPort(db, splitterId, portNumber, { customer_id = nu
     return get(db, `SELECT * FROM fo_splitter_ports WHERE id = ?`, [port.id]);
 }
 
+async function hasTable(db, name) {
+    const r = await get(db, `SELECT name FROM sqlite_master WHERE type='table' AND name = ?`, [name]).catch(() => null);
+    return !!r;
+}
+
 async function listCustomerLinks(db, q = '') {
+    const hasMetro = await hasTable(db, 'metro_sources');
+    const hasOlt = await hasTable(db, 'olts');
     const term = String(q || '').trim().toLowerCase();
     const where = term ? `WHERE (lower(cust.name) LIKE ? OR lower(COALESCE(cust.pppoe_username,'')) LIKE ? OR lower(COALESCE(l.onu_sn,'')) LIKE ?)` : '';
     const params = term ? [`%${term}%`, `%${term}%`, `%${term}%`] : [];
     return all(db, `SELECT l.*,
             cust.name as customer_name, cust.pppoe_username, cust.status as customer_status, cust.latitude, cust.longitude,
-            m.name as pop_name,
-            o.name as olt_name,
+            ${hasMetro ? 'm.name' : 'NULL'} as pop_name,
+            ${hasOlt ? 'o.name' : 'NULL'} as olt_name,
             odc.name as odc_name,
             odp.name as odp_name,
             sp.code as splitter_code, sp.ratio as splitter_ratio,
@@ -232,8 +239,8 @@ async function listCustomerLinks(db, q = '') {
             dc.cable_code as dropcore_code
         FROM fo_customer_links l
         JOIN customers cust ON l.customer_id = cust.id
-        LEFT JOIN metro_sources m ON l.pop_metro_id = m.id
-        LEFT JOIN olts o ON l.olt_id = o.id
+        ${hasMetro ? 'LEFT JOIN metro_sources m ON l.pop_metro_id = m.id' : ''}
+        ${hasOlt ? 'LEFT JOIN olts o ON l.olt_id = o.id' : ''}
         LEFT JOIN odps odc ON l.odc_id = odc.id
         LEFT JOIN odps odp ON l.odp_id = odp.id
         LEFT JOIN fo_splitters sp ON l.splitter_id = sp.id
@@ -244,13 +251,17 @@ async function listCustomerLinks(db, q = '') {
 }
 
 async function getCustomerLink(db, customerId) {
+    const hasMetro = await hasTable(db, 'metro_sources');
+    const hasOlt = await hasTable(db, 'olts');
     return get(db, `SELECT l.*,
-            m.name as pop_name, o.name as olt_name, odc.name as odc_name, odp.name as odp_name,
+            ${hasMetro ? 'm.name' : 'NULL'} as pop_name,
+            ${hasOlt ? 'o.name' : 'NULL'} as olt_name,
+            odc.name as odc_name, odp.name as odp_name,
             sp.code as splitter_code, sp.ratio as splitter_ratio, spp.port_number as splitter_port_number,
             dc.cable_code as dropcore_code
         FROM fo_customer_links l
-        LEFT JOIN metro_sources m ON l.pop_metro_id = m.id
-        LEFT JOIN olts o ON l.olt_id = o.id
+        ${hasMetro ? 'LEFT JOIN metro_sources m ON l.pop_metro_id = m.id' : ''}
+        ${hasOlt ? 'LEFT JOIN olts o ON l.olt_id = o.id' : ''}
         LEFT JOIN odps odc ON l.odc_id = odc.id
         LEFT JOIN odps odp ON l.odp_id = odp.id
         LEFT JOIN fo_splitters sp ON l.splitter_id = sp.id

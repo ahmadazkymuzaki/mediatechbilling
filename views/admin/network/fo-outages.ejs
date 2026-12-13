@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fnms-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main">Fiber Outage &amp; Impact Analysis</h3>
+                <p class="text-secondary mb-0 small">Analisis dampak gangguan berdasarkan segmen &amp; core aktual, korelasi OLT/ONU, dan integrasi insiden NOC.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="/admin/billing/mapping-new" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                    <i class="bi bi-map me-1"></i> Peta Gangguan
+                </a>
+                <button type="button" class="btn btn-danger btn-sm px-3 fw-bold" onclick="openOutageModal()">
+                    <i class="bi bi-exclamation-triangle me-1"></i> + Lapor Gangguan / Simulasi Cut
+                </button>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-4">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Gangguan Aktif</div>
+                    <div class="fs-4 fw-extrabold text-danger"><%= outages.filter(o => o.status !== 'resolved').length %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-4">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Pelanggan Terdampak (Aktif)</div>
+                    <div class="fs-4 fw-extrabold text-warning"><%= outages.filter(o => o.status !== 'resolved').reduce((a, o) => a + (Number(o.affected_customers_count) || 0), 0) %></div>
+                </div>
+            </div>
+            <div class="col-12 col-md-4">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Selesai / Riwayat Perbaikan</div>
+                    <div class="fs-4 fw-extrabold text-success"><%= outages.filter(o => o.status === 'resolved').length %></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="fnms-card p-0 overflow-hidden">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead class="table-light">
+                        <tr>
+                            <th>Kode</th>
+                            <th>Judul Gangguan</th>
+                            <th>Jenis</th>
+                            <th>Kabel / Segmen</th>
+                            <th>Dampak</th>
+                            <th>Status</th>
+                            <th>Waktu</th>
+                            <th class="text-end">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <% if (!outages.length) { %>
+                            <tr><td colspan="8" class="text-center text-secondary py-4">Belum ada laporan gangguan fiber.</td></tr>
+                        <% } else { outages.forEach(o => { %>
+                            <tr>
+                                <td class="font-monospace fw-bold text-danger"><%= o.outage_code %></td>
+                                <td>
+                                    <div class="fw-bold"><%= o.title %></div>
+                                    <small class="text-secondary"><%= o.location_notes || '-' %></small>
+                                </td>
+                                <td><span class="badge bg-danger-subtle text-danger"><%= o.outage_type %></span></td>
+                                <td class="small"><%= o.cable_code || '-' %> <%= o.segment_name ? '• ' + o.segment_name : '' %></td>
+                                <td class="small"><b><%= o.affected_customers_count %></b> pelanggan • <b><%= o.affected_devices_count %></b> perangkat</td>
+                                <td><span class="badge bg-<%= o.status === 'resolved' ? 'success' : 'danger' %>"><%= o.status %></span></td>
+                                <td class="small text-secondary"><%= o.reported_at || '-' %></td>
+                                <td class="text-end text-nowrap">
+                                    <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="viewOutageDetail(<%= o.id %>)">Dampak</button>
+                                    <% if (o.status !== 'resolved') { %>
+                                        <button type="button" class="btn btn-sm btn-success py-0 px-2" onclick="resolveOutageBtn(<%= o.id %>)">Selesai</button>
+                                    <% } %>
+                                </td>
+                            </tr>
+                        <% }) } %>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Lapor / Simulasi Gangguan -->
+    <div class="modal fade" id="outageModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <form id="outageForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Lapor Gangguan &amp; Impact Analysis</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Judul Gangguan *</label>
+                        <input type="text" class="form-control form-control-sm" id="outTitle" required placeholder="Misal: Kabel Backbone Putus di Simpang">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Jenis Gangguan</label>
+                        <select class="form-select form-select-sm" id="outType">
+                            <% outageTypes.forEach(t => { %><option value="<%= t %>"><%= t %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Keparahan</label>
+                        <select class="form-select form-select-sm" id="outSeverity">
+                            <% severities.forEach(s => { %><option value="<%= s %>"><%= s %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Kabel FO Terdampak</label>
+                        <select class="form-select form-select-sm" id="outCable" onchange="loadCableSegmentsAndCores()">
+                            <option value="">Pilih Kabel...</option>
+                            <% cables.forEach(c => { %><option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Segmen Kabel</label>
+                        <select class="form-select form-select-sm" id="outSegment">
+                            <option value="">Pilih Segmen...</option>
+                        </select>
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">Core Terdampak (Pilih satu atau lebih)</label>
+                        <div id="outCoresList" class="d-flex flex-wrap gap-2 p-2 rounded border bg-light-subtle small text-secondary">
+                            Pilih kabel terlebih dahulu...
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Latitude (Opsional)</label>
+                        <input type="number" step="any" class="form-control form-control-sm" id="outLat" placeholder="Otomatis dari segmen">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Longitude (Opsional)</label>
+                        <input type="number" step="any" class="form-control form-control-sm" id="outLng">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Lokasi / Keterangan</label>
+                        <input type="text" class="form-control form-control-sm" id="outLocNotes" placeholder="Tiang 002">
+                    </div>
+                    <div class="col-12">
+                        <button type="button" class="btn btn-sm btn-outline-info fw-bold" onclick="previewImpact()">
+                            <i class="bi bi-cpu me-1"></i> Jalankan Simulasi Impact Analysis
+                        </button>
+                        <div id="impactPreviewBox" class="mt-2 d-none"></div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-danger fw-bold">Simpan Laporan Gangguan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Detail Dampak -->
+    <div class="modal fade" id="outageDetailModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="outDetailTitle">Detail Dampak Gangguan</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="outDetailBody"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        function openOutageModal() { new bootstrap.Modal(document.getElementById('outageModal')).show(); }
+
+        async function loadCableSegmentsAndCores() {
+            const cableId = document.getElementById('outCable').value;
+            const segSel = document.getElementById('outSegment');
+            const coresBox = document.getElementById('outCoresList');
+            if (!cableId) {
+                segSel.innerHTML = '<option value="">Pilih Segmen...</option>';
+                coresBox.innerHTML = 'Pilih kabel terlebih dahulu...';
+                return;
+            }
+            const [resSeg, resCore] = await Promise.all([
+                fetch(`/admin/cable-network/api/fo-cables/${cableId}/segments`, { credentials: 'same-origin' }),
+                fetch(`/admin/cable-network/api/fo-cables/${cableId}/cores`, { credentials: 'same-origin' })
+            ]);
+            const [jSeg, jCore] = await Promise.all([resSeg.json(), resCore.json()]);
+            segSel.innerHTML = '<option value="">Semua / Tanpa Segmen</option>' + (jSeg.data || []).map(s => `<option value="${s.id}">#${s.segment_order} ${esc(s.segment_name || (s.from_label + ' → ' + s.to_label))}</option>`).join('');
+            coresBox.innerHTML = (jCore.cores || []).map(c => `
+                <label class="form-check form-check-inline m-0 px-2 py-1 border rounded bg-body">
+                    <input class="form-check-input out-core-cb" type="checkbox" value="${c.id}" ${c.status === 'In Use' ? 'checked' : ''}>
+                    <span class="form-check-label small">#${c.core_number} (${esc(c.core_color)}) [${esc(c.status)}]</span>
+                </label>
+            `).join('');
+        }
+
+        function selectedCoreIds() {
+            return Array.from(document.querySelectorAll('.out-core-cb:checked')).map(cb => Number(cb.value));
+        }
+
+        async function previewImpact() {
+            const cable_id = document.getElementById('outCable').value ? Number(document.getElementById('outCable').value) : null;
+            const core_ids = selectedCoreIds();
+            const res = await fetch('/admin/cable-network/api/fo-outages/analyze', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ cable_id, core_ids })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            const d = json.data;
+            const box = document.getElementById('impactPreviewBox');
+            box.classList.remove('d-none');
+            box.innerHTML = `<div class="alert alert-info py-2 px-3 small mb-0">
+                <strong>Hasil Analisis Topologi:</strong> ${d.affected_customers.length} pelanggan terdampak, ${d.affected_devices.length} perangkat terdampak.<br>
+                ${d.affected_customers.length ? 'Pelanggan: ' + d.affected_customers.map(c => `${esc(c.name)} (${esc(c.onu_status || 'unknown')}${c.down_reason ? ' - ' + esc(c.down_reason) : ''})`).join(', ') : 'Tidak ada pelanggan terdampak pada core yang dipilih.'}
+            </div>`;
+        }
+
+        document.getElementById('outageForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const res = await fetch('/admin/cable-network/api/fo-outages', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    title: document.getElementById('outTitle').value.trim(),
+                    outage_type: document.getElementById('outType').value,
+                    severity: document.getElementById('outSeverity').value,
+                    cable_id: document.getElementById('outCable').value ? Number(document.getElementById('outCable').value) : null,
+                    segment_id: document.getElementById('outSegment').value ? Number(document.getElementById('outSegment').value) : null,
+                    core_ids: selectedCoreIds(),
+                    latitude: document.getElementById('outLat').value || null,
+                    longitude: document.getElementById('outLng').value || null,
+                    location_notes: document.getElementById('outLocNotes').value.trim()
+                })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        });
+
+        async function viewOutageDetail(id) {
+            const res = await fetch(`/admin/cable-network/api/fo-outages/${id}`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            const o = json.data;
+            document.getElementById('outDetailTitle').textContent = `${o.outage_code} — ${o.title}`;
+            const rows = (o.impacts || []).map(i => `<tr><td><span class="badge bg-secondary">${esc(i.entity_type)}</span></td><td>${esc(i.entity_label)}</td><td>${esc(i.onu_status || '-')}</td><td>${esc(i.down_reason || '-')}</td></tr>`).join('');
+            document.getElementById('outDetailBody').innerHTML = `
+                <p class="small mb-2"><strong>Jenis:</strong> ${esc(o.outage_type)} • <strong>Status:</strong> ${esc(o.status)} ${o.noc_incident_id ? '• <strong>NOC Incident ID:</strong> #' + o.noc_incident_id : ''}</p>
+                ${o.repair_notes ? `<p class="small text-success"><strong>Catatan Perbaikan:</strong> ${esc(o.repair_notes)}</p>` : ''}
+                <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Tipe</th><th>Nama</th><th>ONU Status</th><th>Alasan</th></tr></thead><tbody>${rows || '<tr><td colspan="4" class="text-center text-secondary">Tidak ada dampak tercatat.</td></tr>'}</tbody></table></div>
+            `;
+            new bootstrap.Modal(document.getElementById('outageDetailModal')).show();
+        }
+
+        async function resolveOutageBtn(id) {
+            const notes = prompt('Catatan perbaikan / penyelesaian:', 'Splicing ulang selesai, sinyal normal');
+            if (notes === null) return;
+            const res = await fetch(`/admin/cable-network/api/fo-outages/${id}/resolve`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ repair_notes: notes })
+            });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        }
+    </script>
+</body>
+</html>
