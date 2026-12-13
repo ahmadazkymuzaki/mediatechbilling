@@ -382,6 +382,7 @@ app.use((req, res, next) => {
             '/admin/cable-network/odp': 'odp',
             '/admin/cable-network/cables': 'cables',
             '/admin/cable-network/fo-cables': 'fo-cables',
+            '/admin/cable-network/fo-splicing': 'fo-splicing',
             '/admin/cable-network/odp-connections': 'odp-connections',
             '/admin/billing/poles': 'poles',
             '/admin/network/ap': 'ap_management',
@@ -607,8 +608,10 @@ app.use('/admin/voucher-pricing', blockTechnicianAccess, adminAuth, adminVoucher
 // Import dan gunakan route adminCableNetwork
 const adminCableNetworkRouter = require('./routes/adminCableNetwork');
 const adminFnmsCablesRouter = require('./routes/adminFnmsCables');
+const adminFnmsSplicingRouter = require('./routes/adminFnmsSplicing');
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminCableNetworkRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsCablesRouter);
+app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsSplicingRouter);
 
 // Import dan gunakan route adminCollectors
 const adminCollectorsRouter = require('./routes/adminCollectors');

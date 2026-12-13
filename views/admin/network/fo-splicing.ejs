@@ -1,0 +1,536 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fnms-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .splice-flow-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 10px;
+            border-radius: 10px;
+            border: 1px solid var(--card-border);
+            background: var(--input-bg, #f8fafc);
+            font-size: 12px;
+        }
+        .core-dot {
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            border: 1px solid rgba(0, 0, 0, 0.25);
+            display: inline-block;
+            flex-shrink: 0;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main">Joint Closure &amp; Hybrid Splicing</h3>
+                <p class="text-secondary mb-0 small">Kelola titik Joint Closure dan sambungan individual antar core (Straight, Branch, dan Termination).</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/admin/cable-network/fo-cables" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                    <i class="bi bi-bezier2 me-1"></i> Inventaris Kabel FO
+                </a>
+                <button type="button" class="btn btn-outline-primary btn-sm px-3 fw-bold" onclick="openClosureModal()">
+                    <i class="bi bi-box-seam me-1"></i> + Joint Closure
+                </button>
+                <button type="button" class="btn btn-primary btn-sm px-3 fw-bold" onclick="openSpliceModal()">
+                    <i class="bi bi-link-45deg me-1"></i> + Buat Sambungan
+                </button>
+            </div>
+        </div>
+
+        <div class="row g-3 mb-4">
+            <div class="col-6 col-md-3">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Joint Closure</div>
+                    <div class="fs-4 fw-extrabold text-primary" id="statClosures"><%= closures.length %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Total Sambungan</div>
+                    <div class="fs-4 fw-extrabold text-success" id="statSplices"><%= splices.length %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Straight / Branch</div>
+                    <div class="fs-4 fw-extrabold text-info" id="statFusion"><%= splices.filter(s => s.splice_type !== 'TERMINATION').length %></div>
+                </div>
+            </div>
+            <div class="col-6 col-md-3">
+                <div class="fnms-card">
+                    <div class="small text-secondary fw-semibold">Termination</div>
+                    <div class="fs-4 fw-extrabold text-warning" id="statTerm"><%= splices.filter(s => s.splice_type === 'TERMINATION').length %></div>
+                </div>
+            </div>
+        </div>
+
+        <ul class="nav nav-tabs mb-3" role="tablist">
+            <li class="nav-item">
+                <button class="nav-link active fw-bold" data-bs-toggle="tab" data-bs-target="#tabSplices" type="button">Sambungan Core &amp; Diagram</button>
+            </li>
+            <li class="nav-item">
+                <button class="nav-link fw-bold" data-bs-toggle="tab" data-bs-target="#tabClosures" type="button">Daftar Joint Closure (<%= closures.length %>)</button>
+            </li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- TAB SAMBUNGAN -->
+            <div class="tab-pane fade show active" id="tabSplices">
+                <div class="fnms-card mb-3">
+                    <div class="row g-2 align-items-center">
+                        <div class="col-md-4">
+                            <select id="filterSpliceClosure" class="form-select form-select-sm" onchange="loadSplices()">
+                                <option value="">Semua Closure / Lokasi</option>
+                                <% closures.forEach(cl => { %>
+                                    <option value="<%= cl.id %>"><%= cl.code %> — <%= cl.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <select id="filterSpliceCable" class="form-select form-select-sm" onchange="loadSplices()">
+                                <option value="">Semua Kabel FO</option>
+                                <% cables.forEach(c => { %>
+                                    <option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-4 text-md-end small text-secondary">
+                            1 core input hanya boleh memiliki 1 output fusion (untuk split optik gunakan Termination ke Splitter).
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Diagram Visual Sambungan -->
+                <div class="fnms-card mb-3">
+                    <div class="small fw-bold text-uppercase text-secondary mb-2">Diagram Sambungan Core</div>
+                    <div id="spliceDiagramBox" class="d-flex flex-column gap-2"></div>
+                </div>
+
+                <!-- Tabel Sambungan -->
+                <div class="fnms-card p-0 overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Kode</th>
+                                    <th>Tipe</th>
+                                    <th>Closure</th>
+                                    <th>Input (Kabel &amp; Core)</th>
+                                    <th>Output / Terminasi</th>
+                                    <th>Loss</th>
+                                    <th>Teknisi</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="splicesTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB JOINT CLOSURE -->
+            <div class="tab-pane fade" id="tabClosures">
+                <div class="fnms-card p-0 overflow-hidden">
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Kode</th>
+                                    <th>Nama Closure</th>
+                                    <th>Tipe</th>
+                                    <th>Tray</th>
+                                    <th>Koordinat</th>
+                                    <th>Sambungan</th>
+                                    <th>Status</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody id="closuresTableBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Joint Closure -->
+    <div class="modal fade" id="closureModal" tabindex="-1">
+        <div class="modal-dialog modal-dialog-centered">
+            <form id="closureForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="closureModalTitle">Tambah Joint Closure</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <input type="hidden" id="closureId">
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold">Kode (opsional)</label>
+                        <input type="text" class="form-control form-control-sm" id="closureCode" placeholder="Otomatis (JC-001)">
+                    </div>
+                    <div class="col-md-7">
+                        <label class="form-label small fw-bold">Nama Closure *</label>
+                        <input type="text" class="form-control form-control-sm" id="closureName" required placeholder="Misal: Closure Simpang Tiga">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Tipe</label>
+                        <select class="form-select form-select-sm" id="closureType">
+                            <% closureTypes.forEach(t => { %><option value="<%= t %>"><%= t %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Kapasitas Tray</label>
+                        <input type="number" class="form-control form-control-sm" id="closureTrays" min="1" value="4">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Status</label>
+                        <select class="form-select form-select-sm" id="closureStatus">
+                            <% closureStatuses.forEach(st => { %><option value="<%= st %>"><%= st %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Latitude</label>
+                        <input type="number" step="any" class="form-control form-control-sm" id="closureLat" placeholder="-7.547679">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Longitude</label>
+                        <input type="number" step="any" class="form-control form-control-sm" id="closureLng" placeholder="109.224926">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">Alamat / Lokasi</label>
+                        <input type="text" class="form-control form-control-sm" id="closureAddress">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold">Simpan Closure</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Modal Buat Sambungan -->
+    <div class="modal fade" id="spliceModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <form id="spliceForm" class="modal-content border-0 shadow">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold">Buat Sambungan Core (Hybrid Splicing)</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label small fw-bold">Jenis Sambungan *</label>
+                        <select class="form-select form-select-sm" id="spliceType" onchange="toggleSpliceMode()">
+                            <option value="STRAIGHT">STRAIGHT SPLICE (Lurus)</option>
+                            <option value="BRANCH">BRANCH SPLICE (Cabang Kabel)</option>
+                            <option value="TERMINATION">TERMINATION (OLT / ODC / ODP / Splitter)</option>
+                        </select>
+                    </div>
+                    <div class="col-md-5">
+                        <label class="form-label small fw-bold">Joint Closure (Opsional untuk Terminasi)</label>
+                        <select class="form-select form-select-sm" id="spliceClosureId">
+                            <option value="">Tanpa Closure / Langsung</option>
+                            <% closures.forEach(cl => { %>
+                                <option value="<%= cl.id %>"><%= cl.code %> — <%= cl.name %></option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label small fw-bold">Splice Loss (dB)</label>
+                        <input type="number" step="0.01" class="form-control form-control-sm" id="spliceLoss" placeholder="0.05">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Kabel Input *</label>
+                        <select class="form-select form-select-sm" id="spliceInCable" onchange="loadCoreOptions('spliceInCable', 'spliceInCore')" required>
+                            <option value="">Pilih Kabel Input...</option>
+                            <% cables.forEach(c => { %>
+                                <option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %> (<%= c.fiber_count %>C)</option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-bold">Core Input *</label>
+                        <select class="form-select form-select-sm" id="spliceInCore" required>
+                            <option value="">Pilih Kabel dulu...</option>
+                        </select>
+                    </div>
+
+                    <!-- Output Kabel (Straight / Branch) -->
+                    <div class="col-md-6 splice-fusion-field">
+                        <label class="form-label small fw-bold">Kabel Output *</label>
+                        <select class="form-select form-select-sm" id="spliceOutCable" onchange="loadCoreOptions('spliceOutCable', 'spliceOutCore')">
+                            <option value="">Pilih Kabel Output...</option>
+                            <% cables.forEach(c => { %>
+                                <option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %> (<%= c.fiber_count %>C)</option>
+                            <% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-6 splice-fusion-field">
+                        <label class="form-label small fw-bold">Core Output *</label>
+                        <select class="form-select form-select-sm" id="spliceOutCore">
+                            <option value="">Pilih Kabel dulu...</option>
+                        </select>
+                    </div>
+
+                    <!-- Output Terminasi -->
+                    <div class="col-md-4 splice-term-field d-none">
+                        <label class="form-label small fw-bold">Target Terminasi *</label>
+                        <select class="form-select form-select-sm" id="spliceTermType">
+                            <% terminationTargets.forEach(t => { %><option value="<%= t %>"><%= t %></option><% }) %>
+                        </select>
+                    </div>
+                    <div class="col-md-5 splice-term-field d-none">
+                        <label class="form-label small fw-bold">Nama / ID Perangkat</label>
+                        <input type="text" class="form-control form-control-sm" id="spliceTermLabel" placeholder="Misal: OLT Pusat / ODC-01 / SPL-01">
+                    </div>
+                    <div class="col-md-3 splice-term-field d-none">
+                        <label class="form-label small fw-bold">Port</label>
+                        <input type="text" class="form-control form-control-sm" id="spliceTermPort" placeholder="PON-1 / IN">
+                    </div>
+
+                    <div class="col-12">
+                        <label class="form-label small fw-bold">Catatan</label>
+                        <input type="text" class="form-control form-control-sm" id="spliceNotes" placeholder="Keterangan penyambungan">
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-sm btn-primary fw-bold">Simpan Sambungan</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let closuresData = <%- JSON.stringify(closures || []) %>;
+        let splicesData = <%- JSON.stringify(splices || []) %>;
+
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function spliceTypeBadge(t) {
+            if (t === 'STRAIGHT') return '<span class="badge bg-primary">STRAIGHT</span>';
+            if (t === 'BRANCH') return '<span class="badge bg-info text-dark">BRANCH</span>';
+            return '<span class="badge bg-warning text-dark">TERMINATION</span>';
+        }
+
+        function renderSplices() {
+            const tbody = document.getElementById('splicesTableBody');
+            const diag = document.getElementById('spliceDiagramBox');
+            if (!splicesData.length) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary py-4">Belum ada sambungan core tercatat.</td></tr>';
+                diag.innerHTML = '<div class="text-secondary small">Belum ada sambungan untuk divisualisasikan.</div>';
+                return;
+            }
+            diag.innerHTML = splicesData.slice(0, 20).map(s => {
+                const outPart = s.splice_type === 'TERMINATION'
+                    ? `<span class="fw-bold text-warning-emphasis">${esc(s.termination_target_type)} ${esc(s.termination_target_label || '')}${s.termination_port ? ' [' + esc(s.termination_port) + ']' : ''}</span>`
+                    : `<span class="core-dot" style="background:${esc(s.out_core_hex || '#64748b')}"></span><span class="fw-bold">${esc(s.out_cable_code)} #${Number(s.out_core_number)} (${esc(s.out_core_color)})</span>`;
+                return `<div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="badge bg-secondary-subtle text-secondary font-monospace">${esc(s.splice_code)}</span>
+                    <div class="splice-flow-pill">
+                        <span class="core-dot" style="background:${esc(s.in_core_hex || '#64748b')}"></span>
+                        <span class="fw-bold">${esc(s.in_cable_code)} #${Number(s.in_core_number)} (${esc(s.in_core_color)})</span>
+                    </div>
+                    <span class="small text-secondary">→ ${spliceTypeBadge(s.splice_type)} ${s.closure_code ? '(' + esc(s.closure_code) + ')' : ''} →</span>
+                    <div class="splice-flow-pill">${outPart}</div>
+                </div>`;
+            }).join('');
+
+            tbody.innerHTML = splicesData.map(s => {
+                const outText = s.splice_type === 'TERMINATION'
+                    ? `${esc(s.termination_target_type)} ${esc(s.termination_target_label || '')}${s.termination_port ? ' • Port ' + esc(s.termination_port) : ''}`
+                    : `<span class="core-dot me-1" style="background:${esc(s.out_core_hex || '#64748b')}"></span><b>${esc(s.out_cable_code)}</b> Core #${Number(s.out_core_number)} (${esc(s.out_core_color)})`;
+                return `<tr>
+                    <td class="font-monospace fw-bold text-primary">${esc(s.splice_code)}</td>
+                    <td>${spliceTypeBadge(s.splice_type)}</td>
+                    <td class="small">${s.closure_code ? esc(s.closure_code + ' - ' + s.closure_name) : '<span class="text-secondary">Langsung</span>'}</td>
+                    <td class="small"><span class="core-dot me-1" style="background:${esc(s.in_core_hex || '#64748b')}"></span><b>${esc(s.in_cable_code)}</b> Core #${Number(s.in_core_number)} (${esc(s.in_core_color)})</td>
+                    <td class="small">${outText}</td>
+                    <td class="small">${s.splice_loss_db !== null && s.splice_loss_db !== undefined ? Number(s.splice_loss_db) + ' dB' : '-'}</td>
+                    <td class="small">${esc(s.technician_name || '-')}</td>
+                    <td class="text-end"><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteSplice(${Number(s.id)})"><i class="bi bi-trash"></i></button></td>
+                </tr>`;
+            }).join('');
+        }
+
+        function renderClosures() {
+            const tbody = document.getElementById('closuresTableBody');
+            if (!closuresData.length) {
+                tbody.innerHTML = '<tr><td colspan="8" class="text-center text-secondary py-4">Belum ada Joint Closure.</td></tr>';
+                return;
+            }
+            tbody.innerHTML = closuresData.map(cl => `<tr>
+                <td class="font-monospace fw-bold text-primary">${esc(cl.code)}</td>
+                <td class="fw-bold">${esc(cl.name)}</td>
+                <td>${esc(cl.closure_type)}</td>
+                <td>${Number(cl.capacity_trays || 4)} tray</td>
+                <td class="small text-secondary">${cl.latitude && cl.longitude ? `${cl.latitude}, ${cl.longitude}` : 'Belum diisi'}</td>
+                <td><span class="badge bg-info-subtle text-info">${Number(cl.splice_count || 0)}</span></td>
+                <td><span class="badge bg-${cl.status === 'active' ? 'success' : 'warning text-dark'}">${esc(cl.status)}</span></td>
+                <td class="text-end text-nowrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="openClosureModal(${Number(cl.id)})"><i class="bi bi-pencil"></i></button>
+                    <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteClosure(${Number(cl.id)})"><i class="bi bi-trash"></i></button>
+                </td>
+            </tr>`).join('');
+        }
+
+        async function loadSplices() {
+            const closureId = document.getElementById('filterSpliceClosure').value;
+            const cableId = document.getElementById('filterSpliceCable').value;
+            const p = new URLSearchParams();
+            if (closureId) p.set('closure_id', closureId);
+            if (cableId) p.set('cable_id', cableId);
+            const res = await fetch('/admin/cable-network/api/fo-splices?' + p.toString(), { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            splicesData = json.data || [];
+            renderSplices();
+        }
+
+        function openClosureModal(id) {
+            const cl = id ? closuresData.find(x => Number(x.id) === Number(id)) : null;
+            document.getElementById('closureModalTitle').textContent = cl ? `Edit ${cl.code}` : 'Tambah Joint Closure';
+            document.getElementById('closureId').value = cl ? cl.id : '';
+            document.getElementById('closureCode').value = cl ? cl.code : '';
+            document.getElementById('closureName').value = cl ? cl.name : '';
+            document.getElementById('closureType').value = cl ? cl.closure_type : 'Inline';
+            document.getElementById('closureTrays').value = cl ? cl.capacity_trays : 4;
+            document.getElementById('closureStatus').value = cl ? cl.status : 'active';
+            document.getElementById('closureLat').value = cl && cl.latitude !== null ? cl.latitude : '';
+            document.getElementById('closureLng').value = cl && cl.longitude !== null ? cl.longitude : '';
+            document.getElementById('closureAddress').value = cl ? (cl.address || '') : '';
+            new bootstrap.Modal(document.getElementById('closureModal')).show();
+        }
+
+        document.getElementById('closureForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const btn = this.querySelector('button[type="submit"]');
+            if (btn.disabled) return;
+            btn.disabled = true;
+            try {
+                const id = document.getElementById('closureId').value;
+                const payload = {
+                    code: document.getElementById('closureCode').value.trim(),
+                    name: document.getElementById('closureName').value.trim(),
+                    closure_type: document.getElementById('closureType').value,
+                    capacity_trays: Number(document.getElementById('closureTrays').value) || 4,
+                    status: document.getElementById('closureStatus').value,
+                    latitude: document.getElementById('closureLat').value || null,
+                    longitude: document.getElementById('closureLng').value || null,
+                    address: document.getElementById('closureAddress').value.trim()
+                };
+                const res = await fetch(id ? `/admin/cable-network/api/fo-closures/${id}` : '/admin/cable-network/api/fo-closures', {
+                    method: id ? 'PUT' : 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) return alert(json.message || 'Gagal menyimpan closure');
+                location.reload();
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        async function deleteClosure(id) {
+            if (!confirm('Hapus Joint Closure ini?')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-closures/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            location.reload();
+        }
+
+        function toggleSpliceMode() {
+            const isTerm = document.getElementById('spliceType').value === 'TERMINATION';
+            document.querySelectorAll('.splice-fusion-field').forEach(el => el.classList.toggle('d-none', isTerm));
+            document.querySelectorAll('.splice-term-field').forEach(el => el.classList.toggle('d-none', !isTerm));
+        }
+
+        function openSpliceModal() {
+            toggleSpliceMode();
+            new bootstrap.Modal(document.getElementById('spliceModal')).show();
+        }
+
+        async function loadCoreOptions(cableSelectId, coreSelectId) {
+            const cableId = document.getElementById(cableSelectId).value;
+            const coreSel = document.getElementById(coreSelectId);
+            if (!cableId) { coreSel.innerHTML = '<option value="">Pilih Kabel dulu...</option>'; return; }
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${cableId}/cores`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return;
+            coreSel.innerHTML = (json.cores || []).map(c => `<option value="${c.id}">Core #${c.core_number} (${c.core_color}) - ${c.status}</option>`).join('');
+        }
+
+        document.getElementById('spliceForm').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            const btn = this.querySelector('button[type="submit"]');
+            if (btn.disabled) return;
+            btn.disabled = true;
+            try {
+                const payload = {
+                    splice_type: document.getElementById('spliceType').value,
+                    closure_id: document.getElementById('spliceClosureId').value || null,
+                    splice_loss_db: document.getElementById('spliceLoss').value || null,
+                    in_cable_id: Number(document.getElementById('spliceInCable').value),
+                    in_core_id: Number(document.getElementById('spliceInCore').value),
+                    out_cable_id: document.getElementById('spliceOutCable').value ? Number(document.getElementById('spliceOutCable').value) : null,
+                    out_core_id: document.getElementById('spliceOutCore').value ? Number(document.getElementById('spliceOutCore').value) : null,
+                    termination_target_type: document.getElementById('spliceTermType').value,
+                    termination_target_label: document.getElementById('spliceTermLabel').value.trim(),
+                    termination_port: document.getElementById('spliceTermPort').value.trim(),
+                    notes: document.getElementById('spliceNotes').value.trim()
+                };
+                const res = await fetch('/admin/cable-network/api/fo-splices', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) return alert(json.message || 'Gagal menyimpan sambungan');
+                bootstrap.Modal.getInstance(document.getElementById('spliceModal')).hide();
+                loadSplices();
+            } finally {
+                btn.disabled = false;
+            }
+        });
+
+        async function deleteSplice(id) {
+            if (!confirm('Hapus sambungan core ini? Core akan dikembalikan ke Available.')) return;
+            const res = await fetch(`/admin/cable-network/api/fo-splices/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            loadSplices();
+        }
+
+        renderSplices();
+        renderClosures();
+    </script>
+</body>
+</html>
