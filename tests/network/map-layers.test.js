@@ -206,3 +206,42 @@ test('layer router dan metro tampil di peta tanpa membocorkan kredensial', async
     const b = L.computeBounds({ router: rFeats, metro: mFeats });
     assert.ok(b && b[0][0] <= -7.54 && b[1][0] >= -7.53);
 });
+
+test('Phase B GIS layers: closures, splitters (eksplisit + derived ODP), outages (eksplisit + broken links) & searchMap', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT, phone TEXT, status TEXT, odp_id INTEGER, latitude REAL, longitude REAL, pppoe_username TEXT, address TEXT, package_id INTEGER)');
+    await run('CREATE TABLE packages (id INTEGER PRIMARY KEY, name TEXT)');
+    await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, address TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT, splitter_ratio TEXT, splitter_type TEXT)');
+    await run('CREATE TABLE poles (id INTEGER PRIMARY KEY, pole_code TEXT, pole_type TEXT, status TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE cable_routes (id INTEGER PRIMARY KEY, customer_id INT, odp_id INT, status TEXT, port_number INT, cable_length INT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_odp_id INT, to_odp_id INT, connection_type TEXT, cable_length INT, status TEXT, polyline_geojson TEXT)');
+    await run('CREATE TABLE fo_closures (id INTEGER PRIMARY KEY, code TEXT, name TEXT, closure_type TEXT, capacity_trays INT, status TEXT, address TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE fo_splitters (id INTEGER PRIMARY KEY, code TEXT, name TEXT, parent_type TEXT, parent_id INT, ratio TEXT, total_ports INT, used_ports INT, status TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE fo_outages (id INTEGER PRIMARY KEY, title TEXT, outage_type TEXT, severity TEXT, status TEXT, latitude REAL, longitude REAL, affected_customers_count INT, reported_at TEXT)');
+
+    await run("INSERT INTO customers VALUES (1,'Cust Rusak','0812','active',1,-7.51,109.21,'u1','Jl A',NULL)");
+    await run("INSERT INTO odps VALUES (1,'ODP-01','O1','Jl A','active',8,3,-7.50,109.20,'ODP','1:8','PLC'),(2,'ODP-02','O2','Jl B','active',16,4,-7.52,109.22,'ODP','1:16','PLC')");
+    await run("INSERT INTO poles VALUES (1,'TIANG-RUSAK','besi','damaged',-7.53,109.23)");
+    await run("INSERT INTO cable_routes VALUES (1,1,1,'damaged',1,45)");
+    await run("INSERT INTO odp_connections VALUES (1,1,2,'fiber',200,'damaged',NULL)");
+    await run("INSERT INTO fo_closures VALUES (1,'JC-01','Closure Simpang','Inline',4,'active','Simpang 3',-7.505,109.205)");
+    await run("INSERT INTO fo_splitters VALUES (1,'SPL-1','Splitter ODP-01','ODP',1,'1:8',8,3,'active',-7.50,109.20)");
+    await run("INSERT INTO fo_outages VALUES (1,'Backbone Putus','Fiber Cut','critical','open',-7.515,109.215,12,'2026-12-13')");
+
+    const closures = await L.loadLayer(db, 'closures');
+    assert.strictEqual(closures.length, 1);
+    assert.strictEqual(closures[0].properties.code, 'JC-01');
+
+    const splitters = await L.loadLayer(db, 'splitters');
+    // ODP 1 pakai fo_splitters eksplisit, ODP 2 auto-derived dari odps.splitter_ratio (tanpa duplikasi ODP 1)
+    assert.strictEqual(splitters.length, 2);
+    assert.ok(splitters.some(s => s.properties.derived === 0 && s.properties.parent_id === 1));
+    assert.ok(splitters.some(s => s.properties.derived === 1 && s.properties.parent_id === 2 && s.properties.total_ports === 16));
+
+    const outages = await L.loadLayer(db, 'outages');
+    // 1 fo_outages + 1 cable_routes damaged + 1 odp_connections damaged + 1 poles damaged = 4
+    assert.strictEqual(outages.length, 4);
+
+    const sr = await L.searchMap(db, 'JC-01');
+    assert.ok(sr.some(x => x.type === 'closure' && x.id === 1));
+});

@@ -4,7 +4,7 @@
  */
 const { resolveLineCoords } = require('./mappingGeometry');
 
-const LAYERS = ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro', 'cables', 'backbone'];
+const LAYERS = ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro', 'closures', 'splitters', 'outages', 'cables', 'backbone'];
 // Tabel perangkat yang boleh diberi koordinat dari peta (daftar putih)
 const DEVICE_TABLES = { ap: 'access_points', olt: 'olts', router: 'routers', metro: 'metro_sources' };
 const MAX_FEATURES = 5000;
@@ -193,6 +193,141 @@ async function loadLayer(db, layer) {
             if (!validPoint(r.latitude, r.longitude)) continue;
             const f = pointFeature(Number(r.latitude), Number(r.longitude), {
                 id: r.id, name: r.name, provider: r.provider || null, capacity: r.capacity || null
+            });
+            f._pt = [Number(r.latitude), Number(r.longitude)];
+            feats.push(f);
+        }
+    } else if (layer === 'closures') {
+        if (!(await hasColumn(db, 'fo_closures', 'latitude'))) return feats;
+        const rows = await all(db, `SELECT id, code, name, closure_type, capacity_trays, status, address, latitude, longitude FROM fo_closures
+            WHERE latitude IS NOT NULL AND longitude IS NOT NULL`).catch(() => []);
+        for (const r of rows) {
+            if (!validPoint(r.latitude, r.longitude)) continue;
+            const f = pointFeature(Number(r.latitude), Number(r.longitude), {
+                id: r.id, code: r.code || null, name: r.name, closure_type: r.closure_type || 'Inline',
+                capacity_trays: r.capacity_trays || 0, status: r.status || 'active', address: r.address || null
+            });
+            f._pt = [Number(r.latitude), Number(r.longitude)];
+            feats.push(f);
+        }
+    } else if (layer === 'splitters') {
+        const seenParent = new Set();
+        if (await hasColumn(db, 'fo_splitters', 'ratio')) {
+            const rows = await all(db, `SELECT s.id, s.code, s.name, s.parent_type, s.parent_id, s.ratio, s.total_ports, s.used_ports, s.status,
+                    COALESCE(s.latitude, o.latitude) as lat, COALESCE(s.longitude, o.longitude) as lng, o.name as parent_name
+                FROM fo_splitters s
+                LEFT JOIN odps o ON s.parent_type IN ('ODP', 'ODC') AND s.parent_id = o.id`).catch(() => []);
+            for (const r of rows) {
+                if (!validPoint(r.lat, r.lng)) continue;
+                if (r.parent_type && r.parent_id) seenParent.add(`${String(r.parent_type).toUpperCase()}:${r.parent_id}`);
+                const f = pointFeature(Number(r.lat), Number(r.lng), {
+                    id: r.id, code: r.code || null, name: r.name, parent_type: r.parent_type || 'ODP',
+                    parent_id: r.parent_id || null, parent_name: r.parent_name || null,
+                    ratio: r.ratio || '1:8', total_ports: r.total_ports || 8, used_ports: r.used_ports || 0,
+                    status: r.status || 'active', derived: 0
+                });
+                f._pt = [Number(r.lat), Number(r.lng)];
+                feats.push(f);
+            }
+        }
+        // Auto-derive splitter dari ODP/ODC existing yang sudah punya splitter_ratio / splitter_type
+        const [hasRatio, hasSType, hasType] = await Promise.all([
+            hasColumn(db, 'odps', 'splitter_ratio'),
+            hasColumn(db, 'odps', 'splitter_type'),
+            hasColumn(db, 'odps', 'type')
+        ]);
+        if (hasRatio || hasSType) {
+            const odpRows = await all(db, `SELECT id, name, code, status, capacity, used_ports, latitude, longitude,
+                    ${hasType ? 'type' : "'ODP' as type"},
+                    ${hasRatio ? 'splitter_ratio' : 'NULL as splitter_ratio'},
+                    ${hasSType ? 'splitter_type' : 'NULL as splitter_type'}
+                FROM odps
+                WHERE latitude IS NOT NULL AND longitude IS NOT NULL
+                  AND ((${hasRatio ? "splitter_ratio IS NOT NULL AND TRIM(splitter_ratio) != ''" : '0'})
+                    OR (${hasSType ? "splitter_type IS NOT NULL AND TRIM(splitter_type) != ''" : '0'}))`).catch(() => []);
+            for (const r of odpRows) {
+                if (!validPoint(r.latitude, r.longitude)) continue;
+                const pType = String(r.type || 'ODP').toUpperCase() === 'ODC' ? 'ODC' : 'ODP';
+                if (seenParent.has(`${pType}:${r.id}`)) continue;
+                const ratioStr = String(r.splitter_ratio || r.splitter_type || '1:8').trim();
+                const mRatio = ratioStr.match(/1\s*:\s*(\d+)/);
+                const totalPorts = mRatio ? Number(mRatio[1]) : (Number(r.capacity) || 8);
+                const f = pointFeature(Number(r.latitude) + 0.000018, Number(r.longitude) + 0.000018, {
+                    id: `odp-spl:${r.id}`, code: r.code ? `SPL-${r.code}` : null,
+                    name: `Splitter ${r.name}`, parent_type: pType, parent_id: r.id, parent_name: r.name,
+                    ratio: ratioStr, total_ports: totalPorts, used_ports: Number(r.used_ports || 0),
+                    status: r.status || 'active', derived: 1
+                });
+                f._pt = [Number(r.latitude) + 0.000018, Number(r.longitude) + 0.000018];
+                feats.push(f);
+            }
+        }
+    } else if (layer === 'outages') {
+        // 1. Outage eksplisit di fo_outages (jika tabel sudah ada)
+        if (await hasColumn(db, 'fo_outages', 'status')) {
+            const rows = await all(db, `SELECT id, title, outage_type, severity, status, latitude, longitude, affected_customers_count, reported_at
+                FROM fo_outages WHERE status != 'resolved' AND latitude IS NOT NULL AND longitude IS NOT NULL`).catch(() => []);
+            for (const r of rows) {
+                if (!validPoint(r.latitude, r.longitude)) continue;
+                const f = pointFeature(Number(r.latitude), Number(r.longitude), {
+                    id: `fo:${r.id}`, title: r.title, outage_type: r.outage_type || 'Fiber Cut',
+                    severity: r.severity || 'high', status: r.status || 'open',
+                    affected_customers: r.affected_customers_count || 0, reported_at: r.reported_at || null, source: 'fo_outages'
+                });
+                f._pt = [Number(r.latitude), Number(r.longitude)];
+                feats.push(f);
+            }
+        }
+        // 2. Kabel dropcore rusak/terputus dari cable_routes existing
+        const brokenDrops = await all(db, `SELECT cr.id, cr.status, c.name as cname, c.latitude as clat, c.longitude as clng,
+                o.name as oname, o.latitude as olat, o.longitude as olng
+            FROM cable_routes cr
+            JOIN customers c ON cr.customer_id = c.id
+            JOIN odps o ON cr.odp_id = o.id
+            WHERE lower(COALESCE(cr.status,'')) IN ('damaged', 'disconnected', 'cut')`).catch(() => []);
+        for (const r of brokenDrops) {
+            if (!validPoint(r.clat, r.clng) || isDefaultPoint(Number(r.clat), Number(r.clng))) continue;
+            const hasOdp = validPoint(r.olat, r.olng) && !isDefaultPoint(Number(r.olat), Number(r.olng));
+            const lat = hasOdp ? (Number(r.clat) + Number(r.olat)) / 2 : Number(r.clat);
+            const lng = hasOdp ? (Number(r.clng) + Number(r.olng)) / 2 : Number(r.clng);
+            const f = pointFeature(lat, lng, {
+                id: `drop:${r.id}`, title: `Gangguan Dropcore: ${r.cname}`,
+                outage_type: r.status === 'damaged' ? 'Dropcore Rusak' : 'Dropcore Terputus',
+                severity: 'medium', status: r.status, affected_customers: 1,
+                detail: `${r.oname} → ${r.cname}`, source: 'cable_routes'
+            });
+            f._pt = [lat, lng];
+            feats.push(f);
+        }
+        // 3. Backbone / ODP connection bermasalah dari odp_connections existing
+        const brokenConns = await all(db, `SELECT oc.id, oc.status, oc.polyline_geojson,
+                a.name as aname, a.latitude as alat, a.longitude as alng,
+                b.name as bname, b.latitude as blat, b.longitude as blng
+            FROM odp_connections oc
+            LEFT JOIN odps a ON oc.from_odp_id = a.id
+            LEFT JOIN odps b ON oc.to_odp_id = b.id
+            WHERE lower(COALESCE(oc.status,'')) IN ('damaged', 'inactive', 'cut')`).catch(() => []);
+        for (const r of brokenConns) {
+            const line = resolveLineCoords(null, r.polyline_geojson, (validPoint(r.alat, r.alng) && validPoint(r.blat, r.blng)) ? [[r.alat, r.alng], [r.blat, r.blng]] : []);
+            if (!line.length) continue;
+            const mid = line[Math.floor(line.length / 2)];
+            const f = pointFeature(mid[0], mid[1], {
+                id: `conn:${r.id}`, title: `Gangguan Backbone: ${r.aname || '?'} → ${r.bname || '?'}`,
+                outage_type: r.status === 'damaged' ? 'Fiber Cut / Damaged' : 'Link Inactive',
+                severity: 'critical', status: r.status, affected_customers: 0,
+                detail: `${r.aname || '-'} → ${r.bname || '-'}`, source: 'odp_connections'
+            });
+            f._pt = [mid[0], mid[1]];
+            feats.push(f);
+        }
+        // 4. Tiang rusak
+        const brokenPoles = await all(db, `SELECT id, pole_code, latitude, longitude, status FROM poles WHERE lower(COALESCE(status,'')) = 'damaged'`).catch(() => []);
+        for (const r of brokenPoles) {
+            if (!validPoint(r.latitude, r.longitude)) continue;
+            const f = pointFeature(Number(r.latitude), Number(r.longitude), {
+                id: `pole:${r.id}`, title: `Tiang Rusak: ${r.pole_code}`,
+                outage_type: 'Pole Damaged', severity: 'high', status: r.status,
+                affected_customers: 0, source: 'poles'
             });
             f._pt = [Number(r.latitude), Number(r.longitude)];
             feats.push(f);
@@ -627,7 +762,7 @@ function toCollection(features, { bbox = null, zoom = null } = {}) {
 function computeBounds(featuresByLayer) {
     const calc = (skipSuspect) => {
         let s = 90, n = -90, w = 180, e = -180, any = false;
-        for (const name of ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro']) {
+        for (const name of ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'router', 'metro', 'closures', 'splitters', 'outages']) {
             for (const f of featuresByLayer[name] || []) {
                 if (!f._pt || (skipSuspect && f.properties && f.properties.suspect)) continue;
                 const [la, lo] = f._pt;
@@ -678,6 +813,34 @@ async function searchMap(db, q, limit = 15) {
     for (const r of poles) {
         if (!validPoint(r.latitude, r.longitude)) continue;
         out.push({ type: 'pole', id: r.id, title: r.pole_code, status: r.status || '', subtitle: r.pole_type || '', address: '',
+            lat: Number(r.latitude), lng: Number(r.longitude) });
+    }
+    const olts = await all(db, `SELECT id, name, ip_address, brand, latitude, longitude FROM olts
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (lower(name) LIKE ? ESCAPE '\\' OR lower(COALESCE(ip_address,'')) LIKE ? ESCAPE '\\') LIMIT ?`, [like, like, limit]).catch(() => []);
+    for (const r of olts) {
+        if (!validPoint(r.latitude, r.longitude)) continue;
+        out.push({ type: 'olt', id: r.id, title: `OLT ${r.name}`, status: 'active', subtitle: `${r.brand || 'OLT'} • ${r.ip_address || '-'}`, address: '',
+            lat: Number(r.latitude), lng: Number(r.longitude) });
+    }
+    const routers = await all(db, `SELECT id, name, ip_address, latitude, longitude FROM routers
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (lower(name) LIKE ? ESCAPE '\\' OR lower(COALESCE(ip_address,'')) LIKE ? ESCAPE '\\') LIMIT ?`, [like, like, limit]).catch(() => []);
+    for (const r of routers) {
+        if (!validPoint(r.latitude, r.longitude)) continue;
+        out.push({ type: 'router', id: r.id, title: `MikroTik ${r.name}`, status: 'active', subtitle: r.ip_address || 'Router', address: '',
+            lat: Number(r.latitude), lng: Number(r.longitude) });
+    }
+    const metros = await all(db, `SELECT id, name, provider, capacity, latitude, longitude FROM metro_sources
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (lower(name) LIKE ? ESCAPE '\\' OR lower(COALESCE(provider,'')) LIKE ? ESCAPE '\\') LIMIT ?`, [like, like, limit]).catch(() => []);
+    for (const r of metros) {
+        if (!validPoint(r.latitude, r.longitude)) continue;
+        out.push({ type: 'metro', id: r.id, title: `Metro ${r.name}`, status: 'active', subtitle: [r.provider, r.capacity].filter(Boolean).join(' • '), address: '',
+            lat: Number(r.latitude), lng: Number(r.longitude) });
+    }
+    const closures = await all(db, `SELECT id, code, name, closure_type, status, address, latitude, longitude FROM fo_closures
+        WHERE latitude IS NOT NULL AND longitude IS NOT NULL AND (lower(name) LIKE ? ESCAPE '\\' OR lower(COALESCE(code,'')) LIKE ? ESCAPE '\\') LIMIT ?`, [like, like, limit]).catch(() => []);
+    for (const r of closures) {
+        if (!validPoint(r.latitude, r.longitude)) continue;
+        out.push({ type: 'closure', id: r.id, title: r.name, status: r.status || 'active', subtitle: `${r.code || '-'} • ${r.closure_type || 'Joint Closure'}`, address: r.address || '',
             lat: Number(r.latitude), lng: Number(r.longitude) });
     }
     return out.slice(0, limit * 2);

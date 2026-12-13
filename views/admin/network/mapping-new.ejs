@@ -702,9 +702,39 @@
                             <span class="mtb-switch"><input type="checkbox" id="checkMetro" checked><span class="mtb-switch-track"></span></span>
                         </div>
                         <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-box-open"></i></span>
+                            <label class="mtb-layer-name" for="checkClosures" style="cursor:pointer;margin:0">Joint Closure</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkClosures" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-primary-subtle text-primary"><i class="fas fa-code-branch"></i></span>
+                            <label class="mtb-layer-name" for="checkSplitters" style="cursor:pointer;margin:0">Splitter</label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkSplitters" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-danger-subtle text-danger"><i class="fas fa-exclamation-triangle"></i></span>
+                            <label class="mtb-layer-name" for="checkOutages" style="cursor:pointer;margin:0">Gangguan Jaringan<small>Kabel putus, tiang rusak &amp; outage</small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkOutages" checked><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
                             <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-wifi"></i></span>
                             <label class="mtb-layer-name" for="checkONU" style="cursor:pointer;margin:0">ONU<small>Status live, dimuat saat dinyalakan</small></label>
                             <span class="mtb-switch"><input type="checkbox" id="checkONU"><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-section">Filter Kabel &amp; Status</div>
+                        <div class="px-1 pb-2 d-flex flex-column gap-2">
+                            <select id="filterCableCategory" class="form-select form-select-sm" aria-label="Filter Kategori Kabel">
+                                <option value="all">Semua Kategori Kabel</option>
+                                <option value="feeder">Feeder / Backbone (OLT/Metro/Router)</option>
+                                <option value="distribution">Distribusi (ODC → ODP)</option>
+                                <option value="subodp">Sub-ODP (ODP → ODP)</option>
+                                <option value="dropcore">Dropcore (ODP → Pelanggan)</option>
+                            </select>
+                            <select id="filterCableStatus" class="form-select form-select-sm" aria-label="Filter Status Kabel">
+                                <option value="all">Semua Status Kabel</option>
+                                <option value="active">Aktif Saja</option>
+                                <option value="issue">Bermasalah / Terputus</option>
+                            </select>
                         </div>
                         <div class="mtb-layer-section">Tampilan</div>
                         <div class="mtb-layer-row">
@@ -729,6 +759,19 @@
                         </div>
                     </div>
                 </div>
+            </div>
+
+            <!-- Quick GIS Tools (GPS & Distance Measure) -->
+            <div class="mtb-gis-toolbar" aria-label="Alat GIS">
+                <button type="button" id="btnGisLocate" class="mtb-gis-tool-btn" onclick="locateMeOnMap()" title="Lokasi Saya (GPS)">
+                    <i class="fas fa-crosshairs"></i>
+                </button>
+                <button type="button" id="btnGisMeasure" class="mtb-gis-tool-btn" onclick="toggleMeasureMode()" title="Ukur Jarak di Peta">
+                    <i class="fas fa-ruler"></i>
+                </button>
+                <button type="button" id="btnClearHighlight" class="mtb-gis-tool-btn d-none" onclick="clearCableHighlight()" title="Hapus Highlight Jalur">
+                    <i class="fas fa-highlighter"></i>
+                </button>
             </div>
 
             <!-- Map -->
@@ -933,7 +976,7 @@
         let map;
         let mtbCableCtrl = null;
         let networkData = {};
-        let customerLayer, onuLayer, odpLayer, odcLayer, poleLayer, apLayer, oltLayer, routerLayer, metroLayer, cableLayer, backboneLayer;
+        let customerLayer, onuLayer, odpLayer, odcLayer, poleLayer, apLayer, oltLayer, routerLayer, metroLayer, closureLayer, splitterLayer, outageLayer, cableLayer, backboneLayer;
         let lightThemeMap, darkThemeMap, satelliteTheme;
         let isInitialLoad = true;
         let animationRunId = 0;
@@ -1019,6 +1062,9 @@
             oltLayer = L.layerGroup().addTo(map);
             routerLayer = L.layerGroup().addTo(map);
             metroLayer = L.layerGroup().addTo(map);
+            closureLayer = L.layerGroup().addTo(map);
+            splitterLayer = L.layerGroup().addTo(map);
+            outageLayer = L.layerGroup().addTo(map);
             cableLayer = L.layerGroup().addTo(map);
             backboneLayer = L.layerGroup().addTo(map);
 
@@ -1092,6 +1138,9 @@
             olt: { group: () => oltLayer, toggle: 'checkOLT', line: false },
             router: { group: () => routerLayer, toggle: 'checkRouter', line: false },
             metro: { group: () => metroLayer, toggle: 'checkMetro', line: false },
+            closures: { group: () => closureLayer, toggle: 'checkClosures', line: false },
+            splitters: { group: () => splitterLayer, toggle: 'checkSplitters', line: false },
+            outages: { group: () => outageLayer, toggle: 'checkOutages', line: false },
             cables: { group: () => cableLayer, toggle: 'checkCables', line: true },
             backbone: { group: () => backboneLayer, toggle: 'checkCables', line: true }
         };
@@ -1164,8 +1213,17 @@
                 renderMarkerList(features, group, f => MTBNetworkMap.icons.router(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="bi bi-hdd-rack text-success me-2"></i> MikroTik ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>IP</strong><span>${esc(P(f).ip || 'N/A')}</span></p></div></div>`);
             } else if (name === 'metro') {
                 renderMarkerList(features, group, f => MTBNetworkMap.icons.metro(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="bi bi-globe2 text-danger me-2"></i> Metro ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Provider</strong><span>${esc(P(f).provider || '-')}</span></p><p><strong>Kapasitas</strong><span>${esc(P(f).capacity || '-')}</span></p></div></div>`);
+            } else if (name === 'closures') {
+                renderMarkerList(features, group, f => MTBNetworkMap.icons.closure(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-box-open text-success me-2"></i> Joint Closure ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Kode</strong><span>${esc(P(f).code || '-')}</span></p><p><strong>Tipe</strong><span>${esc(P(f).closure_type || 'Inline')}</span></p><p><strong>Tray</strong><span>${Number(P(f).capacity_trays || 0)}</span></p><p><strong>Status</strong><span class="badge bg-${P(f).status === 'active' ? 'success' : 'warning'}">${esc(P(f).status || 'active')}</span></p></div></div>`);
+            } else if (name === 'splitters') {
+                renderMarkerList(features, group, f => MTBNetworkMap.icons.splitter(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-code-branch text-primary me-2"></i> ${esc(P(f).name)}</h6></div><div class="popup-body"><p><strong>Rasio</strong><span>${esc(P(f).ratio || '1:8')}</span></p><p><strong>Induk</strong><span>${esc((P(f).parent_type || 'ODP') + ' ' + (P(f).parent_name || ''))}</span></p><p><strong>Port Terpakai</strong><span>${Number(P(f).used_ports || 0)} / ${Number(P(f).total_ports || 8)}</span></p><p><strong>Status</strong><span class="badge bg-${P(f).status === 'active' ? 'success' : 'secondary'}">${esc(P(f).status || 'active')}</span></p></div></div>`);
+            } else if (name === 'outages') {
+                renderMarkerList(features, group, f => MTBNetworkMap.icons.outage(P(f)), f => `<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-exclamation-triangle text-danger me-2"></i> ${esc(P(f).title || 'Gangguan Jaringan')}</h6></div><div class="popup-body"><p><strong>Jenis</strong><span>${esc(P(f).outage_type || '-')}</span></p><p><strong>Keparahan</strong><span class="badge bg-danger">${esc(P(f).severity || 'high')}</span></p><p><strong>Status</strong><span>${esc(P(f).status || 'open')}</span></p>${P(f).detail ? `<p><strong>Jalur</strong><span>${esc(P(f).detail)}</span></p>` : ''}</div></div>`);
             } else if (name === 'cables') {
-                renderCables(features.map(f => ({
+                const catFilter = document.getElementById('filterCableCategory')?.value || 'all';
+                const stFilter = document.getElementById('filterCableStatus')?.value || 'all';
+                if (catFilter !== 'all' && catFilter !== 'dropcore') return;
+                const mapped = features.map(f => ({
                     id: P(f).id,
                     customer_id: P(f).customer_id,
                     odp_id: P(f).odp_id,
@@ -1181,9 +1239,18 @@
                     odp_name: P(f).from,
                     port_number: P(f).port,
                     suspect: P(f).suspect || 0
-                })));
+                })).filter(c => {
+                    if (stFilter === 'all') return true;
+                    const st = String(c.status || '').toLowerCase();
+                    const isIssue = st === 'disconnected' || st === 'damaged' || st === 'cut' || st === 'warning' || st === 'maintenance' || st === 'inactive';
+                    return stFilter === 'issue' ? isIssue : !isIssue;
+                });
+                renderCables(mapped);
             } else if (name === 'backbone') {
-                renderBackboneCables(features.map(f => ({
+                const catFilter = document.getElementById('filterCableCategory')?.value || 'all';
+                const stFilter = document.getElementById('filterCableStatus')?.value || 'all';
+                if (catFilter === 'dropcore') return;
+                const mapped = features.map(f => ({
                     id: P(f).id,
                     coordinates: lineOf(f),
                     name: P(f).name,
@@ -1193,7 +1260,21 @@
                     type: P(f).type || 'Backbone',
                     length: P(f).length || 'N/A',
                     status: P(f).status
-                })));
+                })).filter(c => {
+                    if (catFilter !== 'all') {
+                        const t = String(c.tier || '').toLowerCase();
+                        if (catFilter === 'feeder' && t !== 'feeder' && t !== 'backbone') return false;
+                        if (catFilter === 'distribution' && t !== 'distribution') return false;
+                        if (catFilter === 'subodp' && t !== 'subodp') return false;
+                    }
+                    if (stFilter !== 'all') {
+                        const st = String(c.status || 'active').toLowerCase();
+                        const isIssue = st !== 'active' && st !== 'connected';
+                        return stFilter === 'issue' ? isIssue : !isIssue;
+                    }
+                    return true;
+                });
+                renderBackboneCables(mapped);
             }
         }
 
@@ -1244,7 +1325,7 @@
         }
 
         // Tautan dari halaman lain: ?layers=odp,poles,... dan ?focus=lat,lng[,zoom]
-        const URL_LAYER_TOGGLES = { customers: 'checkCust', odp: 'checkODP', poles: 'checkPoles', ap: 'checkAP', olt: 'checkOLT', router: 'checkRouter', metro: 'checkMetro', cables: 'checkCables', onu: 'checkONU' };
+        const URL_LAYER_TOGGLES = { customers: 'checkCust', odp: 'checkODP', poles: 'checkPoles', ap: 'checkAP', olt: 'checkOLT', router: 'checkRouter', metro: 'checkMetro', closures: 'checkClosures', splitters: 'checkSplitters', outages: 'checkOutages', cables: 'checkCables', onu: 'checkONU' };
         let urlFocus = null;
 
         function applyUrlParams() {
@@ -1415,7 +1496,7 @@
         }
 
         function bindLayerToggles() {
-            const groups = { checkCust: ['customers'], checkODP: ['odp', 'odc'], checkPoles: ['poles'], checkAP: ['ap'], checkOLT: ['olt'], checkRouter: ['router'], checkMetro: ['metro'], checkCables: ['cables', 'backbone'] };
+            const groups = { checkCust: ['customers'], checkODP: ['odp', 'odc'], checkPoles: ['poles'], checkAP: ['ap'], checkOLT: ['olt'], checkRouter: ['router'], checkMetro: ['metro'], checkClosures: ['closures'], checkSplitters: ['splitters'], checkOutages: ['outages'], checkCables: ['cables', 'backbone'] };
             Object.keys(groups).forEach(id => {
                 const el = document.getElementById(id);
                 if (!el) return;
@@ -1474,6 +1555,13 @@
             if (onuEl) onuEl.addEventListener('change', function () {
                 if (this.checked) { map.addLayer(onuLayer); loadOnuLayer(); }
                 else { onuLayer.clearLayers(); onuLoadedAt = 0; map.removeLayer(onuLayer); }
+            });
+            ['filterCableCategory', 'filterCableStatus'].forEach(fid => {
+                const fel = document.getElementById(fid);
+                if (fel) fel.addEventListener('change', () => {
+                    if (layerState.cables && layerState.cables.features) renderLayerFeatures('cables', layerState.cables.features);
+                    if (layerState.backbone && layerState.backbone.features) renderLayerFeatures('backbone', layerState.backbone.features);
+                });
             });
         }
 
@@ -1603,7 +1691,7 @@
 
         let searchMatches = [];
         let searchSeq = 0;
-        const SEARCH_ICONS = { customer: 'fas fa-home', odp: 'fas fa-server', odc: 'fas fa-network-wired', pole: 'fas fa-bolt' };
+        const SEARCH_ICONS = { customer: 'fas fa-home', odp: 'fas fa-server', odc: 'fas fa-network-wired', pole: 'fas fa-bolt', olt: 'fas fa-server', router: 'bi bi-hdd-rack', metro: 'bi bi-globe2', closure: 'fas fa-box-open' };
 
         async function performSearch(query) {
             const resultsContainer = document.getElementById('map-search-results');
@@ -1713,7 +1801,9 @@
                         </div>
                     </div>`, [item.lat, item.lng]), 1300);
             } else {
-                setTimeout(() => showDetail(`<div class="custom-popup"><div class="popup-header"><h6><i class="fas fa-bolt me-2"></i> Tiang ${esc(item.title)}</h6></div><div class="popup-body"><p>${esc(item.subtitle)}</p></div></div>`, [item.lat, item.lng]), 1300);
+                const ico = SEARCH_ICONS[item.type] || 'fas fa-map-pin';
+                const prefix = item.type === 'pole' ? 'Tiang ' : '';
+                setTimeout(() => showDetail(`<div class="custom-popup"><div class="popup-header"><h6><i class="${ico} me-2"></i> ${prefix}${esc(item.title)}</h6></div><div class="popup-body"><p>${esc(item.subtitle || '-')}</p>${item.address ? `<p><strong>Alamat</strong><span>${esc(item.address)}</span></p>` : ''}</div></div>`, [item.lat, item.lng]), 1300);
             }
         }
 
@@ -1774,6 +1864,9 @@
             if (oltLayer) oltLayer.clearLayers();
             if (routerLayer) routerLayer.clearLayers();
             if (metroLayer) metroLayer.clearLayers();
+            if (closureLayer) closureLayer.clearLayers();
+            if (splitterLayer) splitterLayer.clearLayers();
+            if (outageLayer) outageLayer.clearLayers();
             if (cableLayer) cableLayer.clearLayers();
             if (backboneLayer) backboneLayer.clearLayers();
         }
@@ -2058,7 +2151,14 @@
                                 <span class="badge bg-${badgeClass}">${badgeText}</span>
                             </p>
                         </div>
+                        <div class="popup-footer pt-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary w-100 fw-bold" onclick="highlightSelectedCable()">
+                                <i class="fas fa-highlighter me-1"></i> Highlight Jalur Kabel
+                            </button>
+                        </div>
                     </div>`);
+                    window.__selectedCableCoords = cable.coordinates || [];
+                    window.__selectedCableLabel = `${cable.from || 'ODP'} → ${cable.to || 'Pelanggan'}`;
                 }
             });
         }
@@ -2086,9 +2186,106 @@
                             ${cable.length && cable.length !== 'N/A' ? `<p><strong>Panjang</strong><span>${esc(cable.length)} m</span></p>` : ''}
                             <p class="border-0 mb-0 pb-0"><strong>Status</strong><span class="badge bg-${isOk ? 'success' : 'danger'}">${isOk ? 'Aktif' : esc(status || 'Offline')}</span></p>
                         </div>
+                        <div class="popup-footer pt-2">
+                            <button type="button" class="btn btn-sm btn-outline-primary w-100 fw-bold" onclick="highlightSelectedCable()">
+                                <i class="fas fa-highlighter me-1"></i> Highlight Jalur Kabel
+                            </button>
+                        </div>
                     </div>`);
+                    window.__selectedCableCoords = cable.coordinates || [];
+                    window.__selectedCableLabel = cable.name || `${cable.from || ''} → ${cable.to || ''}`;
                 }
             });
+        }
+
+        // ===== GIS Tools: Highlight Jalur, GPS Positioning, Distance Measurement =====
+        let cableHighlightLayer = null;
+        let gpsMarker = null;
+        let measureActive = false;
+        let measurePoints = [];
+        let measureLayer = null;
+
+        function clearCableHighlight() {
+            if (cableHighlightLayer && map) {
+                map.removeLayer(cableHighlightLayer);
+                cableHighlightLayer = null;
+            }
+            const btn = document.getElementById('btnClearHighlight');
+            if (btn) btn.classList.add('d-none');
+        }
+
+        function highlightSelectedCable() {
+            const coords = window.__selectedCableCoords;
+            if (!map || !Array.isArray(coords) || coords.length < 2) {
+                showMapNotice('Koordinat jalur kabel tidak tersedia.');
+                return;
+            }
+            clearCableHighlight();
+            const halo = L.polyline(coords, { color: '#facc15', weight: 11, opacity: 0.55, interactive: false });
+            const core = L.polyline(coords, { color: '#2563eb', weight: 5, opacity: 0.95, interactive: false });
+            cableHighlightLayer = L.layerGroup([halo, core]).addTo(map);
+            map.fitBounds(core.getBounds(), { padding: [50, 50], maxZoom: 18 });
+            const btn = document.getElementById('btnClearHighlight');
+            if (btn) btn.classList.remove('d-none');
+            showMapNotice('Menyorot jalur: ' + (window.__selectedCableLabel || 'Kabel'));
+        }
+
+        function locateMeOnMap() {
+            if (!navigator.geolocation) {
+                showMapNotice('Browser tidak mendukung GPS.');
+                return;
+            }
+            showMapNotice('Mencari koordinat GPS...');
+            navigator.geolocation.getCurrentPosition(pos => {
+                const lat = pos.coords.latitude;
+                const lng = pos.coords.longitude;
+                if (gpsMarker && map) map.removeLayer(gpsMarker);
+                gpsMarker = L.circleMarker([lat, lng], {
+                    radius: 9, color: '#ffffff', weight: 3, fillColor: '#2563eb', fillOpacity: 1
+                }).bindPopup(`<strong>Lokasi Saya</strong><br>${lat.toFixed(6)}, ${lng.toFixed(6)}`).addTo(map);
+                map.flyTo([lat, lng], Math.max(map.getZoom(), 17), { duration: 0.8 });
+                gpsMarker.openPopup();
+            }, err => {
+                showMapNotice('Gagal mendapatkan lokasi GPS: ' + (err.message || 'izin ditolak'));
+            }, { enableHighAccuracy: true, timeout: 10000 });
+        }
+
+        function toggleMeasureMode() {
+            if (!map) return;
+            measureActive = !measureActive;
+            const btn = document.getElementById('btnGisMeasure');
+            if (btn) btn.classList.toggle('is-active', measureActive);
+            if (measureActive) {
+                measurePoints = [];
+                if (measureLayer) map.removeLayer(measureLayer);
+                measureLayer = L.layerGroup().addTo(map);
+                map.getContainer().style.cursor = 'crosshair';
+                map.on('click', onMeasureMapClick);
+                showMapNotice('Mode Ukur Jarak aktif: klik beberapa titik di peta. Klik tombol penggaris lagi untuk selesai.');
+            } else {
+                map.off('click', onMeasureMapClick);
+                map.getContainer().style.cursor = '';
+                if (measureLayer) { map.removeLayer(measureLayer); measureLayer = null; }
+                measurePoints = [];
+            }
+        }
+
+        function onMeasureMapClick(e) {
+            if (!measureActive || !measureLayer) return;
+            measurePoints.push([e.latlng.lat, e.latlng.lng]);
+            measureLayer.clearLayers();
+            let totalM = 0;
+            for (let i = 0; i < measurePoints.length; i++) {
+                if (i > 0) totalM += map.distance(measurePoints[i - 1], measurePoints[i]);
+                L.circleMarker(measurePoints[i], {
+                    radius: 5, color: '#2563eb', weight: 2, fillColor: '#ffffff', fillOpacity: 1
+                }).addTo(measureLayer);
+            }
+            if (measurePoints.length >= 2) {
+                L.polyline(measurePoints, { color: '#2563eb', weight: 3, dashArray: '6, 6' }).addTo(measureLayer);
+            }
+            const label = totalM >= 1000 ? `${(totalM / 1000).toFixed(2)} km` : `${Math.round(totalM)} m`;
+            showMapNotice(`Jarak terukur (${measurePoints.length} titik): ${label}`);
         }
 
         // Kirim koordinat ke backend saat diubah lewat Geoman

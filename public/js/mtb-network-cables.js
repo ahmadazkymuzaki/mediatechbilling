@@ -542,6 +542,39 @@
                 iconAnchor: [7, 7],
                 popupAnchor: [0, -8]
             });
+        },
+        closure: function (closure) {
+            var c = closure || {};
+            var label = c.code || c.name || 'Closure';
+            return L.divIcon({
+                className: 'mtb-div-icon custom-device-icon',
+                html: '<div class="mtb-node-anchor"><div class="mtb-node-closure"><i class="fas fa-box-open"></i></div><span class="mtb-node-badge">' + esc(label) + '</span></div>',
+                iconSize: [26, 26],
+                iconAnchor: [13, 13],
+                popupAnchor: [0, -14]
+            });
+        },
+        splitter: function (spl) {
+            var s = spl || {};
+            var label = s.ratio ? ('SPL ' + s.ratio) : (s.name || 'Splitter');
+            return L.divIcon({
+                className: 'mtb-div-icon custom-device-icon',
+                html: '<div class="mtb-node-anchor"><div class="mtb-node-splitter"><i class="fas fa-code-branch"></i></div><span class="mtb-node-badge">' + esc(label) + '</span></div>',
+                iconSize: [25, 25],
+                iconAnchor: [12, 12],
+                popupAnchor: [0, -13]
+            });
+        },
+        outage: function (outage) {
+            var o = outage || {};
+            var label = o.outage_type || 'Gangguan';
+            return L.divIcon({
+                className: 'mtb-div-icon custom-device-icon',
+                html: '<div class="mtb-node-anchor"><div class="mtb-node-outage"><i class="fas fa-exclamation-triangle"></i></div><span class="mtb-node-badge">' + esc(label) + '</span></div>',
+                iconSize: [30, 30],
+                iconAnchor: [15, 15],
+                popupAnchor: [0, -16]
+            });
         }
     };
 
