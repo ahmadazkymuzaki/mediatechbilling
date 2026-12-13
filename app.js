@@ -384,6 +384,7 @@ app.use((req, res, next) => {
             '/admin/cable-network/fo-cables': 'fo-cables',
             '/admin/cable-network/fo-splicing': 'fo-splicing',
             '/admin/cable-network/fo-splitters': 'fo-splitters',
+            '/admin/cable-network/fo-trace': 'fo-trace',
             '/admin/cable-network/odp-connections': 'odp-connections',
             '/admin/billing/poles': 'poles',
             '/admin/network/ap': 'ap_management',
@@ -611,10 +612,12 @@ const adminCableNetworkRouter = require('./routes/adminCableNetwork');
 const adminFnmsCablesRouter = require('./routes/adminFnmsCables');
 const adminFnmsSplicingRouter = require('./routes/adminFnmsSplicing');
 const adminFnmsSplittersRouter = require('./routes/adminFnmsSplitters');
+const adminFnmsTraceRouter = require('./routes/adminFnmsTrace');
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminCableNetworkRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsCablesRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsSplicingRouter);
 app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsSplittersRouter);
+app.use('/admin/cable-network', blockTechnicianAccess, adminAuth, adminFnmsTraceRouter);
 
 // Import dan gunakan route adminCollectors
 const adminCollectorsRouter = require('./routes/adminCollectors');

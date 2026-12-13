@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .fnms-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 14px;
+            padding: 16px;
+        }
+        .trace-node-card {
+            border: 1px solid var(--card-border);
+            border-radius: 12px;
+            padding: 10px 14px;
+            background: var(--input-bg, #f8fafc);
+        }
+        #traceMap {
+            height: 430px;
+            border-radius: 12px;
+            border: 1px solid var(--card-border);
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main">Fiber Trace Engine</h3>
+                <p class="text-secondary mb-0 small">Penelusuran topologi dua arah (POP ↔ OLT ↔ ODC ↔ Closure ↔ ODP ↔ Splitter ↔ Pelanggan) berbasis ID permanen.</p>
+            </div>
+            <div class="d-flex gap-2">
+                <a href="/admin/billing/mapping-new" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                    <i class="bi bi-map me-1"></i> Peta Terpusat
+                </a>
+            </div>
+        </div>
+
+        <div class="fnms-card mb-4">
+            <div class="row g-3 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small fw-bold">Trace Pelanggan (POP ↔ Pelanggan)</label>
+                    <div class="input-group input-group-sm">
+                        <select id="traceCustSelect" class="form-select">
+                            <option value="">Pilih Pelanggan...</option>
+                            <% customers.forEach(c => { %>
+                                <option value="<%= c.id %>" <%= initialCustomerId === c.id ? 'selected' : '' %>><%= c.name %> (<%= c.pppoe_username || '-' %>)</option>
+                            <% }) %>
+                        </select>
+                        <button type="button" class="btn btn-primary fw-bold" onclick="runCustomerTrace()">Trace</button>
+                    </div>
+                </div>
+                <div class="col-md-8">
+                    <label class="form-label small fw-bold">Trace Kabel &amp; Core (Forward / Backward)</label>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <select id="traceCableSelect" class="form-select form-select-sm" onchange="loadTraceCores()">
+                                <option value="">Pilih Kabel FO...</option>
+                                <% cables.forEach(c => { %>
+                                    <option value="<%= c.id %>"><%= c.cable_code %> — <%= c.name %></option>
+                                <% }) %>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <select id="traceCoreSelect" class="form-select form-select-sm">
+                                <option value="">Pilih Core...</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4 d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-success flex-fill fw-bold" onclick="runCoreTrace('forward')">Forward →</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary flex-fill fw-bold" onclick="runCoreTrace('backward')">← Backward</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="row g-4">
+            <div class="col-lg-5">
+                <div class="fnms-card h-100">
+                    <h6 class="fw-bold mb-3"><i class="bi bi-diagram-3 me-2 text-primary"></i>Diagram Topologi Hasil Trace</h6>
+                    <div id="traceTopologyBox" class="d-flex flex-column gap-2">
+                        <div class="text-secondary small">Pilih pelanggan atau kabel &amp; core lalu klik Trace.</div>
+                    </div>
+                    <div id="traceUnconnectedBox" class="mt-3 d-none"></div>
+                </div>
+            </div>
+            <div class="col-lg-7">
+                <div class="fnms-card h-100">
+                    <h6 class="fw-bold mb-3"><i class="bi bi-geo-alt me-2 text-success"></i>Jalur Geografis di Peta GIS</h6>
+                    <div id="traceMap"></div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/js/map-tiles.js?v=2"></script>
+    <script>
+        const map = L.map('traceMap').setView([-7.53, 109.22], 13);
+        L.tileLayer('https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+            maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], attribution: '\u00a9 Google Maps'
+        }).addTo(map);
+        const traceLayer = L.layerGroup().addTo(map);
+
+        function esc(v) {
+            return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        async function loadTraceCores() {
+            const cableId = document.getElementById('traceCableSelect').value;
+            const sel = document.getElementById('traceCoreSelect');
+            if (!cableId) { sel.innerHTML = '<option value="">Pilih Core...</option>'; return; }
+            const res = await fetch(`/admin/cable-network/api/fo-cables/${cableId}/cores`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return;
+            sel.innerHTML = (json.cores || []).map(c => `<option value="${c.id}">Core #${c.core_number} (${c.core_color}) — ${c.status}</option>`).join('');
+        }
+
+        function renderTraceResult(data) {
+            const box = document.getElementById('traceTopologyBox');
+            const uncBox = document.getElementById('traceUnconnectedBox');
+            const nodes = data.nodes || [];
+            if (!nodes.length) {
+                box.innerHTML = '<div class="text-secondary small">Tidak ada node topologi yang terhubung.</div>';
+            } else {
+                box.innerHTML = nodes.map((n, idx) => `
+                    <div class="trace-node-card">
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="badge bg-primary-subtle text-primary">${esc(n.type)}</span>
+                            <span class="small text-secondary">#${idx + 1}</span>
+                        </div>
+                        <div class="fw-bold mt-1">${esc(n.label)}</div>
+                        ${n.sublabel ? `<div class="small text-secondary">${esc(n.sublabel)}</div>` : ''}
+                    </div>
+                `).join('<div class="text-center text-secondary small"><i class="bi bi-arrow-down"></i></div>');
+            }
+
+            const unc = data.unconnected_endpoints || [];
+            if (unc.length) {
+                uncBox.classList.remove('d-none');
+                uncBox.innerHTML = `<div class="alert alert-warning py-2 px-3 small mb-0">
+                    <strong>Unconnected Endpoint Terdeteksi (${unc.length}):</strong><br>
+                    ${unc.map(u => `${esc(u.cable_code)} Core #${u.core_number} (${esc(u.core_color)}) — ${esc(u.reason)}`).join('<br>')}
+                </div>`;
+            } else {
+                uncBox.classList.add('d-none');
+                uncBox.innerHTML = '';
+            }
+
+            traceLayer.clearLayers();
+            const bounds = L.latLngBounds();
+            let hasGeo = false;
+            const feats = (data.geojson && data.geojson.features) || [];
+            feats.forEach(f => {
+                if (!f.geometry) return;
+                if (f.geometry.type === 'LineString') {
+                    const latlngs = f.geometry.coordinates.map(c => [c[1], c[0]]);
+                    if (latlngs.length >= 2) {
+                        const isSeg = f.properties && f.properties.kind === 'segment';
+                        L.polyline(latlngs, {
+                            color: isSeg ? '#2563eb' : '#7c3aed',
+                            weight: isSeg ? 5 : 3,
+                            dashArray: isSeg ? null : '6, 6'
+                        }).bindPopup(`<strong>${esc(f.properties?.name || f.properties?.from || 'Jalur')}</strong>`).addTo(traceLayer);
+                        latlngs.forEach(pt => bounds.extend(pt));
+                        hasGeo = true;
+                    }
+                } else if (f.geometry.type === 'Point') {
+                    const [lng, lat] = f.geometry.coordinates;
+                    L.circleMarker([lat, lng], {
+                        radius: 7, color: '#ffffff', weight: 2, fillColor: '#059669', fillOpacity: 1
+                    }).bindPopup(`<strong>${esc(f.properties?.label || 'Node')}</strong>`).addTo(traceLayer);
+                    bounds.extend([lat, lng]);
+                    hasGeo = true;
+                }
+            });
+            if (hasGeo) map.fitBounds(bounds, { padding: [40, 40], maxZoom: 18 });
+        }
+
+        async function runCustomerTrace() {
+            const id = document.getElementById('traceCustSelect').value;
+            if (!id) return alert('Pilih pelanggan terlebih dahulu.');
+            const res = await fetch(`/admin/cable-network/api/fo-trace/customer/${id}`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            renderTraceResult(json.data);
+        }
+
+        async function runCoreTrace(dir) {
+            const coreId = document.getElementById('traceCoreSelect').value;
+            if (!coreId) return alert('Pilih kabel dan core terlebih dahulu.');
+            const res = await fetch(`/admin/cable-network/api/fo-trace/core/${coreId}?dir=${dir}`, { credentials: 'same-origin' });
+            const json = await res.json();
+            if (!json.success) return alert(json.message);
+            renderTraceResult(json.data);
+        }
+
+        <% if (initialCustomerId) { %>
+            runCustomerTrace();
+        <% } %>
+    </script>
+</body>
+</html>
