@@ -250,12 +250,14 @@ async function loadLayer(db, layer) {
             feats.push(f);
         }
     } else if (layer === 'backbone') {
-        const [segHas, connHasC, connHasG, connHasFromType, connHasFromOlt, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
+        const [segHas, connHasC, connHasG, connHasFromType, connHasFromOlt, connHasToType, connHasToOlt, odpHasType, odpHasParent, odpHasUplink, odpHasUplinkCoords, oltHasLat] = await Promise.all([
             hasColumn(db, 'network_segments', 'coordinates'),
             hasColumn(db, 'odp_connections', 'coordinates'),
             hasColumn(db, 'odp_connections', 'polyline_geojson'),
             hasColumn(db, 'odp_connections', 'from_type'),
             hasColumn(db, 'odp_connections', 'from_olt_id'),
+            hasColumn(db, 'odp_connections', 'to_type'),
+            hasColumn(db, 'odp_connections', 'to_olt_id'),
             hasColumn(db, 'odps', 'type'),
             hasColumn(db, 'odps', 'parent_odp_id'),
             hasColumn(db, 'odps', 'uplink_source'),
@@ -275,7 +277,7 @@ async function loadLayer(db, layer) {
             return 'backbone';
         };
 
-        const seg = await all(db, `SELECT ns.id, ns.name, 'ODP' as from_kind, ns.start_odp_id as aid, ns.end_odp_id as bid,
+        const seg = await all(db, `SELECT ns.id, ns.name, 'ODP' as from_kind, 'ODP' as to_kind, ns.start_odp_id as aid, ns.end_odp_id as bid,
                 ns.segment_type, ns.status, ns.cable_length,
                 ${segHas ? 'ns.coordinates' : 'NULL'} as coordinates, NULL as geo,
                 a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
@@ -283,7 +285,7 @@ async function loadLayer(db, layer) {
             FROM network_segments ns
             JOIN odps a ON ns.start_odp_id = a.id JOIN odps b ON ns.end_odp_id = b.id`).catch(() => []);
 
-        const connOdp = await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'ODP' as from_kind,
+        const connOdpOdp = await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'ODP' as from_kind, 'ODP' as to_kind,
                 oc.from_odp_id as aid, oc.to_odp_id as bid,
                 oc.connection_type as segment_type, oc.status, oc.cable_length,
                 ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
@@ -292,10 +294,12 @@ async function loadLayer(db, layer) {
                 b.name as to_name, b.latitude as blat, b.longitude as blng, ${odpHasType ? 'b.type' : "'ODP'"} as btype
             FROM odp_connections oc
             JOIN odps a ON oc.from_odp_id = a.id JOIN odps b ON oc.to_odp_id = b.id
-            ${connHasFromType ? "WHERE COALESCE(oc.from_type, 'ODP') = 'ODP'" : ''}`).catch(() => []);
+            ${connHasFromType || connHasToType
+                ? `WHERE ${connHasFromType ? "COALESCE(oc.from_type, 'ODP') = 'ODP'" : '1=1'} AND ${connHasToType ? "COALESCE(oc.to_type, 'ODP') = 'ODP'" : '1=1'}`
+                : ''}`).catch(() => []);
 
-        const connOlt = (connHasFromType && connHasFromOlt && oltHasLat)
-            ? await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'OLT' as from_kind,
+        const connOltOdp = (connHasFromType && connHasFromOlt && oltHasLat)
+            ? await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'OLT' as from_kind, 'ODP' as to_kind,
                     oc.from_olt_id as aid, oc.to_odp_id as bid,
                     oc.connection_type as segment_type, oc.status, oc.cable_length,
                     ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
@@ -305,22 +309,53 @@ async function loadLayer(db, layer) {
                 FROM odp_connections oc
                 JOIN olts o ON oc.from_olt_id = o.id
                 JOIN odps b ON oc.to_odp_id = b.id
-                WHERE oc.from_type = 'OLT'
+                WHERE oc.from_type = 'OLT' ${connHasToType ? "AND COALESCE(oc.to_type, 'ODP') = 'ODP'" : ''}
                   AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL`).catch(() => [])
             : [];
 
-        for (const r of seg.concat(connOdp, connOlt)) {
+        const connOdpOlt = (connHasToType && connHasToOlt && oltHasLat)
+            ? await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'ODP' as from_kind, 'OLT' as to_kind,
+                    oc.from_odp_id as aid, oc.to_olt_id as bid,
+                    oc.connection_type as segment_type, oc.status, oc.cable_length,
+                    ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
+                    ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
+                    a.name as from_name, a.latitude as alat, a.longitude as alng, ${odpHasType ? 'a.type' : "'ODP'"} as atype,
+                    'OLT ' || o.name as to_name, o.latitude as blat, o.longitude as blng, 'OLT' as btype
+                FROM odp_connections oc
+                JOIN odps a ON oc.from_odp_id = a.id
+                JOIN olts o ON oc.to_olt_id = o.id
+                WHERE COALESCE(oc.from_type, 'ODP') = 'ODP' AND oc.to_type = 'OLT'
+                  AND o.latitude IS NOT NULL AND o.longitude IS NOT NULL`).catch(() => [])
+            : [];
+
+        const connOltOlt = (connHasFromType && connHasFromOlt && connHasToType && connHasToOlt && oltHasLat)
+            ? await all(db, `SELECT oc.id + 10000 as id, NULL as name, 'OLT' as from_kind, 'OLT' as to_kind,
+                    oc.from_olt_id as aid, oc.to_olt_id as bid,
+                    oc.connection_type as segment_type, oc.status, oc.cable_length,
+                    ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
+                    ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
+                    'OLT ' || o1.name as from_name, o1.latitude as alat, o1.longitude as alng, 'OLT' as atype,
+                    'OLT ' || o2.name as to_name, o2.latitude as blat, o2.longitude as blng, 'OLT' as btype
+                FROM odp_connections oc
+                JOIN olts o1 ON oc.from_olt_id = o1.id
+                JOIN olts o2 ON oc.to_olt_id = o2.id
+                WHERE oc.from_type = 'OLT' AND oc.to_type = 'OLT'
+                  AND o1.latitude IS NOT NULL AND o1.longitude IS NOT NULL
+                  AND o2.latitude IS NOT NULL AND o2.longitude IS NOT NULL`).catch(() => [])
+            : [];
+
+        for (const r of seg.concat(connOdpOdp, connOltOdp, connOdpOlt, connOltOlt)) {
             const fb = (validPoint(r.alat, r.alng) && validPoint(r.blat, r.blng)) ? [[r.alat, r.alng], [r.blat, r.blng]] : [];
             let line = resolveLineCoords(r.coordinates, r.geo, fb);
             if (line.length < 2) continue;
-            if (r.from_kind === 'OLT' && r.aid && r.bid) {
+            if (r.from_kind === 'OLT' && r.to_kind === 'ODP' && r.aid && r.bid) {
                 seenOltPairs.add(`${r.aid}:${r.bid}`);
-            } else if (r.aid && r.bid) {
+            } else if (r.from_kind === 'ODP' && r.to_kind === 'ODP' && r.aid && r.bid) {
                 seenPairs.add(pairKey(r.aid, r.bid));
             }
             let fromName = r.from_name, toName = r.to_name;
             // Jika garis lurus antara ODP dan ODC terbalik (ODP -> ODC), arahkan dari ODC -> ODP agar aliran data benar
-            if (r.from_kind !== 'OLT' && !r.coordinates && !r.geo && String(r.atype || '').toUpperCase() !== 'ODC' && String(r.btype || '').toUpperCase() === 'ODC') {
+            if (r.from_kind === 'ODP' && r.to_kind === 'ODP' && !r.coordinates && !r.geo && String(r.atype || '').toUpperCase() !== 'ODC' && String(r.btype || '').toUpperCase() === 'ODC') {
                 line = line.slice().reverse();
                 fromName = r.to_name;
                 toName = r.from_name;
@@ -329,7 +364,9 @@ async function loadLayer(db, layer) {
             const f = lineFeature(line, {
                 id: r.id,
                 name: r.name || `${fromName} → ${toName}`,
-                type: r.segment_type || (tier === 'feeder' ? 'Feeder OLT → ODP' : (tier === 'distribution' ? 'Distribusi ODC → ODP' : 'Jalur Antar ODP')),
+                type: (r.from_kind === 'OLT' && r.to_kind === 'OLT')
+                    ? 'Trunk OLT → OLT'
+                    : (r.segment_type || (tier === 'feeder' ? 'Feeder OLT → ODP' : (tier === 'distribution' ? 'Distribusi ODC → ODP' : 'Jalur Antar ODP'))),
                 tier,
                 status: r.status || 'active',
                 length: r.cable_length,

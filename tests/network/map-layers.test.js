@@ -150,15 +150,15 @@ test('odp_connections dengan sumber langsung OLT tergambar sebagai feeder tanpa 
     await run('CREATE TABLE olts (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, brand TEXT, latitude REAL, longitude REAL)');
     await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT, parent_odp_id INT, uplink_source TEXT)');
     await run('CREATE TABLE network_segments (id INTEGER PRIMARY KEY, name TEXT, start_odp_id INT, end_odp_id INT, segment_type TEXT, cable_length INT, status TEXT)');
-    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_type TEXT, from_odp_id INT, from_olt_id INT, to_odp_id INT, connection_type TEXT, cable_length INT, status TEXT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_type TEXT, from_odp_id INT, from_olt_id INT, to_type TEXT, to_odp_id INT, to_olt_id INT, connection_type TEXT, cable_length INT, status TEXT)');
 
-    await run("INSERT INTO olts VALUES (1,'PUSAT','10.0.0.1','Hioso',-7.50,109.20)");
-    await run("INSERT INTO odps VALUES (10,'ODP-KTG-1','KTG-1','active',8,2,-7.52,109.22,'ODP',NULL,'OLT:1')");
-    await run("INSERT INTO odp_connections VALUES (1,'OLT',NULL,1,10,'fiber',250,'active')");
+    await run("INSERT INTO olts VALUES (1,'X86','10.0.0.1','MikroTik',-7.50,109.20),(2,'OLT-2','10.0.0.2','Hioso',-7.51,109.21),(3,'OLT-3','10.0.0.3','Hioso',-7.52,109.22)");
+    await run("INSERT INTO odps VALUES (10,'ODP-KTG-1','KTG-1','active',8,2,-7.53,109.23,'ODP',NULL,'OLT:1')");
+    await run("INSERT INTO odp_connections VALUES (1,'OLT',NULL,1,'ODP',10,NULL,'fiber',250,'active'),(2,'OLT',NULL,2,'OLT',NULL,3,'fiber',500,'active')");
 
     const bb = await L.loadLayer(db, 'backbone');
-    assert.strictEqual(bb.length, 1);
-    assert.strictEqual(bb[0].properties.tier, 'feeder');
-    assert.strictEqual(bb[0].properties.from, 'OLT PUSAT');
-    assert.strictEqual(bb[0].properties.to, 'ODP-KTG-1');
+    assert.strictEqual(bb.length, 2);
+    assert.ok(bb.every(f => f.properties.tier === 'feeder'));
+    assert.ok(bb.some(f => f.properties.from === 'OLT X86' && f.properties.to === 'ODP-KTG-1'));
+    assert.ok(bb.some(f => f.properties.from === 'OLT OLT-2' && f.properties.to === 'OLT OLT-3' && f.properties.type === 'Trunk OLT → OLT'));
 });
