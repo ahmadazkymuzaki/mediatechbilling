@@ -39,9 +39,9 @@
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
             <div>
                 <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Backbone Connections</h3>
-                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola jalur utama antar ODP secara presisi mengikuti jalan</p>
+                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola jalur Metro &rarr; MikroTik &rarr; OLT &rarr; ODC &rarr; ODP secara presisi</p>
             </div>
-            <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center">
+            <div class="d-flex gap-2 mt-3 mt-md-0 align-items-center flex-wrap">
                  <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
                     <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
                 </button>
@@ -49,6 +49,9 @@
                     <i class="bi bi-file-earmark-excel me-2 fs-5 text-success"></i> Export Excel
                 </button>
                 <a href="/admin/billing/mapping-new?layers=odp,cables" class="btn btn-outline-primary shadow-sm fw-bold px-3 d-flex align-items-center" title="Buka peta terpusat dengan layer terkait"><i class="bi bi-map me-2"></i> Lihat di Peta Terpusat</a>
+                <button class="btn btn-outline-danger shadow-sm fw-bold px-3 d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#metroSourcesModal">
+                    <i class="bi bi-globe2 me-2"></i> Titik Metro
+                </button>
                 <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#addConnectionModal">
                     <i class="bx bx-plus me-2 fs-5"></i> Tambah Koneksi
                 </button>
@@ -101,26 +104,34 @@
                             <div class="odp-path-box flex-grow-1">
                                 <div class="odp-endpoint">
                                     <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">
-                                        <% if (connection.from_type === 'OLT') { %>
+                                        <% if (connection.from_type === 'METRO') { %>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 me-1" style="font-size: 0.6rem;">METRO</span>SUMBER
+                                        <% } else if (connection.from_type === 'ROUTER') { %>
+                                            <span class="badge bg-success-subtle text-success border border-success border-opacity-25 me-1" style="font-size: 0.6rem;">MIKROTIK</span>SUMBER
+                                        <% } else if (connection.from_type === 'OLT') { %>
                                             <span class="badge bg-dark text-info border border-info border-opacity-25 me-1" style="font-size: 0.6rem;">OLT</span>SUMBER
                                         <% } else { %>
                                             SUMBER
                                         <% } %>
                                     </small>
-                                    <h6 class="mb-1 mt-2 fw-bold <%= connection.from_type === 'OLT' ? 'text-info' : 'text-primary' %> text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(99,102,241,0.3);" title="<%= connection.from_odp_name %>"><%= connection.from_odp_name %></h6>
+                                    <h6 class="mb-1 mt-2 fw-bold <%= connection.from_type === 'METRO' ? 'text-danger' : (connection.from_type === 'ROUTER' ? 'text-success' : (connection.from_type === 'OLT' ? 'text-info' : 'text-primary')) %> text-truncate" style="max-width:120px;" title="<%= connection.from_odp_name %>"><%= connection.from_odp_name %></h6>
                                 </div>
                                 <div class="path-divider">
                                     <i class="bi bi-arrow-right"></i>
                                 </div>
                                 <div class="odp-endpoint">
                                     <small class="text-muted d-block fw-bold" style="font-size: 0.7rem; text-transform: uppercase;">
-                                        <% if (connection.to_type === 'OLT') { %>
+                                        <% if (connection.to_type === 'METRO') { %>
+                                            <span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 me-1" style="font-size: 0.6rem;">METRO</span>TUJUAN
+                                        <% } else if (connection.to_type === 'ROUTER') { %>
+                                            <span class="badge bg-success-subtle text-success border border-success border-opacity-25 me-1" style="font-size: 0.6rem;">MIKROTIK</span>TUJUAN
+                                        <% } else if (connection.to_type === 'OLT') { %>
                                             <span class="badge bg-dark text-info border border-info border-opacity-25 me-1" style="font-size: 0.6rem;">OLT</span>TUJUAN
                                         <% } else { %>
                                             TUJUAN
                                         <% } %>
                                     </small>
-                                    <h6 class="mb-1 mt-2 fw-bold text-info text-truncate" style="max-width:120px; text-shadow: 0 0 10px rgba(6,182,212,0.3);" title="<%= connection.to_odp_name %>"><%= connection.to_odp_name %></h6>
+                                    <h6 class="mb-1 mt-2 fw-bold <%= connection.to_type === 'METRO' ? 'text-danger' : (connection.to_type === 'ROUTER' ? 'text-success' : 'text-info') %> text-truncate" style="max-width:120px;" title="<%= connection.to_odp_name %>"><%= connection.to_odp_name %></h6>
                                 </div>
                             </div>
 
@@ -242,17 +253,33 @@
                         <input type="hidden" id="polylineGeoJson" name="polyline_geojson" value='{"type": "LineString", "coordinates": []}'>
 
                         <div class="col-md-6">
-                            <label for="fromOdp" class="form-label text-primary">Sumber (OLT / ODP Pusat) *</label>
+                            <label for="fromOdp" class="form-label text-primary">Sumber (Metro / MikroTik / OLT / ODP) *</label>
                             <select class="form-select border-primary border-opacity-25" style="color: var(--text-main) !important;" id="fromOdp" name="from_source" required>
-                                <option value="">Pilih Sumber (OLT / ODP)</option>
-                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
-                                    <optgroup label="OLT (Server / Sumber Utama)">
-                                        <% olts.forEach(olt => { %>
-                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                <option value="">Pilih Sumber</option>
+                                <optgroup label="Metro / Upstream (ISP / Core)">
+                                    <% if (typeof metroSources !== 'undefined' && metroSources.length > 0) { %>
+                                        <% metroSources.forEach(m => { %>
+                                            <option value="METRO:<%= m.id %>" data-type="METRO" data-lat="<%= m.latitude || '' %>" data-lng="<%= m.longitude || '' %>">Metro - <%= m.name %><%= m.provider ? ' (' + m.provider + ')' : '' %><%= (m.latitude && m.longitude) ? '' : ' [belum ada lokasi]' %></option>
+                                        <% }); %>
+                                    <% } else { %>
+                                        <option value="" disabled>Belum ada titik Metro (klik tombol Titik Metro)</option>
+                                    <% } %>
+                                </optgroup>
+                                <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                    <optgroup label="MikroTik / Router (x86 / Server)">
+                                        <% routers.forEach(r => { %>
+                                            <option value="ROUTER:<%= r.id %>" data-type="ROUTER" data-lat="<%= r.latitude || '' %>" data-lng="<%= r.longitude || '' %>">MikroTik - <%= r.name %><%= (r.latitude && r.longitude) ? '' : ' [belum ada lokasi]' %></option>
                                         <% }); %>
                                     </optgroup>
                                 <% } %>
-                                <optgroup label="ODP / ODC (Pusat)">
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Distribusi Fiber)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' [belum ada lokasi]' %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <optgroup label="ODP / ODC">
                                     <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
                                         <% odps.forEach(odp => { %>
                                             <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
@@ -262,20 +289,34 @@
                                     <% } %>
                                 </optgroup>
                             </select>
-                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">Pilih <strong>OLT</strong> langsung jika kabel feeder ditarik dari server tanpa perlu membuat ODP.</small>
+                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">Alur: <strong>Metro &rarr; MikroTik &rarr; OLT &rarr; ODC &rarr; ODP &rarr; Pelanggan</strong>.</small>
                         </div>
                         <div class="col-md-6">
-                            <label for="toOdp" class="form-label text-info">Tujuan (OLT / ODP Cabang) *</label>
+                            <label for="toOdp" class="form-label text-info">Tujuan (Metro / MikroTik / OLT / ODP) *</label>
                             <select class="form-select border-info border-opacity-25" style="color: var(--text-main) !important;" id="toOdp" name="to_target" required>
-                                <option value="">Pilih Tujuan (OLT / ODP)</option>
-                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
-                                    <optgroup label="OLT (Server / Perangkat)">
-                                        <% olts.forEach(olt => { %>
-                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                <option value="">Pilih Tujuan</option>
+                                <% if (typeof metroSources !== 'undefined' && metroSources.length > 0) { %>
+                                    <optgroup label="Metro / Upstream (ISP / Core)">
+                                        <% metroSources.forEach(m => { %>
+                                            <option value="METRO:<%= m.id %>" data-type="METRO" data-lat="<%= m.latitude || '' %>" data-lng="<%= m.longitude || '' %>">Metro - <%= m.name %><%= m.provider ? ' (' + m.provider + ')' : '' %><%= (m.latitude && m.longitude) ? '' : ' [belum ada lokasi]' %></option>
                                         <% }); %>
                                     </optgroup>
                                 <% } %>
-                                <optgroup label="ODP / ODC (Cabang)">
+                                <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                    <optgroup label="MikroTik / Router (x86 / Server)">
+                                        <% routers.forEach(r => { %>
+                                            <option value="ROUTER:<%= r.id %>" data-type="ROUTER" data-lat="<%= r.latitude || '' %>" data-lng="<%= r.longitude || '' %>">MikroTik - <%= r.name %><%= (r.latitude && r.longitude) ? '' : ' [belum ada lokasi]' %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Distribusi Fiber)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' [belum ada lokasi]' %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <optgroup label="ODP / ODC">
                                     <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
                                         <% odps.forEach(odp => { %>
                                             <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
@@ -285,7 +326,7 @@
                                     <% } %>
                                 </optgroup>
                             </select>
-                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">Bisa hubungkan <strong>OLT → OLT</strong> (cascading/trunk) atau <strong>OLT → ODP</strong>.</small>
+                            <small class="text-muted d-block mt-1" style="font-size: 0.72rem;">Mendukung <strong>Metro &rarr; MikroTik</strong>, <strong>MikroTik &rarr; OLT</strong>, <strong>OLT &rarr; OLT</strong>, dan <strong>OLT &rarr; ODP</strong>.</small>
                         </div>
 
                         <div class="col-md-6">
@@ -418,17 +459,31 @@
                     
                     <div class="row g-4">
                         <div class="col-md-6">
-                            <label for="editFromOdp" class="form-label text-primary">Sumber (OLT / ODP Pusat)</label>
+                            <label for="editFromOdp" class="form-label text-primary">Sumber (Metro / MikroTik / OLT / ODP)</label>
                             <select class="form-select bg-light text-main" id="editFromOdp" name="from_source" required>
-                                <option value="">Pilih Sumber (OLT / ODP)</option>
-                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
-                                    <optgroup label="OLT (Server / Sumber Utama)">
-                                        <% olts.forEach(olt => { %>
-                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                <option value="">Pilih Sumber</option>
+                                <% if (typeof metroSources !== 'undefined' && metroSources.length > 0) { %>
+                                    <optgroup label="Metro / Upstream (ISP / Core)">
+                                        <% metroSources.forEach(m => { %>
+                                            <option value="METRO:<%= m.id %>" data-type="METRO" data-lat="<%= m.latitude || '' %>" data-lng="<%= m.longitude || '' %>">Metro - <%= m.name %><%= m.provider ? ' (' + m.provider + ')' : '' %></option>
                                         <% }); %>
                                     </optgroup>
                                 <% } %>
-                                <optgroup label="ODP / ODC (Pusat)">
+                                <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                    <optgroup label="MikroTik / Router (x86 / Server)">
+                                        <% routers.forEach(r => { %>
+                                            <option value="ROUTER:<%= r.id %>" data-type="ROUTER" data-lat="<%= r.latitude || '' %>" data-lng="<%= r.longitude || '' %>">MikroTik - <%= r.name %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Distribusi Fiber)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <optgroup label="ODP / ODC">
                                     <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
                                         <% odps.forEach(odp => { %>
                                             <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
@@ -438,17 +493,31 @@
                             </select>
                         </div>
                         <div class="col-md-6">
-                            <label for="editToOdp" class="form-label text-info">Tujuan (OLT / ODP Cabang)</label>
+                            <label for="editToOdp" class="form-label text-info">Tujuan (Metro / MikroTik / OLT / ODP)</label>
                             <select class="form-select bg-light text-main" id="editToOdp" name="to_target" required>
-                                <option value="">Pilih Tujuan (OLT / ODP)</option>
-                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
-                                    <optgroup label="OLT (Server / Perangkat)">
-                                        <% olts.forEach(olt => { %>
-                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %><%= (olt.latitude && olt.longitude) ? '' : ' (belum ada lokasi)' %></option>
+                                <option value="">Pilih Tujuan</option>
+                                <% if (typeof metroSources !== 'undefined' && metroSources.length > 0) { %>
+                                    <optgroup label="Metro / Upstream (ISP / Core)">
+                                        <% metroSources.forEach(m => { %>
+                                            <option value="METRO:<%= m.id %>" data-type="METRO" data-lat="<%= m.latitude || '' %>" data-lng="<%= m.longitude || '' %>">Metro - <%= m.name %><%= m.provider ? ' (' + m.provider + ')' : '' %></option>
                                         <% }); %>
                                     </optgroup>
                                 <% } %>
-                                <optgroup label="ODP / ODC (Cabang)">
+                                <% if (typeof routers !== 'undefined' && routers.length > 0) { %>
+                                    <optgroup label="MikroTik / Router (x86 / Server)">
+                                        <% routers.forEach(r => { %>
+                                            <option value="ROUTER:<%= r.id %>" data-type="ROUTER" data-lat="<%= r.latitude || '' %>" data-lng="<%= r.longitude || '' %>">MikroTik - <%= r.name %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <% if (typeof olts !== 'undefined' && olts.length > 0) { %>
+                                    <optgroup label="OLT (Distribusi Fiber)">
+                                        <% olts.forEach(olt => { %>
+                                            <option value="OLT:<%= olt.id %>" data-type="OLT" data-lat="<%= olt.latitude || '' %>" data-lng="<%= olt.longitude || '' %>">OLT - <%= olt.name %></option>
+                                        <% }); %>
+                                    </optgroup>
+                                <% } %>
+                                <optgroup label="ODP / ODC">
                                     <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
                                         <% odps.forEach(odp => { %>
                                             <option value="ODP:<%= odp.id %>" data-type="ODP" data-lat="<%= odp.latitude %>" data-lng="<%= odp.longitude %>"><%= odp.name %> (<%= odp.code %>)</option>
@@ -539,6 +608,75 @@
         </div>
     </div>
 
+    <!-- Modal Kelola Titik Metro / Upstream -->
+    <div class="modal fade" id="metroSourcesModal" tabindex="-1">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header border-bottom">
+                    <h5 class="modal-title fw-bold text-main"><i class="bi bi-globe2 text-danger me-2"></i>Kelola Titik Sumber Metro / Upstream</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <form id="addMetroForm" class="row g-3 pb-3 mb-3 border-bottom">
+                        <div class="col-md-5">
+                            <label class="form-label small fw-bold">Nama Metro / POP Upstream *</label>
+                            <input type="text" class="form-control" name="name" placeholder="Misal: Metro Astinet / POP Telkom" required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Provider / ISP</label>
+                            <input type="text" class="form-control" name="provider" placeholder="Telkom / Biznet / Moratel">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label small fw-bold">Kapasitas</label>
+                            <input type="text" class="form-control" name="capacity" placeholder="10G / 1G">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Latitude (Opsional)</label>
+                            <input type="number" step="any" class="form-control" name="latitude" placeholder="-7.547679">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label small fw-bold">Longitude (Opsional)</label>
+                            <input type="number" step="any" class="form-control" name="longitude" placeholder="109.224926">
+                        </div>
+                        <div class="col-md-4 d-flex align-items-end">
+                            <button type="submit" class="btn btn-danger w-100 fw-bold"><i class="bi bi-plus-lg me-1"></i> Tambah Metro</button>
+                        </div>
+                    </form>
+                    <div class="table-responsive">
+                        <table class="table table-sm align-middle mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Nama</th>
+                                    <th>Provider</th>
+                                    <th>Kapasitas</th>
+                                    <th>Koordinat</th>
+                                    <th class="text-end">Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <% if (typeof metroSources !== 'undefined' && metroSources.length > 0) { %>
+                                    <% metroSources.forEach(m => { %>
+                                        <tr>
+                                            <td class="fw-bold"><%= m.name %></td>
+                                            <td><%= m.provider || '-' %></td>
+                                            <td><%= m.capacity || '-' %></td>
+                                            <td class="small text-muted"><%= (m.latitude && m.longitude) ? `${m.latitude}, ${m.longitude}` : 'Belum diisi' %></td>
+                                            <td class="text-end">
+                                                <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deleteMetroSource(<%= m.id %>)"><i class="bi bi-trash"></i></button>
+                                            </td>
+                                        </tr>
+                                    <% }); %>
+                                <% } else { %>
+                                    <tr><td colspan="5" class="text-center text-muted py-3">Belum ada sumber Metro terdaftar.</td></tr>
+                                <% } %>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Alert Container for Toasts -->
     <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;"></div>
 
@@ -554,13 +692,20 @@
         const allConnections = <%- typeof connections !== 'undefined' ? JSON.stringify(connections) : '[]' %>;
         const allOdps = <%- typeof odps !== 'undefined' ? JSON.stringify(odps) : '[]' %>;
         const allOlts = <%- typeof olts !== 'undefined' ? JSON.stringify(olts) : '[]' %>;
+        const allRouters = <%- typeof routers !== 'undefined' ? JSON.stringify(routers) : '[]' %>;
+        const allMetros = <%- typeof metroSources !== 'undefined' ? JSON.stringify(metroSources) : '[]' %>;
 
         function getEndpointNode(rawOrType, maybeId) {
             if (!rawOrType && !maybeId) return null;
-            if (rawOrType === 'OLT' || rawOrType === 'ODP') {
-                return (rawOrType === 'OLT' ? allOlts : allOdps).find(x => String(x.id) === String(maybeId)) || null;
-            }
+            if (rawOrType === 'METRO') return allMetros.find(x => String(x.id) === String(maybeId)) || null;
+            if (rawOrType === 'ROUTER') return allRouters.find(x => String(x.id) === String(maybeId)) || null;
+            if (rawOrType === 'OLT') return allOlts.find(x => String(x.id) === String(maybeId)) || null;
+            if (rawOrType === 'ODP') return allOdps.find(x => String(x.id) === String(maybeId)) || null;
             const raw = String(rawOrType);
+            const mMetro = raw.match(/^METRO:(\d+)$/i);
+            if (mMetro) return allMetros.find(x => String(x.id) === mMetro[1]) || null;
+            const mRouter = raw.match(/^ROUTER:(\d+)$/i);
+            if (mRouter) return allRouters.find(x => String(x.id) === mRouter[1]) || null;
             const mOlt = raw.match(/^OLT:(\d+)$/i);
             if (mOlt) return allOlts.find(x => String(x.id) === mOlt[1]) || null;
             const mOdp = raw.match(/^ODP:(\d+)$/i);
@@ -571,9 +716,9 @@
         function getSourceNode(valueOrConn) {
             if (!valueOrConn) return null;
             if (typeof valueOrConn === 'object') {
-                return valueOrConn.from_type === 'OLT'
-                    ? getEndpointNode('OLT', valueOrConn.from_olt_id)
-                    : getEndpointNode('ODP', valueOrConn.from_odp_id);
+                const t = valueOrConn.from_type || 'ODP';
+                const id = t === 'METRO' ? valueOrConn.from_metro_id : (t === 'ROUTER' ? valueOrConn.from_router_id : (t === 'OLT' ? valueOrConn.from_olt_id : valueOrConn.from_odp_id));
+                return getEndpointNode(t, id);
             }
             return getEndpointNode(valueOrConn);
         }
@@ -581,9 +726,9 @@
         function getTargetNode(valueOrConn) {
             if (!valueOrConn) return null;
             if (typeof valueOrConn === 'object') {
-                return valueOrConn.to_type === 'OLT'
-                    ? getEndpointNode('OLT', valueOrConn.to_olt_id)
-                    : getEndpointNode('ODP', valueOrConn.to_odp_id);
+                const t = valueOrConn.to_type || 'ODP';
+                const id = t === 'METRO' ? valueOrConn.to_metro_id : (t === 'ROUTER' ? valueOrConn.to_router_id : (t === 'OLT' ? valueOrConn.to_olt_id : valueOrConn.to_odp_id));
+                return getEndpointNode(t, id);
             }
             return getEndpointNode(valueOrConn);
         }
@@ -801,6 +946,38 @@
                 className: 'custom-olt-icon',
                 html: '<div style="background:#0f172a; border:2px solid #38bdf8; border-radius:8px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; color:#38bdf8; box-shadow:0 4px 10px rgba(15,23,42,0.45);"><i class="bx bx-chip"></i></div>',
                 iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+
+            // Metro & MikroTik Custom Icons
+            const metroIcon = L.divIcon({
+                className: 'custom-metro-icon',
+                html: '<div style="background:#dc2626; border:2px solid #fff; border-radius:50%; width:28px; height:28px; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 4px 10px rgba(220,38,38,0.4);"><i class="bi bi-globe2"></i></div>',
+                iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+            const routerIcon = L.divIcon({
+                className: 'custom-router-icon',
+                html: '<div style="background:#059669; border:2px solid #fff; border-radius:6px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 4px 10px rgba(5,150,105,0.4);"><i class="bi bi-hdd-rack"></i></div>',
+                iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+
+            allMetros.forEach(m => {
+                if (m.latitude && m.longitude) {
+                    L.marker([m.latitude, m.longitude], { icon: metroIcon })
+                     .bindPopup(`<div class="map-popup-header">Metro ${m.name}</div><div class="map-popup-body"><b>Provider:</b> ${m.provider || '-'}<br><b>Kapasitas:</b> ${m.capacity || '-'}</div>`)
+                     .addTo(mapMain);
+                    bounds.extend([m.latitude, m.longitude]);
+                    hasData = true;
+                }
+            });
+
+            allRouters.forEach(r => {
+                if (r.latitude && r.longitude) {
+                    L.marker([r.latitude, r.longitude], { icon: routerIcon })
+                     .bindPopup(`<div class="map-popup-header">MikroTik ${r.name}</div><div class="map-popup-body"><b>IP:</b> ${r.ip_address || '-'}</div>`)
+                     .addTo(mapMain);
+                    bounds.extend([r.latitude, r.longitude]);
+                    hasData = true;
+                }
             });
 
             // Draw placed OLTs
@@ -1023,6 +1200,27 @@
                 }
             });
 
+            // Form Metro Source Submit
+            const addMetroForm = document.getElementById('addMetroForm');
+            if (addMetroForm) {
+                addMetroForm.addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const data = Object.fromEntries(new FormData(e.target).entries());
+                    try {
+                        const res = await fetch('/admin/cable-network/api/metro-sources', {
+                            method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
+                        });
+                        const json = await res.json();
+                        if (json.success) {
+                            showToast('success', 'Berhasil', 'Titik Metro ditambahkan');
+                            setTimeout(() => location.reload(), 700);
+                        } else {
+                            showToast('error', 'Gagal', json.message || 'Gagal menambah Metro');
+                        }
+                    } catch (err) { showToast('error', 'Error', 'Gagal menghubungi server'); }
+                });
+            }
+
             // Form Submit Logic Add
             document.getElementById('addConnectionForm').addEventListener('submit', async (e) => {
                 e.preventDefault();
@@ -1108,6 +1306,16 @@
             });
         });
 
+        window.deleteMetroSource = async function(id) {
+            if (!confirm('Hapus titik Metro ini?')) return;
+            try {
+                const res = await fetch(`/admin/cable-network/api/metro-sources/${id}`, { method: 'DELETE' });
+                const json = await res.json();
+                if (json.success) { showToast('success', 'Berhasil', 'Titik Metro dihapus'); setTimeout(() => location.reload(), 700); }
+                else showToast('error', 'Gagal', json.message || 'Gagal menghapus');
+            } catch (err) { showToast('error', 'Error', 'Gagal menghubungi server'); }
+        };
+
         // Edit Modal Filler
         window.editConnection = function(id) {
             const conn = allConnections.find(c => c.id == id);
@@ -1122,8 +1330,10 @@
             };
             
             safeSetVal('editConnectionId', conn.id);
-            safeSetVal('editFromOdp', conn.from_source_value || (conn.from_type === 'OLT' ? `OLT:${conn.from_olt_id}` : `ODP:${conn.from_odp_id}`));
-            safeSetVal('editToOdp', conn.to_target_value || (conn.to_type === 'OLT' ? `OLT:${conn.to_olt_id}` : `ODP:${conn.to_odp_id}`));
+            const fallbackFrom = conn.from_type === 'METRO' ? `METRO:${conn.from_metro_id}` : (conn.from_type === 'ROUTER' ? `ROUTER:${conn.from_router_id}` : (conn.from_type === 'OLT' ? `OLT:${conn.from_olt_id}` : `ODP:${conn.from_odp_id}`));
+            const fallbackTo = conn.to_type === 'METRO' ? `METRO:${conn.to_metro_id}` : (conn.to_type === 'ROUTER' ? `ROUTER:${conn.to_router_id}` : (conn.to_type === 'OLT' ? `OLT:${conn.to_olt_id}` : `ODP:${conn.to_odp_id}`));
+            safeSetVal('editFromOdp', conn.from_source_value || fallbackFrom);
+            safeSetVal('editToOdp', conn.to_target_value || fallbackTo);
             safeSetVal('editConnectionType', conn.connection_type);
             safeSetVal('editCableCapacity', conn.cable_capacity);
             safeSetVal('editCableLength', conn.cable_length);

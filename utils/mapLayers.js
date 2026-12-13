@@ -6,7 +6,7 @@ const { resolveLineCoords } = require('./mappingGeometry');
 
 const LAYERS = ['customers', 'odp', 'odc', 'poles', 'ap', 'olt', 'cables', 'backbone'];
 // Tabel perangkat yang boleh diberi koordinat dari peta (daftar putih)
-const DEVICE_TABLES = { ap: 'access_points', olt: 'olts' };
+const DEVICE_TABLES = { ap: 'access_points', olt: 'olts', router: 'routers', metro: 'metro_sources' };
 const MAX_FEATURES = 5000;
 // Titik default aplikasi (Jakarta): tanda koordinat belum diisi benar
 const DEFAULT_POINT = [-6.2088, 106.8456];
@@ -377,7 +377,101 @@ async function loadLayer(db, layer) {
             feats.push(f);
         }
 
-        // Auto-derive dari hierarki parent_odp_id (ODC -> ODP maupun Parent ODP -> Sub-ODP)
+            // 1. Jalur Metro / Router (MikroTik) / OLT / ODP campuran dari odp_connections
+            const hasExt = await Promise.all([
+                hasColumn(db, 'odp_connections', 'from_router_id'),
+                hasColumn(db, 'odp_connections', 'from_metro_id'),
+                hasColumn(db, 'odp_connections', 'to_router_id'),
+                hasColumn(db, 'odp_connections', 'to_metro_id'),
+                hasColumn(db, 'routers', 'latitude'),
+                hasColumn(db, 'metro_sources', 'latitude')
+            ]);
+            if (hasExt[0] && hasExt[1] && hasExt[2] && hasExt[3]) {
+                const extRows = await all(db, `SELECT oc.id + 10000 as id,
+                        COALESCE(oc.from_type, 'ODP') as from_kind,
+                        COALESCE(oc.to_type, 'ODP') as to_kind,
+                        oc.from_odp_id, oc.from_olt_id, oc.from_router_id, oc.from_metro_id,
+                        oc.to_odp_id, oc.to_olt_id, oc.to_router_id, oc.to_metro_id,
+                        oc.connection_type as segment_type, oc.status, oc.cable_length,
+                        ${connHasC ? 'oc.coordinates' : 'NULL'} as coordinates,
+                        ${connHasG ? 'oc.polyline_geojson' : 'NULL'} as geo,
+                        CASE COALESCE(oc.from_type, 'ODP')
+                            WHEN 'METRO' THEN 'Metro ' || COALESCE(fm.name, '#' || oc.from_metro_id)
+                            WHEN 'ROUTER' THEN 'MikroTik ' || COALESCE(fr.name, '#' || oc.from_router_id)
+                            WHEN 'OLT' THEN 'OLT ' || COALESCE(fo.name, '#' || oc.from_olt_id)
+                            ELSE NULL
+                        END as from_name,
+                        CASE COALESCE(oc.from_type, 'ODP')
+                            WHEN 'METRO' THEN ${hasExt[5] ? 'fm.latitude' : 'NULL'}
+                            WHEN 'ROUTER' THEN ${hasExt[4] ? 'fr.latitude' : 'NULL'}
+                            WHEN 'OLT' THEN ${oltHasLat ? 'fo.latitude' : 'NULL'}
+                            ELSE fp.latitude
+                        END as alat,
+                        CASE COALESCE(oc.from_type, 'ODP')
+                            WHEN 'METRO' THEN ${hasExt[5] ? 'fm.longitude' : 'NULL'}
+                            WHEN 'ROUTER' THEN ${hasExt[4] ? 'fr.longitude' : 'NULL'}
+                            WHEN 'OLT' THEN ${oltHasLat ? 'fo.longitude' : 'NULL'}
+                            ELSE fp.longitude
+                        END as alng,
+                        CASE COALESCE(oc.from_type, 'ODP')
+                            WHEN 'ODP' THEN fp.name
+                            ELSE NULL
+                        END as fp_name,
+                        CASE COALESCE(oc.to_type, 'ODP')
+                            WHEN 'METRO' THEN 'Metro ' || COALESCE(tm.name, '#' || oc.to_metro_id)
+                            WHEN 'ROUTER' THEN 'MikroTik ' || COALESCE(tr.name, '#' || oc.to_router_id)
+                            WHEN 'OLT' THEN 'OLT ' || COALESCE(to_.name, '#' || oc.to_olt_id)
+                            ELSE NULL
+                        END as to_name,
+                        CASE COALESCE(oc.to_type, 'ODP')
+                            WHEN 'METRO' THEN ${hasExt[5] ? 'tm.latitude' : 'NULL'}
+                            WHEN 'ROUTER' THEN ${hasExt[4] ? 'tr.latitude' : 'NULL'}
+                            WHEN 'OLT' THEN ${oltHasLat ? 'to_.latitude' : 'NULL'}
+                            ELSE tp.latitude
+                        END as blat,
+                        CASE COALESCE(oc.to_type, 'ODP')
+                            WHEN 'METRO' THEN ${hasExt[5] ? 'tm.longitude' : 'NULL'}
+                            WHEN 'ROUTER' THEN ${hasExt[4] ? 'tr.longitude' : 'NULL'}
+                            WHEN 'OLT' THEN ${oltHasLat ? 'to_.longitude' : 'NULL'}
+                            ELSE tp.longitude
+                        END as blng,
+                        CASE COALESCE(oc.to_type, 'ODP')
+                            WHEN 'ODP' THEN tp.name
+                            ELSE NULL
+                        END as tp_name
+                    FROM odp_connections oc
+                    LEFT JOIN odps fp ON oc.from_odp_id = fp.id
+                    LEFT JOIN olts fo ON oc.from_olt_id = fo.id
+                    ${hasExt[4] ? 'LEFT JOIN routers fr ON oc.from_router_id = fr.id' : 'LEFT JOIN (SELECT NULL id, NULL name, NULL latitude, NULL longitude) fr ON 0'}
+                    ${hasExt[5] ? 'LEFT JOIN metro_sources fm ON oc.from_metro_id = fm.id' : 'LEFT JOIN (SELECT NULL id, NULL name, NULL latitude, NULL longitude) fm ON 0'}
+                    LEFT JOIN odps tp ON oc.to_odp_id = tp.id
+                    LEFT JOIN olts to_ ON oc.to_olt_id = to_.id
+                    ${hasExt[4] ? 'LEFT JOIN routers tr ON oc.to_router_id = tr.id' : 'LEFT JOIN (SELECT NULL id, NULL name, NULL latitude, NULL longitude) tr ON 0'}
+                    ${hasExt[5] ? 'LEFT JOIN metro_sources tm ON oc.to_metro_id = tm.id' : 'LEFT JOIN (SELECT NULL id, NULL name, NULL latitude, NULL longitude) tm ON 0'}
+                    WHERE COALESCE(oc.from_type, 'ODP') IN ('METRO', 'ROUTER')
+                       OR COALESCE(oc.to_type, 'ODP') IN ('METRO', 'ROUTER')`).catch(() => []);
+                for (const r of extRows) {
+                    const fb = (validPoint(r.alat, r.alng) && validPoint(r.blat, r.blng)) ? [[r.alat, r.alng], [r.blat, r.blng]] : [];
+                    const line = resolveLineCoords(r.coordinates, r.geo, fb);
+                    if (line.length < 2) continue;
+                    const fName = r.from_name || r.fp_name || '-';
+                    const tName = r.to_name || r.tp_name || '-';
+                    const f = lineFeature(line, {
+                        id: r.id,
+                        name: `${fName} → ${tName}`,
+                        type: `Backbone (${r.from_kind} → ${r.to_kind})`,
+                        tier: 'feeder',
+                        status: r.status || 'active',
+                        length: r.cable_length,
+                        from: fName,
+                        to: tName
+                    });
+                    f._line = line;
+                    feats.push(f);
+                }
+            }
+
+            // Auto-derive dari hierarki parent_odp_id (ODC -> ODP maupun Parent ODP -> Sub-ODP)
         if (odpHasParent) {
             const subLinks = await all(db, `SELECT c.id as cid, c.name as cname, c.latitude as clat, c.longitude as clng, c.status as cstatus,
                     ${odpHasType ? 'c.type' : "'ODP'"} as ctype,
@@ -559,12 +653,12 @@ async function searchMap(db, q, limit = 15) {
     return out.slice(0, limit * 2);
 }
 
-/** Perangkat (OLT/AP) yang belum punya koordinat valid. */
+/** Perangkat (OLT/AP/Router/Metro) yang belum punya koordinat valid. */
 async function listUnplaced(db) {
     const out = [];
     for (const [type, table] of Object.entries(DEVICE_TABLES)) {
         const hasLat = await hasColumn(db, table, 'latitude');
-        const rows = await all(db, `SELECT id, name, ${hasLat ? 'latitude, longitude' : 'NULL as latitude, NULL as longitude'} FROM ${table} ORDER BY name`);
+        const rows = await all(db, `SELECT id, name, ${hasLat ? 'latitude, longitude' : 'NULL as latitude, NULL as longitude'} FROM ${table} ORDER BY name`).catch(() => []);
         for (const r of rows) {
             if (!validPoint(r.latitude, r.longitude)) out.push({ type, id: r.id, name: r.name });
         }

@@ -162,3 +162,23 @@ test('odp_connections dengan sumber langsung OLT tergambar sebagai feeder tanpa 
     assert.ok(bb.some(f => f.properties.from === 'OLT X86' && f.properties.to === 'ODP-KTG-1'));
     assert.ok(bb.some(f => f.properties.from === 'OLT OLT-2' && f.properties.to === 'OLT OLT-3' && f.properties.type === 'Trunk OLT → OLT'));
 });
+
+test('rantai penuh Metro -> MikroTik -> OLT tergambar di layer backbone', async () => {
+    const { db, run } = makeDb();
+    await run('CREATE TABLE metro_sources (id INTEGER PRIMARY KEY, name TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE routers (id INTEGER PRIMARY KEY, name TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE olts (id INTEGER PRIMARY KEY, name TEXT, ip_address TEXT, brand TEXT, latitude REAL, longitude REAL)');
+    await run('CREATE TABLE odps (id INTEGER PRIMARY KEY, name TEXT, code TEXT, status TEXT, capacity INT, used_ports INT, latitude REAL, longitude REAL, type TEXT, parent_odp_id INT, uplink_source TEXT)');
+    await run('CREATE TABLE network_segments (id INTEGER PRIMARY KEY, name TEXT, start_odp_id INT, end_odp_id INT, segment_type TEXT, cable_length INT, status TEXT)');
+    await run('CREATE TABLE odp_connections (id INTEGER PRIMARY KEY, from_type TEXT, from_odp_id INT, from_olt_id INT, from_router_id INT, from_metro_id INT, to_type TEXT, to_odp_id INT, to_olt_id INT, to_router_id INT, to_metro_id INT, connection_type TEXT, cable_length INT, status TEXT)');
+
+    await run("INSERT INTO metro_sources VALUES (1,'Astinet',-7.49,109.19)");
+    await run("INSERT INTO routers VALUES (1,'CCR-X86',-7.50,109.20)");
+    await run("INSERT INTO olts VALUES (1,'OLT-PUSAT','10.0.0.1','Hioso',-7.51,109.21)");
+    await run("INSERT INTO odp_connections VALUES (1,'METRO',NULL,NULL,NULL,1,'ROUTER',NULL,NULL,1,NULL,'fiber',100,'active'),(2,'ROUTER',NULL,NULL,1,NULL,'OLT',NULL,1,NULL,NULL,'fiber',50,'active')");
+
+    const bb = await L.loadLayer(db, 'backbone');
+    assert.strictEqual(bb.length, 2);
+    assert.ok(bb.some(f => f.properties.from === 'Metro Astinet' && f.properties.to === 'MikroTik CCR-X86'));
+    assert.ok(bb.some(f => f.properties.from === 'MikroTik CCR-X86' && f.properties.to === 'OLT OLT-PUSAT'));
+});

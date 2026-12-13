@@ -96,13 +96,40 @@ db.serialize(() => {
 });
 db.close();
 
-// Idempotent helper: pastikan odp_connections mendukung sumber DAN tujuan berupa OLT maupun ODP/ODC
-// (OLT->OLT, OLT->ODP, ODP->OLT, ODP->ODP) tanpa menghapus data lama.
+// Idempotent helper: pastikan tabel metro_sources ada, routers punya kolom lat/lng opsional,
+// dan odp_connections mendukung METRO, ROUTER (MikroTik/x86), OLT, serta ODP/ODC di sisi sumber & tujuan.
+function ensureMetroSourcesTable(db) {
+    return new Promise((resolve) => {
+        db.run(`
+            CREATE TABLE IF NOT EXISTS metro_sources (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                provider TEXT,
+                capacity TEXT,
+                latitude REAL,
+                longitude REAL,
+                notes TEXT,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+        `, () => resolve());
+    });
+}
+
+function ensureRouterCoordsColumns(db) {
+    return new Promise((resolve) => {
+        db.run('ALTER TABLE routers ADD COLUMN latitude REAL', () => {
+            db.run('ALTER TABLE routers ADD COLUMN longitude REAL', () => resolve());
+        });
+    });
+}
+
 function ensureOdpConnectionsOltSupport(db) {
     const runQ = (sql) => new Promise((ok, no) => db.run(sql, (e) => (e ? no(e) : ok())));
     const allQ = (sql) => new Promise((ok, no) => db.all(sql, [], (e, r) => (e ? no(e) : ok(r || []))));
 
     return (async () => {
+        await ensureMetroSourcesTable(db);
         const cols = await allQ('PRAGMA table_info(odp_connections)');
         if (!cols.length) return false;
         const byName = new Map(cols.map(c => [c.name, c]));
@@ -116,107 +143,121 @@ function ensureOdpConnectionsOltSupport(db) {
             || (fromOdpCol && fromOdpCol.notnull === 1)
             || (toOdpCol && toOdpCol.notnull === 1);
 
-        if (!needsRebuild) {
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND to_type = 'ODP' AND from_odp_id IS NOT NULL AND to_odp_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_odp_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND to_type = 'ODP' AND from_olt_id IS NOT NULL AND to_odp_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_olt_unique ON odp_connections(from_odp_id, to_olt_id) WHERE from_type = 'ODP' AND to_type = 'OLT' AND from_odp_id IS NOT NULL AND to_olt_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_olt_unique ON odp_connections(from_olt_id, to_olt_id) WHERE from_type = 'OLT' AND to_type = 'OLT' AND from_olt_id IS NOT NULL AND to_olt_id IS NOT NULL");
-            return true;
-        }
+        if (needsRebuild) {
+            const existingCols = new Set(cols.map(c => c.name));
+            const colExpr = (name, fallback = 'NULL') => existingCols.has(name) ? name : fallback;
 
-        const existingCols = new Set(cols.map(c => c.name));
-        const colExpr = (name, fallback = 'NULL') => existingCols.has(name) ? name : fallback;
-
-        let inTx = false;
-        try {
-            await runQ('PRAGMA foreign_keys = OFF');
-            await runQ('BEGIN TRANSACTION');
-            inTx = true;
-            await runQ('DROP TABLE IF EXISTS odp_connections_new');
-            await runQ(`
-                CREATE TABLE odp_connections_new (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    from_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
-                    from_odp_id INTEGER,
-                    from_olt_id INTEGER,
-                    to_type VARCHAR(10) NOT NULL DEFAULT 'ODP',
-                    to_odp_id INTEGER,
-                    to_olt_id INTEGER,
-                    connection_type VARCHAR(50) DEFAULT 'fiber' CHECK (connection_type IN ('fiber', 'copper', 'wireless', 'microwave')),
-                    cable_length DECIMAL(8,2),
-                    cable_capacity VARCHAR(20) DEFAULT '1G' CHECK (cable_capacity IN ('100M', '1G', '10G', '100G')),
-                    status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive', 'damaged')),
-                    installation_date DATE,
-                    notes TEXT,
-                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    polyline_geojson TEXT,
-                    coordinates TEXT,
-                    tube_core_mapping TEXT,
-                    FOREIGN KEY (from_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
-                    FOREIGN KEY (from_olt_id) REFERENCES olts(id) ON DELETE CASCADE,
-                    FOREIGN KEY (to_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
-                    FOREIGN KEY (to_olt_id) REFERENCES olts(id) ON DELETE CASCADE
-                )
-            `);
-            await runQ(`
-                INSERT INTO odp_connections_new (
-                    id, from_type, from_odp_id, from_olt_id, to_type, to_odp_id, to_olt_id,
-                    connection_type, cable_length, cable_capacity, status,
-                    installation_date, notes, created_at, updated_at,
-                    polyline_geojson, coordinates, tube_core_mapping
-                )
-                SELECT
-                    id,
-                    COALESCE(${colExpr('from_type', "'ODP'")}, 'ODP'),
-                    from_odp_id,
-                    ${colExpr('from_olt_id', 'NULL')},
-                    COALESCE(${colExpr('to_type', "'ODP'")}, 'ODP'),
-                    to_odp_id,
-                    ${colExpr('to_olt_id', 'NULL')},
-                    ${colExpr('connection_type', "'fiber'")},
-                    ${colExpr('cable_length', 'NULL')},
-                    ${colExpr('cable_capacity', "'1G'")},
-                    ${colExpr('status', "'active'")},
-                    ${colExpr('installation_date', 'NULL')},
-                    ${colExpr('notes', 'NULL')},
-                    ${colExpr('created_at', 'CURRENT_TIMESTAMP')},
-                    ${colExpr('updated_at', 'CURRENT_TIMESTAMP')},
-                    ${colExpr('polyline_geojson', 'NULL')},
-                    ${colExpr('coordinates', 'NULL')},
-                    ${colExpr('tube_core_mapping', 'NULL')}
-                FROM odp_connections
-            `);
-            await runQ('DROP TABLE odp_connections');
-            await runQ('ALTER TABLE odp_connections_new RENAME TO odp_connections');
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND to_type = 'ODP' AND from_odp_id IS NOT NULL AND to_odp_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_odp_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND to_type = 'ODP' AND from_olt_id IS NOT NULL AND to_odp_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_olt_unique ON odp_connections(from_odp_id, to_olt_id) WHERE from_type = 'ODP' AND to_type = 'OLT' AND from_odp_id IS NOT NULL AND to_olt_id IS NOT NULL");
-            await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_olt_unique ON odp_connections(from_olt_id, to_olt_id) WHERE from_type = 'OLT' AND to_type = 'OLT' AND from_olt_id IS NOT NULL AND to_olt_id IS NOT NULL");
-            await runQ('COMMIT');
-            inTx = false;
-            logger.info('Migrated odp_connections to support direct OLT source and destination endpoints.');
-            return true;
-        } catch (err) {
-            if (inTx) {
-                try { await runQ('ROLLBACK'); } catch (_) { /* ignore */ }
+            let inTx = false;
+            try {
+                await runQ('PRAGMA foreign_keys = OFF');
+                await runQ('BEGIN TRANSACTION');
+                inTx = true;
+                await runQ('DROP TABLE IF EXISTS odp_connections_new');
+                await runQ(`
+                    CREATE TABLE odp_connections_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        from_type VARCHAR(12) NOT NULL DEFAULT 'ODP',
+                        from_odp_id INTEGER,
+                        from_olt_id INTEGER,
+                        from_router_id INTEGER,
+                        from_metro_id INTEGER,
+                        to_type VARCHAR(12) NOT NULL DEFAULT 'ODP',
+                        to_odp_id INTEGER,
+                        to_olt_id INTEGER,
+                        to_router_id INTEGER,
+                        to_metro_id INTEGER,
+                        connection_type VARCHAR(50) DEFAULT 'fiber' CHECK (connection_type IN ('fiber', 'copper', 'wireless', 'microwave')),
+                        cable_length DECIMAL(8,2),
+                        cable_capacity VARCHAR(20) DEFAULT '1G' CHECK (cable_capacity IN ('100M', '1G', '10G', '100G')),
+                        status VARCHAR(20) DEFAULT 'active' CHECK (status IN ('active', 'maintenance', 'inactive', 'damaged')),
+                        installation_date DATE,
+                        notes TEXT,
+                        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                        polyline_geojson TEXT,
+                        coordinates TEXT,
+                        tube_core_mapping TEXT,
+                        FOREIGN KEY (from_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
+                        FOREIGN KEY (from_olt_id) REFERENCES olts(id) ON DELETE CASCADE,
+                        FOREIGN KEY (to_odp_id) REFERENCES odps(id) ON DELETE CASCADE,
+                        FOREIGN KEY (to_olt_id) REFERENCES olts(id) ON DELETE CASCADE
+                    )
+                `);
+                await runQ(`
+                    INSERT INTO odp_connections_new (
+                        id, from_type, from_odp_id, from_olt_id, from_router_id, from_metro_id,
+                        to_type, to_odp_id, to_olt_id, to_router_id, to_metro_id,
+                        connection_type, cable_length, cable_capacity, status,
+                        installation_date, notes, created_at, updated_at,
+                        polyline_geojson, coordinates, tube_core_mapping
+                    )
+                    SELECT
+                        id,
+                        COALESCE(${colExpr('from_type', "'ODP'")}, 'ODP'),
+                        from_odp_id,
+                        ${colExpr('from_olt_id', 'NULL')},
+                        ${colExpr('from_router_id', 'NULL')},
+                        ${colExpr('from_metro_id', 'NULL')},
+                        COALESCE(${colExpr('to_type', "'ODP'")}, 'ODP'),
+                        to_odp_id,
+                        ${colExpr('to_olt_id', 'NULL')},
+                        ${colExpr('to_router_id', 'NULL')},
+                        ${colExpr('to_metro_id', 'NULL')},
+                        ${colExpr('connection_type', "'fiber'")},
+                        ${colExpr('cable_length', 'NULL')},
+                        ${colExpr('cable_capacity', "'1G'")},
+                        ${colExpr('status', "'active'")},
+                        ${colExpr('installation_date', 'NULL')},
+                        ${colExpr('notes', 'NULL')},
+                        ${colExpr('created_at', 'CURRENT_TIMESTAMP')},
+                        ${colExpr('updated_at', 'CURRENT_TIMESTAMP')},
+                        ${colExpr('polyline_geojson', 'NULL')},
+                        ${colExpr('coordinates', 'NULL')},
+                        ${colExpr('tube_core_mapping', 'NULL')}
+                    FROM odp_connections
+                `);
+                await runQ('DROP TABLE odp_connections');
+                await runQ('ALTER TABLE odp_connections_new RENAME TO odp_connections');
+                await runQ('COMMIT');
+                inTx = false;
+                logger.info('Migrated odp_connections to support METRO, ROUTER, OLT, and ODP endpoints.');
+            } catch (err) {
+                if (inTx) {
+                    try { await runQ('ROLLBACK'); } catch (_) { /* ignore */ }
+                }
+                logger.error('Failed migrating odp_connections for extended endpoints:', err);
+                return false;
+            } finally {
+                try { await runQ('PRAGMA foreign_keys = ON'); } catch (_) { /* ignore */ }
             }
-            logger.error('Failed migrating odp_connections for OLT support:', err);
-            return false;
-        } finally {
-            try { await runQ('PRAGMA foreign_keys = ON'); } catch (_) { /* ignore */ }
+        } else {
+            for (const c of ['from_router_id', 'from_metro_id', 'to_router_id', 'to_metro_id']) {
+                if (!byName.has(c)) {
+                    try { await runQ(`ALTER TABLE odp_connections ADD COLUMN ${c} INTEGER`); } catch (_) { /* ignore */ }
+                }
+            }
         }
+
+        await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_unique ON odp_connections(from_odp_id, to_odp_id) WHERE from_type = 'ODP' AND to_type = 'ODP' AND from_odp_id IS NOT NULL AND to_odp_id IS NOT NULL");
+        await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_odp_unique ON odp_connections(from_olt_id, to_odp_id) WHERE from_type = 'OLT' AND to_type = 'ODP' AND from_olt_id IS NOT NULL AND to_odp_id IS NOT NULL");
+        await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_odp_olt_unique ON odp_connections(from_odp_id, to_olt_id) WHERE from_type = 'ODP' AND to_type = 'OLT' AND from_odp_id IS NOT NULL AND to_olt_id IS NOT NULL");
+        await runQ("CREATE UNIQUE INDEX IF NOT EXISTS idx_odp_conn_olt_olt_unique ON odp_connections(from_olt_id, to_olt_id) WHERE from_type = 'OLT' AND to_type = 'OLT' AND from_olt_id IS NOT NULL AND to_olt_id IS NOT NULL");
+        return true;
     })();
 }
 
 function parseEndpointValue(rawVal) {
     const raw = String(rawVal || '').trim();
     if (!raw) return null;
+    const mMetro = raw.match(/^METRO:(\d+)$/i);
+    if (mMetro) return { type: 'METRO', id: Number(mMetro[1]), metro_id: Number(mMetro[1]), router_id: null, olt_id: null, odp_id: null };
+    const mRouter = raw.match(/^ROUTER:(\d+)$/i);
+    if (mRouter) return { type: 'ROUTER', id: Number(mRouter[1]), router_id: Number(mRouter[1]), metro_id: null, olt_id: null, odp_id: null };
     const mOlt = raw.match(/^OLT:(\d+)$/i);
-    if (mOlt) return { type: 'OLT', id: Number(mOlt[1]), olt_id: Number(mOlt[1]), odp_id: null };
+    if (mOlt) return { type: 'OLT', id: Number(mOlt[1]), olt_id: Number(mOlt[1]), router_id: null, metro_id: null, odp_id: null };
     const mOdp = raw.match(/^ODP:(\d+)$/i);
-    if (mOdp) return { type: 'ODP', id: Number(mOdp[1]), odp_id: Number(mOdp[1]), olt_id: null };
-    if (/^\d+$/.test(raw)) return { type: 'ODP', id: Number(raw), odp_id: Number(raw), olt_id: null };
+    if (mOdp) return { type: 'ODP', id: Number(mOdp[1]), odp_id: Number(mOdp[1]), olt_id: null, router_id: null, metro_id: null };
+    if (/^\d+$/.test(raw)) return { type: 'ODP', id: Number(raw), odp_id: Number(raw), olt_id: null, router_id: null, metro_id: null };
     return null;
 }
 
@@ -231,26 +272,58 @@ function parseToTarget(body) {
 const ODP_CONNECTIONS_SELECT = `
     SELECT oc.*,
            COALESCE(oc.from_type, 'ODP') as from_type,
-           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN 'OLT:' || oc.from_olt_id ELSE 'ODP:' || oc.from_odp_id END as from_source_value,
-           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN COALESCE(from_olt.name, 'OLT #' || oc.from_olt_id) ELSE from_odp.name END as from_odp_name,
-           CASE WHEN COALESCE(oc.from_type, 'ODP') = 'OLT' THEN 'OLT-' || oc.from_olt_id ELSE from_odp.code END as from_odp_code,
-           from_olt.name as from_olt_name,
+           CASE COALESCE(oc.from_type, 'ODP')
+               WHEN 'METRO' THEN 'METRO:' || oc.from_metro_id
+               WHEN 'ROUTER' THEN 'ROUTER:' || oc.from_router_id
+               WHEN 'OLT' THEN 'OLT:' || oc.from_olt_id
+               ELSE 'ODP:' || oc.from_odp_id
+           END as from_source_value,
+           CASE COALESCE(oc.from_type, 'ODP')
+               WHEN 'METRO' THEN COALESCE(from_metro.name, 'Metro #' || oc.from_metro_id)
+               WHEN 'ROUTER' THEN COALESCE(from_router.name, 'MikroTik #' || oc.from_router_id)
+               WHEN 'OLT' THEN COALESCE(from_olt.name, 'OLT #' || oc.from_olt_id)
+               ELSE from_odp.name
+           END as from_odp_name,
+           CASE COALESCE(oc.from_type, 'ODP')
+               WHEN 'METRO' THEN 'METRO-' || oc.from_metro_id
+               WHEN 'ROUTER' THEN 'RTR-' || oc.from_router_id
+               WHEN 'OLT' THEN 'OLT-' || oc.from_olt_id
+               ELSE from_odp.code
+           END as from_odp_code,
            from_olt.latitude as from_olt_latitude,
            from_olt.longitude as from_olt_longitude,
            COALESCE(oc.to_type, 'ODP') as to_type,
-           CASE WHEN COALESCE(oc.to_type, 'ODP') = 'OLT' THEN 'OLT:' || oc.to_olt_id ELSE 'ODP:' || oc.to_odp_id END as to_target_value,
-           CASE WHEN COALESCE(oc.to_type, 'ODP') = 'OLT' THEN COALESCE(to_olt.name, 'OLT #' || oc.to_olt_id) ELSE to_odp.name END as to_odp_name,
-           CASE WHEN COALESCE(oc.to_type, 'ODP') = 'OLT' THEN 'OLT-' || oc.to_olt_id ELSE to_odp.code END as to_odp_code,
-           to_olt.name as to_olt_name,
+           CASE COALESCE(oc.to_type, 'ODP')
+               WHEN 'METRO' THEN 'METRO:' || oc.to_metro_id
+               WHEN 'ROUTER' THEN 'ROUTER:' || oc.to_router_id
+               WHEN 'OLT' THEN 'OLT:' || oc.to_olt_id
+               ELSE 'ODP:' || oc.to_odp_id
+           END as to_target_value,
+           CASE COALESCE(oc.to_type, 'ODP')
+               WHEN 'METRO' THEN COALESCE(to_metro.name, 'Metro #' || oc.to_metro_id)
+               WHEN 'ROUTER' THEN COALESCE(to_router.name, 'MikroTik #' || oc.to_router_id)
+               WHEN 'OLT' THEN COALESCE(to_olt.name, 'OLT #' || oc.to_olt_id)
+               ELSE to_odp.name
+           END as to_odp_name,
+           CASE COALESCE(oc.to_type, 'ODP')
+               WHEN 'METRO' THEN 'METRO-' || oc.to_metro_id
+               WHEN 'ROUTER' THEN 'RTR-' || oc.to_router_id
+               WHEN 'OLT' THEN 'OLT-' || oc.to_olt_id
+               ELSE to_odp.code
+           END as to_odp_code,
            to_olt.latitude as to_olt_latitude,
            to_olt.longitude as to_olt_longitude
     FROM odp_connections oc
     LEFT JOIN odps from_odp ON oc.from_odp_id = from_odp.id
     LEFT JOIN olts from_olt ON oc.from_olt_id = from_olt.id
+    LEFT JOIN routers from_router ON oc.from_router_id = from_router.id
+    LEFT JOIN metro_sources from_metro ON oc.from_metro_id = from_metro.id
     LEFT JOIN odps to_odp ON oc.to_odp_id = to_odp.id
     LEFT JOIN olts to_olt ON oc.to_olt_id = to_olt.id
-    WHERE (from_odp.id IS NOT NULL OR from_olt.id IS NOT NULL)
-      AND (to_odp.id IS NOT NULL OR to_olt.id IS NOT NULL)
+    LEFT JOIN routers to_router ON oc.to_router_id = to_router.id
+    LEFT JOIN metro_sources to_metro ON oc.to_metro_id = to_metro.id
+    WHERE (from_odp.id IS NOT NULL OR from_olt.id IS NOT NULL OR from_router.id IS NOT NULL OR from_metro.id IS NOT NULL)
+      AND (to_odp.id IS NOT NULL OR to_olt.id IS NOT NULL OR to_router.id IS NOT NULL OR to_metro.id IS NOT NULL)
     ORDER BY oc.created_at DESC
 `;
 
@@ -1742,8 +1815,9 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
     try {
         const db = getDatabase();
         await ensureOdpConnectionsOltSupport(db);
+        await ensureRouterCoordsColumns(db);
         
-        // Ambil data ODP connections (mendukung sumber OLT maupun ODP/ODC)
+        // Ambil data ODP connections (mendukung METRO, ROUTER/MikroTik, OLT, dan ODP/ODC)
         const connections = await new Promise((resolve, reject) => {
             db.all(ODP_CONNECTIONS_SELECT, [], (err, rows) => {
                 if (err) reject(err);
@@ -1759,7 +1833,7 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
             });
         });
 
-        // Ambil data OLT untuk dropdown sumber (tanpa username/password)
+        // Ambil data OLT untuk dropdown sumber/tujuan (tanpa username/password)
         const olts = await new Promise((resolve) => {
             db.all('SELECT id, name, ip_address, brand, latitude, longitude FROM olts ORDER BY name', [], (err, rows) => {
                 if (err) {
@@ -1769,6 +1843,22 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
                 }
             });
         });
+
+        // Ambil data Router MikroTik / x86 (tanpa username/password)
+        const routers = await new Promise((resolve) => {
+            db.all('SELECT id, name, ip_address, latitude, longitude FROM routers ORDER BY name', [], (err, rows) => {
+                if (err) {
+                    db.all('SELECT id, name, ip_address, NULL as latitude, NULL as longitude FROM routers ORDER BY name', [], (e2, r2) => resolve(r2 || []));
+                } else {
+                    resolve(rows || []);
+                }
+            });
+        });
+
+        // Ambil data Metro / Upstream
+        const metroSources = await new Promise((resolve) => {
+            db.all('SELECT id, name, provider, capacity, latitude, longitude, notes FROM metro_sources ORDER BY name', [], (err, rows) => resolve(err ? [] : (rows || [])));
+        });
         
         db.close();
         
@@ -1777,6 +1867,8 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
             connections: connections,
             odps: odps,
             olts: olts,
+            routers: routers,
+            metroSources: metroSources,
             settings: req.appSettings
         });
         
@@ -1786,6 +1878,65 @@ router.get('/odp-connections', adminAuth, getAppSettings, async (req, res) => {
             message: 'Gagal memuat halaman ODP connections',
             error: process.env.NODE_ENV === 'development' ? error : {}
         });
+    }
+});
+
+// ===== METRO / UPSTREAM CRUD API =====
+router.get('/api/metro-sources', adminAuth, async (req, res) => {
+    try {
+        const db = getDatabase();
+        await ensureMetroSourcesTable(db);
+        const rows = await new Promise((ok, no) => db.all('SELECT * FROM metro_sources ORDER BY name', [], (e, r) => e ? no(e) : ok(r || [])));
+        db.close();
+        res.json({ success: true, data: rows });
+    } catch (error) {
+        logger.error('Error loading metro sources:', error);
+        res.status(500).json({ success: false, message: 'Gagal memuat sumber metro' });
+    }
+});
+
+router.post('/api/metro-sources', adminAuth, async (req, res) => {
+    try {
+        const { name, provider, capacity, latitude, longitude, notes } = req.body || {};
+        if (!name || !String(name).trim()) {
+            return res.status(400).json({ success: false, message: 'Nama sumber Metro wajib diisi' });
+        }
+        const lat = (latitude !== undefined && latitude !== null && String(latitude).trim() !== '') ? Number(latitude) : null;
+        const lng = (longitude !== undefined && longitude !== null && String(longitude).trim() !== '') ? Number(longitude) : null;
+        if ((lat !== null && (!Number.isFinite(lat) || Math.abs(lat) > 90)) || (lng !== null && (!Number.isFinite(lng) || Math.abs(lng) > 180))) {
+            return res.status(400).json({ success: false, message: 'Koordinat Metro tidak valid' });
+        }
+        const db = getDatabase();
+        await ensureMetroSourcesTable(db);
+        const id = await new Promise((ok, no) => {
+            db.run(
+                'INSERT INTO metro_sources (name, provider, capacity, latitude, longitude, notes) VALUES (?, ?, ?, ?, ?, ?)',
+                [String(name).trim(), provider ? String(provider).trim() : null, capacity ? String(capacity).trim() : null, lat, lng, notes ? String(notes).trim() : null],
+                function (err) { return err ? no(err) : ok(this.lastID); }
+            );
+        });
+        db.close();
+        invalidateMapCache();
+        res.json({ success: true, message: 'Sumber Metro berhasil ditambahkan', data: { id } });
+    } catch (error) {
+        logger.error('Error creating metro source:', error);
+        res.status(500).json({ success: false, message: 'Gagal menambahkan sumber Metro' });
+    }
+});
+
+router.delete('/api/metro-sources/:id', adminAuth, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ success: false, message: 'ID tidak valid' });
+        const db = getDatabase();
+        await ensureMetroSourcesTable(db);
+        await new Promise((ok, no) => db.run('DELETE FROM metro_sources WHERE id = ?', [id], (e) => e ? no(e) : ok()));
+        db.close();
+        invalidateMapCache();
+        res.json({ success: true, message: 'Sumber Metro berhasil dihapus' });
+    } catch (error) {
+        logger.error('Error deleting metro source:', error);
+        res.status(500).json({ success: false, message: 'Gagal menghapus sumber Metro' });
     }
 });
 
@@ -1848,8 +1999,20 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
                 db.get(`SELECT id FROM odp_connections WHERE COALESCE(from_type, 'ODP') = 'ODP' AND COALESCE(to_type, 'ODP') = 'ODP' AND ((from_odp_id = ? AND to_odp_id = ?) OR (from_odp_id = ? AND to_odp_id = ?))`,
                     [source.odp_id, target.odp_id, target.odp_id, source.odp_id], (err, row) => err ? reject(err) : resolve(row));
             } else {
-                db.get(`SELECT id FROM odp_connections WHERE COALESCE(from_type, 'ODP') = ? AND COALESCE(from_odp_id, -1) = COALESCE(?, -1) AND COALESCE(from_olt_id, -1) = COALESCE(?, -1) AND COALESCE(to_type, 'ODP') = ? AND COALESCE(to_odp_id, -1) = COALESCE(?, -1) AND COALESCE(to_olt_id, -1) = COALESCE(?, -1)`,
-                    [source.type, source.odp_id, source.olt_id, target.type, target.odp_id, target.olt_id], (err, row) => err ? reject(err) : resolve(row));
+                db.get(`SELECT id FROM odp_connections
+                    WHERE COALESCE(from_type, 'ODP') = ?
+                      AND COALESCE(from_odp_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(from_olt_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(from_router_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(from_metro_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(to_type, 'ODP') = ?
+                      AND COALESCE(to_odp_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(to_olt_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(to_router_id, -1) = COALESCE(?, -1)
+                      AND COALESCE(to_metro_id, -1) = COALESCE(?, -1)`,
+                    [source.type, source.odp_id, source.olt_id, source.router_id, source.metro_id,
+                     target.type, target.odp_id, target.olt_id, target.router_id, target.metro_id],
+                    (err, row) => err ? reject(err) : resolve(row));
             }
         });
         
@@ -1865,12 +2028,14 @@ router.post('/api/odp-connections', adminAuth, async (req, res) => {
         const result = await new Promise((resolve, reject) => {
             db.run(`
                 INSERT INTO odp_connections (
-                    from_type, from_odp_id, from_olt_id, to_type, to_odp_id, to_olt_id,
+                    from_type, from_odp_id, from_olt_id, from_router_id, from_metro_id,
+                    to_type, to_odp_id, to_olt_id, to_router_id, to_metro_id,
                     connection_type, cable_length, cable_capacity, status, 
                     installation_date, notes, polyline_geojson, tube_core_mapping
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-                source.type, source.odp_id, source.olt_id, target.type, target.odp_id, target.olt_id,
+                source.type, source.odp_id, source.olt_id, source.router_id, source.metro_id,
+                target.type, target.odp_id, target.olt_id, target.router_id, target.metro_id,
                 connection_type || 'fiber', cable_length || null, cable_capacity || '1G', status || 'active',
                 installation_date || null, notes || '', polyline_geojson || null, tube_core_mapping || null
             ], function(err) {
@@ -1924,15 +2089,15 @@ router.put('/api/odp-connections/:id', adminAuth, async (req, res) => {
         const result = await new Promise((resolve, reject) => {
             db.run(`
                 UPDATE odp_connections 
-                SET from_type = ?, from_odp_id = ?, from_olt_id = ?,
-                    to_type = ?, to_odp_id = ?, to_olt_id = ?,
+                SET from_type = ?, from_odp_id = ?, from_olt_id = ?, from_router_id = ?, from_metro_id = ?,
+                    to_type = ?, to_odp_id = ?, to_olt_id = ?, to_router_id = ?, to_metro_id = ?,
                     connection_type = ?, cable_length = ?, cable_capacity = ?, status = ?,
                     installation_date = ?, notes = ?, polyline_geojson = ?, tube_core_mapping = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             `, [
-                source.type, source.odp_id, source.olt_id,
-                target.type, target.odp_id, target.olt_id,
+                source.type, source.odp_id, source.olt_id, source.router_id, source.metro_id,
+                target.type, target.odp_id, target.olt_id, target.router_id, target.metro_id,
                 connection_type || 'fiber', cable_length || null, cable_capacity || '1G', status || 'active',
                 installation_date || null, notes || '', polyline_geojson || null, tube_core_mapping || null, id
             ], function(err) {
