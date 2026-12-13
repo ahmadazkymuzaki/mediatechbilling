@@ -435,6 +435,12 @@
             if (!json.success) return alert(json.message || 'Gagal memuat data');
             currentCables = json.data || [];
             renderCablesTable(currentCables);
+            if (!q && !category && !status) {
+                document.getElementById('statTotalCables').textContent = currentCables.length;
+                document.getElementById('statTotalCores').textContent = currentCables.reduce((a, c) => a + (Number(c.fiber_count) || 0), 0);
+                document.getElementById('statTotalLength').textContent = Math.round(currentCables.reduce((a, c) => a + (Number(c.computed_length_m) || 0), 0)) + ' m';
+                document.getElementById('statIssueCables').textContent = currentCables.filter(c => ['damaged', 'disconnected', 'maintenance'].includes(c.status)).length;
+            }
         }
 
         function resetFilters() {
@@ -467,34 +473,41 @@
 
         document.getElementById('cableForm').addEventListener('submit', async function (e) {
             e.preventDefault();
-            const id = document.getElementById('cableId').value;
-            const payload = {
-                cable_code: document.getElementById('cableCode').value.trim(),
-                name: document.getElementById('cableName').value.trim(),
-                category: document.getElementById('cableCategory').value,
-                cable_type: document.getElementById('cableType').value,
-                fiber_count: Number(document.getElementById('cableFiberCount').value),
-                manufacturer: document.getElementById('cableManufacturer').value.trim(),
-                installation_method: document.getElementById('cableMethod').value,
-                status: document.getElementById('cableStatus').value,
-                start_label: document.getElementById('cableStartLabel').value.trim(),
-                end_label: document.getElementById('cableEndLabel').value.trim(),
-                total_length_m: Number(document.getElementById('cableLength').value) || 0,
-                installation_date: document.getElementById('cableInstallDate').value || null,
-                ownership: document.getElementById('cableOwnership').value.trim(),
-                notes: document.getElementById('cableNotes').value.trim()
-            };
-            const url = id ? `/admin/cable-network/api/fo-cables/${id}` : '/admin/cable-network/api/fo-cables';
-            const res = await fetch(url, {
-                method: id ? 'PUT' : 'POST',
-                credentials: 'same-origin',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload)
-            });
-            const json = await res.json();
-            if (!json.success) return alert(json.message || 'Gagal menyimpan kabel');
-            bootstrap.Modal.getInstance(document.getElementById('cableModal')).hide();
-            loadCables();
+            const submitBtn = this.querySelector('button[type="submit"]');
+            if (submitBtn && submitBtn.disabled) return;
+            if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Menyimpan...'; }
+            try {
+                const id = document.getElementById('cableId').value;
+                const payload = {
+                    cable_code: document.getElementById('cableCode').value.trim(),
+                    name: document.getElementById('cableName').value.trim(),
+                    category: document.getElementById('cableCategory').value,
+                    cable_type: document.getElementById('cableType').value,
+                    fiber_count: Number(document.getElementById('cableFiberCount').value),
+                    manufacturer: document.getElementById('cableManufacturer').value.trim(),
+                    installation_method: document.getElementById('cableMethod').value,
+                    status: document.getElementById('cableStatus').value,
+                    start_label: document.getElementById('cableStartLabel').value.trim(),
+                    end_label: document.getElementById('cableEndLabel').value.trim(),
+                    total_length_m: Number(document.getElementById('cableLength').value) || 0,
+                    installation_date: document.getElementById('cableInstallDate').value || null,
+                    ownership: document.getElementById('cableOwnership').value.trim(),
+                    notes: document.getElementById('cableNotes').value.trim()
+                };
+                const url = id ? `/admin/cable-network/api/fo-cables/${id}` : '/admin/cable-network/api/fo-cables';
+                const res = await fetch(url, {
+                    method: id ? 'PUT' : 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) return alert(json.message || 'Gagal menyimpan kabel');
+                bootstrap.Modal.getInstance(document.getElementById('cableModal')).hide();
+                loadCables();
+            } finally {
+                if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Simpan Kabel'; }
+            }
         });
 
         async function deleteCable(id) {

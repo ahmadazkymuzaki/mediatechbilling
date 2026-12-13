@@ -211,38 +211,52 @@ async function createCable(db, data, actor = 'admin') {
     if (!name) throw new Error('Nama kabel wajib diisi');
     const category = normalizeCategory(data.category);
     const fiberCount = Math.max(1, Math.min(288, parseInt(data.fiber_count, 10) || 12));
-    const cableCode = String(data.cable_code || '').trim() || await generateCableCode(db, category);
+    const manualCode = String(data.cable_code || '').trim();
+    let cableCode = manualCode || await generateCableCode(db, category);
     const status = normalizeStatus(data.status);
     const lengthM = Number.isFinite(Number(data.total_length_m)) && Number(data.total_length_m) >= 0 ? Number(data.total_length_m) : 0;
 
-    const res = await run(db, `INSERT INTO fo_cables (
-        cable_code, name, category, cable_type, fiber_count, manufacturer, installation_method,
-        start_node_type, start_node_id, start_label, end_node_type, end_node_id, end_label,
-        total_length_m, installation_date, ownership, status, legacy_connection_id, documentation_url, notes, created_by
-    ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
-        cableCode,
-        name,
-        category,
-        String(data.cable_type || 'Figure 8').trim() || 'Figure 8',
-        fiberCount,
-        data.manufacturer ? String(data.manufacturer).trim() : null,
-        String(data.installation_method || 'Aerial').trim() || 'Aerial',
-        data.start_node_type ? normalizeNodeType(data.start_node_type) : null,
-        data.start_node_id ? parseInt(data.start_node_id, 10) || null : null,
-        data.start_label ? String(data.start_label).trim() : null,
-        data.end_node_type ? normalizeNodeType(data.end_node_type) : null,
-        data.end_node_id ? parseInt(data.end_node_id, 10) || null : null,
-        data.end_label ? String(data.end_label).trim() : null,
-        lengthM,
-        data.installation_date || null,
-        String(data.ownership || 'Milik Sendiri').trim() || 'Milik Sendiri',
-        status,
-        data.legacy_connection_id ? parseInt(data.legacy_connection_id, 10) || null : null,
-        data.documentation_url ? String(data.documentation_url).trim() : null,
-        data.notes ? String(data.notes).trim() : null,
-        actor
-    ]);
-    return getCableWithSegments(db, res.lastID);
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const res = await run(db, `INSERT INTO fo_cables (
+                cable_code, name, category, cable_type, fiber_count, manufacturer, installation_method,
+                start_node_type, start_node_id, start_label, end_node_type, end_node_id, end_label,
+                total_length_m, installation_date, ownership, status, legacy_connection_id, documentation_url, notes, created_by
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+                cableCode,
+                name,
+                category,
+                String(data.cable_type || 'Figure 8').trim() || 'Figure 8',
+                fiberCount,
+                data.manufacturer ? String(data.manufacturer).trim() : null,
+                String(data.installation_method || 'Aerial').trim() || 'Aerial',
+                data.start_node_type ? normalizeNodeType(data.start_node_type) : null,
+                data.start_node_id ? parseInt(data.start_node_id, 10) || null : null,
+                data.start_label ? String(data.start_label).trim() : null,
+                data.end_node_type ? normalizeNodeType(data.end_node_type) : null,
+                data.end_node_id ? parseInt(data.end_node_id, 10) || null : null,
+                data.end_label ? String(data.end_label).trim() : null,
+                lengthM,
+                data.installation_date || null,
+                String(data.ownership || 'Milik Sendiri').trim() || 'Milik Sendiri',
+                status,
+                data.legacy_connection_id ? parseInt(data.legacy_connection_id, 10) || null : null,
+                data.documentation_url ? String(data.documentation_url).trim() : null,
+                data.notes ? String(data.notes).trim() : null,
+                actor
+            ]);
+            return getCableWithSegments(db, res.lastID);
+        } catch (err) {
+            if (/UNIQUE constraint failed: fo_cables\.cable_code/i.test(err.message)) {
+                if (!manualCode && attempt < 2) {
+                    cableCode = await generateCableCode(db, category);
+                    continue;
+                }
+                throw new Error(`Kode kabel "${cableCode}" sudah digunakan. Silakan pakai kode lain atau kosongkan agar dibuat otomatis.`);
+            }
+            throw err;
+        }
+    }
 }
 
 async function updateCable(db, id, data) {
