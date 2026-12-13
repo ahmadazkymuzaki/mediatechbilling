@@ -227,115 +227,81 @@
                 </div>
             </div>
 
-            <!-- ODP Grid Cards -->
-            <div class="row g-4 animate-fade" style="animation-delay: 0.3s;">
-                <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
-                    <% odps.forEach(odp => { %>
-                        <div class="col-md-6 col-xl-4">
-                            <div class="card odp-card h-100 border-0 shadow-sm" data-odp-id="<%= odp.id %>">
-                                <div class="card-body p-4 d-flex flex-column h-100">
-                                    
-                                    <!-- Header Card -->
-                                    <div class="d-flex justify-content-between align-items-start mb-4">
-                                        <div class="d-flex align-items-center gap-3">
-                                            <div class="odp-icon-box <%= odp.status === 'active' ? 'odp-active' : odp.status === 'maintenance' ? 'odp-maintenance' : 'odp-inactive' %> shadow-sm">
-                                                <i class="bi bi-server"></i>
+            <!-- ODP Data Table (Clean & Professional) -->
+            <div class="card border shadow-none rounded-4 overflow-hidden animate-fade" style="background: var(--card-bg); border-color: var(--card-border) !important; animation-delay: 0.3s;">
+                <div class="table-responsive">
+                    <table class="table table-hover align-middle mb-0">
+                        <thead class="table-light">
+                            <tr>
+                                <th>Kode</th>
+                                <th>Nama ODP / ODC</th>
+                                <th>Alamat &amp; Hierarki</th>
+                                <th>Kapasitas Port</th>
+                                <th>Klien / Aktif</th>
+                                <th>Status</th>
+                                <th class="text-end">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
+                                <% odps.forEach(odp => {
+                                    const utilization = Math.min(100, Math.round(((odp.used_ports || 0) / (odp.capacity || 1)) * 100));
+                                    const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
+                                %>
+                                    <tr class="odp-card" data-odp-id="<%= odp.id %>">
+                                        <td class="font-monospace fw-bold text-primary" data-field="code"><%= odp.code %></td>
+                                        <td>
+                                            <div class="fw-bold text-main" data-field="name"><%= odp.name %></div>
+                                            <small class="text-secondary"><%= odp.type || 'ODP' %></small>
+                                        </td>
+                                        <td class="small">
+                                            <div class="text-secondary" data-field="address"><%= odp.address || 'Alamat tidak tersedia' %></div>
+                                            <div class="fw-semibold <%= odp.parent_name ? 'text-info' : 'text-success' %>">
+                                                <%= odp.parent_name ? ('Sub: ' + odp.parent_name) : 'Pusat / Utama' %>
                                             </div>
-                                            <div>
-                                                <h6 class="fw-bolder mb-1 text-main fs-5 text-truncate" style="max-width: 150px; letter-spacing: -0.5px;" data-field="name"><%= odp.name %></h6>
-                                                <span class="text-primary fw-bold font-monospace small bg-primary-subtle px-2 py-1 rounded border border-primary border-opacity-25" data-field="code"><%= odp.code %></span>
+                                        </td>
+                                        <td style="min-width: 150px;">
+                                            <div class="d-flex justify-content-between small fw-semibold mb-1">
+                                                <span><%= odp.used_ports || 0 %> / <span data-field="capacity"><%= odp.capacity || 0 %></span></span>
+                                                <span class="text-secondary"><%= utilization %>%</span>
                                             </div>
-                                        </div>
-                                        <span class="badge <%= odp.status === 'active' ? 'bg-success-subtle text-success border border-success border-opacity-25' : odp.status === 'maintenance' ? 'bg-warning-subtle text-warning border border-warning border-opacity-25' : 'bg-secondary-subtle text-secondary border border-secondary border-opacity-25' %> status-badge rounded-pill shadow-sm" data-field="status">
-                                            <i class="bi <%= odp.status === 'active' ? 'bi-check-circle-fill' : odp.status === 'maintenance' ? 'bi-tools' : 'bi-x-circle-fill' %> me-1"></i>
-                                            <%= odp.status === 'active' ? 'Active' : odp.status === 'maintenance' ? 'Maintenance' : 'Inactive' %>
-                                        </span>
-                                    </div>
-
-                                    <!-- Address / Parent -->
-                                    <div class="info-box mb-4 flex-grow-1">
-                                        <div class="d-flex align-items-start mb-2">
-                                            <i class="bi bi-geo-alt-fill text-muted mt-1 me-2"></i>
-                                            <span class="text-secondary fw-medium small lh-sm line-clamp-2" data-field="address"><%= odp.address || 'Alamat tidak tersedia' %></span>
-                                        </div>
-                                        <% if (odp.parent_name) { %>
-                                            <div class="d-flex align-items-center small text-info fw-bold mt-2">
-                                                <i class="bi bi-diagram-3-fill me-2"></i> Sub: <%= odp.parent_name %>
+                                            <div class="progress" style="height: 6px;">
+                                                <div class="progress-bar capacity-bar <%= barClass %>" style="width: <%= utilization %>%;"></div>
                                             </div>
-                                        <% } else { %>
-                                            <div class="d-flex align-items-center small text-success fw-bold mt-2">
-                                                <i class="bi bi-hdd-network-fill me-2"></i> ODP Utama / Pusat
-                                            </div>
-                                        <% } %>
-                                    </div>
-
-                                    <!-- Progress Capacity -->
-                                    <div class="mb-4 p-3 rounded-4 border" style="background: var(--input-bg); border-color: var(--card-border) !important;">
-                                        <div class="d-flex justify-content-between align-items-center mb-2">
-                                            <span class="text-secondary fw-bold" style="font-size: 0.75rem; text-transform: uppercase;">Kapasitas Port</span>
-                                            <span class="text-main fw-bold small">
-                                                <%= odp.used_ports || 0 %> / <span data-field="capacity"><%= odp.capacity || 0 %></span>
+                                        </td>
+                                        <td class="small">
+                                            <span class="fw-bold text-main"><%= odp.connected_customers || 0 %></span> klien •
+                                            <span class="fw-bold text-success"><%= odp.active_connections || 0 %></span> aktif
+                                        </td>
+                                        <td>
+                                            <span class="badge <%= odp.status === 'active' ? 'bg-success' : odp.status === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary' %> status-badge" data-field="status">
+                                                <%= odp.status === 'active' ? 'Active' : odp.status === 'maintenance' ? 'Maintenance' : 'Inactive' %>
                                             </span>
-                                        </div>
-                                        <% 
-                                            const utilization = ((odp.used_ports || 0) / (odp.capacity || 1) * 100); 
-                                            const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
-                                        %>
-                                        <div class="progress shadow-sm" style="height: 10px; border-radius: 10px; background: rgba(0,0,0,0.05);">
-                                            <div class="progress-bar capacity-bar <%= barClass %>" style="width: <%= utilization %>%; box-shadow: 0 0 10px currentColor;"></div>
-                                        </div>
-                                    </div>
-
-                                    <!-- Actions & Inline Stats -->
-                                    <div class="d-flex justify-content-between align-items-center border-top pt-3 mt-auto" style="border-color: var(--table-border) !important;">
-                                        <div class="d-flex gap-4 text-center">
-                                            <div>
-                                                <div class="fs-5 fw-extrabold text-main lh-1"><%= odp.connected_customers || 0 %></div>
-                                                <small class="text-muted fw-bold" style="font-size: 0.7rem; letter-spacing: 0.5px;">KLIEN</small>
-                                            </div>
-                                            <div>
-                                                <div class="fs-5 fw-extrabold text-success lh-1"><%= odp.active_connections || 0 %></div>
-                                                <small class="text-muted fw-bold" style="font-size: 0.7rem; letter-spacing: 0.5px;">AKTIF</small>
-                                            </div>
-                                        </div>
-                                        
-                                        <div class="btn-group shadow-sm rounded-pill overflow-hidden">
-                                            <button class="btn btn-sm btn-light border text-info" data-action="view-odp-details" data-odp-id="<%= odp.id %>" title="Detail">
-                                                <i class="bi bi-eye-fill fs-6"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-light border text-primary" data-action="edit-odp" data-odp-id="<%= odp.id %>" title="Edit">
-                                                <i class="bi bi-pencil-square fs-6"></i>
-                                            </button>
-                                            <button class="btn btn-sm btn-light border text-danger" data-action="delete-odp" data-odp-id="<%= odp.id %>" <%= (odp.used_ports || 0) > 0 ? 'disabled' : '' %> title="Hapus">
-                                                <i class="bi bi-trash-fill fs-6"></i>
-                                            </button>
-                                        </div>
-                                    </div>
-
-                                    <!-- Hidden fields for edit logic -->
-                                    <span data-field="latitude" style="display: none;"><%= odp.latitude %></span>
-                                    <span data-field="longitude" style="display: none;"><%= odp.longitude %></span>
-                                    <span data-field="parent_odp_id" style="display: none;"><%= odp.parent_odp_id || '' %></span>
-                                    <span data-field="notes" style="display: none;"><%= odp.notes || '' %></span>
-                                    <span data-field="uplink_source" style="display: none;"><%= odp.uplink_source || '' %></span>
-                                    <span data-field="core_in" style="display: none;"><%= odp.core_in || '' %></span>
-                                    <span data-field="tube_in" style="display: none;"><%= odp.tube_in || '' %></span>
-                                    <span data-field="splitter_type" style="display: none;"><%= odp.splitter_type || '' %></span>
-                                    <span data-field="splitter_ratio" style="display: none;"><%= odp.splitter_ratio || '' %></span>
-                                    <span data-field="input_attenuation" style="display: none;"><%= odp.input_attenuation || '' %></span>
-                                    <span data-field="type" style="display: none;"><%= odp.type || 'ODP' %></span>
-
-                                </div>
-                            </div>
-                        </div>
-                    <% }); %>
-                <% } else { %>
-                    <div class="col-12 text-center py-5">
-                        <i class="bi bi-inbox display-1 text-muted opacity-25 d-block mb-3"></i>
-                        <h5 class="fw-bold text-main" style="text-shadow: var(--text-shadow);">Belum ada ODP terdaftar</h5>
-                        <p class="text-secondary fw-medium">Data infrastruktur ODP akan muncul di sini.</p>
-                    </div>
-                <% } %>
+                                            <span data-field="latitude" style="display: none;"><%= odp.latitude %></span>
+                                            <span data-field="longitude" style="display: none;"><%= odp.longitude %></span>
+                                            <span data-field="parent_odp_id" style="display: none;"><%= odp.parent_odp_id || '' %></span>
+                                            <span data-field="notes" style="display: none;"><%= odp.notes || '' %></span>
+                                            <span data-field="uplink_source" style="display: none;"><%= odp.uplink_source || '' %></span>
+                                            <span data-field="core_in" style="display: none;"><%= odp.core_in || '' %></span>
+                                            <span data-field="tube_in" style="display: none;"><%= odp.tube_in || '' %></span>
+                                            <span data-field="splitter_type" style="display: none;"><%= odp.splitter_type || '' %></span>
+                                            <span data-field="splitter_ratio" style="display: none;"><%= odp.splitter_ratio || '' %></span>
+                                            <span data-field="input_attenuation" style="display: none;"><%= odp.input_attenuation || '' %></span>
+                                            <span data-field="type" style="display: none;"><%= odp.type || 'ODP' %></span>
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            <button class="btn btn-sm btn-outline-info py-0 px-2" data-action="view-odp-details" data-odp-id="<%= odp.id %>" title="Detail"><i class="bi bi-eye"></i></button>
+                                            <button class="btn btn-sm btn-outline-primary py-0 px-2" data-action="edit-odp" data-odp-id="<%= odp.id %>" title="Edit"><i class="bi bi-pencil"></i></button>
+                                            <button class="btn btn-sm btn-outline-danger py-0 px-2" data-action="delete-odp" data-odp-id="<%= odp.id %>" <%= (odp.used_ports || 0) > 0 ? 'disabled' : '' %> title="Hapus"><i class="bi bi-trash"></i></button>
+                                        </td>
+                                    </tr>
+                                <% }); %>
+                            <% } else { %>
+                                <tr><td colspan="7" class="text-center text-secondary py-5">Belum ada ODP terdaftar.</td></tr>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
             </div>
 
         </div>
