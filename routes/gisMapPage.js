@@ -26,7 +26,9 @@ function createGisMapPageRouter(deps = {}) {
             res.setHeader('Content-Type', 'text/html; charset=utf-8');
             res.setHeader('Cache-Control', 'private, no-store');
             res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-            res.setHeader('Referrer-Policy', 'no-referrer');
+            // 'origin': hanya domain (tanpa path/token) yang dikirim. OpenStreetMap mewajibkan Referer pada permintaan peta,
+            // dan key Google yang dibatasi per domain juga membutuhkannya. Jangan ganti ke unsafe-url/no-referrer-when-downgrade (token ada di path).
+            res.setHeader('Referrer-Policy', 'origin');
             res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Content-Security-Policy', cspHeader());
             res.send(renderMapPage({ token: req.params.token, layers, apiKey: googleKey(env) }));

@@ -34,13 +34,22 @@ test('halaman peta: token google_maps valid -> 200 dengan header keamanan & CSP 
     const r = await get(srv, `/gis/peta/${t.token}`);
     assert.equal(r.status, 200); assert.match(r.headers['content-type'], /text\/html/);
     assert.equal(r.headers['cache-control'], 'private, no-store');
-    assert.equal(r.headers['x-robots-tag'], 'noindex, nofollow'); assert.equal(r.headers['referrer-policy'], 'no-referrer');
+    assert.equal(r.headers['x-robots-tag'], 'noindex, nofollow'); assert.equal(r.headers['referrer-policy'], 'origin');
     assert.equal(r.headers['x-content-type-options'], 'nosniff');
     const csp = r.headers['content-security-policy'];
     assert.ok(csp.includes("default-src 'none'") && csp.includes("frame-ancestors 'none'") && csp.includes("base-uri 'none'"));
     assert.ok(!/script-src[^;]*unsafe-inline/.test(csp) && !/script-src[^;]*unsafe-eval/.test(csp), 'skrip inline/eval tidak diizinkan');
     assert.ok(r.body.includes('Peta') && r.body.includes('gis-cfg'));
     await close(srv); await g.close();
+});
+
+test('referrer: hanya origin (OSM/Google butuh Referer) dan token di path tidak pernah ikut terkirim ke pihak lain', async () => {
+    const html = renderMapPage({ token: 'a'.repeat(43), layers: [], apiKey: '' });
+    assert.ok(html.includes('<meta name="referrer" content="origin">'));
+    assert.ok(!/content="(unsafe-url|no-referrer-when-downgrade|same-origin|origin-when-cross-origin)"/.test(html), 'tidak boleh kebijakan yang membawa path');
+    const js = fs.readFileSync(path.join(ROOT, 'public/js/gis-public-map.js'), 'utf8');
+    assert.ok(js.includes("referrerPolicy: 'origin'"), 'tile OSM mengirim Referer berisi origin');
+    assert.ok(js.includes('openstreetmap.org/copyright'), 'atribusi OSM sesuai kebijakan tile');
 });
 
 test('halaman peta: tidak ada skrip inline yang dapat dieksekusi (hanya src atau JSON)', async () => {

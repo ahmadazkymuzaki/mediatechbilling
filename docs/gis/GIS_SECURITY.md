@@ -6,7 +6,7 @@ Password PPPoE/ONU, kredensial login, token autentikasi, detail pembayaran, tele
 ## Tautan publik (Google Earth / Maps)
 - Token acak 256-bit; **hanya hash** disimpan; tampil **sekali**; masa berlaku 1-365 hari; dapat dicabut (efek langsung: `no-store`).
 - Hanya baca; dibatasi layer; **layer pelanggan tidak ikut bawaan**; nama pelanggan disamarkan; ID internal billing dihapus (mencegah enumerasi).
-- Respons gagal seragam 404 (tanpa oracle), `noindex`, `Referrer-Policy: no-referrer`, rate limit per IP.
+- Respons gagal seragam 404 (tanpa oracle), `noindex`, `Referrer-Policy: no-referrer` (API publik KML/GeoJSON), rate limit per IP.
 - Tautan bocor -> cabut di halaman GIS, buat baru.
 
 ## Otorisasi (izin GIS)
@@ -34,6 +34,6 @@ Akun NOC dan tanpa sesi **ditolak** (403). `super_admin` dapat menimpa per admin
 - Semua perubahan penting tercatat di `gis_audit_logs` (siapa, apa, sebelum/sesudah).
 
 ## Rahasia & konfigurasi
-Halaman peta web (`/gis/peta/:token`): token `google_maps`, tanpa skrip inline (CSP `default-src 'none'`, tanpa `unsafe-inline` untuk skrip), konfigurasi disisipkan sebagai JSON yang di-escape, `no-store`, `noindex`, `Referrer-Policy: no-referrer`, token ke API lewat header (bukan query), tautan Navigasi dibatasi ke `https://www.google.com/maps/`, rate limit 60/menit. API key Google hanya dikirim ke halaman dengan token valid dan divalidasi formatnya.
+Halaman peta web (`/gis/peta/:token`): token `google_maps`, tanpa skrip inline (CSP `default-src 'none'`, tanpa `unsafe-inline` untuk skrip), konfigurasi disisipkan sebagai JSON yang di-escape, `no-store`, `noindex`, `Referrer-Policy: origin` (hanya domain terkirim, token di path tidak; dibutuhkan peta OpenStreetMap dan key Google yang dibatasi domain), token ke API lewat header (bukan query), tautan Navigasi dibatasi ke `https://www.google.com/maps/`, rate limit 60/menit. API key Google hanya dikirim ke halaman dengan token valid dan divalidasi formatnya.
 
 Tidak ada rahasia di repo/frontend. `GOOGLE_MAPS_API_KEY` (bila dipakai) hanya di `.env` server; batasi per domain di Google Cloud. Lihat `GIS_DEPLOYMENT.md`.

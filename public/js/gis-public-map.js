@@ -90,7 +90,8 @@
     function leafletRenderer() {
         var map = L.map('map', { preferCanvas: true, zoomControl: false }).setView(DEFAULT_CENTER, 11);
         L.control.zoom({ position: 'bottomright' }).addTo(map);
-        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+        // referrerPolicy 'origin': kebijakan tile OpenStreetMap mewajibkan Referer; hanya domain yang dikirim (token di path tidak ikut).
+        L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, referrerPolicy: 'origin', attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors' }).addTo(map);
         var groups = {}, me = null;
         function group(code) { if (!groups[code]) groups[code] = L.layerGroup(); return groups[code]; }
         return {

@@ -46,7 +46,7 @@ function renderMapPage({ token, layers, apiKey = '', title = 'Peta Jaringan Medi
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="referrer" content="no-referrer">
+<meta name="referrer" content="origin">
 <title>${xmlEsc(title)}</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/css/gis-public-map.css">
