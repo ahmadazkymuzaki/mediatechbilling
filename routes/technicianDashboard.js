@@ -3514,6 +3514,7 @@ router.get('/registration', technicianAuth, async (req, res) => {
             odps,
             routers,
             olts,
+            emailDomain: String(getSetting('default_email_domain', 'isp.local') || 'isp.local').replace(/^@/, ''),
             unreadNotifCount: await userNotificationService.countUnread(req.technician.id, 'Technician')
         });
     } catch (error) {

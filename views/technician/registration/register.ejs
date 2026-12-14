@@ -201,7 +201,7 @@
 
                     <div class="col-md-6">
                         <label class="form-label" for="email">Email</label>
-                        <input type="email" name="email" id="email" class="form-control" placeholder="pelanggan@mail.com">
+                        <input type="email" name="email" id="email" class="form-control" placeholder="pelanggan@<%= (typeof emailDomain !== 'undefined' && emailDomain) ? emailDomain : 'mediatechdigital.net' %>">
                     </div>
                 </div>
             </section>
@@ -510,6 +510,43 @@
             document.getElementById('nikCounter').textContent = this.value.length + '/16 digit';
         });
 
+        // Auto-generate Username Login & Email saat mengetik Nama Lengkap (atau dari OCR KTP)
+        const nameEl = document.getElementById('name');
+        const usernameEl = document.getElementById('username');
+        const emailEl = document.getElementById('email');
+        const defaultEmailDomain = <%- JSON.stringify((typeof emailDomain !== 'undefined' && emailDomain) ? String(emailDomain).replace(/^@/, '') : 'mediatechdigital.net') %>;
+        let usernameManualEdit = false;
+        let emailManualEdit = false;
+
+        usernameEl.addEventListener('input', function() {
+            usernameManualEdit = this.value.trim().length > 0;
+        });
+        emailEl.addEventListener('input', function() {
+            emailManualEdit = this.value.trim().length > 0;
+        });
+
+        function syncUsernameAndEmailFromName() {
+            const rawName = (nameEl.value || '').trim();
+            const userSlug = rawName
+                .toLowerCase()
+                .replace(/\s+/g, '.')
+                .replace(/[^a-z0-9._-]/g, '')
+                .replace(/\.+/g, '.')
+                .replace(/^\.|\.$/g, '');
+            const emailSlug = rawName
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, '');
+
+            if (!usernameManualEdit) {
+                usernameEl.value = userSlug;
+            }
+            if (!emailManualEdit) {
+                emailEl.value = emailSlug ? (emailSlug + '@' + defaultEmailDomain) : '';
+            }
+        }
+
+        nameEl.addEventListener('input', syncUsernameAndEmailFromName);
+
         // Leaflet Map
         const defaultLat = -7.4244;
         const defaultLng = 109.2302;
@@ -605,7 +642,10 @@
                     nikEl.value = String(d.nik).replace(/[^0-9]/g, '').slice(0, 16);
                     document.getElementById('nikCounter').textContent = nikEl.value.length + '/16 digit';
                 }
-                if (d.nama || d.name) document.getElementById('name').value = d.nama || d.name;
+                if (d.nama || d.name) {
+                    nameEl.value = d.nama || d.name;
+                    syncUsernameAndEmailFromName();
+                }
 
                 const addrParts = [d.alamat || d.address, d.rt_rw ? 'RT/RW ' + d.rt_rw : '', d.kel_desa, d.kecamatan].filter(Boolean);
                 if (addrParts.length && !document.getElementById('address').value.trim()) {
