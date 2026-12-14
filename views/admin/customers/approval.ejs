@@ -4,200 +4,342 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><%= title %> - Admin Portal</title>
-    
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    <link href="/css/admin-style.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11/dist/sweetalert2.min.css" rel="stylesheet">
-
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/collector-pages.css" rel="stylesheet">
     <style>
-        .approval-card {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 20px;
-            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-            overflow: hidden;
-            height: 100%;
+        .apr-addr {
+            max-width: 260px;
+            font-size: 0.82rem;
+            line-height: 1.35;
+            color: var(--text-muted);
         }
-        .approval-card:hover {
-            transform: translateY(-5px);
-            border-color: var(--primary-color);
-            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
-        }
-        .status-badge {
-            font-size: 0.75rem;
-            font-weight: 700;
-            padding: 5px 12px;
-            border-radius: 20px;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-        }
-        .avatar-preview {
-            width: 50px;
-            height: 50px;
-            border-radius: 12px;
-            background: rgba(99, 102, 241, 0.1);
+        .apr-device-meta {
             display: flex;
+            flex-wrap: wrap;
+            gap: 0.35rem;
+            margin-top: 0.3rem;
+            font-size: 0.73rem;
+        }
+        .apr-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.25rem;
+            padding: 0.1rem 0.45rem;
+            border-radius: 5px;
+            background: rgba(148, 163, 184, 0.12);
+            color: var(--text-muted);
+            font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        }
+        .apr-pager {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.75rem 1.2rem;
+            border-top: 1px solid var(--card-border);
+            background: rgba(248, 250, 252, 0.6);
+            font-size: 0.8rem;
+            color: var(--text-muted);
+        }
+        [data-theme="dark"] .apr-pager { background: rgba(15, 23, 42, 0.3); }
+        .apr-page-btns { display: inline-flex; gap: 4px; align-items: center; }
+        .apr-page-btn {
+            min-width: 30px;
+            height: 30px;
+            padding: 0 0.5rem;
+            border-radius: 6px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #334155;
+            font-size: 0.78rem;
+            font-weight: 600;
+            cursor: pointer;
+            display: inline-flex;
             align-items: center;
             justify-content: center;
-            color: var(--primary-color);
-            font-size: 1.5rem;
         }
+        .apr-page-btn:hover:not(:disabled) { border-color: #2563eb; color: #2563eb; background: #eff6ff; }
+        .apr-page-btn.active { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+        .apr-page-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        [data-theme="dark"] .apr-page-btn { background: rgba(255,255,255,0.04); border-color: var(--card-border); color: #cbd5e1; }
+        [data-theme="dark"] .apr-page-btn.active { background: #2563eb; border-color: #2563eb; color: #fff; }
     </style>
 </head>
 
 <body>
     <%- include('../partials/sidebar') %>
 
-    <main class="main-content">
-        <div class="d-flex justify-content-between align-items-center mb-4">
-            <div>
-                <h3 class="fw-extrabold text-main mb-1 text-shadow"><%= title %></h3>
-                <p class="text-secondary mb-0">Antrean pendaftaran mandiri pelanggan yang memerlukan validasi</p>
-            </div>
-            <div class="d-flex gap-2">
-                 <button type="button" class="theme-toggle-btn" onclick="toggleTheme()">
-                    <i class="bi bi-moon-stars-fill theme-icon"></i>
-                </button>
-            </div>
-        </div>
+    <%
+        const _list = Array.isArray(customers) ? customers : [];
+        const techCount = _list.filter(c => c.registration_source === 'technician').length;
+        const selfCount = _list.length - techCount;
+    %>
 
-        <% if (customers && customers.length > 0) { %>
-            <div class="row g-4">
-                <% customers.forEach(customer => { %>
-                    <div class="col-md-6 col-xl-4 animate-fade">
-                        <div class="approval-card p-4 shadow-stat">
-                            <div class="d-flex justify-content-between align-items-start mb-3">
-                                <div class="avatar-preview">
-                                    <i class="bi bi-person-circle"></i>
-                                </div>
-                                <div class="d-flex flex-column align-items-end gap-1">
-                                    <span class="status-badge bg-warning bg-opacity-10 text-warning border border-warning border-opacity-25">
-                                        Menunggu Review
-                                    </span>
-                                    <% if (customer.registration_source === 'technician') { %>
-                                        <span class="status-badge bg-info bg-opacity-10 text-info border border-info border-opacity-25">
-                                            <i class="bi bi-tools me-1"></i> Teknisi<%= customer.technician_name ? ': ' + customer.technician_name : '' %>
-                                        </span>
-                                    <% } else { %>
-                                        <span class="status-badge bg-secondary bg-opacity-10 text-secondary border border-secondary border-opacity-25">
-                                            <i class="bi bi-person me-1"></i> Mandiri
-                                        </span>
-                                    <% } %>
-                                </div>
-                            </div>
-                            
-                            <h5 class="text-main fw-bold mb-1"><%= customer.name %></h5>
-                            <p class="text-secondary small mb-3"><i class="bi bi-whatsapp me-2"></i><%= customer.phone %></p>
-                            
-                            <div class="mb-3 p-3 rounded-4 bg-light">
-                                <% if (customer.submission_number) { %>
-                                <div class="d-flex justify-content-between mb-2">
-                                    <span class="text-muted small">No. Pengajuan</span>
-                                    <span class="text-primary small fw-bold font-monospace"><%= customer.submission_number %></span>
-                                </div>
-                                <% } %>
-                                <div class="d-flex justify-content-between mb-2">
-                                    <span class="text-muted small">Username</span>
-                                    <span class="text-main small fw-bold">@<%= customer.username %></span>
-                                </div>
-                                <div class="d-flex justify-content-between mb-2">
-                                    <span class="text-muted small">Alamat</span>
-                                    <span class="text-main small text-end" style="max-width: 150px; line-height: 1.2;"><%= customer.address || '-' %></span>
-                                </div>
-                                <div class="d-flex justify-content-between">
-                                    <span class="text-muted small">Tgl Daftar</span>
-                                    <span class="text-main small"><%= new Date(customer.join_date).toLocaleDateString('id-ID') %></span>
-                                </div>
-                                <% if (customer.onu_sn) { %>
-                                    <div class="mt-2 pt-2 border-top border-secondary border-opacity-10">
-                                        <div class="d-flex justify-content-between mb-1">
-                                            <span class="text-muted x-small text-uppercase fw-bold">SN Modem</span>
-                                            <span class="text-primary x-small fw-bold font-mono"><%= customer.onu_sn %></span>
-                                        </div>
-                                        <% if (customer.olt_name) { %>
-                                            <div class="d-flex justify-content-between mb-1">
-                                                <span class="text-muted x-small text-uppercase fw-bold">OLT</span>
-                                                <span class="text-main x-small fw-bold"><%= customer.olt_name %></span>
-                                            </div>
-                                        <% } %>
-                                        <% if (customer.olt_shelf !== null) { %>
-                                            <div class="d-flex justify-content-between mb-1">
-                                                <span class="text-muted x-small text-uppercase fw-bold">Port</span>
-                                                <span class="text-main x-small fw-bold">
-                                                    <%= customer.olt_rack || 1 %>/<%= customer.olt_shelf %>/<%= customer.olt_slot %>/<%= customer.olt_pon %>
-                                                </span>
-                                            </div>
-                                        <% } %>
-                                        <% if (customer.onu_index !== null) { %>
-                                            <div class="d-flex justify-content-between mb-1">
-                                                <span class="text-muted x-small text-uppercase fw-bold">ONU Index</span>
-                                                <span class="text-primary x-small fw-bold">#<%= customer.onu_index %></span>
-                                            </div>
-                                        <% } %>
-                                        <% if (customer.odp_name) { %>
-                                            <div class="d-flex justify-content-between">
-                                                <span class="text-muted x-small text-uppercase fw-bold">ODP & Port</span>
-                                                <span class="text-main x-small fw-bold"><%= customer.odp_name %> <%= customer.port_number ? `(Port ${customer.port_number})` : '' %></span>
-                                            </div>
-                                        <% } %>
-                                    </div>
-                                <% } %>
-                                <% if (customer.ktp_filename) { %>
-                                    <div class="mt-3 pt-2 border-top border-secondary border-opacity-10 d-flex justify-content-between align-items-center">
-                                        <span class="text-muted small">Lampiran KTP</span>
-                                        <a href="/uploads/ktp/<%= customer.ktp_filename %>" target="_blank" class="btn btn-sm btn-light py-1 px-3 fw-bold border" style="font-size: 0.7rem;">
-                                            <i class="bi bi-image me-1"></i> LIHAT KTP
-                                        </a>
-                                    </div>
-                                <% } %>
-                            </div>
-                            
-                            <div class="d-grid gap-2">
-                                <a href="/admin/billing/customers/register?pending_id=<%= customer.id %>" class="btn btn-primary py-2 fw-bold shadow-sm">
-                                    <i class="bi bi-check-circle-fill me-2"></i> Review & Approve
-                                </a>
-                                <div class="btn-group">
-                                    <a href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf" class="btn btn-outline-secondary py-2 fw-bold" title="Unduh formulir pendaftaran (PDF) — tersedia walau masih pending">
-                                        <i class="bi bi-file-earmark-pdf-fill text-danger me-2"></i> Download Formulir PDF
-                                    </a>
-                                    <button type="button" class="btn btn-outline-secondary dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" title="Opsi formulir"></button>
-                                    <ul class="dropdown-menu dropdown-menu-end">
-                                        <li><a class="dropdown-item" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?inline=1" target="_blank" rel="noopener"><i class="bi bi-printer me-2"></i>Buka &amp; Cetak</a></li>
-                                        <li><a class="dropdown-item" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?new=1"><i class="bi bi-arrow-repeat me-2"></i>Buat versi terbaru (data saat ini)</a></li>
-                                    </ul>
-                                </div>
-                                <button 
-                                    data-id="<%= customer.id %>" 
-                                    data-name="<%= customer.name %>" 
-                                    onclick="rejectRegistration(this.getAttribute('data-id'), this.getAttribute('data-name'))" 
-                                    class="btn btn-outline-danger py-2">
-                                    <i class="bi bi-x-circle me-2"></i> Tolak Pendaftaran
-                                </button>
-                            </div>
-                        </div>
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-amber">
+                        <i class="bi bi-person-check-fill"></i>
                     </div>
-                <% }) %>
-            </div>
-        <% } else { %>
-            <div class="card border-0 shadow-sm text-center py-5">
-                <div class="card-body">
-                    <div class="mb-4">
-                        <i class="bi bi-inboxes display-1 text-muted opacity-25"></i>
+                    <div>
+                        <h1 class="col-title"><%= title %></h1>
+                        <p class="col-sub">Daftar pengajuan pendaftaran pelanggan baru yang menunggu validasi &amp; persetujuan admin.</p>
                     </div>
-                    <h4 class="text-main fw-bold">Antrean Kosong</h4>
-                    <p class="text-secondary">Tidak ada pendaftaran baru yang menunggu persetujuan saat ini.</p>
                 </div>
             </div>
-        <% } %>
+
+            <div class="col-kpi-grid cols-3">
+                <div class="col-kpi-card accent-amber">
+                    <div class="col-kpi-ico col-icon-amber"><i class="bi bi-hourglass-split"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Menunggu Review</div>
+                        <div class="col-kpi-val"><%= _list.length.toLocaleString('id-ID') %><span class="col-kpi-unit">pengajuan</span></div>
+                    </div>
+                </div>
+                <div class="col-kpi-card accent-blue">
+                    <div class="col-kpi-ico col-icon-blue"><i class="bi bi-tools"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Input Teknisi</div>
+                        <div class="col-kpi-val"><%= techCount.toLocaleString('id-ID') %><span class="col-kpi-unit">pengajuan</span></div>
+                    </div>
+                </div>
+                <div class="col-kpi-card accent-green">
+                    <div class="col-kpi-ico col-icon-green"><i class="bi bi-person-plus-fill"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Daftar Mandiri</div>
+                        <div class="col-kpi-val"><%= selfCount.toLocaleString('id-ID') %><span class="col-kpi-unit">pengajuan</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-panel">
+                <div class="col-toolbar">
+                    <div class="col-toolbar-title">
+                        <i class="bi bi-table text-primary"></i>
+                        <span>Daftar Antrean Persetujuan</span>
+                        <span class="col-toolbar-count" id="aprTableCount"><%= _list.length %></span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <select id="aprSourceFilter" class="form-select" style="width: 155px;">
+                            <option value="all">Semua Sumber</option>
+                            <option value="technician">Dari Teknisi</option>
+                            <option value="self">Daftar Mandiri</option>
+                        </select>
+                        <select id="aprPageSize" class="form-select" style="width: 110px;">
+                            <option value="10" selected>10 baris</option>
+                            <option value="25">25 baris</option>
+                            <option value="50">50 baris</option>
+                            <option value="100">100 baris</option>
+                            <option value="all">Semua</option>
+                        </select>
+                        <div class="col-search-wrap" style="width: 240px;">
+                            <i class="bi bi-search"></i>
+                            <input type="text" id="aprSearchInput" class="col-control" placeholder="Cari nama, username, alamat...">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="col-table" id="approvalTable">
+                        <thead>
+                            <tr>
+                                <th style="width: 52px;">No</th>
+                                <th>Pelanggan</th>
+                                <th>Pengajuan &amp; Sumber</th>
+                                <th>Alamat &amp; Perangkat</th>
+                                <th>Tgl Daftar</th>
+                                <th class="text-center">Lampiran</th>
+                                <th class="text-end" style="width: 235px;">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (_list.length === 0) { %>
+                                <tr>
+                                    <td colspan="7" class="text-center py-5 text-muted">
+                                        <i class="bi bi-check-circle-fill text-success fs-2 d-block mb-2"></i>
+                                        <div class="fw-semibold text-main">Antrean Kosong</div>
+                                        <div class="small">Tidak ada pendaftaran baru yang menunggu persetujuan saat ini.</div>
+                                    </td>
+                                </tr>
+                            <% } else { %>
+                                <% _list.forEach((customer, idx) => {
+                                    const initial = String(customer.name || 'P').trim().charAt(0).toUpperCase();
+                                    const isTech = customer.registration_source === 'technician';
+                                    const joinDateStr = customer.join_date ? new Date(customer.join_date).toLocaleDateString('id-ID') : '-';
+                                %>
+                                    <tr class="apr-row"
+                                        data-source="<%= isTech ? 'technician' : 'self' %>"
+                                        data-search="<%= String((customer.name || '') + ' ' + (customer.username || '') + ' ' + (customer.phone || '') + ' ' + (customer.submission_number || '') + ' ' + (customer.address || '') + ' ' + (customer.technician_name || '')).toLowerCase() %>">
+                                        <td class="text-muted col-num"><%= idx + 1 %></td>
+                                        <td>
+                                            <div class="col-user-cell">
+                                                <span class="col-avatar"><%= initial %></span>
+                                                <div class="min-w-0">
+                                                    <div class="fw-semibold text-truncate"><%= customer.name %></div>
+                                                    <div class="small text-muted">
+                                                        <span class="fw-medium">@<%= customer.username %></span>
+                                                        <span class="mx-1">•</span>
+                                                        <span class="col-num"><i class="bi bi-whatsapp text-success me-1"></i><%= customer.phone || '-' %></span>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </td>
+                                        <td>
+                                            <% if (customer.submission_number) { %>
+                                                <div class="fw-semibold text-primary font-monospace small mb-1"><%= customer.submission_number %></div>
+                                            <% } %>
+                                            <% if (isTech) { %>
+                                                <span class="col-badge col-badge-blue">
+                                                    <i class="bi bi-tools"></i> Teknisi<%= customer.technician_name ? ': ' + customer.technician_name : '' %>
+                                                </span>
+                                            <% } else { %>
+                                                <span class="col-badge col-badge-muted">
+                                                    <i class="bi bi-person"></i> Mandiri
+                                                </span>
+                                            <% } %>
+                                        </td>
+                                        <td>
+                                            <div class="apr-addr"><%= customer.address || '-' %></div>
+                                            <% if (customer.onu_sn || customer.odp_name) { %>
+                                                <div class="apr-device-meta">
+                                                    <% if (customer.onu_sn) { %>
+                                                        <span class="apr-chip">SN: <%= customer.onu_sn %></span>
+                                                    <% } %>
+                                                    <% if (customer.olt_name) { %>
+                                                        <span class="apr-chip"><%= customer.olt_name %><% if (customer.olt_shelf !== null && customer.olt_shelf !== undefined) { %> (<%= customer.olt_rack || 1 %>/<%= customer.olt_shelf %>/<%= customer.olt_slot %>/<%= customer.olt_pon %><% if (customer.onu_index !== null && customer.onu_index !== undefined) { %>:#<%= customer.onu_index %><% } %>)<% } %></span>
+                                                    <% } %>
+                                                    <% if (customer.odp_name) { %>
+                                                        <span class="apr-chip">ODP: <%= customer.odp_name %><%= customer.port_number ? ' P' + customer.port_number : '' %></span>
+                                                    <% } %>
+                                                </div>
+                                            <% } %>
+                                        </td>
+                                        <td class="text-muted col-num"><%= joinDateStr %></td>
+                                        <td class="text-center">
+                                            <% if (customer.ktp_filename) { %>
+                                                <a href="/uploads/ktp/<%= customer.ktp_filename %>" target="_blank" rel="noopener" class="col-btn-detail" style="padding: 0.26rem 0.6rem; font-size: 0.76rem;">
+                                                    <i class="bi bi-image"></i> KTP
+                                                </a>
+                                            <% } else { %>
+                                                <span class="text-muted small">-</span>
+                                            <% } %>
+                                        </td>
+                                        <td class="text-end">
+                                            <div class="d-inline-flex gap-1 align-items-center justify-content-end flex-nowrap">
+                                                <a href="/admin/billing/customers/register?pending_id=<%= customer.id %>" class="btn btn-primary btn-sm fw-semibold px-2 text-nowrap" style="height: 32px; border-radius: 7px; font-size: 0.78rem; display: inline-flex; align-items: center; gap: 4px;">
+                                                    <i class="bi bi-check-circle-fill"></i> Review
+                                                </a>
+                                                <div class="btn-group">
+                                                    <a href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf" class="col-act-icon" style="border-top-right-radius: 0; border-bottom-right-radius: 0; color: #dc2626;" title="Download Formulir PDF">
+                                                        <i class="bi bi-file-earmark-pdf-fill"></i>
+                                                    </a>
+                                                    <button type="button" class="col-act-icon dropdown-toggle dropdown-toggle-split" style="width: 22px; border-left: none; border-top-left-radius: 0; border-bottom-left-radius: 0;" data-bs-toggle="dropdown" aria-expanded="false" title="Opsi formulir PDF"></button>
+                                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="border-radius: 8px; font-size: 0.82rem;">
+                                                        <li><a class="dropdown-item py-2" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf"><i class="bi bi-download text-primary me-2"></i>Download PDF</a></li>
+                                                        <li><a class="dropdown-item py-2" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?inline=1" target="_blank" rel="noopener"><i class="bi bi-printer me-2"></i>Buka &amp; Cetak</a></li>
+                                                        <li><a class="dropdown-item py-2" href="/admin/billing/customers/<%= customer.id %>/registration-form.pdf?new=1"><i class="bi bi-arrow-repeat me-2"></i>Buat Versi Terbaru</a></li>
+                                                    </ul>
+                                                </div>
+                                                <button type="button"
+                                                    class="col-act-icon del"
+                                                    data-id="<%= customer.id %>"
+                                                    data-name="<%= customer.name %>"
+                                                    onclick="rejectRegistration(this.getAttribute('data-id'), this.getAttribute('data-name'))"
+                                                    title="Tolak Pendaftaran">
+                                                    <i class="bi bi-x-lg"></i>
+                                                </button>
+                                            </div>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="apr-pager">
+                    <span id="aprPagerInfo">Menampilkan 0 data</span>
+                    <div class="apr-page-btns" id="aprPagerBtns"></div>
+                </div>
+            </div>
+        </div>
     </main>
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="/js/admin-main.js"></script>
+
     <script>
+        (function () {
+            let currentPage = 1;
+            function render() {
+                const all = Array.from(document.querySelectorAll('#approvalTable tbody tr.apr-row'));
+                const q = (document.getElementById('aprSearchInput')?.value || '').trim().toLowerCase();
+                const src = document.getElementById('aprSourceFilter')?.value || 'all';
+                const matched = all.filter(tr => {
+                    const mQ = !q || (tr.getAttribute('data-search') || '').includes(q);
+                    const mS = src === 'all' || tr.getAttribute('data-source') === src;
+                    return mQ && mS;
+                });
+
+                const sizeVal = document.getElementById('aprPageSize')?.value || '10';
+                const pageSize = sizeVal === 'all' ? (matched.length || 1) : (parseInt(sizeVal, 10) || 10);
+                const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
+                if (currentPage > totalPages) currentPage = totalPages;
+
+                const start = (currentPage - 1) * pageSize;
+                const end = start + pageSize;
+                const visibleSet = new Set(matched.slice(start, end));
+                all.forEach(tr => { tr.style.display = visibleSet.has(tr) ? '' : 'none'; });
+
+                const countEl = document.getElementById('aprTableCount');
+                if (countEl) countEl.textContent = matched.length;
+
+                const infoEl = document.getElementById('aprPagerInfo');
+                if (infoEl) {
+                    infoEl.textContent = matched.length === 0
+                        ? 'Menampilkan 0 data'
+                        : `Menampilkan ${start + 1}–${Math.min(end, matched.length)} dari ${matched.length} pengajuan`;
+                }
+
+                const btnsEl = document.getElementById('aprPagerBtns');
+                if (btnsEl) {
+                    btnsEl.innerHTML = '';
+                    if (totalPages > 1) {
+                        const mk = (html, page, disabled, active) => {
+                            const b = document.createElement('button');
+                            b.type = 'button';
+                            b.className = 'apr-page-btn' + (active ? ' active' : '');
+                            b.innerHTML = html;
+                            b.disabled = disabled;
+                            b.onclick = () => { currentPage = page; render(); };
+                            return b;
+                        };
+                        btnsEl.appendChild(mk('<i class="bi bi-chevron-left"></i>', currentPage - 1, currentPage <= 1, false));
+                        const maxBtns = 5;
+                        let pStart = Math.max(1, currentPage - 2);
+                        let pEnd = Math.min(totalPages, pStart + maxBtns - 1);
+                        if (pEnd - pStart < maxBtns - 1) pStart = Math.max(1, pEnd - maxBtns + 1);
+                        for (let p = pStart; p <= pEnd; p++) btnsEl.appendChild(mk(String(p), p, false, p === currentPage));
+                        btnsEl.appendChild(mk('<i class="bi bi-chevron-right"></i>', currentPage + 1, currentPage >= totalPages, false));
+                    }
+                }
+            }
+            ['aprSearchInput', 'aprSourceFilter', 'aprPageSize'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.addEventListener(id === 'aprSearchInput' ? 'input' : 'change', () => { currentPage = 1; render(); });
+            });
+            render();
+        })();
+
         function rejectRegistration(id, name) {
             const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
             Swal.fire({
