@@ -264,6 +264,17 @@ app.use(async (req, res, next) => {
     res.locals.adminUser = req.session?.adminUser || 'Admin';
     res.locals.vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
     try {
+        const brandSettings = getSettingsWithCache() || {};
+        res.locals.sidebarBrandName = String(brandSettings.company_header || brandSettings.app_name || 'MediaTech').trim() || 'MediaTech';
+        res.locals.sidebarBrandSubtitle = String(brandSettings.company_slogan || 'ISP Enterprise SaaS').trim() || 'ISP Enterprise SaaS';
+        const rawLogo = String(brandSettings.logo_filename || '').trim();
+        res.locals.sidebarBrandLogo = rawLogo ? `/img/${encodeURIComponent(path.basename(rawLogo))}` : '';
+    } catch (_) {
+        res.locals.sidebarBrandName = 'MediaTech';
+        res.locals.sidebarBrandSubtitle = 'ISP Enterprise SaaS';
+        res.locals.sidebarBrandLogo = '';
+    }
+    try {
         const { authSecurityService } = require('./services/authSecurityService');
         res.locals.securityTurnstile = authSecurityService.getPublicTurnstileConfig();
     } catch (_) {
