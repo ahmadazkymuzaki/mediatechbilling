@@ -20,7 +20,7 @@
         'pppoe_monitor_interval', 'server_port', 'whatsapp_session_path',
         'admin_enabled', 'admin_username', 'admin_password', 'admin_phone_number',
         'customer_otp_enabled',
-        'logo_filename', '_cached', '_dummy', '_error', '_loadTime', 'section_',
+        'logo_filename', 'sidebar_logo_filename', '_cached', '_dummy', '_error', '_loadTime', 'section_',
         'payment_', 'invoice_', 'payment_gateway', 'telegram_bot.bot_token',
         'active_section_identifier', 'mikrotik', 'radius', 'user_auth_mode',
         'whatsapp_daily_count', 'admins', 'genieacs_'
@@ -835,6 +835,57 @@
                 error: () => showNotification('danger', 'Gagal mengunggah logo.'),
                 complete: () => btn.prop('disabled', false).html('<i class="bi bi-upload me-1"></i>Upload')
             });
+        });
+
+        // Sidebar Logo Upload (Ikon 1:1 khusus sidebar)
+        $('#btnUploadSidebarLogo').on('click', function () {
+            const file = $('#sidebarLogoInput')[0]?.files?.[0];
+            if (!file) return showNotification('warning', 'Pilih file gambar logo sidebar terlebih dahulu.');
+            const fd = new FormData();
+            fd.append('sidebar_logo', file);
+            const btn = $(this).prop('disabled', true).html('<span class="spinner-border spinner-border-sm"></span>');
+            $.ajax({
+                url: '/admin/settings/upload-sidebar-logo', type: 'POST', data: fd, contentType: false, processData: false,
+                success: (res) => {
+                    showNotification('success', 'Logo sidebar berhasil diperbarui.');
+                    if (res.filename) {
+                        const url = `/img/${encodeURIComponent(res.filename)}?v=${Date.now()}`;
+                        $('#sidebarLogoPreview').attr('src', url).removeClass('d-none');
+                        $('#sidebarLogoFallback').addClass('d-none');
+                        $('#btnResetSidebarLogo').removeClass('d-none');
+                        // Update live sidebar logo on current page
+                        $('.sidebar-brand .brand-icon-box, .d-md-none .brand-icon-box').each(function () {
+                            const $box = $(this).addClass('brand-logo-custom');
+                            let $img = $box.find('img.brand-logo-img');
+                            if (!$img.length) {
+                                $img = $('<img class="brand-logo-img" alt="Logo">').prependTo($box);
+                            }
+                            $img.attr('src', url).show();
+                            $box.find('i.bi').addClass('d-none');
+                        });
+                    }
+                },
+                error: (xhr) => showNotification('danger', xhr?.responseJSON?.error || 'Gagal mengunggah logo sidebar.'),
+                complete: () => btn.prop('disabled', false).html('<i class="bi bi-upload me-1"></i>Upload')
+            });
+        });
+
+        // Reset Sidebar Logo ke default
+        $('#btnResetSidebarLogo').on('click', function () {
+            const btn = $(this).prop('disabled', true);
+            $.post('/admin/settings/reset-sidebar-logo', () => {
+                showNotification('success', 'Logo sidebar dikembalikan ke ikon default.');
+                $('#sidebarLogoPreview').attr('src', '').addClass('d-none');
+                $('#sidebarLogoFallback').removeClass('d-none');
+                $('#sidebarLogoInput').val('');
+                btn.addClass('d-none');
+                $('.sidebar-brand .brand-icon-box, .d-md-none .brand-icon-box').each(function () {
+                    const $box = $(this).removeClass('brand-logo-custom');
+                    $box.find('img.brand-logo-img').remove();
+                    $box.find('i.bi').removeClass('d-none');
+                });
+            }).fail(() => showNotification('danger', 'Gagal mereset logo sidebar.'))
+              .always(() => btn.prop('disabled', false));
         });
 
         // WhatsApp Operational Buttons

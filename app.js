@@ -267,8 +267,8 @@ app.use(async (req, res, next) => {
         const brandSettings = getSettingsWithCache() || {};
         res.locals.sidebarBrandName = String(brandSettings.company_header || brandSettings.app_name || 'MediaTech').trim() || 'MediaTech';
         res.locals.sidebarBrandSubtitle = String(brandSettings.company_slogan || 'ISP Enterprise SaaS').trim() || 'ISP Enterprise SaaS';
-        const rawLogo = String(brandSettings.logo_filename || '').trim();
-        res.locals.sidebarBrandLogo = rawLogo ? `/img/${encodeURIComponent(path.basename(rawLogo))}` : '';
+        const rawSidebarLogo = String(brandSettings.sidebar_logo_filename || '').trim();
+        res.locals.sidebarBrandLogo = rawSidebarLogo ? `/img/${encodeURIComponent(path.basename(rawSidebarLogo))}` : '';
     } catch (_) {
         res.locals.sidebarBrandName = 'MediaTech';
         res.locals.sidebarBrandSubtitle = 'ISP Enterprise SaaS';

@@ -48,6 +48,34 @@ const upload = multer({
     }
 });
 
+// Konfigurasi khusus untuk Logo Sidebar (ikon persegi 1:1)
+const sidebarLogoStorage = multer.diskStorage({
+    destination: function (req, file, cb) {
+        cb(null, path.join(__dirname, '../public/img'));
+    },
+    filename: function (req, file, cb) {
+        const ext = path.extname(file.originalname).toLowerCase();
+        cb(null, 'sidebar-logo' + ext);
+    }
+});
+
+const uploadSidebarLogo = multer({
+    storage: sidebarLogoStorage,
+    limits: {
+        fileSize: 2 * 1024 * 1024 // 2MB
+    },
+    fileFilter: function (req, file, cb) {
+        const ext = path.extname(String(file.originalname || '')).toLowerCase();
+        const allowedExt = ['.png', '.jpg', '.jpeg', '.webp', '.ico'];
+        const allowedMime = /^image\/(png|jpeg|jpg|webp|x-icon|vnd\.microsoft\.icon)$/i.test(String(file.mimetype || ''));
+        if (allowedExt.includes(ext) && allowedMime) {
+            cb(null, true);
+        } else {
+            cb(new Error('Hanya file gambar PNG, JPG, WEBP, atau ICO yang diizinkan'), false);
+        }
+    }
+});
+
 // Konfigurasi khusus untuk restore database
 const dbStorage = multer.diskStorage({
     destination: function (req, file, cb) {
@@ -728,6 +756,102 @@ router.post('/upload-logo', upload.single('logo'), (req, res) => {
             success: false,
             error: 'Terjadi kesalahan saat mengupload logo: ' + error.message
         });
+    }
+});
+
+// POST: Upload Logo Sidebar (ikon persegi 1:1 khusus header sidebar)
+router.post('/upload-sidebar-logo', uploadSidebarLogo.single('sidebar_logo'), (req, res) => {
+    try {
+        if (!req.file) {
+            return res.status(400).json({
+                success: false,
+                error: 'Tidak ada file yang diupload'
+            });
+        }
+
+        const filename = req.file.filename;
+        const filePath = req.file.path;
+
+        if (!fs.existsSync(filePath)) {
+            return res.status(500).json({
+                success: false,
+                error: 'File gagal disimpan'
+            });
+        }
+
+        let settings = {};
+        try {
+            settings = getSettingsWithCache();
+        } catch (err) {
+            console.error('Gagal membaca settings.json:', err);
+            return res.status(500).json({
+                success: false,
+                error: 'Gagal membaca pengaturan'
+            });
+        }
+
+        // Hapus logo sidebar lama jika beda nama dan bukan logo utama
+        if (settings.sidebar_logo_filename && settings.sidebar_logo_filename !== filename && settings.sidebar_logo_filename !== settings.logo_filename) {
+            const { safePathResolve } = require('../utils/securityConfig');
+            const imgDir = path.resolve(__dirname, '../public/img');
+            const oldLogoPath = safePathResolve(imgDir, path.basename(String(settings.sidebar_logo_filename)));
+            if (oldLogoPath && fs.existsSync(oldLogoPath)) {
+                try {
+                    fs.unlinkSync(oldLogoPath);
+                } catch (err) {
+                    console.error('Gagal menghapus logo sidebar lama:', err);
+                }
+            }
+        }
+
+        settings.sidebar_logo_filename = filename;
+        const diskSafeSettings = secretManager.extractAndSanitizeSettingsForDisk(settings);
+
+        try {
+            fs.writeFileSync(settingsPath, JSON.stringify(diskSafeSettings, null, 2));
+            clearSettingsCache();
+        } catch (err) {
+            console.error('Gagal menyimpan settings.json:', err);
+            return res.status(500).json({
+                success: false,
+                error: 'Gagal menyimpan pengaturan'
+            });
+        }
+
+        res.json({
+            success: true,
+            filename: filename,
+            message: 'Logo sidebar berhasil diupload dan disimpan'
+        });
+    } catch (error) {
+        console.error('Error saat upload logo sidebar:', error);
+        res.status(500).json({
+            success: false,
+            error: 'Terjadi kesalahan saat mengupload logo sidebar: ' + error.message
+        });
+    }
+});
+
+// POST: Reset Logo Sidebar ke ikon default
+router.post('/reset-sidebar-logo', (req, res) => {
+    try {
+        let settings = getSettingsWithCache() || {};
+        if (settings.sidebar_logo_filename && settings.sidebar_logo_filename !== settings.logo_filename) {
+            const { safePathResolve } = require('../utils/securityConfig');
+            const imgDir = path.resolve(__dirname, '../public/img');
+            const oldLogoPath = safePathResolve(imgDir, path.basename(String(settings.sidebar_logo_filename)));
+            if (oldLogoPath && fs.existsSync(oldLogoPath)) {
+                try { fs.unlinkSync(oldLogoPath); } catch (_) {}
+            }
+        }
+        settings.sidebar_logo_filename = '';
+        const diskSafeSettings = secretManager.extractAndSanitizeSettingsForDisk(settings);
+        fs.writeFileSync(settingsPath, JSON.stringify(diskSafeSettings, null, 2));
+        clearSettingsCache();
+        res.json({ success: true, message: 'Logo sidebar dikembalikan ke ikon default' });
+    } catch (error) {
+        console.error('Error saat reset logo sidebar:', error);
+        res.status(500).json({ success: false, error: 'Gagal mereset logo sidebar: ' + error.message });
     }
 });
 
