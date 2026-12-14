@@ -386,4 +386,9 @@ if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: activ
     echo "ufw aktif: izinkan modem dengan  ufw allow from <subnet> to any port $GATE_PORT proto tcp"
 fi
 [ $STATUS = 0 ] || die "ada service yang tidak jalan; cek: journalctl -u <nama> -e"
-if [ -f "$CORE/source.path" ]; then git rev-parse --short HEAD > "$UPDATE_DIR/version"; else echo "paket $(date +%F)" > "$UPDATE_DIR/version"; fi
+if [ -f "$CORE/source.path" ]; then
+    git rev-parse --short HEAD > "$UPDATE_DIR/version"
+    git remote get-url origin 2>/dev/null | sed -nE 's#.*github\.com[:/]([^/]+/[^/.]+)(\.git)?$#\1#p' > "$UPDATE_DIR/repo" || true
+else
+    echo "paket $(date +%F)" > "$UPDATE_DIR/version"
+fi

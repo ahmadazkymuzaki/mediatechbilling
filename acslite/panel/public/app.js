@@ -225,16 +225,30 @@
             return;
         }
         const busy = s.pending || (s.status && s.status.state === 'berjalan');
+        const checkNow = run(async () => {
+            const c = await api('/update/check', { method: 'POST' });
+            toast(c.available ? 'Pembaruan tersedia: ' + c.latest : 'Sudah versi terbaru (' + c.latest + ').');
+            run(route)();
+        });
         const start = run(async () => {
             if (!await confirmBox('Perbarui ACS Lite', 'Layanan berhenti sebentar selama pemasangan dan Anda perlu masuk lagi. Data dicadangkan lebih dulu.', 'Perbarui')) return;
             await api('/update', { method: 'POST' });
             toast('Pembaruan dimulai.');
             run(route)();
         });
+        const chk = s.check;
+        const checkInfo = chk ? h('p', null,
+            badge(chk.available ? 'Pembaruan tersedia: ' + chk.latest : 'Sudah versi terbaru (' + chk.latest + ')', chk.available ? 'warn' : 'ok'),
+            chk.available && chk.message ? ' ' + chk.message : '',
+            chk.available && chk.date ? ' (' + when(chk.date) + ')' : '',
+            ' · dicek ' + when(chk.checkedAt)) : null;
         const shown = put(card('Pembaruan', h('div', { class: 'billing-token' },
             h('p', null, 'Versi terpasang: ' + s.version),
+            checkInfo,
             s.status ? h('p', null, s.status.message + ' (' + when(s.status.at) + ')') : null,
-            h('div', { class: 'acts' }, btn(busy ? 'Sedang memperbarui' : 'Perbarui sekarang', start, { kind: 'primary', ic: 'refresh', disabled: busy })),
+            h('div', { class: 'acts' },
+                btn('Cek pembaruan', checkNow, { ic: 'search', disabled: busy }),
+                btn(busy ? 'Sedang memperbarui' : 'Perbarui sekarang', start, { kind: 'primary', ic: 'refresh', disabled: busy })),
             s.log ? h('pre', { class: 'update-log' }, s.log) : null)));
         // selama pemasangan panel dimulai ulang; muat ulang sampai kembali
         if (busy && shown) setTimeout(() => { if (me && currentPage === 'update') run(route)(); }, 5000);

@@ -277,10 +277,27 @@ function limit(sn) {
     need(scans.size + tests.size < 10, 'Terlalu banyak pemeriksaan berjalan. Coba lagi sebentar.', 429);
     lastSent.set(sn, Date.now());
 }
-// nama WiFi dibaca balik di sesi yang sama, supaya nilai tersimpan di mesin ACS (dan di Billing) ikut yang baru
+// Saat WiFi masih tanpa password (BeaconType=None/Basic), isi password saja tidak mengaktifkan WPA2 di modem:
+// ikut sertakan BeaconType=11i (dan mode PSK/AES bila parameternya ada di modem dan belum siap).
+function wifiSecurityParams(d, passPath) {
+    const m = String(passPath || '').match(/^(.*\.WLANConfiguration\.\d+\.)/);
+    if (!m) return {};
+    const base = m[1], p = params(d), beacon = base + 'BeaconType';
+    if (!(beacon in p) || /^(11i|WPA|WPAand11i)$/i.test(String(p[beacon] || '').trim())) return {};
+    const out = { [beacon]: '11i' };
+    const auth = base + 'IEEE11iAuthenticationMode', enc = base + 'IEEE11iEncryptionModes';
+    if (auth in p && !/PSK/i.test(String(p[auth] || ''))) out[auth] = 'PSKAuthentication';
+    if (enc in p && (!p[enc] || /^None$/i.test(String(p[enc]).trim()))) out[enc] = 'AESEncryption';
+    return out;
+}
+// nama WiFi (dan BeaconType bila ikut diaktifkan) dibaca balik di sesi yang sama, supaya nilai tersimpan di mesin ACS ikut yang baru
 async function setWifi(sn, parameters, ssidPath) {
     await task(sn, 'SetParameterValues', { parameters });
-    if (parameters[ssidPath]) await task(sn, 'GetParameterValues', { parameter_names: [ssidPath] }).catch(() => {});
+    const names = [];
+    if (ssidPath && parameters[ssidPath]) names.push(ssidPath);
+    const beacon = Object.keys(parameters).find(k => /\.WLANConfiguration\.\d+\.BeaconType$/.test(k));
+    if (beacon) names.push(beacon);
+    if (names.length) await task(sn, 'GetParameterValues', { parameter_names: names }).catch(() => {});
 }
 async function sendRead(d, names) {
     // satu nama per permintaan: nama yang tidak ada di modem tidak menggagalkan yang lain
@@ -684,14 +701,42 @@ async function login(req, res) {
 /* ---------- pembaruan ---------- */
 // Panel hanya menaruh berkas permintaan; yang mengambil dan memasang adalah service root (update.sh)
 const UPDATE_DIR = process.env.UPDATE_DIR || '';
+const UPDATE_REPO = process.env.UPDATE_REPO || 'ahmadazkymuzaki/mediatech-acs';
+const UPDATE_CHECK_URL = process.env.UPDATE_CHECK_URL || '';
+let lastUpdateCheck = null;
 const updateFile = name => { try { return fs.readFileSync(path.join(UPDATE_DIR, name), 'utf8'); } catch { return ''; } };
+function updateRepo() {
+    const raw = updateFile('repo').trim();
+    return /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(raw) ? raw : UPDATE_REPO;
+}
 function updateInfo() {
     const version = UPDATE_DIR ? updateFile('version').trim() : '';
     // dipasang dari paket (bukan git): tidak ada yang bisa diambil
     if (!version || version.startsWith('paket') || !fs.existsSync(path.join(UPDATE_DIR, 'minta'))) return { ready: false };
     let status = null;
     try { status = JSON.parse(updateFile('status.json')); } catch { /* belum pernah */ }
-    return { ready: true, version, status, pending: fs.existsSync(path.join(UPDATE_DIR, 'minta', 'update')), log: updateFile('log').slice(-4000) };
+    const check = lastUpdateCheck && lastUpdateCheck.forVersion === version ? lastUpdateCheck : null;
+    return { ready: true, version, status, check, pending: fs.existsSync(path.join(UPDATE_DIR, 'minta', 'update')), log: updateFile('log').slice(-4000) };
+}
+async function checkUpdate() {
+    const info = updateInfo();
+    need(info.ready, 'Tombol pembaruan belum aktif di server ini.', 503);
+    const url = UPDATE_CHECK_URL || `https://api.github.com/repos/${updateRepo()}/commits/main`;
+    let res;
+    try {
+        res = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { 'User-Agent': 'acs-lite-panel', Accept: 'application/vnd.github+json' } });
+    } catch { throw new HttpError(502, 'Tidak bisa menghubungi GitHub untuk memeriksa pembaruan.'); }
+    if (!res.ok) throw new HttpError(502, 'GitHub menjawab ' + res.status + ' saat memeriksa pembaruan.');
+    let data;
+    try { data = await res.json(); } catch { throw new HttpError(502, 'Jawaban GitHub tidak valid.'); }
+    const sha = String(data.sha || '').trim();
+    need(/^[a-f0-9]{7,40}$/i.test(sha), 'Versi terbaru dari GitHub tidak valid.', 502);
+    const commit = data.commit || {};
+    const message = String(commit.message || '').split('\n')[0].trim().slice(0, 140);
+    const date = String((commit.committer && commit.committer.date) || (commit.author && commit.author.date) || '');
+    const available = !sha.toLowerCase().startsWith(info.version.toLowerCase());
+    lastUpdateCheck = { forVersion: info.version, latest: sha.slice(0, 7), sha, available, message, date, checkedAt: new Date().toISOString() };
+    return lastUpdateCheck;
 }
 
 // [metode, pola, role minimum, handler]
@@ -716,10 +761,12 @@ const routes = [
         return { ok: true };
     }],
     ['GET', /^\/api\/update$/, 'admin', () => updateInfo()],
+    ['POST', /^\/api\/update\/check$/, 'admin', () => checkUpdate()],
     ['POST', /^\/api\/update$/, 'admin', ({ user }) => {
         const info = updateInfo();
         need(info.ready, 'Tombol pembaruan belum aktif di server ini.', 503);
         need(!info.pending, 'Pembaruan sudah diminta.', 409);
+        lastUpdateCheck = null;
         fs.writeFileSync(path.join(UPDATE_DIR, 'minta', 'update'), '');
         audit(user.username, 'minta pembaruan', info.version);
         return { ok: true };
@@ -848,7 +895,10 @@ const routes = [
         need(ssid.length >= 1 && ssid.length <= 32, 'SSID 1–32 karakter.');
         need(!pass || (pass.length >= 8 && pass.length <= 63), 'Password WiFi 8–63 karakter.');
         const parameters = { [w.ssid_path]: ssid };
-        if (pass && w.password_path) parameters[w.password_path] = pass;
+        if (pass && w.password_path) {
+            Object.assign(parameters, wifiSecurityParams(d, w.password_path));
+            parameters[w.password_path] = pass;
+        }
         await setWifi(d.serial_number, parameters, w.ssid_path);
         await kick(d.serial_number);
         audit(user.username, 'ubah WiFi', d.serial_number, 'SSID: ' + ssid + (pass ? ', password diganti' : ''));
@@ -1099,7 +1149,10 @@ const routes = [
             need(user.role === 'admin', 'Parameter ini bisa memutus modem dari ACS; hanya admin yang boleh mengubahnya.', 403);
             need(String(body.confirm || '').toUpperCase() === d.serial_number.slice(-4).toUpperCase(), 'Ketik 4 karakter terakhir serial untuk mengubah parameter WAN manajemen.');
         }
-        await task(d.serial_number, 'SetParameterValues', { parameters: { [x.path]: value } });
+        const parameters = x.key === 'wlan_pass' ? { ...wifiSecurityParams(d, x.path), [x.path]: value } : { [x.path]: value };
+        await task(d.serial_number, 'SetParameterValues', { parameters });
+        const beacon = Object.keys(parameters).find(k => /\.WLANConfiguration\.\d+\.BeaconType$/.test(k));
+        if (beacon) await task(d.serial_number, 'GetParameterValues', { parameter_names: [beacon] }).catch(() => {});
         await kick(d.serial_number);
         audit(user.username, 'ubah parameter', d.serial_number, x.label + ' (' + x.path + ')' + (x.sensitive ? ', nilai tidak dicatat' : ' = ' + value));
         return { queued: true };
@@ -1344,7 +1397,10 @@ async function billingWrite(req, res, route, sn, action) {
         need(!pass || w.password_path, 'Password modem ini tidak bisa diganti dari jarak jauh.', 409);
         ssidPath = w.ssid_path;
         if (ssid) parameters[ssidPath] = ssid;
-        if (pass) parameters[w.password_path] = pass;
+        if (pass) {
+            Object.assign(parameters, wifiSecurityParams(d, w.password_path));
+            parameters[w.password_path] = pass;
+        }
         detail = [ssid ? 'SSID: ' + ssid : '', pass ? 'password diganti' : ''].filter(Boolean).join(', ');
     }
     need(Date.now() - (billingWrote.get(d.serial_number) || 0) >= GAP_MS, 'Tunggu sebentar sebelum mengirim permintaan lagi ke modem ini.', 429);

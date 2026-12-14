@@ -30,8 +30,10 @@ Object.assign(devices[0].parameters, {
     [WC + '3.X_CT-COM_WANEponLinkConfig.VLANIDMark']: '115'
 });
 const tasks = [];
+let mockCommit = { sha: 'def5678901234567890abcdef1234567890abcde', commit: { message: 'fix: contoh pembaruan\nbaris kedua', committer: { date: '2026-12-15T00:00:00Z' } } };
 const mock = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
+    if (u.pathname === '/mock-github') return res.end(JSON.stringify(mockCommit));
     if (req.headers['x-api-key'] !== 'kunci-uji') { res.writeHead(401); return res.end(); }
     if (u.pathname === '/api/devices') return res.end(JSON.stringify({ data: devices, meta: { total: 2, total_pages: 1 } }));
     let body = '';
@@ -80,7 +82,7 @@ function totp(secret, step) {
     check('TOTP sesuai RFC 6238', totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1) === '287082');
     fs.mkdirSync(path.join(dir, 'update', 'minta'), { recursive: true });
     await new Promise(r => mock.listen(0, '127.0.0.1', r));
-    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test', UPDATE_DIR: path.join(dir, 'update') } });
+    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test', UPDATE_DIR: path.join(dir, 'update'), UPDATE_CHECK_URL: 'http://127.0.0.1:' + mock.address().port + '/mock-github' } });
     await new Promise((ok, no) => { proc.stdout.on('data', d => { if (String(d).includes('ACS Panel:')) ok(); }); proc.on('exit', () => no(new Error('server mati'))); proc.stderr.on('data', d => process.stderr.write(d)); });
 
     check('data lama dipindahkan ke SQLite', fs.existsSync(path.join(dir, 'users.json.imported')) && dbText('SELECT username FROM users').includes('admin'));
@@ -148,6 +150,16 @@ function totp(secret, step) {
     await call('/api/devices/SN-0000ABCD/wifi', { method: 'POST', cookie: op, body: { ssid: 'Baru', password: 'sandi-wifi-baru' } });
     check('ubah WiFi terkirim', tasks.at(-2).payload.parameters[W + 'SSID'] === 'Baru');
     check('nama WiFi dibaca balik', tasks.at(-1).name === 'GetParameterValues' && tasks.at(-1).payload.parameter_names[0] === W + 'SSID');
+    // WiFi awalnya tanpa password (BeaconType=None): otomatis aktifkan WPA2 (11i) saat mengisi password
+    devices[0].parameters[W + 'BeaconType'] = 'None';
+    devices[0].parameters[W + 'IEEE11iAuthenticationMode'] = 'PSKAuthentication';
+    devices[0].parameters[W + 'IEEE11iEncryptionModes'] = 'TKIPandAESEncryption';
+    await call('/api/devices/SN-0000ABCD/param', { method: 'POST', cookie: op, body: { id: 'builtin:wlan_pass', value: 'sandi-baru-123' } });
+    check('isi password saat WiFi Open ikut mengaktifkan BeaconType=11i', tasks.at(-2).payload.parameters[W + 'BeaconType'] === '11i' && tasks.at(-2).payload.parameters[W + 'KeyPassphrase'] === 'sandi-baru-123' && tasks.at(-1).payload.parameter_names.includes(W + 'BeaconType'));
+    devices[0].parameters[W + 'BeaconType'] = 'WPAand11i';
+    await call('/api/devices/SN-0000ABCD/param', { method: 'POST', cookie: op, body: { id: 'builtin:wlan_pass', value: 'sandi-baru-456' } });
+    check('isi password saat sudah WPA tidak menimpa BeaconType', tasks.at(-1).name === 'SetParameterValues' && !(W + 'BeaconType' in tasks.at(-1).payload.parameters));
+    delete devices[0].parameters[W + 'BeaconType'];
 
     const wans = (await call('/api/devices/SN-0000ABCD', { cookie: admin })).json().wans;
     check('daftar WAN & tanda manajemen', wans.length === 2 && wans[0].management && !wans[1].management && wans[1].vlan === '115');
@@ -430,6 +442,12 @@ function totp(secret, step) {
     const upd = (method, cookie) => call('/api/update', { method, cookie });
     check('pembaruan belum aktif sebelum dipasang dari git', (await upd('GET', admin)).json().ready === false && (await upd('POST', admin)).status === 503);
     fs.writeFileSync(path.join(dir, 'update', 'version'), 'abc1234\n');
+    check('cek pembaruan hanya untuk admin', (await call('/api/update/check', { method: 'POST', cookie: viewer })).status === 403);
+    const cekBaru = await call('/api/update/check', { method: 'POST', cookie: admin });
+    check('cek pembaruan mendeteksi versi baru', cekBaru.status === 200 && cekBaru.json().available === true && cekBaru.json().latest === 'def5678' && cekBaru.json().message === 'fix: contoh pembaruan');
+    check('hasil cek pembaruan tampil di status', (await upd('GET', admin)).json().check.latest === 'def5678');
+    mockCommit = { sha: 'abc1234000000000000000000000000000000000', commit: { message: 'sama', committer: { date: '2026-12-15T00:00:00Z' } } };
+    check('cek pembaruan mendeteksi sudah terbaru', (await call('/api/update/check', { method: 'POST', cookie: admin })).json().available === false);
     check('pembaruan hanya untuk admin', (await upd('POST', viewer)).status === 403 && (await upd('POST')).status === 401);
     check('admin meminta pembaruan', (await upd('POST', admin)).status === 200 && fs.existsSync(path.join(dir, 'update', 'minta', 'update')));
     check('permintaan pembaruan ganda ditolak', (await upd('POST', admin)).status === 409);

@@ -42,6 +42,7 @@ const SEEDS = [
     seed('host_count', 'Jumlah host LAN', 'lan', IGD + 'LANDevice.1.Hosts.HostNumberOfEntries', 'number'),
     seed('ssid', 'SSID', 'wifi', WLAN + 'SSID', 'text', 'rw', { minLength: 1, maxLength: 32 }),
     seed('wlan_pass', 'Password WiFi', 'wifi', [WLAN + 'KeyPassphrase', WLAN + 'PreSharedKey.1.KeyPassphrase', WLAN + 'PreSharedKey.1.PreSharedKey'], 'text', 'rw', { minLength: 8, maxLength: 63 }),
+    seed('wifi_security', 'Keamanan WiFi', 'wifi', WLAN + 'BeaconType', 'text', 'rw', { options: ['None', 'Basic', 'WPA', '11i', 'WPAand11i'] }),
     seed('wifi_channel', 'Channel WiFi', 'wifi', WLAN + 'Channel', 'number', 'rw', { min: 1, max: 165 }),
     seed('wifi_standard', 'Standar WiFi', 'wifi', WLAN + 'Standard'),
     seed('active_devices', 'Client WiFi', 'wifi', WLAN + 'TotalAssociations', 'number'),
