@@ -252,6 +252,123 @@
             s.log ? h('pre', { class: 'update-log' }, s.log) : null)));
         // selama pemasangan panel dimulai ulang; muat ulang sampai kembali
         if (busy && shown) setTimeout(() => { if (me && currentPage === 'update') run(route)(); }, 5000);
+        if (pageUpdate.last && pageUpdate.last !== s.version) location.reload();
+        pageUpdate.last = s.version;
+    }
+    const acsUrlState = { tab: 'public_ip', q: '', picked: new Set() };
+    async function pageAcsUrl(put) {
+        const data = await api('/acs-url');
+        const c = data.counts || {};
+        // bersihkan pilihan yang sudah tidak memenuhi syarat
+        const eligible = new Set(data.devices.filter(d => d.movable).map(d => d.sn));
+        for (const sn of [...acsUrlState.picked]) if (!eligible.has(sn)) acsUrlState.picked.delete(sn);
+        if (acsUrlState.tab === 'public_ip' && !c.public_ip && c.unknown) acsUrlState.tab = 'all';
+
+        const KIND_LABEL = {
+            public_ip: ['IP Publik', 'warn'],
+            local_other: ['IP Lokal lain', 'warn'],
+            domain: ['Domain (dilindungi)', 'neutral'],
+            target: ['Sudah lokal', 'ok'],
+            unknown: ['Belum diketahui', 'neutral']
+        };
+        const tabs = [
+            ['public_ip', `IP Publik (${c.public_ip || 0})`],
+            ['domain', `Domain (${c.domain || 0})`],
+            ['local_other', `Lokal lain (${c.local_other || 0})`],
+            ['target', `Sudah lokal (${c.target || 0})`],
+            ['unknown', `Belum diketahui (${c.unknown || 0})`],
+            ['all', `Semua (${c.total || 0})`]
+        ];
+        const moveBtn = btn('', null, { kind: 'primary', ic: 'refresh' });
+        const syncMove = () => {
+            const n = acsUrlState.picked.size;
+            moveBtn.querySelector('span').textContent = n ? `Pindahkan ke lokal (${n})` : 'Pindahkan ke lokal';
+            moveBtn.disabled = !n || !data.target;
+        };
+        const doMove = async serials => {
+            if (!serials.length) return;
+            const list = serials.slice(0, data.maxBatch || 10);
+            const label = list.length === 1 ? `modem ${list[0]}` : `${list.length} modem terpilih`;
+            const ok = await confirmBox('Pindahkan URL ACS ke Lokal',
+                `Ubah URL ACS ${label} menjadi ${data.target}? Pastikan modem dapat menjangkau alamat lokal tersebut. Modem yang memakai domain otomatis dilewati.`,
+                'Kirim ke modem');
+            if (!ok) return;
+            const res = await api('/acs-url/move', { method: 'POST', body: { serials: list } });
+            const q = (res.results || []).filter(x => x.status === 'queued').length;
+            const sk = (res.results || []).filter(x => x.status === 'skipped').length;
+            const fl = (res.results || []).filter(x => x.status === 'failed').length;
+            for (const sn of list) acsUrlState.picked.delete(sn);
+            toast(`Antre: ${q}` + (sk ? `, dilewati: ${sk}` : '') + (fl ? `, gagal: ${fl}` : ''));
+            run(route)();
+        };
+        moveBtn.onclick = run(() => doMove([...acsUrlState.picked]));
+        syncMove();
+
+        const readAll = run(async () => {
+            const onlyUnknown = (c.unknown || 0) > 0 && (c.unknown || 0) < (c.total || 0);
+            const ok = await confirmBox('Baca URL ACS Modem',
+                onlyUnknown
+                    ? `Kirim permintaan baca ManagementServer.URL ke ${c.unknown} modem yang URL-nya belum diketahui? Hasil muncul setelah modem melapor.`
+                    : 'Kirim permintaan baca ManagementServer.URL ke semua modem TR-098? Hasil muncul setelah modem melapor.',
+                'Baca sekarang');
+            if (!ok) return;
+            const r = await api('/acs-url/read', { method: 'POST', body: { onlyUnknown } });
+            toast(`Permintaan baca URL masuk antrean untuk ${r.queued} modem.`);
+        });
+
+        const search = h('input', { type: 'search', placeholder: 'Cari serial, PPPoE, model, atau URL…', value: acsUrlState.q, 'aria-label': 'Cari modem' });
+        const applySearch = () => { if (search.value.trim() === acsUrlState.q) return; acsUrlState.q = search.value.trim(); run(route)(); };
+        search.addEventListener('keydown', e => { if (e.key === 'Enter') applySearch(); });
+        search.addEventListener('search', applySearch);
+
+        const q = acsUrlState.q.toLowerCase();
+        const rows = data.devices.filter(d => (acsUrlState.tab === 'all' || d.kind === acsUrlState.tab)
+            && (!q || [d.sn, d.pppoe, d.model, d.url, d.ip].join(' ').toLowerCase().includes(q)));
+
+        const tabBar = h('div', { class: 'chips' }, tabs.map(([id, text]) => h('button', {
+            type: 'button', class: 'chip' + (acsUrlState.tab === id ? ' on' : ''),
+            onclick: () => { acsUrlState.tab = id; run(route)(); }
+        }, text)));
+
+        const body = rows.length ? table([
+            { label: '', cls: 'col-pick' }, { label: 'Status' }, { label: 'Serial' }, { label: 'Model / PPPoE' }, { label: 'URL ACS Saat Ini' }, { label: 'Aksi' }
+        ], rows.map(d => {
+            const [lbl, tone] = KIND_LABEL[d.kind] || ['-', 'neutral'];
+            const cb = h('input', {
+                type: 'checkbox', disabled: !d.movable, checked: acsUrlState.picked.has(d.sn),
+                title: d.kind === 'domain' ? 'URL domain dilindungi, tidak diubah' : d.movable ? 'Pilih ' + d.sn : '',
+                onchange: e => {
+                    if (e.target.checked) {
+                        if (acsUrlState.picked.size >= (data.maxBatch || 10)) { e.target.checked = false; toast(`Maksimal ${data.maxBatch || 10} modem sekali kirim.`); return; }
+                        acsUrlState.picked.add(d.sn);
+                    } else acsUrlState.picked.delete(d.sn);
+                    syncMove();
+                }
+            });
+            const act = d.movable
+                ? btn('Uji 1 modem', run(() => doMove([d.sn])), { ic: 'refresh' })
+                : d.kind === 'unknown'
+                    ? btn('Baca URL', run(async () => { const r = await api('/acs-url/read', { method: 'POST', body: { sn: d.sn } }); toast(r.immediate ? 'Permintaan dikirim ke ' + d.sn : 'Masuk antrean untuk ' + d.sn); }), { ic: 'search' })
+                    : h('span', { class: 'muted' }, d.kind === 'domain' ? 'Dilindungi' : '—');
+            return h('tr', null,
+                td('', cb, 'col-pick'),
+                td('Status', badge(d.online ? 'Online' : 'Offline', d.online ? 'ok' : 'neutral')),
+                td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
+                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'muted', style: 'display:block' }, d.pppoe) : null)),
+                td('URL ACS', h('div', null, badge(lbl, tone), ' ', h('span', { class: 'mono' }, d.url || '-'))),
+                td('Aksi', act));
+        })) : emptyState('router', 'Tidak ada modem di kategori ini',
+            acsUrlState.tab === 'public_ip' && c.unknown ? 'Sebagian modem belum melaporkan URL ACS-nya. Tekan "Baca URL ACS" dulu untuk memeriksa.' : 'Ubah filter atau kata kunci pencarian.');
+
+        put(card('Pindah URL ACS ke Lokal', h('div', { class: 'billing-token' },
+            h('p', null, 'Alamat lokal tujuan: ', h('b', { class: 'mono' }, data.target || 'Belum terdeteksi (isi ACS_LAN_URL)'),
+                ' · Modem dengan URL domain otomatis dilindungi dan tidak akan diubah. Uji 1 modem dulu sebelum pindah beberapa sekaligus (maks. ', String(data.maxBatch || 10), ' per kirim).'),
+            h('div', { class: 'acts' },
+                btn('Baca URL ACS', readAll, { ic: 'search' }),
+                moveBtn),
+            tabBar,
+            h('div', { class: 'toolbar' }, search),
+            body)));
     }
     const PAGES = [
         ['dashboard', 'Dashboard', 'viewer', pageDashboard, 'dashboard', 'Pantau'],
@@ -264,6 +381,7 @@
         ['registry', 'Parameter Perangkat', 'viewer', put => catalog.pageRegistry(put), 'list', 'Multi-vendor'],
         ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
         ['cwmp', 'Autentikasi CWMP', 'admin', put => window.CwmpAuth({ h, api, run, toast, btn, card, table, td, field, formDialog, confirmBox, badge, emptyState, reload: () => run(route)(), when }).page(put), 'activity', 'Administrasi'],
+        ['acsurl', 'URL ACS Modem', 'admin', pageAcsUrl, 'router', 'Administrasi'],
         ['billing', 'Integrasi Billing', 'admin', pageBilling, 'activity', 'Administrasi'],
         ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi'],
         ['update', 'Pembaruan', 'admin', pageUpdate, 'refresh', 'Administrasi']

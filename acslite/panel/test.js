@@ -430,6 +430,18 @@ function totp(secret, step) {
     check('modem tanpa URL diketahui dilewati', pindah.json().results.map(r => r.status).join() === 'queued,skipped');
     check('pindah URL dibatasi 10', (await acs('/move', { serials: Array.from({ length: 11 }, (_, i) => 'x' + i) })).status === 400);
     check('audit pindah URL tanpa password', !JSON.stringify((await call('/api/audit', { cookie: admin })).json()).includes('rahasia-url'));
+    // panel admin: klasifikasi IP publik vs domain (domain dilindungi, tidak boleh diubah)
+    devices[1].parameters[MS] = 'http://acs.contoh.id:7547/';
+    const urlView = await call('/api/acs-url', { cookie: admin });
+    const uv = urlView.json();
+    check('panel URL ACS hanya untuk admin', (await call('/api/acs-url', { cookie: viewer })).status === 403);
+    check('klasifikasi IP publik vs domain akurat', urlView.status === 200 && uv.counts.public_ip === 1 && uv.counts.domain === 1 && uv.devices.find(d => d.sn === devices[0].serial_number).movable === true && uv.devices.find(d => d.sn === devices[1].serial_number).movable === false);
+    const beforeDomain = tasks.length;
+    const mvPanel = await call('/api/acs-url/move', { method: 'POST', cookie: admin, body: { serials: [devices[0].serial_number, devices[1].serial_number] } });
+    const mvRes = mvPanel.json().results || [];
+    const sentSns = tasks.slice(beforeDomain).filter(t => t.name === 'SetParameterValues').map(t => t.sn);
+    check('pindah URL dari panel: IP publik dipindah, domain dilewati', mvPanel.status === 200 && mvRes.find(r => r.sn === devices[0].serial_number).status === 'queued' && mvRes.find(r => r.sn === devices[1].serial_number).reason === 'domain' && sentSns.join() === devices[0].serial_number);
+    delete devices[1].parameters[MS];
     devices[0].parameters = simpan;
     await bt('/revoke', 'POST');
     check('token dicabut langsung ditolak', (await healthWith(made)).status === 401);

@@ -762,6 +762,9 @@ const routes = [
     }],
     ['GET', /^\/api\/update$/, 'admin', () => updateInfo()],
     ['POST', /^\/api\/update\/check$/, 'admin', () => checkUpdate()],
+    ['GET', /^\/api\/acs-url$/, 'admin', () => acsUrlOverview()],
+    ['POST', /^\/api\/acs-url\/read$/, 'admin', ({ body, user }) => readAcsUrls(user.username, body || {})],
+    ['POST', /^\/api\/acs-url\/move$/, 'admin', ({ body, user }) => moveAcsUrls(body && body.serials, user.username)],
     ['POST', /^\/api\/update$/, 'admin', ({ user }) => {
         const info = updateInfo();
         need(info.ready, 'Tombol pembaruan belum aktif di server ini.', 503);
@@ -1313,34 +1316,84 @@ function lanUrl() {
     return 'http://' + ip.address + ':7547/';
 }
 const isTr098 = d => Object.keys(params(d)).some(k => k.startsWith(IGD));
-async function billingAcsRead(res) {
-    const list = (await allDevices(true)).filter(isTr098);
+const cleanAcsUrl = raw => String(raw || '').trim().replace(/\/\/[^/@]*@/, '//');
+const PRIVATE_IPV4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.)/;
+const IPV4_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
+function classifyAcsUrl(raw, target) {
+    const clean = cleanAcsUrl(raw);
+    if (!clean) return 'unknown';
+    let u, t;
+    try { u = new URL(clean); } catch { return 'unknown'; }
+    try { t = new URL(target); } catch { t = null; }
+    if (t && u.host.toLowerCase() === t.host.toLowerCase()) return 'target';
+    const host = u.hostname.toLowerCase();
+    if (IPV4_RE.test(host)) return PRIVATE_IPV4.test(host) ? 'local_other' : 'public_ip';
+    return 'domain';
+}
+async function acsUrlOverview() {
+    let target = '';
+    try { target = lanUrl(); } catch { /* belum terdeteksi */ }
+    const all = await allDevices(true);
+    const counts = { total: all.length, public_ip: 0, domain: 0, local_other: 0, target: 0, unknown: 0 };
+    const order = { public_ip: 0, local_other: 1, domain: 2, unknown: 3, target: 4 };
+    const devices = all.map(d => {
+        const s = summary(d, []), url = cleanAcsUrl(params(d)[ACS_URL]);
+        const kind = classifyAcsUrl(url, target);
+        counts[kind]++;
+        return {
+            sn: s.sn, model: s.model, pppoe: s.pppoe || '', ip: d.ip_address || '',
+            online: s.online, seen: s.seen, url, kind,
+            movable: !!target && (kind === 'public_ip' || kind === 'local_other')
+        };
+    }).sort((a, b) => (order[a.kind] - order[b.kind]) || (Number(b.online) - Number(a.online)) || a.sn.localeCompare(b.sn));
+    return { target, maxBatch: MOVE_MAX, counts, devices };
+}
+async function readAcsUrls(actor, opts = {}) {
+    const all = await allDevices(true);
+    if (opts.sn) {
+        const d = all.find(x => x.serial_number === String(opts.sn));
+        need(d, 'Perangkat tidak ditemukan.', 404);
+        await task(d.serial_number, 'GetParameterValues', { parameter_names: [ACS_URL] });
+        const immediate = await kick(d.serial_number);
+        audit(actor, 'baca URL ACS', d.serial_number, immediate ? 'dipanggil' : 'menunggu lapor');
+        return { queued: 1, immediate };
+    }
+    const list = all.filter(d => isTr098(d) && (!opts.onlyUnknown || !cleanAcsUrl(params(d)[ACS_URL])));
     let queued = 0;
     for (let i = 0; i < list.length; i += 10) {
         await Promise.all(list.slice(i, i + 10).map(d => task(d.serial_number, 'GetParameterValues', { parameter_names: [ACS_URL] }).then(() => { queued++; }, () => {})));
     }
-    audit('(billing)', 'baca URL ACS semua modem', '-', 'antre ' + queued);
-    return sendJson(res, 200, { queued });
+    audit(actor, 'baca URL ACS semua modem', '-', 'antre ' + queued);
+    return { queued };
 }
-async function billingAcsMove(req, res) {
-    const body = await readBody(req);
-    const serials = Array.isArray(body.serials) ? [...new Set(body.serials.map(String))] : [];
+async function moveAcsUrls(rawSerials, actor) {
+    const serials = Array.isArray(rawSerials) ? [...new Set(rawSerials.map(String))] : [];
     need(serials.length >= 1 && serials.length <= MOVE_MAX, `Pilih 1–${MOVE_MAX} modem.`);
     const url = lanUrl(), results = [];
+    const list = await allDevices();
     for (const sn of serials) {
-        const d = (await allDevices()).find(x => x.serial_number === sn);
-        const from = d ? String(params(d)[ACS_URL] || '') : '';
-        // URL yang sekarang harus sudah diketahui, supaya bisa dicatat sebelum diubah
-        if (!d || !from || from === url) { results.push({ sn, status: 'skipped' }); continue; }
+        const d = list.find(x => x.serial_number === sn);
+        const from = d ? cleanAcsUrl(params(d)[ACS_URL]) : '';
+        const kind = classifyAcsUrl(from, url);
+        // URL harus sudah diketahui dan bukan domain (domain dilindungi, tidak diubah ke IP lokal)
+        if (!d || !from || kind === 'target' || kind === 'domain') {
+            results.push({ sn, status: 'skipped', reason: kind === 'domain' ? 'domain' : kind === 'target' ? 'sudah lokal' : 'belum diketahui' });
+            continue;
+        }
         try {
             await task(sn, 'SetParameterValues', { parameters: { [ACS_URL]: url } });
             await task(sn, 'GetParameterValues', { parameter_names: [ACS_URL] }).catch(() => {});
-            await kick(sn);
-            audit('(billing)', 'pindahkan URL ACS', sn, from.replace(/\/\/[^/@]*@/, '//') + ' -> ' + url);
-            results.push({ sn, status: 'queued' });
+            const immediate = await kick(sn);
+            audit(actor, 'pindahkan URL ACS', sn, from + ' -> ' + url + (immediate ? ' (dipanggil)' : ''));
+            results.push({ sn, status: 'queued', immediate });
         } catch { results.push({ sn, status: 'failed' }); }
     }
-    return sendJson(res, 200, { url, results });
+    return { url, results };
+}
+async function billingAcsRead(res) { return sendJson(res, 200, await readAcsUrls('(billing)', {})); }
+async function billingAcsMove(req, res) {
+    const body = await readBody(req);
+    return sendJson(res, 200, await moveAcsUrls(body.serials, '(billing)'));
 }
 
 // satu-satunya perubahan massal dari Billing: jeda lapor berkala, tidak ada parameter lain
