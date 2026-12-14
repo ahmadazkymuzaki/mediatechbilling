@@ -4,32 +4,33 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Kelola Paket Internet - Admin Portal</title>
-    
-    <!-- Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- CSS Libraries -->
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="https://cdn.datatables.net/1.13.6/css/dataTables.bootstrap5.min.css" rel="stylesheet">
-    
-    <!-- Custom Styles -->
-    
     <link href="/css/admin-style.css" rel="stylesheet">
-    <link href="/css/admin-tables.css" rel="stylesheet">
+    <link href="/css/collector-pages.css" rel="stylesheet">
     <style>
-        /* Mobile: baris paket dua kolom (label di atas nilai) agar ringkas & mudah dibaca */
-        @media (max-width: 767.98px) {
-            #packagesTable tbody tr { display: grid; grid-template-columns: 1fr 1fr; }
-            #packagesTable tbody td { display: block; text-align: left; min-width: 0; padding: .55rem .85rem; border-bottom: 1px solid var(--table-border); }
-            #packagesTable tbody td::before { display: block; margin: 0 0 .2rem; }
-            #packagesTable tbody td:first-child { grid-column: 1 / -1; padding: .5rem .85rem; background: transparent; }
-            #packagesTable tbody td[data-label="Nama Paket"],
-            #packagesTable tbody td[data-label="Aksi"],
-            #packagesTable tbody td[colspan] { grid-column: 1 / -1; }
-            #packagesTable tbody td[data-label="Nama Paket"]::before,
-            #packagesTable tbody td[data-label="Aksi"]::before { display: none; }
-            #packagesTable tbody td[data-label="Aksi"] { text-align: right; border-bottom: 0; }
+        .pkg-thumb {
+            width: 34px;
+            height: 34px;
+            border-radius: 8px;
+            object-fit: cover;
+            border: 1px solid var(--card-border);
+            flex-shrink: 0;
+        }
+        .pkg-check { width: 42px; text-align: center; }
+        .pkg-modal-kv { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+        .pkg-modal-kv tr { border-bottom: 1px solid var(--card-border); }
+        .pkg-modal-kv tr:last-child { border-bottom: none; }
+        .pkg-modal-kv th { width: 145px; padding: 0.55rem 0; color: var(--text-muted); font-weight: 600; }
+        .pkg-modal-kv td { padding: 0.55rem 0; color: var(--text-main); }
+        .modal-content .form-switch .form-check-input {
+            width: 2.35rem !important;
+            height: 1.25rem !important;
+            border-radius: 999px !important;
+            cursor: pointer;
         }
     </style>
 </head>
@@ -37,225 +38,249 @@
 <body>
     <%- include('../../partials/sidebar') %>
 
-    <!-- Main Content -->
+    <%
+        const list = packages || [];
+        const finalPrice = (item) => Math.round(Number(item.price) * (1 + (item.tax_rate === 0 ? 0 : (item.tax_rate || 11)) / 100));
+        const rupiah = (value) => 'Rp ' + Number(value).toLocaleString('id-ID');
+        const prices = list.map(finalPrice);
+    %>
+
     <main class="main-content">
-        
-        <!-- Header Section -->
-        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-4 animate-fade" style="animation-delay: 0.1s; position: relative; z-index: 50;">
-            <div>
-                <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Paket Layanan</h3>
-                <p class="text-secondary mb-0" style="font-size: 0.95rem;">Atur paket internet, kecepatan, dan harga</p>
-            </div>
-            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
-                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
-                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
-                </button>
-                <div class="dropdown me-2">
-                    <button class="btn saas-btn-secondary btn-sm px-3 dropdown-toggle" type="button" data-bs-toggle="dropdown">
-                        <i class="bi bi-sliders me-1"></i> Alat
+        <div class="container-fluid py-4">
+            <!-- Header -->
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-blue">
+                        <i class="bi bi-tag-fill"></i>
+                    </div>
+                    <div>
+                        <h1 class="col-title">Paket Layanan</h1>
+                        <p class="col-sub">Kelola paket internet, tarif PPN, profil PPPoE MikroTik, dan visibilitas pelanggan.</p>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center">
+                    <div class="dropdown">
+                        <button class="col-btn-detail dropdown-toggle" style="height: 36px;" type="button" data-bs-toggle="dropdown">
+                            Alat
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end shadow-sm" style="min-width: 195px; border-radius: 8px; font-size: 0.84rem;">
+                            <li><h6 class="dropdown-header small text-uppercase">Export Data</h6></li>
+                            <li><a class="dropdown-item py-2" href="/admin/layanan/packages/export/packages.xlsx"><i class="bi bi-file-earmark-spreadsheet text-success me-2"></i>Export XLSX</a></li>
+                            <li><a class="dropdown-item py-2" href="/admin/layanan/packages/export/packages.json"><i class="bi bi-filetype-json text-info me-2"></i>Export JSON</a></li>
+                            <li><hr class="dropdown-divider"></li>
+                            <li><h6 class="dropdown-header small text-uppercase">Import Data</h6></li>
+                            <li><a class="dropdown-item py-2" href="#" data-bs-toggle="modal" data-bs-target="#importPackagesModal"><i class="bi bi-cloud-upload text-primary me-2"></i>Import Data</a></li>
+                        </ul>
+                    </div>
+                    <button id="bulkDeleteBtn" class="btn btn-danger btn-sm fw-semibold px-3 d-none" style="height: 36px; border-radius: 8px;" onclick="bulkDeletePackages()">
+                        <i class="bi bi-trash me-1"></i>Hapus Terpilih (<span id="selectedCount">0</span>)
                     </button>
-                    <ul class="dropdown-menu dropdown-menu-end" style="min-width: 200px;">
-                        <li><h6 class="dropdown-header text-muted small text-uppercase fw-bold pb-1">Export Data</h6></li>
-                        <li><a class="dropdown-item py-2 px-3" href="/admin/layanan/packages/export/packages.xlsx"><i class="bi bi-file-earmark-spreadsheet-fill text-success me-2"></i> Export XLSX</a></li>
-                        <li><a class="dropdown-item py-2 px-3" href="/admin/layanan/packages/export/packages.json"><i class="bi bi-filetype-json text-info me-2"></i> Export JSON</a></li>
-                        <li><hr class="dropdown-divider opacity-10"></li>
-                        <li><h6 class="dropdown-header text-muted small text-uppercase fw-bold pb-1">Import Data</h6></li>
-                        <li><a class="dropdown-item py-2 px-3" href="#" data-bs-toggle="modal" data-bs-target="#importPackagesModal"><i class="bi bi-cloud-upload-fill text-primary me-2"></i> Import Data</a></li>
-                    </ul>
-                </div>
-                <button id="bulkDeleteBtn" class="btn btn-danger btn-sm px-3 shadow-sm d-none me-2 animate-fade-in" onclick="bulkDeletePackages()">
-                    <i class="bi bi-trash-fill me-1"></i> <span class="d-none d-md-inline">Hapus Terpilih</span> (<span id="selectedCount">0</span>)
-                </button>
-                <button class="btn btn-primary btn-sm px-4 shadow-sm w-100 w-md-auto" data-bs-toggle="modal" data-bs-target="#addPackageModal">
-                    <i class="bi bi-plus-lg me-1"></i> Tambah Paket
-                </button>
-            </div>
-        </div>
-
-
-        <%
-            const list = packages || [];
-            const finalPrice = (item) => Math.round(Number(item.price) * (1 + (item.tax_rate === 0 ? 0 : (item.tax_rate || 11)) / 100));
-            const rupiah = (value) => 'Rp ' + Number(value).toLocaleString('id-ID');
-            const prices = list.map(finalPrice);
-        %>
-        <div class="adm-kpis animate-fade">
-            <div class="adm-kpi">
-                <div class="adm-kpi-icon bg-primary-subtle text-primary"><i class="bi bi-box-seam"></i></div>
-                <div class="adm-kpi-body"><div class="adm-kpi-label">Total paket</div><div class="adm-kpi-value"><%= list.length %></div></div>
-            </div>
-            <div class="adm-kpi">
-                <div class="adm-kpi-icon bg-success-subtle text-success"><i class="bi bi-cash-stack"></i></div>
-                <div class="adm-kpi-body"><div class="adm-kpi-label">Harga mulai</div><div class="adm-kpi-value"><%= prices.length ? rupiah(Math.min(...prices)) : '-' %></div></div>
-            </div>
-            <div class="adm-kpi">
-                <div class="adm-kpi-icon bg-info-subtle text-info"><i class="bi bi-globe"></i></div>
-                <div class="adm-kpi-body"><div class="adm-kpi-label">Tampil di landing</div><div class="adm-kpi-value"><%= list.filter(item => item.is_public == 1).length %></div></div>
-            </div>
-        </div>
-
-        <!-- Data Table Section -->
-        <div class="adm-panel animate-fade" style="animation-delay: 0.2s;">
-            <div class="adm-toolbar">
-                <div class="adm-search">
-                    <i class="bi bi-search"></i>
-                    <input type="search" id="packageSearch" class="form-control" placeholder="Cari nama paket, profile, atau router" aria-label="Cari nama paket, profile, atau router">
+                    <button class="btn btn-primary btn-sm fw-semibold px-3 d-inline-flex align-items-center gap-1" style="height: 36px; border-radius: 8px;" data-bs-toggle="modal" data-bs-target="#addPackageModal">
+                        <i class="bi bi-plus-lg"></i> Tambah Paket
+                    </button>
                 </div>
             </div>
-            <div class="table-responsive">
-                    <table id="packagesTable" class="table table-custom adm-table w-100 mb-0">
+
+            <!-- KPI Strip -->
+            <div class="col-kpi-grid cols-3">
+                <div class="col-kpi-card accent-blue">
+                    <div class="col-kpi-ico col-icon-blue"><i class="bi bi-box-seam"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Total Paket</div>
+                        <div class="col-kpi-val"><%= list.length %><span class="col-kpi-unit">paket</span></div>
+                    </div>
+                </div>
+                <div class="col-kpi-card accent-green">
+                    <div class="col-kpi-ico col-icon-green"><i class="bi bi-cash-stack"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Harga Mulai</div>
+                        <div class="col-kpi-val text-success"><%= prices.length ? rupiah(Math.min(...prices)) : '-' %></div>
+                    </div>
+                </div>
+                <div class="col-kpi-card accent-blue">
+                    <div class="col-kpi-ico col-icon-indigo"><i class="bi bi-globe"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Tampil di Landing</div>
+                        <div class="col-kpi-val"><%= list.filter(item => item.is_public == 1).length %><span class="col-kpi-unit">publik</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Table Panel -->
+            <div class="col-panel">
+                <div class="col-toolbar">
+                    <div class="col-toolbar-title">
+                        <span>Daftar Paket Internet</span>
+                        <span class="col-toolbar-count"><%= list.length %></span>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 align-items-center">
+                        <select id="packagePageLength" class="form-select" style="width: 110px;">
+                            <option value="10" selected>10 baris</option>
+                            <option value="25">25 baris</option>
+                            <option value="50">50 baris</option>
+                            <option value="100">100 baris</option>
+                            <option value="-1">Semua</option>
+                        </select>
+                        <div class="col-search-wrap" style="width: 260px;">
+                            <i class="bi bi-search"></i>
+                            <input type="search" id="packageSearch" class="col-control" placeholder="Cari nama paket, profile, router..." aria-label="Cari paket">
+                        </div>
+                    </div>
+                </div>
+
+                <div class="table-responsive">
+                    <table id="packagesTable" class="col-table">
                         <thead>
                             <tr>
-                                <th class="adm-check"><input class="form-check-input" type="checkbox" id="selectAllPackages" aria-label="Pilih semua" style="cursor:pointer;"></th>
-                                <th>Paket</th>
-                                <th>Harga</th>
+                                <th class="pkg-check"><input class="form-check-input" type="checkbox" id="selectAllPackages" aria-label="Pilih semua" style="cursor:pointer;"></th>
+                                <th>Nama Paket</th>
+                                <th>Kecepatan</th>
+                                <th class="text-end">Harga</th>
                                 <th>Profile &amp; Router</th>
-                                <th>Tampil di</th>
-                                <th class="text-end">Aksi</th>
+                                <th>Visibilitas</th>
+                                <th class="text-end" style="width: 120px;">Aksi</th>
                             </tr>
                         </thead>
                         <tbody>
-                            <% list.forEach(function(package) { %>
-                                <% const router = package.router_id ? routers.find(r => r.id == package.router_id) : null; %>
-                                <% const tax = package.tax_rate === 0 ? 0 : (package.tax_rate || 11); %>
+                            <% list.forEach(function(pkg) {
+                                const router = pkg.router_id ? routers.find(r => r.id == pkg.router_id) : null;
+                                const tax = pkg.tax_rate === 0 ? 0 : (pkg.tax_rate || 11);
+                            %>
                                 <tr>
-                                    <td class="adm-check"><input class="form-check-input package-checkbox" type="checkbox" value="<%= package.id %>" style="cursor:pointer;"></td>
-                                    <td data-label="Nama Paket">
-                                        <div class="adm-item">
-                                            <% if (package.image_filename) { %>
-                                                <img src="/img/packages/<%= package.image_filename %>" alt="" class="adm-thumb">
-                                            <% } else { %>
-                                                <span class="adm-thumb"><i class="bi bi-box-seam"></i></span>
+                                    <td class="pkg-check"><input class="form-check-input package-checkbox" type="checkbox" value="<%= pkg.id %>" style="cursor:pointer;"></td>
+                                    <td>
+                                        <div class="col-user-cell">
+                                            <% if (pkg.image_filename) { %>
+                                                <img src="/img/packages/<%= pkg.image_filename %>" alt="" class="pkg-thumb">
                                             <% } %>
-                                            <div>
-                                                <span class="adm-name"><%= package.name %></span>
-                                                <span class="adm-tag is-primary mt-1"><i class="bi bi-speedometer2"></i><%= package.speed %></span>
-                                                <% if (package.description) { %><span class="adm-sub"><%= package.description %></span><% } %>
+                                            <div class="min-w-0">
+                                                <div class="fw-semibold text-truncate"><%= pkg.name %></div>
+                                                <% if (pkg.description) { %>
+                                                    <div class="small text-muted text-truncate" style="max-width: 260px;"><%= pkg.description %></div>
+                                                <% } %>
                                             </div>
                                         </div>
                                     </td>
-                                    <td data-label="Harga" data-order="<%= finalPrice(package) %>">
-                                        <span class="adm-name adm-price text-nowrap"><%= rupiah(finalPrice(package)) %></span>
-                                        <span class="adm-sub text-nowrap"><% if (tax) { %>Dasar <%= rupiah(package.price) %> + PPN <%= tax %>%<% } else { %>Tanpa PPN<% } %></span>
+                                    <td>
+                                        <span class="col-badge col-badge-blue"><%= pkg.speed %></span>
                                     </td>
-                                    <td data-label="Profile &amp; Router">
-                                        <span class="adm-tag is-info"><i class="bi bi-person-badge"></i><%= package.pppoe_profile || 'default' %></span>
-                                        <span class="adm-sub mt-1"><i class="bi bi-router me-1"></i><%= package.router_id ? (router ? router.name : 'Unknown') : 'Default' %></span>
+                                    <td class="text-end col-num" data-order="<%= finalPrice(pkg) %>">
+                                        <div class="fw-bold"><%= rupiah(finalPrice(pkg)) %></div>
+                                        <div class="small text-muted"><% if (tax) { %>Dasar <%= rupiah(pkg.price) %> + PPN <%= tax %>%<% } else { %>Tanpa PPN<% } %></div>
                                     </td>
-                                    <td data-label="Tampil di">
-                                        <span class="adm-tag <%= package.is_public == 1 ? 'is-on' : '' %>" title="<%= package.is_public == 1 ? 'Tampil' : 'Sembunyi' %> di Landing Page"><i class="bi bi-<%= package.is_public == 1 ? 'globe' : 'eye-slash' %>"></i>Landing</span>
-                                        <span class="adm-tag <%= package.show_on_customer == 1 ? 'is-on' : '' %>" title="<%= package.show_on_customer == 1 ? 'Tampil' : 'Sembunyi' %> di Dashboard Customer"><i class="bi bi-<%= package.show_on_customer == 1 ? 'person-check' : 'eye-slash' %>"></i>Pelanggan</span>
+                                    <td>
+                                        <div class="fw-medium font-monospace small"><%= pkg.pppoe_profile || 'default' %></div>
+                                        <div class="small text-muted"><%= pkg.router_id ? (router ? router.name : 'Unknown') : 'Router Default' %></div>
                                     </td>
-                                    <td class="text-end" data-label="Aksi">
-                                        <div class="adm-actions">
-                                            <button type="button" class="btn btn-light border text-info" onclick="viewPackage('<%= package.id %>')" title="Lihat" aria-label="Lihat"><i class="bi bi-eye"></i></button>
-                                            <button type="button" class="btn btn-light border text-primary" onclick="editPackage('<%= package.id %>')" title="Edit" aria-label="Edit"><i class="bi bi-pencil-square"></i></button>
-                                            <button type="button" class="btn btn-light border text-danger" onclick="deletePackage('<%= package.id %>')" title="Hapus" aria-label="Hapus"><i class="bi bi-trash"></i></button>
+                                    <td>
+                                        <div class="d-flex flex-wrap gap-1">
+                                            <span class="col-badge <%= pkg.is_public == 1 ? 'col-badge-green' : 'col-badge-muted' %>">Landing</span>
+                                            <span class="col-badge <%= pkg.show_on_customer == 1 ? 'col-badge-blue' : 'col-badge-muted' %>">Pelanggan</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-end">
+                                        <div class="d-inline-flex gap-1 flex-nowrap justify-content-end">
+                                            <button type="button" class="col-act-icon" style="color: #0284c7;" onclick="viewPackage('<%= pkg.id %>')" title="Lihat"><i class="bi bi-eye"></i></button>
+                                            <button type="button" class="col-act-icon edit" onclick="editPackage('<%= pkg.id %>')" title="Edit"><i class="bi bi-pencil-square"></i></button>
+                                            <button type="button" class="col-act-icon del" onclick="deletePackage('<%= pkg.id %>')" title="Hapus"><i class="bi bi-trash"></i></button>
                                         </div>
                                     </td>
                                 </tr>
                             <% }); %>
                         </tbody>
                     </table>
+                </div>
             </div>
         </div>
     </main>
 
-    <!-- TOAST CONTAINER -->
-    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3"></div>
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
 
     <!-- MODAL: ADD PACKAGE -->
     <div class="modal fade" id="addPackageModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-            <form id="addPackageForm" class="modal-content">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);">Tambah Paket Baru</h5>
-                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+            <form id="addPackageForm" class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0">Tambah Paket Baru</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body p-4">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label for="name" class="form-label">Nama Paket *</label>
+                            <label for="name" class="form-label small fw-semibold">Nama Paket *</label>
                             <input type="text" class="form-control" id="name" name="name" required placeholder="Contoh: Home 20 Mbps">
                         </div>
                         <div class="col-md-6">
-                            <label for="speed" class="form-label">Kecepatan *</label>
+                            <label for="speed" class="form-label small fw-semibold">Kecepatan *</label>
                             <input type="text" class="form-control" id="speed" name="speed" placeholder="Contoh: 20 Mbps" required>
                         </div>
-                        
                         <div class="col-md-6">
-                            <label for="price" class="form-label">Harga Dasar (Tanpa PPN) *</label>
-                            <div class="input-group shadow-sm rounded-3">
-                                <span class="input-group-text fw-bold">Rp</span>
-                                <input type="number" class="form-control border-start-0 ps-0" id="price" name="price" required>
+                            <label for="price" class="form-label small fw-semibold">Harga Dasar (Tanpa PPN) *</label>
+                            <div class="input-group">
+                                <span class="input-group-text fw-semibold">Rp</span>
+                                <input type="number" class="form-control" id="price" name="price" required>
                             </div>
                         </div>
-                        
                         <div class="col-md-6">
-                            <label class="form-label">Konfigurasi PPN</label>
-                            <div class="card bg-light border-0 p-3 rounded-3 shadow-none">
-                                <div class="form-check form-switch mb-2">
+                            <label class="form-label small fw-semibold">Konfigurasi PPN</label>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="form-check form-switch m-0">
                                     <input class="form-check-input" type="checkbox" id="enable_tax" name="enable_tax">
-                                    <label class="form-check-label small fw-medium text-main" for="enable_tax">Aktifkan Pajak (PPN)</label>
+                                    <label class="form-check-label small" for="enable_tax">Aktifkan PPN</label>
                                 </div>
-                                <div class="input-group shadow-sm rounded-3 collapse" id="tax_rate_group">
-                                    <input type="number" class="form-control" id="tax_rate" name="tax_rate" step="0.01" min="0" max="100" value="0" placeholder="Persentase">
-                                    <span class="input-group-text fw-bold">%</span>
+                                <div class="input-group input-group-sm collapse flex-grow-1" id="tax_rate_group" style="max-width: 140px;">
+                                    <input type="number" class="form-control" id="tax_rate" name="tax_rate" step="0.01" min="0" max="100" value="0" placeholder="%">
+                                    <span class="input-group-text">%</span>
                                 </div>
                             </div>
                         </div>
-
-                        <div class="col-12 mt-2 mb-2">
-                            <div class="p-3 bg-success bg-opacity-10 border border-success border-opacity-25 rounded-3 d-flex flex-column flex-sm-row justify-content-between align-items-center text-center text-sm-start">
-                                <span class="fw-bold text-success mb-2 mb-sm-0" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">Estimasi Harga Final:</span>
-                                <input type="text" class="form-control-plaintext text-success fw-bold fs-4 text-center text-sm-end w-100 w-sm-auto p-0 m-0" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);" id="price_with_tax" readonly value="Rp 0">
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center px-3 py-2 rounded-3 border" style="background: rgba(16,185,129,0.06); border-color: rgba(16,185,129,0.25) !important;">
+                                <span class="small fw-semibold text-success">Estimasi Harga Final</span>
+                                <input type="text" class="form-control-plaintext text-success fw-bold text-end p-0 m-0" style="width: auto;" id="price_with_tax" readonly value="Rp 0">
                             </div>
                         </div>
-
                         <div class="col-md-6">
-                            <label for="router_id" class="form-label">Mikrotik Router *</label>
-                            <select class="form-select shadow-sm" id="router_id" name="router_id" required>
+                            <label for="router_id" class="form-label small fw-semibold">MikroTik Router *</label>
+                            <select class="form-select" id="router_id" name="router_id" required>
                                 <option value="">-- Pilih Router --</option>
                                 <% routers.forEach(function(router) { %>
                                     <option value="<%= router.id %>"><%= router.name %> (<%= router.ip_address %>)</option>
                                 <% }); %>
                             </select>
                         </div>
-
                         <div class="col-md-6">
-                            <label for="pppoe_profile" class="form-label">Profile Mikrotik PPPoE</label>
-                            <div class="input-group shadow-sm rounded-3">
+                            <label for="pppoe_profile" class="form-label small fw-semibold">Profile MikroTik PPPoE</label>
+                            <div class="input-group">
                                 <select class="form-select" id="pppoe_profile" name="pppoe_profile">
                                     <option value="default">Pilih Router Dahulu</option>
                                 </select>
-                                <button class="btn btn-primary" type="button" id="reloadProfilesAdd" title="Refresh Profile"><i class="bi bi-arrow-clockwise"></i></button>
+                                <button class="btn btn-outline-primary" type="button" id="reloadProfilesAdd" title="Refresh Profile"><i class="bi bi-arrow-clockwise"></i></button>
                             </div>
                         </div>
-
                         <div class="col-md-6">
-                            <label for="package_image" class="form-label">Gambar (Opsional)</label>
+                            <label for="package_image" class="form-label small fw-semibold">Gambar (Opsional)</label>
                             <input type="file" class="form-control" id="package_image" name="package_image" accept="image/*">
                         </div>
-                        <div class="col-md-6 d-flex flex-column justify-content-center">
-                            <div class="form-check form-switch mt-3">
+                        <div class="col-md-6 d-flex flex-column justify-content-center gap-2 pt-2">
+                            <div class="form-check form-switch m-0">
                                 <input class="form-check-input" type="checkbox" id="is_public" name="is_public" checked value="1">
-                                <label class="form-check-label fw-bold" for="is_public">Tampilkan di Landing Page</label>
+                                <label class="form-check-label small fw-semibold" for="is_public">Tampilkan di Landing Page</label>
                             </div>
-                            <div class="form-check form-switch mt-2">
+                            <div class="form-check form-switch m-0">
                                 <input class="form-check-input" type="checkbox" id="show_on_customer" name="show_on_customer" checked value="1">
-                                <label class="form-check-label fw-bold" for="show_on_customer">Tampilkan di Dashboard Customer</label>
+                                <label class="form-check-label small fw-semibold" for="show_on_customer">Tampilkan di Dashboard Customer</label>
                             </div>
                         </div>
-
                         <div class="col-12">
-                            <label for="description" class="form-label">Deskripsi</label>
-                            <textarea class="form-control" id="description" name="description" rows="3" placeholder="Fitur dan keterangan paket..."></textarea>
+                            <label for="description" class="form-label small fw-semibold">Deskripsi</label>
+                            <textarea class="form-control" id="description" name="description" rows="2" placeholder="Fitur dan keterangan paket..."></textarea>
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button>
-                    <button type="submit" class="btn btn-primary px-4">Simpan Paket</button>
+                <div class="modal-footer px-4 py-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Simpan Paket</button>
                 </div>
             </form>
         </div>
@@ -264,95 +289,90 @@
     <!-- MODAL: EDIT PACKAGE -->
     <div class="modal fade" id="editPackageModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-            <form id="editPackageForm" class="modal-content">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);">Edit Paket</h5>
-                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+            <form id="editPackageForm" class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0">Edit Paket</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body">
+                <div class="modal-body p-4">
                     <input type="hidden" id="edit_package_id" name="package_id">
                     <div class="row g-3">
                         <div class="col-md-6">
-                            <label class="form-label">Nama Paket *</label>
+                            <label class="form-label small fw-semibold">Nama Paket *</label>
                             <input type="text" class="form-control" id="edit_name" name="name" required>
                         </div>
                         <div class="col-md-6">
-                            <label class="form-label">Kecepatan *</label>
+                            <label class="form-label small fw-semibold">Kecepatan *</label>
                             <input type="text" class="form-control" id="edit_speed" name="speed" required>
                         </div>
-                        
                         <div class="col-md-6">
-                            <label class="form-label">Harga Dasar *</label>
-                            <div class="input-group shadow-sm rounded-3">
-                                <span class="input-group-text fw-bold">Rp</span>
-                                <input type="number" class="form-control border-start-0 ps-0" id="edit_price" name="price" required>
+                            <label class="form-label small fw-semibold">Harga Dasar *</label>
+                            <div class="input-group">
+                                <span class="input-group-text fw-semibold">Rp</span>
+                                <input type="number" class="form-control" id="edit_price" name="price" required>
                             </div>
                         </div>
-                        
                         <div class="col-md-6">
-                            <label class="form-label">Konfigurasi PPN</label>
-                            <div class="card bg-light border-0 p-3 rounded-3 shadow-none">
-                                <div class="form-check form-switch mb-2">
+                            <label class="form-label small fw-semibold">Konfigurasi PPN</label>
+                            <div class="d-flex align-items-center gap-3">
+                                <div class="form-check form-switch m-0">
                                     <input class="form-check-input" type="checkbox" id="edit_enable_tax" name="enable_tax">
-                                    <label class="form-check-label small fw-medium text-main" for="edit_enable_tax">Aktifkan Pajak (PPN)</label>
+                                    <label class="form-check-label small" for="edit_enable_tax">Aktifkan PPN</label>
                                 </div>
-                                <div class="input-group shadow-sm rounded-3 collapse" id="edit_tax_rate_group">
+                                <div class="input-group input-group-sm collapse flex-grow-1" id="edit_tax_rate_group" style="max-width: 140px;">
                                     <input type="number" class="form-control" id="edit_tax_rate" name="tax_rate" step="0.01" min="0" max="100">
-                                    <span class="input-group-text fw-bold">%</span>
+                                    <span class="input-group-text">%</span>
                                 </div>
                             </div>
                         </div>
-
-                        <div class="col-12 mt-2 mb-2">
-                            <div class="p-3 bg-success bg-opacity-10 border border-success border-opacity-25 rounded-3 d-flex flex-column flex-sm-row justify-content-between align-items-center text-center text-sm-start">
-                                <span class="fw-bold text-success mb-2 mb-sm-0" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);">Estimasi Harga Final:</span>
-                                <input type="text" class="form-control-plaintext text-success fw-bold fs-4 text-center text-sm-end w-100 w-sm-auto p-0 m-0" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);" id="edit_price_with_tax" readonly value="Rp 0">
+                        <div class="col-12">
+                            <div class="d-flex justify-content-between align-items-center px-3 py-2 rounded-3 border" style="background: rgba(16,185,129,0.06); border-color: rgba(16,185,129,0.25) !important;">
+                                <span class="small fw-semibold text-success">Estimasi Harga Final</span>
+                                <input type="text" class="form-control-plaintext text-success fw-bold text-end p-0 m-0" style="width: auto;" id="edit_price_with_tax" readonly value="Rp 0">
                             </div>
                         </div>
-
                         <div class="col-md-6">
-                            <label class="form-label">Mikrotik Router *</label>
-                            <select class="form-select shadow-sm" id="edit_router_id" name="router_id" required>
+                            <label class="form-label small fw-semibold">MikroTik Router *</label>
+                            <select class="form-select" id="edit_router_id" name="router_id" required>
                                 <option value="">-- Pilih Router --</option>
                                 <% routers.forEach(function(router) { %>
                                     <option value="<%= router.id %>"><%= router.name %></option>
                                 <% }); %>
                             </select>
                         </div>
-
                         <div class="col-md-6">
-                            <label class="form-label">Profile Mikrotik PPPoE</label>
-                            <div class="input-group shadow-sm rounded-3">
+                            <label class="form-label small fw-semibold">Profile MikroTik PPPoE</label>
+                            <div class="input-group">
                                 <select class="form-select" id="edit_pppoe_profile" name="pppoe_profile">
                                     <option value="default">Pilih Router Dahulu</option>
                                 </select>
-                                <button class="btn btn-primary" type="button" id="reloadProfilesEdit" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
+                                <button class="btn btn-outline-primary" type="button" id="reloadProfilesEdit" title="Refresh"><i class="bi bi-arrow-clockwise"></i></button>
                             </div>
                         </div>
-
                         <div class="col-md-6">
-                            <label class="form-label">Gambar Baru (Opsional)</label>
+                            <label class="form-label small fw-semibold">Gambar Baru (Opsional)</label>
                             <input type="file" class="form-control" id="edit_package_image" name="package_image" accept="image/*">
-                            <div class="form-check form-switch mt-3">
-                                <input class="form-check-input" type="checkbox" id="edit_is_public" name="is_public" value="1">
-                                <label class="form-check-label fw-bold" for="edit_is_public">Tampilkan di Landing Page</label>
-                            </div>
-                            <div class="form-check form-switch mt-2">
-                                <input class="form-check-input" type="checkbox" id="edit_show_on_customer" name="show_on_customer" value="1">
-                                <label class="form-check-label fw-bold" for="edit_show_on_customer">Tampilkan di Dashboard Customer</label>
-                            </div>
-                            <div id="current_image_preview" class="mt-3"></div>
+                            <div id="current_image_preview" class="mt-2"></div>
                         </div>
-
+                        <div class="col-md-6 d-flex flex-column justify-content-center gap-2 pt-2">
+                            <div class="form-check form-switch m-0">
+                                <input class="form-check-input" type="checkbox" id="edit_is_public" name="is_public" value="1">
+                                <label class="form-check-label small fw-semibold" for="edit_is_public">Tampilkan di Landing Page</label>
+                            </div>
+                            <div class="form-check form-switch m-0">
+                                <input class="form-check-input" type="checkbox" id="edit_show_on_customer" name="show_on_customer" value="1">
+                                <label class="form-check-label small fw-semibold" for="edit_show_on_customer">Tampilkan di Dashboard Customer</label>
+                            </div>
+                        </div>
                         <div class="col-12">
-                            <label class="form-label">Deskripsi</label>
-                            <textarea class="form-control" id="edit_description" name="description" rows="3"></textarea>
+                            <label class="form-label small fw-semibold">Deskripsi</label>
+                            <textarea class="form-control" id="edit_description" name="description" rows="2"></textarea>
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Tutup</button>
-                    <button type="submit" class="btn btn-primary px-4">Simpan Perubahan</button>
+                <div class="modal-footer px-4 py-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Batal</button>
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">Simpan Perubahan</button>
                 </div>
             </form>
         </div>
@@ -361,17 +381,14 @@
     <!-- MODAL: VIEW PACKAGE -->
     <div class="modal fade" id="viewPackageModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
-            <div class="modal-content">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);">Detail Paket</h5>
-                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+            <div class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0">Detail Paket</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body p-0" id="packageDetails">
-                    <!-- Loaded dynamically via JS -->
-                </div>
-
-                <div class="modal-footer border-0 pt-0">
-                    <button type="button" class="btn btn-outline-secondary w-100 py-2 fw-bold" data-bs-dismiss="modal">Tutup</button>
+                <div class="modal-body p-4" id="packageDetails"></div>
+                <div class="modal-footer px-4 py-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-4" data-bs-dismiss="modal">Tutup</button>
                 </div>
             </div>
         </div>
@@ -380,69 +397,46 @@
     <!-- MODAL: IMPORT PACKAGES -->
     <div class="modal fade" id="importPackagesModal" tabindex="-1">
         <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content border-0">
-                <div class="modal-header border-0 pb-0">
-                    <h5 class="modal-title fw-bold text-white fs-4" style="text-shadow: var(--text-shadow);">Import Paket</h5>
-                    <button type="button" class="btn-close btn-close-white bg-light rounded-circle p-2" data-bs-dismiss="modal"></button>
+            <div class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0">Import Paket</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
-                <div class="modal-body py-4">
-                    <div class="alert bg-primary bg-opacity-10 border-primary border-opacity-25 rounded-4 mb-4">
-                        <div class="d-flex">
-                            <i class="bi bi-info-circle-fill text-primary fs-4 me-3"></i>
-                            <div class="small text-main">
-                                <p class="mb-1">Anda dapat mengimport data paket menggunakan file <strong>XLSX</strong> atau <strong>JSON</strong>.</p>
-                                <p class="mb-0 text-muted">Sistem akan melakukan <strong>upsert</strong>: jika nama paket sudah ada maka data akan diperbarui, jika belum ada maka paket baru akan ditambahkan.</p>
-                            </div>
-                        </div>
-                    </div>
-                    
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">Import file <strong>XLSX</strong> atau <strong>JSON</strong>. Jika nama paket sudah ada maka data akan diperbarui (upsert), jika belum akan ditambahkan.</p>
                     <form id="importPackagesForm">
-                        <div class="mb-4">
-                            <label for="packageFile" class="form-label fw-bold text-secondary small text-uppercase mb-2">Pilih File</label>
-                            <input type="file" class="form-control form-control-lg rounded-3 border-2" id="packageFile" name="file" accept=".xlsx,.json" required>
-                            <div class="form-text mt-2">Dukung format: .xlsx, .json</div>
+                        <div class="mb-3">
+                            <label for="packageFile" class="form-label small fw-semibold">Pilih File (.xlsx / .json)</label>
+                            <input type="file" class="form-control" id="packageFile" name="file" accept=".xlsx,.json" required>
                         </div>
-                        
-                        <div id="importProgress" class="d-none mb-4">
-                            <div class="progress rounded-pill mb-2" style="height: 10px;">
+                        <div id="importProgress" class="d-none mb-3">
+                            <div class="progress" style="height: 8px;">
                                 <div class="progress-bar progress-bar-striped progress-bar-animated" role="progressbar" style="width: 100%"></div>
                             </div>
-                            <div class="text-center small text-muted">Sedang memproses data...</div>
+                            <div class="text-center small text-muted mt-1">Sedang memproses data...</div>
                         </div>
-
-                        <button type="submit" class="btn btn-primary w-100 py-3 fw-bold rounded-3 shadow-sm border-0">
-                            <i class="bi bi-cloud-arrow-up-fill me-2"></i>Mulai Import
-                        </button>
+                        <button type="submit" class="btn btn-primary btn-sm w-100 py-2 fw-semibold">Mulai Import</button>
                     </form>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/jquery.dataTables.min.js"></script>
     <script src="https://cdn.datatables.net/1.13.6/js/dataTables.bootstrap5.min.js"></script>
 
     <script>
-        // --- THEME TOGGLE LOGIC ---
-        
-
-         
-
         (function() {
             const savedTheme = localStorage.getItem('admin-theme') || localStorage.getItem('dashboard-theme') || 'light';
-            if (savedTheme === 'light') {
-                document.documentElement.setAttribute('data-theme', 'light');
-            }
+            if (savedTheme === 'light') document.documentElement.setAttribute('data-theme', 'light');
             document.addEventListener('DOMContentLoaded', () => {
-                updateThemeIcons(savedTheme);
+                if (typeof updateThemeIcons === 'function') updateThemeIcons(savedTheme);
             });
         })();
 
         $(document).ready(function () {
-            // DataTables Modern Config - wrapped in try/catch to prevent form logic from breaking if DataTables errors
             try {
                 const table = $('#packagesTable').DataTable({
                     language: {
@@ -450,37 +444,26 @@
                         emptyTable: 'Belum ada data paket internet.'
                     },
                     pageLength: 10,
-                    lengthMenu: [10, 25, 50, 100],
-                    dom: "t<'d-flex flex-wrap justify-content-between align-items-center gap-2'lip>",
+                    dom: "t<'col-dt-footer'ip>",
                     order: [[1, 'asc']],
-                    columnDefs: [{ targets: [0, -1], orderable: false }],
+                    columnDefs: [{ targets: [0, -1], orderable: false }]
                 });
                 $('#packageSearch').on('input', function () { table.search(this.value).draw(); });
-            } catch(e) {
+                $('#packagePageLength').on('change', function () { table.page.len(parseInt(this.value, 10)).draw(); });
+                table.on('draw', () => updateBulkDeleteButton());
+            } catch (e) {
                 console.warn('DataTables init error (non-fatal):', e.message);
             }
-
-            // Initialize Form Logic - always runs regardless of DataTables status
             initializeFormLogic();
-            
-            // Re-bind click events for custom checkboxes after DataTable sorting/paging
-            if ($.fn.DataTable.isDataTable('#packagesTable')) {
-                $('#packagesTable').DataTable().on('draw', function () {
-                    updateBulkDeleteButton();
-                });
-            }
         });
 
-        // Bulk Delete Logic
         $('#selectAllPackages').on('change', function() {
-            const isChecked = $(this).prop('checked');
-            $('.package-checkbox').prop('checked', isChecked);
+            $('.package-checkbox').prop('checked', $(this).prop('checked'));
             updateBulkDeleteButton();
         });
 
         $(document).on('change', '.package-checkbox', function() {
             updateBulkDeleteButton();
-            // Update "Select All" state
             const total = $('.package-checkbox').length;
             const checked = $('.package-checkbox:checked').length;
             $('#selectAllPackages').prop('checked', total > 0 && total === checked);
@@ -499,23 +482,17 @@
 
         window.bulkDeletePackages = function() {
             const selectedIds = [];
-            $('.package-checkbox:checked').each(function() {
-                selectedIds.push($(this).val());
-            });
-
+            $('.package-checkbox:checked').each(function() { selectedIds.push($(this).val()); });
             if (selectedIds.length === 0) return;
 
             if (confirm(`Yakin ingin menghapus ${selectedIds.length} paket yang dipilih? Pelanggan yang menggunakan paket ini mungkin akan terpengaruh.`)) {
-                
                 const btn = $('#bulkDeleteBtn');
                 const originalHtml = btn.html();
-                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menghapus...');
+                btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Menghapus...');
 
                 fetch('/admin/layanan/packages/bulk-delete', {
                     method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json'
-                    },
+                    headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ ids: selectedIds })
                 })
                 .then(r => r.json())
@@ -528,8 +505,7 @@
                         showToast('error', data.message || 'Gagal menghapus paket massal');
                     }
                 })
-                .catch(err => {
-                    console.error('Error in bulk delete:', err);
+                .catch(() => {
                     btn.prop('disabled', false).html(originalHtml);
                     showToast('error', 'Terjadi kesalahan sistem saat menghapus paket');
                 });
@@ -537,51 +513,40 @@
         };
 
         function initializeFormLogic() {
-            // Load profiles on modal open
             $('#addPackageModal').on('shown.bs.modal', function () {
                 $('#addPackageForm')[0].reset();
                 $('#pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
                 resetTaxForm('add');
             });
 
-            // Router change events
             $('#router_id').on('change', function() {
                 const routerId = $(this).val();
-                if (routerId) {
-                    loadPPPoEProfiles('#pppoe_profile', routerId);
-                } else {
-                    $('#pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
-                }
+                if (routerId) loadPPPoEProfiles('#pppoe_profile', routerId);
+                else $('#pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
             });
 
             $('#edit_router_id').on('change', function() {
                 const routerId = $(this).val();
-                if (routerId) {
-                    loadPPPoEProfiles('#edit_pppoe_profile', routerId);
-                } else {
-                    $('#edit_pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
-                }
+                if (routerId) loadPPPoEProfiles('#edit_pppoe_profile', routerId);
+                else $('#edit_pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
             });
 
-            $('#reloadProfilesAdd').on('click', function () { 
+            $('#reloadProfilesAdd').on('click', function () {
                 const routerId = $('#router_id').val();
                 if (routerId) loadPPPoEProfiles('#pppoe_profile', routerId);
                 else showToast('info', 'Pilih router terlebih dahulu');
             });
-            
-            $('#reloadProfilesEdit').on('click', function () { 
+
+            $('#reloadProfilesEdit').on('click', function () {
                 const routerId = $('#edit_router_id').val();
                 if (routerId) loadPPPoEProfiles('#edit_pppoe_profile', routerId);
                 else showToast('info', 'Pilih router terlebih dahulu');
             });
 
-
-            // Tax Calculation Logic
             setupTaxCalculation('add');
             setupTaxCalculation('edit');
         }
 
-        // Helper to reset tax form UI
         function resetTaxForm(mode) {
             const prefix = mode === 'add' ? '' : 'edit_';
             $(`#${prefix}enable_tax`).prop('checked', false);
@@ -598,20 +563,17 @@
             const checkboxId = `#${prefix}enable_tax`;
             const groupId = `#${prefix}tax_rate_group`;
 
-            // Toggle Visibility
             $(checkboxId).on('change', function () {
                 if (this.checked) {
                     $(groupId).collapse('show');
                     $(taxRateId).prop('disabled', false);
                 } else {
                     $(groupId).collapse('hide');
-                    $(taxRateId).prop('disabled', true);
-                    $(taxRateId).val(0);
+                    $(taxRateId).prop('disabled', true).val(0);
                 }
                 calculateTotal(priceId, taxRateId, resultId, checkboxId);
             });
 
-            // Input Event
             $(`${priceId}, ${taxRateId}`).on('input', function () {
                 calculateTotal(priceId, taxRateId, resultId, checkboxId);
             });
@@ -621,65 +583,49 @@
             const price = parseFloat($(priceSelector).val()) || 0;
             const isTaxEnabled = $(checkSelector).is(':checked');
             const taxRate = isTaxEnabled ? (parseFloat($(taxSelector).val()) || 0) : 0;
-            
             const total = price * (1 + taxRate / 100);
             $(resultSelector).val('Rp ' + Math.round(total).toLocaleString('id-ID'));
         }
 
-        // Fetch PPPoE Profiles
         function loadPPPoEProfiles(selector, routerId, selectedValue = 'default') {
             const sel = $(selector);
-            sel.html('<option>Loading...</option>');
-            
+            sel.html('<option>Memuat...</option>');
             fetch(`/admin/layanan/packages/profiles/${routerId}`)
                 .then(r => r.json())
                 .then(data => {
                     const profiles = (data && data.success && Array.isArray(data.data)) ? data.data : [];
                     const unique = Array.from(new Set(profiles.map(p => p.name).filter(Boolean)));
                     if (!unique.includes('default')) unique.unshift('default');
-                    
                     sel.empty();
-                    unique.forEach(name => {
-                        sel.append(`<option value="${name}">${name}</option>`);
-                    });
+                    unique.forEach(name => sel.append(`<option value="${name}">${name}</option>`));
                     sel.val(selectedValue);
-                    
-                    // Fallback if selected value doesn't exist in new list
                     if (sel.val() === null) {
                         sel.append(`<option value="${selectedValue}">${selectedValue}</option>`);
                         sel.val(selectedValue);
                     }
                 })
-                .catch(err => {
-                    console.error(err);
-                    sel.html('<option value="default">default (Error loading)</option>');
-                });
+                .catch(() => sel.html('<option value="default">default (Gagal memuat)</option>'));
         }
 
-        // --- CRUD ACTIONS ---
-
-        // Add Package
         $('#addPackageForm').on('submit', function(e) {
             e.preventDefault();
             handleFormSubmit(this, 'POST', '/admin/layanan/packages', '#addPackageModal', 'Paket berhasil ditambahkan');
         });
 
-        // Edit Package (Load Data)
         window.editPackage = function(id) {
             fetch(`/admin/layanan/packages/api/${id}`)
                 .then(r => r.json())
                 .then(data => {
-                    if(data.success) {
+                    if (data.success) {
                         const p = data.package;
                         $('#edit_package_id').val(p.id);
                         $('#edit_name').val(p.name);
                         $('#edit_speed').val(p.speed);
                         $('#edit_price').val(p.price);
                         $('#edit_description').val(p.description);
-                        
-                        // Handle Tax UI
+
                         const taxRate = p.tax_rate || 0;
-                        if(taxRate > 0) {
+                        if (taxRate > 0) {
                             $('#edit_enable_tax').prop('checked', true);
                             $('#edit_tax_rate_group').collapse('show');
                             $('#edit_tax_rate').prop('disabled', false).val(taxRate);
@@ -688,27 +634,19 @@
                             $('#edit_tax_rate_group').collapse('hide');
                             $('#edit_tax_rate').prop('disabled', true).val(0);
                         }
-                        // Trigger calc
                         calculateTotal('#edit_price', '#edit_tax_rate', '#edit_price_with_tax', '#edit_enable_tax');
 
-                        // Image Preview
-                        const imgHtml = p.image_filename 
-                            ? `<div class="position-relative d-inline-block mt-2"><img src="/img/packages/${p.image_filename}" class="rounded-3 shadow-sm border border-secondary border-opacity-25" style="height:80px; width:80px; object-fit:cover;"></div>` 
-                            : '<div class="mt-2 small text-muted"><i class="bi bi-image me-1"></i> Tidak ada gambar saat ini</div>';
+                        const imgHtml = p.image_filename
+                            ? `<img src="/img/packages/${p.image_filename}" class="rounded border" style="height:64px; width:64px; object-fit:cover;">`
+                            : '<span class="small text-muted">Tidak ada gambar saat ini</span>';
                         $('#current_image_preview').html(imgHtml);
 
-                        // Router & Profile
                         $('#edit_router_id').val(p.router_id || '');
-                        if (p.router_id) {
-                            loadPPPoEProfiles('#edit_pppoe_profile', p.router_id, p.pppoe_profile);
-                        } else {
-                            $('#edit_pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
-                        }
+                        if (p.router_id) loadPPPoEProfiles('#edit_pppoe_profile', p.router_id, p.pppoe_profile);
+                        else $('#edit_pppoe_profile').html('<option value="default">Pilih Router Dahulu</option>');
 
-                        // Handle Visibility Checkboxes
                         $('#edit_is_public').prop('checked', p.is_public == 1);
                         $('#edit_show_on_customer').prop('checked', p.show_on_customer == 1);
-                        
                         $('#editPackageModal').modal('show');
                     } else {
                         showToast('error', 'Gagal memuat data paket');
@@ -716,22 +654,20 @@
                 });
         };
 
-        // Update Package
         $('#editPackageForm').on('submit', function(e) {
             e.preventDefault();
             const id = $('#edit_package_id').val();
             handleFormSubmit(this, 'PUT', `/admin/layanan/packages/${id}`, '#editPackageModal', 'Paket berhasil diperbarui');
         });
 
-        // Delete Package
         window.deletePackage = function(id) {
-            if(confirm('Yakin ingin menghapus paket ini? Pelanggan yang menggunakan paket ini mungkin akan terpengaruh.')) {
+            if (confirm('Yakin ingin menghapus paket ini? Pelanggan yang menggunakan paket ini mungkin akan terpengaruh.')) {
                 fetch(`/admin/layanan/packages/${id}`, { method: 'DELETE' })
                     .then(r => r.json())
                     .then(d => {
-                        if(d.success) {
+                        if (d.success) {
                             showToast('success', 'Paket berhasil dihapus');
-                            setTimeout(() => location.reload(), 1000);
+                            setTimeout(() => location.reload(), 900);
                         } else {
                             showToast('error', d.message || 'Gagal menghapus paket');
                         }
@@ -739,83 +675,34 @@
             }
         };
 
-        // View Package Detail
         window.viewPackage = function(id) {
             fetch(`/admin/layanan/packages/api/${id}`)
                 .then(r => r.json())
                 .then(d => {
-                    if(d.success) {
+                    if (d.success) {
                         const p = d.package;
-                        const taxInfo = p.tax_rate ? `<span class="badge bg-warning-subtle text-warning fs-6 px-2 py-1">${p.tax_rate}%</span>` : `<span class="badge bg-light text-muted border px-2 py-1">0%</span>`;
-                        const finalPrice = p.tax_rate ? p.price * (1 + p.tax_rate/100) : p.price;
-                        
+                        const finalPrice = p.tax_rate ? p.price * (1 + p.tax_rate / 100) : p.price;
+                        const routerName = document.querySelector(`#edit_router_id option[value="${p.router_id}"]`)?.text || 'Router Default';
                         const html = `
-                            <div class="text-center mb-4 mt-2 py-4 bg-primary bg-opacity-10">
-                                ${p.image_filename ? `<img src="/img/packages/${p.image_filename}" class="rounded-4 shadow-lg border border-white border-2" style="width:140px; height:140px; object-fit:cover;">` : `<div class="rounded-4 shadow-lg bg-white border d-flex align-items-center justify-content-center mx-auto" style="width:140px; height:140px;"><i class="bi bi-box-seam display-1 text-primary"></i></div>`}
-                                <h3 class="mt-3 fw-bold text-white mb-1" style="text-shadow: 2px 2px 4px rgba(0,0,0,0.5);">${p.name}</h3>
-                                <span class="badge bg-primary text-white px-3 py-2 fs-6 rounded-pill shadow-sm"><i class="bi bi-speedometer2 me-1"></i> ${p.speed}</span>
-                            </div>
-                            
-                            <div class="px-4 pb-4">
-                                <div class="card border-0 bg-light rounded-4 p-3 mb-4 shadow-sm">
-                                    <div class="d-flex justify-content-between align-items-center border-bottom border-secondary border-opacity-10 pb-2 mb-2">
-                                        <span class="text-muted fw-medium">Harga Dasar</span>
-                                        <span class="fw-bold fs-5 text-dark">Rp ${parseFloat(p.price).toLocaleString('id-ID')}</span>
-                                    </div>
-                                    <div class="d-flex justify-content-between align-items-center border-bottom border-secondary border-opacity-10 pb-2 mb-2">
-                                        <span class="text-muted fw-medium">Pajak (PPN)</span>
-                                        <span>${taxInfo}</span>
-                                    </div>
-                                    <div class="d-flex justify-content-between align-items-center pt-2">
-                                        <span class="text-dark fw-bold">Harga Final</span>
-                                        <span class="text-success fw-bold fs-4">Rp ${Math.round(finalPrice).toLocaleString('id-ID')}</span>
-                                    </div>
-                                </div>
-                                
-                                <div class="row g-3 mb-4">
-                                    <div class="col-6">
-                                        <div class="p-3 bg-white rounded-3 border shadow-sm h-100">
-                                            <label class="form-label small fw-bold text-primary mb-1 d-block text-uppercase">Landing Page</label>
-                                            ${p.is_public == 1 ? '<span class="badge bg-success-subtle text-success border px-2 py-1"><i class="bi bi-eye me-1"></i>Terlihat</span>' : '<span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-eye-slash me-1"></i>Tersembunyi</span>'}
-                                        </div>
-                                    </div>
-                                    <div class="col-6">
-                                        <div class="p-3 bg-white rounded-3 border shadow-sm h-100">
-                                            <label class="form-label small fw-bold text-primary mb-1 d-block text-uppercase">Customer Portal</label>
-                                            ${p.show_on_customer == 1 ? '<span class="badge bg-info-subtle text-info border px-2 py-1"><i class="bi bi-check-circle me-1"></i>Tampil</span>' : '<span class="badge bg-secondary-subtle text-secondary border px-2 py-1"><i class="bi bi-x-circle me-1"></i>Sembunyi</span>'}
-                                        </div>
-                                    </div>
-                                </div>
-                                
-                                <div class="row g-3">
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold text-primary mb-1 text-uppercase">MikroTik Router</label>
-                                        <div class="d-flex align-items-center bg-white p-3 rounded-3 border shadow-sm">
-                                            <i class="bi bi-router-fill text-primary fs-4 me-3"></i>
-                                            <div>
-                                                <span class="fw-bold text-dark d-block">${document.querySelector(`#edit_router_id option[value="${p.router_id}"]`)?.text || 'Router Default'}</span>
-                                                <small class="text-muted">MikroTik Gateway</small>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-md-6">
-                                        <label class="form-label small fw-bold text-primary mb-1 text-uppercase">PPPoE Profile</label>
-                                        <div class="d-flex align-items-center bg-white p-3 rounded-3 border shadow-sm">
-                                            <i class="bi bi-person-vcard-fill text-info fs-4 me-3"></i>
-                                            <div>
-                                                <span class="fw-bold font-monospace text-dark d-block">${p.pppoe_profile}</span>
-                                                <small class="text-muted">MikroTik API Profile</small>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="col-12 mt-3">
-                                        <label class="form-label small fw-bold text-primary mb-1 text-uppercase">Deskripsi Paket</label>
-                                        <div class="p-3 bg-white rounded-3 border shadow-sm">
-                                            <p class="mb-0 text-dark" style="line-height: 1.6;">${p.description || '<span class="text-muted fst-italic">Tidak ada deskripsi yang ditambahkan.</span>'}</p>
-                                        </div>
-                                    </div>
+                            <div class="d-flex align-items-center gap-3 pb-3 mb-3 border-bottom">
+                                ${p.image_filename ? `<img src="/img/packages/${p.image_filename}" class="rounded-3 border" style="width:56px; height:56px; object-fit:cover;">` : ''}
+                                <div>
+                                    <div class="fw-bold fs-6 text-main">${p.name}</div>
+                                    <span class="col-badge col-badge-blue mt-1">${p.speed}</span>
                                 </div>
                             </div>
+                            <table class="pkg-modal-kv">
+                                <tr><th>Harga Dasar</th><td class="col-num fw-semibold">Rp ${parseFloat(p.price).toLocaleString('id-ID')}</td></tr>
+                                <tr><th>Pajak (PPN)</th><td>${p.tax_rate ? p.tax_rate + '%' : '0%'}</td></tr>
+                                <tr><th>Harga Final</th><td class="col-num fw-bold text-success">Rp ${Math.round(finalPrice).toLocaleString('id-ID')}</td></tr>
+                                <tr><th>Router MikroTik</th><td>${routerName}</td></tr>
+                                <tr><th>PPPoE Profile</th><td class="font-monospace">${p.pppoe_profile || 'default'}</td></tr>
+                                <tr><th>Visibilitas</th><td>
+                                    <span class="col-badge ${p.is_public == 1 ? 'col-badge-green' : 'col-badge-muted'} me-1">Landing: ${p.is_public == 1 ? 'Tampil' : 'Sembunyi'}</span>
+                                    <span class="col-badge ${p.show_on_customer == 1 ? 'col-badge-blue' : 'col-badge-muted'}">Customer: ${p.show_on_customer == 1 ? 'Tampil' : 'Sembunyi'}</span>
+                                </td></tr>
+                                <tr><th>Deskripsi</th><td class="text-muted">${p.description || '-'}</td></tr>
+                            </table>
                         `;
                         $('#packageDetails').html(html);
                         $('#viewPackageModal').modal('show');
@@ -823,121 +710,76 @@
                 });
         };
 
-        // Shared Form Submit Handler
         function handleFormSubmit(form, method, url, modalId, successMsg) {
             const formData = new FormData(form);
             const btn = $(form).find('button[type="submit"]');
             const originalText = btn.text();
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan...');
 
-            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
-            
-            // Manual Tax Rate Check for checkbox logic consistency
-            if (!$(form).find('input[name="enable_tax"]').is(':checked')) {
-                formData.set('tax_rate', 0);
-            }
-            if (!$(form).find('input[name="is_public"]').is(':checked')) {
-                formData.set('is_public', 0);
-            } else {
-                formData.set('is_public', 1);
-            }
-            if (!$(form).find('input[name="show_on_customer"]').is(':checked')) {
-                formData.set('show_on_customer', 0);
-            } else {
-                formData.set('show_on_customer', 1);
-            }
+            if (!$(form).find('input[name="enable_tax"]').is(':checked')) formData.set('tax_rate', 0);
+            formData.set('is_public', $(form).find('input[name="is_public"]').is(':checked') ? 1 : 0);
+            formData.set('show_on_customer', $(form).find('input[name="show_on_customer"]').is(':checked') ? 1 : 0);
 
-            fetch(url, {
-                method: method,
-                body: formData 
-            })
-            .then(r => r.json())
-            .then(data => {
-                if(data.success) {
-                    showToast('success', successMsg);
-                    $(modalId).modal('hide');
-                    setTimeout(() => location.reload(), 1000);
-                } else {
-                    showToast('error', data.message || 'Terjadi kesalahan saat menyimpan data');
-                }
-            })
-            .catch(err => {
-                console.error(err);
-                showToast('error', 'Gagal menghubungi server. Periksa koneksi internet.');
-            })
-            .finally(() => {
-                btn.prop('disabled', false).text(originalText);
-            });
+            fetch(url, { method, body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast('success', successMsg);
+                        $(modalId).modal('hide');
+                        setTimeout(() => location.reload(), 900);
+                    } else {
+                        showToast('error', data.message || 'Terjadi kesalahan saat menyimpan data');
+                    }
+                })
+                .catch(() => showToast('error', 'Gagal menghubungi server.'))
+                .finally(() => btn.prop('disabled', false).text(originalText));
         }
 
-        // --- IMPORT ACTIONS ---
         $('#importPackagesForm').on('submit', function(e) {
             e.preventDefault();
             const file = $('#packageFile')[0].files[0];
             if (!file) return;
-
             const ext = file.name.split('.').pop().toLowerCase();
             const url = ext === 'xlsx' ? '/admin/layanan/packages/import/packages/xlsx' : '/admin/layanan/packages/import/packages/json';
-            
             const formData = new FormData(this);
             const btn = $(this).find('button[type="submit"]');
             const progress = $('#importProgress');
-            
+
             btn.prop('disabled', true).addClass('d-none');
             progress.removeClass('d-none');
 
-            fetch(url, {
-                method: 'POST',
-                body: formData
-            })
-            .then(r => r.json())
-            .then(data => {
-                if (data.success) {
-                    showToast('success', data.message);
-                    $('#importPackagesModal').modal('hide');
-                    setTimeout(() => location.reload(), 2000);
-                } else {
-                    showToast('error', data.message || 'Gagal mengimport data');
-                }
-            })
-            .catch(err => {
-                console.error(err);
-                showToast('error', 'Gagal menghubungi server');
-            })
-            .finally(() => {
-                btn.prop('disabled', false).removeClass('d-none');
-                progress.addClass('d-none');
-            });
+            fetch(url, { method: 'POST', body: formData })
+                .then(r => r.json())
+                .then(data => {
+                    if (data.success) {
+                        showToast('success', data.message);
+                        $('#importPackagesModal').modal('hide');
+                        setTimeout(() => location.reload(), 1500);
+                    } else {
+                        showToast('error', data.message || 'Gagal mengimport data');
+                    }
+                })
+                .catch(() => showToast('error', 'Gagal menghubungi server'))
+                .finally(() => {
+                    btn.prop('disabled', false).removeClass('d-none');
+                    progress.addClass('d-none');
+                });
         });
 
-        // Toast Notification Function
         function showToast(type, msg) {
             const id = 'toast-' + Date.now();
-            const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
-            
-            let bg;
-            if (type === 'success') { bg = currentTheme === 'light' ? 'rgba(16, 185, 129, 1)' : 'rgba(16, 185, 129, 0.9)'; } 
-            else if (type === 'error') { bg = currentTheme === 'light' ? 'rgba(244, 63, 94, 1)' : 'rgba(244, 63, 94, 0.9)'; } 
-            else { bg = currentTheme === 'light' ? 'rgba(99, 102, 241, 1)' : 'rgba(99, 102, 241, 0.9)'; }
-
-            const icon = type === 'success' ? 'bi-check-circle-fill' : type === 'error' ? 'bi-x-circle-fill' : 'bi-info-circle-fill';
-            
+            const bg = type === 'success' ? '#16a34a' : (type === 'error' ? '#dc2626' : '#2563eb');
             const html = `
-                <div id="${id}" class="toast align-items-center text-white border-0 shadow-lg mb-3" role="alert" aria-live="assertive" aria-atomic="true" style="border-radius: 16px; background: ${bg}; backdrop-filter: blur(10px);">
-                    <div class="d-flex">
-                        <div class="toast-body d-flex align-items-center gap-2 py-3 px-4">
-                            <i class="bi ${icon} fs-5"></i>
-                            <div>
-                                <strong class="d-block mb-1">${type === 'success' ? 'Berhasil' : 'Gagal'}</strong>
-                                <span class="small opacity-75">${msg}</span>
-                            </div>
-                        </div>
-                        <button type="button" class="btn-close btn-close-white me-3 m-auto" data-bs-dismiss="toast"></button>
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow mb-2" role="alert" style="border-radius: 8px; background: ${bg};">
+                    <div class="d-flex p-2">
+                        <div class="toast-body py-1 small">${msg}</div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
                     </div>
                 </div>`;
             $('#toastContainer').append(html);
-            const t = new bootstrap.Toast(document.getElementById(id), { delay: 4000 });
-            t.show();
-            setTimeout(() => $(`#${id}`).remove(), 5000);
+            const el = document.getElementById(id);
+            new bootstrap.Toast(el, { delay: 4000 }).show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
         }
     </script>
     <script src="/js/admin-main.js"></script>
