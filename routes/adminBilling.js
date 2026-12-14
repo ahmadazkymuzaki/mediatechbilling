@@ -158,13 +158,17 @@ const remittanceStorage = multer.diskStorage({
 const uploadRemittanceProof = multer({
     storage: remittanceStorage,
     fileFilter: (req, file, cb) => {
-        if (file.mimetype.startsWith('image/')) {
+        const ext = path.extname(String(file.originalname || '')).toLowerCase();
+        const mime = String(file.mimetype || '').toLowerCase();
+        const isImage = mime.startsWith('image/') && !mime.includes('svg') && ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext);
+        const isPdf = (mime === 'application/pdf' || mime === 'application/x-pdf') && ext === '.pdf';
+        if (isImage || isPdf) {
             cb(null, true);
         } else {
-            cb(new Error('Hanya file gambar yang diperbolehkan'), false);
+            cb(new Error('Hanya file gambar (PNG, JPG, WEBP) atau PDF yang diperbolehkan'), false);
         }
     },
-    limits: { fileSize: 5 * 1024 * 1024 }
+    limits: { fileSize: 10 * 1024 * 1024 }
 });
 
 

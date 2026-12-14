@@ -407,9 +407,11 @@
                                             Rp <%= Number(r.amount || 0).toLocaleString('id-ID') %>
                                         </td>
                                         <td class="text-center">
-                                            <% if (r.proof_image) { %>
+                                            <% if (r.proof_image) {
+                                                const isPdfProof = String(r.proof_image).toLowerCase().endsWith('.pdf');
+                                            %>
                                                 <button type="button" class="col-btn-detail" style="padding: 0.24rem 0.6rem; font-size: 0.75rem;" onclick="viewProof('<%= r.proof_image %>')">
-                                                    <i class="bi bi-image"></i> Lihat
+                                                    <i class="bi <%= isPdfProof ? 'bi-file-earmark-pdf text-danger' : 'bi-image' %>"></i> <%= isPdfProof ? 'PDF' : 'Lihat' %>
                                                 </button>
                                             <% } else { %>
                                                 <span class="text-muted small">-</span>
@@ -516,19 +518,26 @@
                                 <textarea class="form-control" name="notes" rows="2" placeholder="Misal: Kurang Rp 2.000, setoran bertahap..."></textarea>
                             </div>
                             <div class="col-12">
-                                <label class="form-label text-secondary fw-semibold small">Bukti Transaksi (Opsional)</label>
+                                <label class="form-label text-secondary fw-semibold small">Bukti Transaksi (Gambar / PDF — Opsional)</label>
                                 <div class="rem-dropzone" id="remittanceDropZone">
-                                    <input type="file" id="remittanceProof" accept="image/*">
+                                    <input type="file" id="remittanceProof" accept="image/png,image/jpeg,image/webp,image/gif,.pdf,application/pdf">
                                     <div id="remittanceUploadPlaceholder">
                                         <i class="bi bi-cloud-arrow-up fs-3 text-muted d-block mb-1"></i>
-                                        <div class="small fw-semibold text-main">Klik atau seret gambar ke sini</div>
-                                        <div class="small text-muted">Bisa juga tempel (Ctrl+V) dari clipboard</div>
+                                        <div class="small fw-semibold text-main">Klik atau seret gambar / file PDF ke sini</div>
+                                        <div class="small text-muted">Mendukung PNG, JPG, WEBP, PDF (maks. 10MB) atau tempel gambar (Ctrl+V)</div>
                                     </div>
                                     <div class="rem-preview-wrap" id="remittancePreviewContainer">
                                         <button type="button" class="rem-remove-btn" onclick="clearRemittancePreview(event)">
                                             <i class="bi bi-x"></i>
                                         </button>
                                         <img src="" id="remittanceImagePreview" alt="Preview">
+                                        <div id="remittancePdfPreview" class="d-none align-items-center justify-content-center gap-2 p-3 rounded-3 border bg-white text-start">
+                                            <i class="bi bi-file-earmark-pdf-fill text-danger fs-2"></i>
+                                            <div class="overflow-hidden">
+                                                <div class="fw-semibold text-dark text-truncate small" id="remittancePdfName">dokumen.pdf</div>
+                                                <div class="text-muted" style="font-size: 0.74rem;" id="remittancePdfSize">PDF</div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -596,9 +605,13 @@
         <div class="modal-dialog modal-dialog-centered modal-lg">
             <div class="modal-content bg-transparent border-0 text-center">
                 <img id="proofImageFull" src="" class="img-fluid rounded-3 shadow-lg" style="max-height: 82vh;">
-                <div class="mt-3">
+                <iframe id="proofPdfFull" src="" class="d-none rounded-3 shadow-lg bg-white" style="width: 100%; height: 78vh; border: none;"></iframe>
+                <div class="mt-3 d-flex justify-content-center gap-2 flex-wrap">
                     <button class="btn btn-light btn-sm px-4 fw-semibold" data-bs-dismiss="modal">Tutup</button>
-                    <a id="downloadProof" href="#" class="btn btn-primary btn-sm px-4 fw-semibold ms-2" download>
+                    <a id="openProofTab" href="#" target="_blank" rel="noopener" class="btn btn-outline-light btn-sm px-3 fw-semibold d-none">
+                        <i class="bi bi-box-arrow-up-right me-1"></i> Buka Tab Baru
+                    </a>
+                    <a id="downloadProof" href="#" class="btn btn-primary btn-sm px-4 fw-semibold" download>
                         <i class="bi bi-download me-1"></i> Unduh
                     </a>
                 </div>
@@ -840,20 +853,39 @@
 
         function resetRemittanceForm() {
             $('#remittanceProof').val('');
-            $('#remittanceImagePreview').attr('src', '');
+            $('#remittanceImagePreview').attr('src', '').show();
+            $('#remittancePdfPreview').addClass('d-none').removeClass('d-inline-flex');
             $('#remittancePreviewContainer').hide();
             $('#remittanceUploadPlaceholder').show();
         }
 
         function handleRemittanceFile(file) {
-            if (!file || !file.type.startsWith('image/')) return;
-            const reader = new FileReader();
-            reader.onload = e => {
-                $('#remittanceImagePreview').attr('src', e.target.result);
+            if (!file) return;
+            const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+            const isImg = file.type.startsWith('image/') && !file.type.includes('svg');
+            if (!isImg && !isPdf) {
+                showToast('warning', 'Format Tidak Didukung', 'Hanya file gambar (PNG, JPG, WEBP) atau PDF yang diperbolehkan.');
+                $('#remittanceProof').val('');
+                return;
+            }
+            if (isPdf) {
+                $('#remittanceImagePreview').attr('src', '').hide();
+                $('#remittancePdfName').text(file.name || 'dokumen.pdf');
+                const kb = file.size / 1024;
+                $('#remittancePdfSize').text(kb >= 1024 ? (kb / 1024).toFixed(2) + ' MB • PDF' : Math.round(kb) + ' KB • PDF');
+                $('#remittancePdfPreview').removeClass('d-none').addClass('d-inline-flex');
                 $('#remittancePreviewContainer').show();
                 $('#remittanceUploadPlaceholder').hide();
-            };
-            reader.readAsDataURL(file);
+            } else {
+                $('#remittancePdfPreview').addClass('d-none').removeClass('d-inline-flex');
+                const reader = new FileReader();
+                reader.onload = e => {
+                    $('#remittanceImagePreview').attr('src', e.target.result).show();
+                    $('#remittancePreviewContainer').show();
+                    $('#remittanceUploadPlaceholder').hide();
+                };
+                reader.readAsDataURL(file);
+            }
             const dt = new DataTransfer();
             dt.items.add(file);
             document.getElementById('remittanceProof').files = dt.files;
@@ -866,7 +898,16 @@
 
         function viewProof(filename) {
             const url = filename.startsWith('/uploads') ? filename : '/uploads/remittances/' + filename;
-            $('#proofImageFull').attr('src', url);
+            const isPdf = /\.pdf(\?|$)/i.test(url);
+            if (isPdf) {
+                $('#proofImageFull').addClass('d-none').attr('src', '');
+                $('#proofPdfFull').removeClass('d-none').attr('src', url);
+                $('#openProofTab').removeClass('d-none').attr('href', url);
+            } else {
+                $('#proofPdfFull').addClass('d-none').attr('src', '');
+                $('#openProofTab').addClass('d-none').attr('href', '#');
+                $('#proofImageFull').removeClass('d-none').attr('src', url);
+            }
             $('#downloadProof').attr('href', url);
             new bootstrap.Modal(document.getElementById('proofViewerModal')).show();
         }
