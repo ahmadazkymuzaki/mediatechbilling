@@ -238,7 +238,7 @@
         });
         const chk = s.check;
         const checkInfo = chk ? h('p', null,
-            badge(chk.available ? 'Pembaruan tersedia: ' + chk.latest : 'Sudah versi terbaru (' + chk.latest + ')', chk.available ? 'warn' : 'ok'),
+            badge(chk.available ? 'warn' : 'ok', chk.available ? 'Pembaruan tersedia: ' + chk.latest : 'Sudah versi terbaru (' + chk.latest + ')'),
             chk.available && chk.message ? ' ' + chk.message : '',
             chk.available && chk.date ? ' (' + when(chk.date) + ')' : '',
             ' · dicek ' + when(chk.checkedAt)) : null;
@@ -345,17 +345,19 @@
                     syncMove();
                 }
             });
-            const act = d.movable
-                ? btn('Uji 1 modem', run(() => doMove([d.sn])), { ic: 'refresh' })
-                : d.kind === 'unknown'
-                    ? btn('Baca URL', run(async () => { const r = await api('/acs-url/read', { method: 'POST', body: { sn: d.sn } }); toast(r.immediate ? 'Permintaan dikirim ke ' + d.sn : 'Masuk antrean untuk ' + d.sn); }), { ic: 'search' })
-                    : h('span', { class: 'muted' }, d.kind === 'domain' ? 'Dilindungi' : '—');
+            const act = h('div', { class: 'acts' },
+                btn('Summon', run(() => summonModem(d.sn)), { kind: 'sm', ic: 'activity' }),
+                d.movable
+                    ? btn('Uji 1 modem', run(() => doMove([d.sn])), { kind: 'sm', ic: 'refresh' })
+                    : d.kind === 'unknown'
+                        ? btn('Baca URL', run(async () => { const r = await api('/acs-url/read', { method: 'POST', body: { sn: d.sn } }); toast(r.immediate ? 'Permintaan dikirim ke ' + d.sn : 'Masuk antrean untuk ' + d.sn); }), { kind: 'sm', ic: 'search' })
+                        : d.kind === 'domain' ? h('span', { class: 'mut' }, 'Dilindungi') : null);
             return h('tr', null,
                 td('', cb, 'col-pick'),
-                td('Status', badge(d.online ? 'Online' : 'Offline', d.online ? 'ok' : 'neutral')),
+                td('Status', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
                 td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
-                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'muted', style: 'display:block' }, d.pppoe) : null)),
-                td('URL ACS', h('div', null, badge(lbl, tone), ' ', h('span', { class: 'mono' }, d.url || '-'))),
+                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
+                td('URL ACS', h('div', null, badge(tone === 'neutral' ? '' : tone, lbl), ' ', h('span', { class: 'mono' }, d.url || '-'))),
                 td('Aksi', act));
         })) : emptyState('router', 'Tidak ada modem di kategori ini',
             acsUrlState.tab === 'public_ip' && c.unknown ? 'Sebagian modem belum melaporkan URL ACS-nya. Tekan "Baca URL ACS" dulu untuk memeriksa.' : 'Ubah filter atau kata kunci pencarian.');
@@ -515,8 +517,23 @@
     const deviceQuery = () => new URLSearchParams({ q: filter.q, status: filter.status, page: filter.page, per: filter.per, sort: filter.sort, dir: filter.dir });
     const reload = () => run(route)();
 
+    async function summonModem(sn, noteEl) {
+        if (noteEl) noteEl.textContent = 'Memanggil modem (Summon)…';
+        const r = await api('/devices/' + encodeURIComponent(sn) + '/summon', { method: 'POST' });
+        const sec = ((r.ms || 0) / 1000).toFixed(1) + ' dtk';
+        const msg = r.answered
+            ? `Modem ${sn} menjawab (${sec}).`
+            : r.rejected
+                ? `Modem ${sn} merespons tapi kredensial Connection Request ditolak (401, ${sec}).`
+                : `Modem ${sn} tidak menjawab Connection Request (${sec}).`;
+        if (noteEl) noteEl.textContent = msg;
+        toast(msg, r.answered ? 'ok' : 'bad');
+        return r;
+    }
+
     const rowActions = (d, e) => menu(e.currentTarget, [
         { ic: 'eye', label: 'Lihat detail', run: () => openDevice(d.sn) },
+        can('operator') && { ic: 'activity', label: 'Summon (tes panggil)', run: run(() => summonModem(d.sn)) },
         can('operator') && { ic: 'refresh', label: 'Ambil info terbaru', run: run(async () => { await api('/devices/' + encodeURIComponent(d.sn) + '/info', { method: 'POST' }); toast('Permintaan info masuk antrean.'); }) },
         can('operator') && { ic: 'template', label: 'Terapkan template', run: run(() => applyTemplate([d.sn])) },
         can('operator') && { ic: 'power', label: 'Reboot', danger: true, run: () => rebootDialog(d.sn) }
@@ -694,6 +711,7 @@
             ]],
             actions: ['Aksi', d => can('operator') ? h('div', { class: 'actions' },
                 btn('Ambil info terbaru', run(fetchInfo), { kind: 'primary', ic: 'refresh' }),
+                btn('Summon', run(() => summonModem(sn, note)), { ic: 'activity' }),
                 btn('Periksa parameter', run(discover), { ic: 'activity' }),
                 d.canWifi ? btn('Ubah WiFi', () => wifiDialog(d), { ic: 'wifi' }) : null,
                 btn('Terapkan template', run(() => applyTemplate([sn])), { ic: 'template' }),
@@ -715,7 +733,9 @@
             current = d;
             const content = [
                 h('div', { class: 'detail-head' }, statusBadge(d), h('span', { class: 'mut' }, 'Terakhir lapor ' + when(d.lastInform))),
-                can('operator') ? h('div', { class: 'actions' }, btn('Ambil info terbaru', run(fetchInfo), { kind: 'primary', ic: 'refresh' })) : null,
+                can('operator') ? h('div', { class: 'actions' },
+                    btn('Ambil info terbaru', run(fetchInfo), { kind: 'primary', ic: 'refresh' }),
+                    btn('Summon', run(() => summonModem(sn, note)), { ic: 'activity' })) : null,
                 note,
                 catalog.discoveryNote(d, run(discover)),
                 h('div', { class: 'tabs', role: 'tablist' }, Object.entries(TABS).map(([key, [label]]) => h('button', {

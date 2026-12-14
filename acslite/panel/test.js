@@ -147,6 +147,10 @@ function totp(secret, step) {
     check('reboot kode salah ditolak', (await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: op, body: { confirm: '0000' } })).status === 400);
     await call('/api/devices/SN-0000ABCD/reboot', { method: 'POST', cookie: op, body: { confirm: 'abcd' } });
     check('reboot terkirim', tasks.at(-1).name === 'Reboot');
+    const beforeSummon = tasks.length;
+    const smPanel = await call('/api/devices/SN-0000ABCD/summon', { method: 'POST', cookie: op, body: {} });
+    check('summon dari panel: operator boleh, tanpa membuat tugas', smPanel.status === 200 && smPanel.json().answered === true && tasks.length === beforeSummon);
+    check('summon dari panel: viewer ditolak', (await call('/api/devices/SN-0000ABCD/summon', { method: 'POST', cookie: viewer, body: {} })).status === 403);
     await call('/api/devices/SN-0000ABCD/wifi', { method: 'POST', cookie: op, body: { ssid: 'Baru', password: 'sandi-wifi-baru' } });
     check('ubah WiFi terkirim', tasks.at(-2).payload.parameters[W + 'SSID'] === 'Baru');
     check('nama WiFi dibaca balik', tasks.at(-1).name === 'GetParameterValues' && tasks.at(-1).payload.parameter_names[0] === W + 'SSID');

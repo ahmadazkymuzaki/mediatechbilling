@@ -890,6 +890,7 @@ const routes = [
         await task(d.serial_number, 'GetParameterValues', { parameter_names: names });
         return { queued: true, immediate: await kick(d.serial_number) };
     }],
+    ['POST', /^\/api\/devices\/([^/]+)\/summon$/, 'operator', ({ args, user }) => summonDevice(args[0], user.username)],
     ['POST', /^\/api\/devices\/([^/]+)\/wifi$/, 'operator', async ({ args, body, user }) => {
         const d = await findDevice(args[0]);
         const w = wifiPaths(d);
@@ -1288,12 +1289,13 @@ function billingDevice(d) {
 const BILLING_FILE = path.join(DATA, 'billing-token.json');
 const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FILE, 'utf8')); } catch { return null; } };
 
-// Summon: hanya memanggil modem, tidak mengubah apa pun, jadi tidak butuh izin tulis
+// Summon: hanya memanggil modem (Connection Request), tidak membuat tugas atau mengubah konfigurasi
 const summoned = new Map(); // serial -> waktu panggilan terakhir
-async function billingSummon(res, sn) {
+async function summonDevice(sn, actor) {
     const d = await findDevice(sn);
     need(Date.now() - (summoned.get(d.serial_number) || 0) >= Math.min(GAP_MS, 10000), 'Tunggu beberapa detik sebelum memanggil modem ini lagi.', 429);
     summoned.set(d.serial_number, Date.now());
+    const start = Date.now();
     let answered = false, rejected = false;
     try {
         const r = await fetch(UPSTREAM + '/api/refresh?sn=' + encodeURIComponent(d.serial_number), { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'X-API-Key': apiKey } });
@@ -1301,7 +1303,13 @@ async function billingSummon(res, sn) {
         // 401 berarti ada yang menjawab di alamat modem, hanya kredensial panggilannya tidak cocok
         rejected = !r.ok && /\b401\b/.test(await r.text());
     } catch { /* tidak menjawab */ }
-    return sendJson(res, 200, { answered, rejected });
+    const ms = Date.now() - start;
+    if (actor) audit(actor, 'summon', d.serial_number, (answered ? 'menjawab' : rejected ? 'ditolak (401)' : 'tidak menjawab') + ' (' + (ms / 1000).toFixed(1) + ' dtk)');
+    return { answered, rejected, ms };
+}
+async function billingSummon(res, sn) {
+    const r = await summonDevice(sn);
+    return sendJson(res, 200, { answered: r.answered, rejected: r.rejected });
 }
 
 // Pemindahan URL ACS ke alamat lokal server ini. Billing tidak bisa menentukan alamatnya: token yang bocor
