@@ -1,7 +1,21 @@
 <%
     const tech = (typeof technician !== 'undefined' && technician) ? technician : {};
     const techName = tech.name || tech.phone || 'Teknisi';
-    const techArea = tech.area_coverage || 'Semua Wilayah';
+    const rawAreaStr = String(tech.area_coverage || '').trim();
+    const techAreaList = rawAreaStr
+        ? rawAreaStr.split(',').map(s => s.trim()).filter(Boolean)
+        : [];
+    const isAllAreas = techAreaList.length === 0
+        || /^all$/i.test(rawAreaStr)
+        || /semua/i.test(rawAreaStr);
+    let techAreaLabel = 'Semua Wilayah';
+    if (!isAllAreas) {
+        if (techAreaList.length <= 2) {
+            techAreaLabel = techAreaList.join(', ');
+        } else {
+            techAreaLabel = `${techAreaList.length} Wilayah Tugas`;
+        }
+    }
     const techRole = tech.role || 'technician';
     const ops = (typeof opSummary !== 'undefined' && opSummary) ? opSummary : {};
 
@@ -61,10 +75,18 @@
                 <h1 class="tp-welcome__name"><%= techName %></h1>
             </div>
             <div class="tp-welcome__meta">
-                <span class="tp-badge tp-badge--primary">
-                    <i class="bi bi-geo-alt"></i>
-                    <span><%= techArea %></span>
-                </span>
+                <% if (!isAllAreas && techAreaList.length > 2) { %>
+                    <button type="button" class="tp-badge tp-badge--primary" style="cursor:pointer;" data-bs-toggle="modal" data-bs-target="#techAreaListModal" title="Klik untuk melihat daftar wilayah">
+                        <i class="bi bi-geo-alt"></i>
+                        <span><%= techAreaLabel %></span>
+                        <i class="bi bi-chevron-down" style="font-size: 0.65rem;"></i>
+                    </button>
+                <% } else { %>
+                    <span class="tp-badge tp-badge--primary">
+                        <i class="bi bi-geo-alt"></i>
+                        <span><%= techAreaLabel %></span>
+                    </span>
+                <% } %>
                 <span class="tp-badge tp-badge--neutral">
                     <i class="bi bi-shield-check"></i>
                     <span class="text-capitalize"><%= techRole %></span>
@@ -540,6 +562,25 @@
             };
         });
     </script>
+    <% if (!isAllAreas && techAreaList.length > 2) { %>
+    <div class="modal fade" id="techAreaListModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-3 py-2">
+                    <h6 class="modal-title fw-bold mb-0"><i class="bi bi-geo-alt-fill text-primary me-1"></i>Wilayah Tugas (<%= techAreaList.length %> Area)</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body p-3">
+                    <div class="d-flex flex-wrap gap-2">
+                        <% techAreaList.forEach(function(areaName) { %>
+                            <span class="tp-badge tp-badge--neutral"><%= areaName %></span>
+                        <% }); %>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <% } %>
     <script src="/js/fcm-client-sync.js" defer></script>
 </body>
 </html>
