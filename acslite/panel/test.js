@@ -445,6 +445,22 @@ function totp(secret, step) {
     const mvRes = mvPanel.json().results || [];
     const sentSns = tasks.slice(beforeDomain).filter(t => t.name === 'SetParameterValues').map(t => t.sn);
     check('pindah URL dari panel: IP publik dipindah, domain dilewati', mvPanel.status === 200 && mvRes.find(r => r.sn === devices[0].serial_number).status === 'queued' && mvRes.find(r => r.sn === devices[1].serial_number).reason === 'domain' && sentSns.join() === devices[0].serial_number);
+    // cek & reset Connection Request
+    check('CR check hanya untuk admin', (await call('/api/cr-check', { cookie: viewer })).status === 403);
+    const crScanRes = await call('/api/cr-check/scan', { method: 'POST', cookie: admin, body: {} });
+    check('scan CR dimulai untuk modem online', crScanRes.status === 200 && crScanRes.json().started === true && crScanRes.json().total >= 1);
+    await new Promise(r => setTimeout(r, 200));
+    const crState = (await call('/api/cr-check', { cookie: admin })).json();
+    check('hasil scan CR tercatat', crState.counts.ok >= 1);
+    const beforeCr = tasks.length;
+    const crResetRes = await call('/api/cr-check/reset', { method: 'POST', cookie: admin, body: { serials: [devices[0].serial_number] } });
+    const crTask = tasks.slice(beforeCr).find(t => t.name === 'SetParameterValues');
+    check('reset CR mengosongkan ConnectionRequestUsername/Password', crResetRes.status === 200 && crTask && crTask.payload.parameters['InternetGatewayDevice.ManagementServer.ConnectionRequestUsername'] === '' && crTask.payload.parameters['InternetGatewayDevice.ManagementServer.ConnectionRequestPassword'] === '');
+    // ubah Periodic Inform massal dari panel admin
+    check('jeda lapor panel hanya untuk admin', (await call('/api/inform-interval', { method: 'POST', cookie: viewer, body: { seconds: 300 } })).status === 403);
+    check('jeda lapor panel di bawah 60 dtk ditolak', (await call('/api/inform-interval', { method: 'POST', cookie: admin, body: { seconds: 30 } })).status === 400);
+    const ivPanel = await call('/api/inform-interval', { method: 'POST', cookie: admin, body: { seconds: 180 } });
+    check('jeda lapor panel 180 dtk masuk antrean', ivPanel.status === 200 && ivPanel.json().queued >= 1);
     delete devices[1].parameters[MS];
     devices[0].parameters = simpan;
     await bt('/revoke', 'POST');

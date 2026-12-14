@@ -765,6 +765,11 @@ const routes = [
     ['GET', /^\/api\/acs-url$/, 'admin', () => acsUrlOverview()],
     ['POST', /^\/api\/acs-url\/read$/, 'admin', ({ body, user }) => readAcsUrls(user.username, body || {})],
     ['POST', /^\/api\/acs-url\/move$/, 'admin', ({ body, user }) => moveAcsUrls(body && body.serials, user.username)],
+    ['GET', /^\/api\/cr-check$/, 'admin', () => crOverview()],
+    ['POST', /^\/api\/cr-check\/scan$/, 'admin', ({ user }) => crStartScan(user.username)],
+    ['POST', /^\/api\/cr-check\/reset$/, 'admin', ({ body, user }) => crReset(body && body.serials, user.username)],
+    ['GET', /^\/api\/inform-interval$/, 'admin', () => intervalOverview()],
+    ['POST', /^\/api\/inform-interval$/, 'admin', ({ body, user }) => setAllInformInterval(body && body.seconds, user.username, 60)],
     ['POST', /^\/api\/update$/, 'admin', ({ user }) => {
         const info = updateInfo();
         need(info.ready, 'Tombol pembaruan belum aktif di server ini.', 503);
@@ -1291,21 +1296,85 @@ const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FIL
 
 // Summon: hanya memanggil modem (Connection Request), tidak membuat tugas atau mengubah konfigurasi
 const summoned = new Map(); // serial -> waktu panggilan terakhir
-async function summonDevice(sn, actor) {
-    const d = await findDevice(sn);
-    need(Date.now() - (summoned.get(d.serial_number) || 0) >= Math.min(GAP_MS, 10000), 'Tunggu beberapa detik sebelum memanggil modem ini lagi.', 429);
-    summoned.set(d.serial_number, Date.now());
+const CR_USER = IGD + 'ManagementServer.ConnectionRequestUsername';
+const CR_PASS = IGD + 'ManagementServer.ConnectionRequestPassword';
+const crScan = { running: false, total: 0, done: 0, startedAt: '', finishedAt: '', results: new Map(), resetAt: new Map() };
+async function probeSummon(sn, timeoutMs = 15000) {
     const start = Date.now();
     let answered = false, rejected = false;
     try {
-        const r = await fetch(UPSTREAM + '/api/refresh?sn=' + encodeURIComponent(d.serial_number), { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'X-API-Key': apiKey } });
+        const r = await fetch(UPSTREAM + '/api/refresh?sn=' + encodeURIComponent(sn), { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'X-API-Key': apiKey } });
         answered = r.ok;
         // 401 berarti ada yang menjawab di alamat modem, hanya kredensial panggilannya tidak cocok
         rejected = !r.ok && /\b401\b/.test(await r.text());
     } catch { /* tidak menjawab */ }
     const ms = Date.now() - start;
-    if (actor) audit(actor, 'summon', d.serial_number, (answered ? 'menjawab' : rejected ? 'ditolak (401)' : 'tidak menjawab') + ' (' + (ms / 1000).toFixed(1) + ' dtk)');
-    return { answered, rejected, ms };
+    const status = answered ? 'ok' : rejected ? 'rejected' : 'timeout';
+    crScan.results.set(sn, { status, ms, at: new Date().toISOString() });
+    return { answered, rejected, ms, status };
+}
+async function summonDevice(sn, actor) {
+    const d = await findDevice(sn);
+    need(Date.now() - (summoned.get(d.serial_number) || 0) >= Math.min(GAP_MS, 10000), 'Tunggu beberapa detik sebelum memanggil modem ini lagi.', 429);
+    summoned.set(d.serial_number, Date.now());
+    const r = await probeSummon(d.serial_number, 15000);
+    if (actor) audit(actor, 'summon', d.serial_number, (r.answered ? 'menjawab' : r.rejected ? 'ditolak (401)' : 'tidak menjawab') + ' (' + (r.ms / 1000).toFixed(1) + ' dtk)');
+    return { answered: r.answered, rejected: r.rejected, ms: r.ms };
+}
+async function crOverview() {
+    const all = await allDevices(true);
+    const counts = { total: all.length, ok: 0, rejected: 0, timeout: 0, untested: 0 };
+    const order = { rejected: 0, timeout: 1, untested: 2, ok: 3 };
+    const devices = all.map(d => {
+        const s = summary(d, []), r = crScan.results.get(s.sn);
+        const status = r ? r.status : 'untested';
+        counts[status]++;
+        const resetAt = crScan.resetAt.get(s.sn) || '';
+        return {
+            sn: s.sn, model: s.model, pppoe: s.pppoe || '', ip: d.ip_address || '', online: s.online,
+            status, ms: r ? r.ms : null, at: r ? r.at : '', resetAt, canReset: isTr098(d)
+        };
+    }).sort((a, b) => (order[a.status] - order[b.status]) || (Number(b.online) - Number(a.online)) || a.sn.localeCompare(b.sn));
+    return { running: crScan.running, total: crScan.total, done: crScan.done, startedAt: crScan.startedAt, finishedAt: crScan.finishedAt, maxBatch: MAX_APPLY, counts, devices };
+}
+async function crStartScan(actor) {
+    need(!crScan.running, 'Pemeriksaan Connection Request masih berjalan.', 409);
+    const list = (await allDevices(true)).filter(d => summary(d, []).online);
+    need(list.length, 'Tidak ada modem online untuk diperiksa.', 409);
+    crScan.running = true; crScan.total = list.length; crScan.done = 0; crScan.startedAt = new Date().toISOString(); crScan.finishedAt = '';
+    audit(actor, 'cek Connection Request', '-', list.length + ' modem online');
+    (async () => {
+        try {
+            for (let i = 0; i < list.length; i += 10) {
+                await Promise.all(list.slice(i, i + 10).map(async d => {
+                    await probeSummon(d.serial_number, 6000);
+                    crScan.done++;
+                }));
+            }
+        } finally {
+            crScan.running = false;
+            crScan.finishedAt = new Date().toISOString();
+        }
+    })();
+    return { started: true, total: list.length };
+}
+async function crReset(rawSerials, actor) {
+    const serials = Array.isArray(rawSerials) ? [...new Set(rawSerials.map(String))] : [];
+    need(serials.length >= 1 && serials.length <= MAX_APPLY, `Pilih 1–${MAX_APPLY} modem.`);
+    const list = await allDevices(), results = [];
+    for (const sn of serials) {
+        const d = list.find(x => x.serial_number === sn);
+        if (!d || !isTr098(d)) { results.push({ sn, status: 'skipped' }); continue; }
+        try {
+            await task(sn, 'SetParameterValues', { parameters: { [CR_USER]: '', [CR_PASS]: '' } });
+            await task(sn, 'GetParameterValues', { parameter_names: [CR_USER] }).catch(() => {});
+            await kick(sn);
+            crScan.resetAt.set(sn, new Date().toISOString());
+            audit(actor, 'reset Connection Request', sn, 'kosongkan username/password CR');
+            results.push({ sn, status: 'queued' });
+        } catch { results.push({ sn, status: 'failed' }); }
+    }
+    return { results };
 }
 async function billingSummon(res, sn) {
     const r = await summonDevice(sn);
@@ -1404,12 +1473,23 @@ async function billingAcsMove(req, res) {
     return sendJson(res, 200, await moveAcsUrls(body.serials, '(billing)'));
 }
 
-// satu-satunya perubahan massal dari Billing: jeda lapor berkala, tidak ada parameter lain
+// perubahan massal jeda lapor berkala (PeriodicInformInterval), tidak ada parameter lain
 let intervalRunning = false;
-async function billingInterval(req, res) {
-    const body = await readBody(req);
-    const seconds = Number(body.seconds);
-    need(Number.isInteger(seconds) && seconds >= 300 && seconds <= 86400, 'Jeda lapor 300–86400 detik.');
+async function intervalOverview() {
+    const all = await allDevices(true);
+    const map = new Map();
+    let unknown = 0;
+    for (const d of all) {
+        const s = intervalOf(d);
+        if (!s) unknown++;
+        else map.set(s, (map.get(s) || 0) + 1);
+    }
+    const buckets = [...map.entries()].sort((a, b) => a[0] - b[0]).map(([seconds, count]) => ({ seconds, count }));
+    return { total: all.length, unknown, buckets };
+}
+async function setAllInformInterval(rawSeconds, actor, minSec = 300) {
+    const seconds = Number(rawSeconds);
+    need(Number.isInteger(seconds) && seconds >= minSec && seconds <= 86400, `Jeda lapor ${minSec}–86400 detik.`);
     need(!intervalRunning, 'Perubahan jeda lapor sebelumnya masih berjalan.', 409);
     intervalRunning = true;
     try {
@@ -1427,9 +1507,13 @@ async function billingInterval(req, res) {
                 } catch { failed++; }
             }));
         }
-        audit('(billing)', 'ubah jeda lapor semua modem', '-', seconds + ' dtk, antre ' + queued + ', gagal ' + failed);
-        return sendJson(res, 200, { queued, failed, skipped: all.length - list.length });
+        audit(actor, 'ubah jeda lapor semua modem', '-', seconds + ' dtk, antre ' + queued + ', gagal ' + failed);
+        return { queued, failed, skipped: all.length - list.length };
     } finally { intervalRunning = false; }
+}
+async function billingInterval(req, res) {
+    const body = await readBody(req);
+    return sendJson(res, 200, await setAllInformInterval(body.seconds, '(billing)', 300));
 }
 
 const billingDone = new Map(); // Idempotency-Key -> { at, route }

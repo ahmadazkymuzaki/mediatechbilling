@@ -372,6 +372,152 @@
             h('div', { class: 'toolbar' }, search),
             body)));
     }
+    const crState = { tab: 'rejected', q: '', picked: new Set(), interval: '300' };
+    async function pageCrCheck(put) {
+        const [data, iv] = await Promise.all([api('/cr-check'), api('/inform-interval')]);
+        const c = data.counts || {};
+        const eligible = new Set(data.devices.filter(d => d.canReset).map(d => d.sn));
+        for (const sn of [...crState.picked]) if (!eligible.has(sn)) crState.picked.delete(sn);
+        if (crState.tab === 'rejected' && !c.rejected && (c.ok || c.timeout || c.untested)) crState.tab = 'all';
+
+        const STAT_LABEL = {
+            ok: ['Berhasil', 'ok'],
+            rejected: ['Ditolak 401', 'warn'],
+            timeout: ['Tidak menjawab', 'bad'],
+            untested: ['Belum dicek', '']
+        };
+        const tabs = [
+            ['rejected', `Ditolak 401 (${c.rejected || 0})`],
+            ['timeout', `Tidak menjawab (${c.timeout || 0})`],
+            ['ok', `Berhasil (${c.ok || 0})`],
+            ['untested', `Belum dicek (${c.untested || 0})`],
+            ['all', `Semua (${c.total || 0})`]
+        ];
+        const resetBtn = btn('', null, { kind: 'primary', ic: 'key' });
+        const syncReset = () => {
+            const n = crState.picked.size;
+            resetBtn.querySelector('span').textContent = n ? `Reset CR terpilih (${n})` : 'Reset CR terpilih';
+            resetBtn.disabled = !n;
+        };
+        const doReset = async serials => {
+            if (!serials.length) return;
+            const list = serials.slice(0, data.maxBatch || 20);
+            const label = list.length === 1 ? `modem ${list[0]}` : `${list.length} modem terpilih`;
+            const ok = await confirmBox('Reset Kredensial Connection Request',
+                `Kosongkan ConnectionRequestUsername dan ConnectionRequestPassword pada ${label}? Tidak mengubah URL/login ACS. Efek berlaku setelah modem melapor berkala berikutnya.`,
+                'Kirim reset');
+            if (!ok) return;
+            const res = await api('/cr-check/reset', { method: 'POST', body: { serials: list } });
+            const q = (res.results || []).filter(x => x.status === 'queued').length;
+            const fl = (res.results || []).filter(x => x.status === 'failed').length;
+            for (const sn of list) crState.picked.delete(sn);
+            toast(`Reset CR masuk antrean: ${q} modem` + (fl ? `, gagal: ${fl}` : '') + '. Tunggu 1x lapor berkala lalu Summon lagi.');
+            run(route)();
+        };
+        resetBtn.onclick = run(() => doReset([...crState.picked]));
+        syncReset();
+
+        const startScan = run(async () => {
+            const r = await api('/cr-check/scan', { method: 'POST', body: {} });
+            toast(`Memeriksa ${r.total} modem online…`);
+            run(route)();
+        });
+
+        const search = h('input', { type: 'search', placeholder: 'Cari serial, PPPoE, model, IP…', value: crState.q, 'aria-label': 'Cari modem' });
+        const applySearch = () => { if (search.value.trim() === crState.q) return; crState.q = search.value.trim(); run(route)(); };
+        search.addEventListener('keydown', e => { if (e.key === 'Enter') applySearch(); });
+        search.addEventListener('search', applySearch);
+
+        const q = crState.q.toLowerCase();
+        const rows = data.devices.filter(d => (crState.tab === 'all' || d.status === crState.tab)
+            && (!q || [d.sn, d.pppoe, d.model, d.ip].join(' ').toLowerCase().includes(q)));
+
+        const tabBar = h('div', { class: 'chips' }, tabs.map(([id, text]) => h('button', {
+            type: 'button', class: 'chip' + (crState.tab === id ? ' on' : ''),
+            onclick: () => { crState.tab = id; run(route)(); }
+        }, text)));
+
+        const selectRejected = c.rejected ? btn(`Pilih ${Math.min(c.rejected, data.maxBatch || 20)} yang ditolak 401`, () => {
+            crState.picked.clear();
+            for (const d of data.devices.filter(x => x.status === 'rejected' && x.canReset).slice(0, data.maxBatch || 20)) crState.picked.add(d.sn);
+            crState.tab = 'rejected';
+            run(route)();
+        }) : null;
+
+        const body = rows.length ? table([
+            { label: '', cls: 'col-pick' }, { label: 'Modem' }, { label: 'Serial' }, { label: 'Model / PPPoE' }, { label: 'Hasil Summon' }, { label: 'Aksi' }
+        ], rows.map(d => {
+            const [lbl, tone] = STAT_LABEL[d.status] || ['-', ''];
+            const cb = h('input', {
+                type: 'checkbox', disabled: !d.canReset, checked: crState.picked.has(d.sn),
+                onchange: e => {
+                    if (e.target.checked) {
+                        if (crState.picked.size >= (data.maxBatch || 20)) { e.target.checked = false; toast(`Maksimal ${data.maxBatch || 20} modem sekali kirim.`); return; }
+                        crState.picked.add(d.sn);
+                    } else crState.picked.delete(d.sn);
+                    syncReset();
+                }
+            });
+            const sec = d.ms != null ? ' (' + (d.ms / 1000).toFixed(1) + ' dtk)' : '';
+            const act = h('div', { class: 'acts' },
+                btn('Summon', run(async () => { await summonModem(d.sn); run(route)(); }), { kind: 'sm', ic: 'activity' }),
+                d.canReset && d.status === 'rejected' ? btn('Reset CR', run(() => doReset([d.sn])), { kind: 'sm', ic: 'key' }) : null);
+            return h('tr', null,
+                td('', cb, 'col-pick'),
+                td('Modem', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
+                td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
+                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
+                td('Hasil Summon', h('div', null, badge(tone, lbl + sec), ' ', d.resetAt ? badge('', 'Reset antre') : null)),
+                td('Aksi', act));
+        })) : emptyState('activity', 'Tidak ada modem di kategori ini',
+            !c.ok && !c.rejected && !c.timeout ? 'Klik "Cek semua modem online" untuk memeriksa modem mana yang menolak 401.' : 'Ubah filter atau kata kunci pencarian.');
+
+        const progress = data.running
+            ? h('p', null, badge('warn', `Memeriksa ${data.done} / ${data.total} modem…`))
+            : data.finishedAt ? h('p', { class: 'mut' }, 'Pemeriksaan terakhir: ' + when(data.finishedAt)) : null;
+
+        const ivSelect = h('select', { 'aria-label': 'Jeda lapor berkala', onchange: e => { crState.interval = e.target.value; } }, [
+            ['60', '1 menit (60 dtk — sementara saat uji/migrasi)'],
+            ['180', '3 menit (180 dtk)'],
+            ['300', '5 menit (300 dtk — disarankan)'],
+            ['600', '10 menit (600 dtk)'],
+            ['900', '15 menit (900 dtk)'],
+            ['1800', '30 menit (1800 dtk)'],
+            ['3600', '1 jam (3600 dtk)']
+        ].map(([v, t]) => h('option', { value: v, selected: v === crState.interval }, t)));
+        const applyInterval = run(async () => {
+            const sec = Number(crState.interval);
+            const ok = await confirmBox('Ubah Periodic Inform Semua Modem',
+                `Atur PeriodicInformInterval semua modem TR-098 menjadi ${sec} detik (${Math.round(sec / 60)} menit)? Modem yang sudah memakai nilai ini dilewati; sisanya berubah pada laporan berkala berikutnya.`,
+                'Terapkan');
+            if (!ok) return;
+            const r = await api('/inform-interval', { method: 'POST', body: { seconds: sec } });
+            toast(`Antre: ${r.queued} modem, dilewati: ${r.skipped}` + (r.failed ? `, gagal: ${r.failed}` : '') + '.');
+            run(route)();
+        });
+        const ivSummary = [
+            ...(iv.buckets || []).map(b => `${b.seconds >= 3600 ? (b.seconds / 3600) + ' jam' : Math.round(b.seconds / 60) + ' mnt'} (${b.seconds} dtk): ${b.count}`),
+            iv.unknown ? `Belum diketahui: ${iv.unknown}` : ''
+        ].filter(Boolean).join(' · ') || 'Belum ada data modem.';
+        const ivCard = card('Jeda Lapor Berkala (Periodic Inform)', h('div', { class: 'billing-token' },
+            h('p', null, 'Ubah jarak lapor semua modem TR-098 sekaligus. Disarankan ', h('b', null, '5 menit (300 dtk)'), ' untuk harian, atau ', h('b', null, '1–3 menit'), ' sementara saat migrasi.'),
+            h('p', { class: 'mut' }, 'Saat ini: ' + ivSummary),
+            h('div', { class: 'acts' }, ivSelect, btn('Terapkan ke semua modem', applyInterval, { kind: 'primary', ic: 'clock' }))));
+
+        const shown = put(h('div', { class: 'stack' },
+            card('Connection Request (Summon)', h('div', { class: 'billing-token' },
+                h('p', null, 'Cek modem mana yang menolak panggilan Summon (401), lalu reset kredensial Connection Request-nya agar Summon langsung berhasil tanpa menunggu lapor berkala.'),
+                progress,
+                h('div', { class: 'acts' },
+                    btn(data.running ? `Memeriksa (${data.done}/${data.total})…` : 'Cek semua modem online', startScan, { ic: 'activity', disabled: data.running }),
+                    selectRejected,
+                    resetBtn),
+                tabBar,
+                h('div', { class: 'toolbar' }, search),
+                body)),
+            ivCard));
+        if (data.running && shown) setTimeout(() => { if (me && currentPage === 'cr') run(route)(); }, 2000);
+    }
     const PAGES = [
         ['dashboard', 'Dashboard', 'viewer', pageDashboard, 'dashboard', 'Pantau'],
         ['devices', 'Perangkat', 'viewer', pageDevices, 'router', 'Pantau'],
@@ -384,6 +530,7 @@
         ['users', 'Pengguna', 'admin', pageUsers, 'users', 'Administrasi'],
         ['cwmp', 'Autentikasi CWMP', 'admin', put => window.CwmpAuth({ h, api, run, toast, btn, card, table, td, field, formDialog, confirmBox, badge, emptyState, reload: () => run(route)(), when }).page(put), 'activity', 'Administrasi'],
         ['acsurl', 'URL ACS Modem', 'admin', pageAcsUrl, 'router', 'Administrasi'],
+        ['cr', 'Connection Request', 'admin', pageCrCheck, 'activity', 'Administrasi'],
         ['billing', 'Integrasi Billing', 'admin', pageBilling, 'activity', 'Administrasi'],
         ['audit', 'Audit Log', 'admin', pageAudit, 'history', 'Administrasi'],
         ['update', 'Pembaruan', 'admin', pageUpdate, 'refresh', 'Administrasi']
