@@ -170,6 +170,54 @@ async function ensureColumn(db, table, column, definition) {
 async function fixSchemaAnomalies(db) {
     await ensureColumn(db, 'inventory_items', 'price', 'DECIMAL(15,2) DEFAULT 0');
 
+    // Additive Invoices columns (self-healing for older production SQLite databases)
+    const invoiceColumns = [
+        ['payment_proof', 'TEXT'],
+        ['proof_of_payment', 'TEXT'],
+        ['unique_code', 'INTEGER DEFAULT 0'],
+        ['confirmed_by', 'INTEGER'],
+        ['gateway_url', 'TEXT'],
+        ['payment_gateway', 'TEXT'],
+        ['payment_token', 'TEXT'],
+        ['payment_url', 'TEXT'],
+        ['payment_status', "TEXT DEFAULT 'pending'"],
+        ['items', 'TEXT'],
+        ['invoice_type', "TEXT DEFAULT 'auto'"],
+        ['non_customer_name', 'TEXT'],
+        ['package_name', 'TEXT'],
+        ['created_by', 'INTEGER'],
+        ['description', 'TEXT'],
+        ['base_amount', 'DECIMAL(10,2)'],
+        ['tax_rate', 'DECIMAL(5,2)'],
+        ['amount_paid', 'DECIMAL(10,2) DEFAULT 0'],
+        ['discount', 'INTEGER DEFAULT 0'],
+        ['discount_note', 'TEXT'],
+        ['collector_id', 'INTEGER'],
+        ['cashier_id', 'INTEGER'],
+        ['arrears_amount', 'DECIMAL(10,2) DEFAULT 0'],
+        ['last_broadcast_at', 'DATETIME'],
+        ['updated_at', 'DATETIME']
+    ];
+    for (const [col, def] of invoiceColumns) {
+        await ensureColumn(db, 'invoices', col, def);
+    }
+
+    // Additive Payments columns (self-healing for older production SQLite databases)
+    const paymentColumns = [
+        ['proof_image', 'TEXT'],
+        ['cashier_id', 'INTEGER'],
+        ['updated_at', 'DATETIME'],
+        ['collector_id', 'INTEGER'],
+        ['commission_amount', 'DECIMAL(15,2) DEFAULT 0'],
+        ['payment_type', "TEXT DEFAULT 'direct'"],
+        ['remittance_status', "TEXT DEFAULT 'pending'"],
+        ['remittance_date', 'DATETIME'],
+        ['remittance_notes', 'TEXT']
+    ];
+    for (const [col, def] of paymentColumns) {
+        await ensureColumn(db, 'payments', col, def);
+    }
+
     // Additive International Phone country code columns (non-destructive, backward-compatible)
     const phoneTables = [
         'customers',
