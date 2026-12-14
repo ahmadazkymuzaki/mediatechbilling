@@ -3,116 +3,60 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MikroTik Backup & Restore | Admin Portal</title>
-    
-    <!-- Fonts -->
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    
-    <!-- CSS Libraries -->
+    <title>MikroTik Backup Center - Admin Portal</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
-    
-    <!-- Custom Styles -->
     <link href="/css/admin-style.css" rel="stylesheet">
-
+    <link href="/css/collector-pages.css" rel="stylesheet">
     <style>
-        :root {
-            --glass-bg: rgba(255, 255, 255, 0.03);
-            --glass-border: rgba(255, 255, 255, 0.08);
-            --primary-gradient: linear-gradient(135deg, #6366f1 0%, #4f46e5 100%);
-            --accent-gradient: linear-gradient(135deg, #06b6d4 0%, #0891b2 100%);
+        .mkb-row {
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.85rem;
+            padding: 1rem 1.2rem;
+            border-bottom: 1px solid var(--card-border);
         }
-
-        [data-theme="light"] {
-            --glass-bg: rgba(255, 255, 255, 0.7);
-            --glass-border: rgba(0, 0, 0, 0.05);
+        .mkb-row:last-child { border-bottom: none; }
+        .mkb-row-info {
+            min-width: 0;
+            flex: 1 1 220px;
         }
-
-        .backup-card {
-            background: var(--card-bg);
-            backdrop-filter: blur(12px);
-            border: 1px solid var(--glass-border);
-            border-radius: 24px;
-            transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
-            position: relative;
-            overflow: hidden;
-            height: 100%;
-        }
-
-        .backup-card:hover {
-            transform: translateY(-8px);
-            box-shadow: 0 20px 40px rgba(0,0,0,0.2);
-            border-color: #6366f1;
-        }
-
-        .icon-box {
-            width: 64px;
-            height: 64px;
-            border-radius: 18px;
+        .mkb-row-title {
+            font-size: 0.9rem;
+            font-weight: 700;
+            color: var(--text-main);
             display: flex;
             align-items: center;
-            justify-content: center;
-            font-size: 28px;
-            margin-bottom: 20px;
-            background: var(--glass-bg);
-            border: 1px solid var(--glass-border);
-            color: #6366f1;
+            gap: 0.45rem;
         }
-
-        .settings-card {
-            background: var(--card-bg);
-            border-radius: 24px;
-            border: 1px solid var(--glass-border);
+        .mkb-row-desc {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-top: 0.2rem;
+            line-height: 1.45;
         }
-
-        .form-control, .form-select {
-            background: var(--input-bg) !important;
-            border: 1px solid var(--glass-border) !important;
-            color: var(--text-main) !important;
-            border-radius: 14px;
-            padding: 12px 18px;
+        .mkb-form-body {
+            padding: 1.2rem;
         }
-
-        .form-control:focus, .form-select:focus {
-            border-color: #6366f1 !important;
-            box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1) !important;
-        }
-
-        .btn-backup {
-            background: var(--primary-gradient);
-            border: none;
-            color: white;
-            border-radius: 14px;
-            padding: 12px 24px;
-            font-weight: 700;
-            transition: all 0.3s;
-        }
-
-        .btn-backup:hover {
-            transform: scale(1.02);
-            box-shadow: 0 8px 20px rgba(99, 102, 241, 0.3);
-            color: white;
-        }
-
-        .status-badge {
-            font-size: 0.7rem;
-            text-transform: uppercase;
-            letter-spacing: 1px;
-            padding: 4px 10px;
+        .mkb-form-body .form-control,
+        .mkb-form-body .form-select {
+            height: 38px;
+            font-size: 0.85rem;
             border-radius: 8px;
-            background: rgba(16, 185, 129, 0.1);
-            color: #10b981;
-            font-weight: 800;
+            border: 1px solid #cbd5e1;
+            background-color: var(--input-bg, #ffffff);
+            color: var(--text-main);
         }
-
-        .animate-fade-up {
-            animation: fadeUp 0.6s ease-out forwards;
-            opacity: 0;
-            transform: translateY(20px);
+        [data-theme="dark"] .mkb-form-body .form-control,
+        [data-theme="dark"] .mkb-form-body .form-select {
+            border-color: var(--card-border);
         }
-
-        @keyframes fadeUp {
-            to { opacity: 1; transform: translateY(0); }
+        @media (max-width: 575.98px) {
+            .mkb-row button { width: 100%; justify-content: center; }
         }
     </style>
 </head>
@@ -120,128 +64,203 @@
 <body>
     <%- include('../partials/sidebar') %>
 
+    <%
+        const _routers = Array.isArray(activeRouters) ? activeRouters : [];
+        const _botToken = settings?.telegram_bot?.bot_token || '';
+        const _chatId = settings?.telegram_bot?.backup_chat_id || '';
+        const _hasTelegram = Boolean(_botToken && _chatId);
+        const _sched = settings?.mikrotik_backup_schedule || 'off';
+        const _schedLabel = _sched === 'daily' ? 'Harian (01:00)' : (_sched === 'weekly' ? 'Mingguan (01:00)' : 'Manual Saja');
+    %>
+
     <main class="main-content">
-        <div class="container-fluid py-5 px-md-4">
-            
-            <div class="d-flex justify-content-between align-items-center mb-5 animate-fade-up">
-                <div>
-                    <h1 class="fw-extrabold text-main mb-1">🛡️ MikroTik Backup Center</h1>
-                    <p class="text-secondary fw-medium">Amankan konfigurasi router Anda dengan backup otomatis dan integrasi Telegram</p>
-                </div>
-                <button class="btn btn-outline-secondary rounded-circle d-md-none" onclick="toggleTheme()">
-                    <i class="bi bi-moon-stars"></i>
-                </button>
-            </div>
-
-            <!-- Router Selection for Manual Backup -->
-            <div class="row mb-4 animate-fade-up" style="animation-delay: 0.05s">
-                <div class="col-md-6">
-                    <div class="settings-card p-3 shadow-sm border-primary" style="border-width: 2px;">
-                        <label class="form-label text-primary small fw-bold mb-2"><i class="bi bi-router-fill me-1"></i> PILIH ROUTER UNTUK BACKUP MANUAL</label>
-                        <select class="form-select" id="manualRouterSelect">
-                            <option value="">Default Router (Utama)</option>
-                            <% activeRouters.forEach(router => { %>
-                                <option value="<%= router.id %>"><%= router.name %> (<%= router.ip_address %>)</option>
-                            <% }) %>
-                        </select>
-                        <div class="form-text mt-1 text-muted small">Pilihan ini menentukan router mana yang akan diproses saat menekan tombol "Kirim ke Telegram" di bawah.</div>
+        <div class="container-fluid py-4">
+            <!-- Header -->
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-blue">
+                        <i class="bi bi-shield-check"></i>
+                    </div>
+                    <div>
+                        <h1 class="col-title">MikroTik Backup Center</h1>
+                        <p class="col-sub">Cadangkan konfigurasi secrets, profile, dan binary router MikroTik secara manual atau terjadwal ke Telegram.</p>
                     </div>
                 </div>
             </div>
 
-            <!-- Manual Backup Options -->
-            <div class="row g-4 mb-5">
-                <div class="col-md-4 animate-fade-up" style="animation-delay: 0.1s">
-                    <div class="backup-card p-4">
-                        <div class="icon-box text-primary"><i class="bi bi-shield-lock-fill"></i></div>
-                        <h4 class="fw-bold text-main mb-2">Backup Secrets</h4>
-                        <p class="text-secondary small mb-4">Mencadangkan seluruh **Username & Password PPPoE** ke dalam format script (.rsc) yang bisa di-restore manual.</p>
-                        <button class="btn btn-backup w-100" onclick="triggerBackup('secrets')">
-                            <i class="bi bi-send-fill me-2"></i> Kirim ke Telegram
-                        </button>
+            <!-- KPI Strip -->
+            <div class="col-kpi-grid cols-3">
+                <div class="col-kpi-card accent-blue">
+                    <div class="col-kpi-ico col-icon-blue"><i class="bi bi-router"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Router Aktif</div>
+                        <div class="col-kpi-val"><%= _routers.length %><span class="col-kpi-unit">router</span></div>
                     </div>
                 </div>
-
-                <div class="col-md-4 animate-fade-up" style="animation-delay: 0.2s">
-                    <div class="backup-card p-4">
-                        <div class="icon-box text-info" style="color: #06b6d4 !important;"><i class="bi bi-tags-fill"></i></div>
-                        <h4 class="fw-bold text-main mb-2">Backup Profiles</h4>
-                        <p class="text-secondary small mb-4">Mencadangkan seluruh **Profile Bandwidth & Paket** MikroTik untuk menjaga struktur layanan Anda tetap aman.</p>
-                        <button class="btn btn-backup w-100" style="background: var(--accent-gradient)" onclick="triggerBackup('profiles')">
-                            <i class="bi bi-send-fill me-2"></i> Kirim ke Telegram
-                        </button>
+                <div class="col-kpi-card <%= _hasTelegram ? 'accent-green' : 'accent-amber' %>">
+                    <div class="col-kpi-ico <%= _hasTelegram ? 'col-icon-green' : 'col-icon-amber' %>"><i class="bi bi-telegram"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Integrasi Telegram</div>
+                        <div class="col-kpi-val <%= _hasTelegram ? 'text-success' : 'text-warning' %>" style="font-size: 1.05rem;">
+                            <%= _hasTelegram ? 'Terkonfigurasi' : 'Belum Diatur' %>
+                        </div>
                     </div>
                 </div>
-
-                <div class="col-md-4 animate-fade-up" style="animation-delay: 0.3s">
-                    <div class="backup-card p-4">
-                        <div class="icon-box text-warning" style="color: #f59e0b !important;"><i class="bi bi-file-earmark-zip-fill"></i></div>
-                        <h4 class="fw-bold text-main mb-2">Full Binary Backup</h4>
-                        <p class="text-secondary small mb-4">Membuat file **.backup** utuh di penyimpanan MikroTik. File ini mencakup seluruh konfigurasi router secara sistem.</p>
-                        <button class="btn btn-backup w-100 btn-warning text-dark border-0 fw-bold" onclick="triggerBackup('full')">
-                            <i class="bi bi-cpu-fill me-2"></i> Generate di Router
-                        </button>
+                <div class="col-kpi-card <%= _sched !== 'off' ? 'accent-green' : 'accent-amber' %>">
+                    <div class="col-kpi-ico col-icon-indigo"><i class="bi bi-clock-history"></i></div>
+                    <div class="col-kpi-body">
+                        <div class="col-kpi-label">Jadwal Otomatis</div>
+                        <div class="col-kpi-val" style="font-size: 1.05rem;"><%= _schedLabel %></div>
                     </div>
                 </div>
             </div>
 
-            <!-- Settings Section -->
-            <div class="row animate-fade-up" style="animation-delay: 0.4s">
-                <div class="col-lg-8 mx-auto">
-                    <div class="settings-card p-4 p-md-5 shadow-sm">
-                        <div class="d-flex align-items-center mb-4">
-                            <div class="icon-box me-3 mb-0" style="width: 48px; height: 48px; font-size: 20px;">
-                                <i class="bi bi-gear-fill"></i>
-                            </div>
-                            <h3 class="fw-bold text-main mb-0">Konfigurasi Backup & Telegram</h3>
+            <div class="row g-4">
+                <!-- Left: Manual Backup Panel -->
+                <div class="col-lg-6">
+                    <div class="col-panel h-100">
+                        <div class="col-filter-bar">
+                            <label class="col-field-label" for="manualRouterSelect">Target Router Backup Manual</label>
+                            <select class="form-select w-100" id="manualRouterSelect">
+                                <option value="">Default Router (Utama)</option>
+                                <% _routers.forEach(router => { %>
+                                    <option value="<%= router.id %>"><%= router.name %> (<%= router.ip_address %>)</option>
+                                <% }) %>
+                            </select>
                         </div>
 
-                        <form id="settingsForm">
-                            <div class="row g-4">
-                                <div class="col-md-6">
-                                    <label class="form-label text-secondary small fw-bold">BOT TOKEN TELEGRAM</label>
-                                    <input type="password" class="form-control" name="bot_token" value="<%= settings.telegram_bot?.bot_token || '' %>" placeholder="Contoh: 123456:ABC-DEF...">
+                        <div class="mkb-row">
+                            <div class="mkb-row-info">
+                                <div class="mkb-row-title">
+                                    <span>Backup Secrets</span>
+                                    <span class="col-badge col-badge-blue">.rsc</span>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label text-secondary small fw-bold">BACKUP CHAT ID</label>
-                                    <input type="text" class="form-control" name="chat_id" value="<%= settings.telegram_bot?.backup_chat_id || '' %>" placeholder="Contoh: -10012345678">
+                                <div class="mkb-row-desc">Mencadangkan seluruh <strong>Username &amp; Password PPPoE</strong> ke dalam script <code>.rsc</code> yang dapat di-restore manual.</div>
+                            </div>
+                            <button type="button" class="btn btn-primary btn-sm fw-semibold px-3 d-inline-flex align-items-center gap-1 text-nowrap" style="height: 36px; border-radius: 8px;" onclick="triggerBackup(this, 'secrets')">
+                                <i class="bi bi-send"></i> Kirim Telegram
+                            </button>
+                        </div>
+
+                        <div class="mkb-row">
+                            <div class="mkb-row-info">
+                                <div class="mkb-row-title">
+                                    <span>Backup Profiles</span>
+                                    <span class="col-badge col-badge-green">.rsc</span>
                                 </div>
-                                <div class="col-md-12">
-                                    <label class="form-label text-secondary small fw-bold">JADWAL BACKUP OTOMATIS</label>
-                                    <select class="form-select" name="schedule">
-                                        <option value="off" <%= settings.mikrotik_backup_schedule === 'off' ? 'selected' : '' %>>❌ Matikan Otomatis (Manual Saja)</option>
-                                        <option value="daily" <%= settings.mikrotik_backup_schedule === 'daily' ? 'selected' : '' %>>📅 Harian (Setiap jam 01:00 AM)</option>
-                                        <option value="weekly" <%= settings.mikrotik_backup_schedule === 'weekly' ? 'selected' : '' %>>🗓️ Mingguan (Setiap Minggu jam 01:00 AM)</option>
+                                <div class="mkb-row-desc">Mencadangkan seluruh <strong>Profile Bandwidth &amp; Paket</strong> MikroTik agar struktur layanan tetap aman.</div>
+                            </div>
+                            <button type="button" class="col-btn-detail text-nowrap" style="height: 36px;" onclick="triggerBackup(this, 'profiles')">
+                                <i class="bi bi-send"></i> Kirim Telegram
+                            </button>
+                        </div>
+
+                        <div class="mkb-row">
+                            <div class="mkb-row-info">
+                                <div class="mkb-row-title">
+                                    <span>Full Binary Backup</span>
+                                    <span class="col-badge col-badge-amber">.backup</span>
+                                </div>
+                                <div class="mkb-row-desc">Membuat file <code>.backup</code> utuh di penyimpanan internal router MikroTik mencakup seluruh konfigurasi sistem.</div>
+                            </div>
+                            <button type="button" class="btn btn-outline-warning btn-sm fw-semibold px-3 d-inline-flex align-items-center gap-1 text-nowrap" style="height: 36px; border-radius: 8px; color: #b45309; border-color: #f59e0b;" onclick="triggerBackup(this, 'full')">
+                                <i class="bi bi-cpu"></i> Generate di Router
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Telegram & Schedule Config -->
+                <div class="col-lg-6">
+                    <div class="col-panel h-100">
+                        <div class="col-toolbar">
+                            <div class="col-toolbar-title">
+                                <span>Konfigurasi Backup &amp; Telegram</span>
+                            </div>
+                        </div>
+
+                        <div class="mkb-form-body">
+                            <form id="settingsForm">
+                                <div class="mb-3">
+                                    <label class="col-field-label" for="botTokenInput">Bot Token Telegram</label>
+                                    <div class="input-group">
+                                        <input type="password" class="form-control" id="botTokenInput" name="bot_token" value="<%= _botToken %>" placeholder="Contoh: 123456:ABC-DEF...">
+                                        <button type="button" class="btn btn-outline-secondary btn-sm px-3" style="border-color: #cbd5e1;" onclick="toggleBotToken()" title="Tampilkan / sembunyikan token">
+                                            <i class="bi bi-eye" id="botTokenEye"></i>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <div class="mb-3">
+                                    <label class="col-field-label" for="chatIdInput">Backup Chat ID</label>
+                                    <input type="text" class="form-control" id="chatIdInput" name="chat_id" value="<%= _chatId %>" placeholder="Contoh: -10012345678">
+                                </div>
+
+                                <div class="mb-4">
+                                    <label class="col-field-label" for="scheduleSelect">Jadwal Backup Otomatis</label>
+                                    <select class="form-select" id="scheduleSelect" name="schedule">
+                                        <option value="off" <%= _sched === 'off' ? 'selected' : '' %>>Matikan Otomatis (Manual Saja)</option>
+                                        <option value="daily" <%= _sched === 'daily' ? 'selected' : '' %>>Harian — Setiap jam 01:00</option>
+                                        <option value="weekly" <%= _sched === 'weekly' ? 'selected' : '' %>>Mingguan — Setiap Minggu jam 01:00</option>
                                     </select>
-                                    <div class="form-text mt-2 text-muted">Backup otomatis akan mengirimkan file <strong>Secrets</strong> dan <strong>Profiles</strong> langsung ke Telegram Anda.</div>
+                                    <div class="small text-muted mt-2">Backup otomatis mengirimkan file <strong>Secrets</strong> dan <strong>Profiles</strong> langsung ke Telegram.</div>
                                 </div>
-                                <div class="col-12 mt-4 pt-2">
-                                    <button type="submit" class="btn btn-primary px-5 py-3 rounded-pill fw-bold shadow-sm w-100 w-md-auto">
-                                        <i class="bi bi-check-circle-fill me-2"></i> Simpan Perubahan
+
+                                <div class="d-flex justify-content-end pt-2 border-top">
+                                    <button type="submit" class="btn btn-primary btn-sm fw-semibold px-4" style="height: 38px; border-radius: 8px;">
+                                        <i class="bi bi-save me-1"></i> Simpan Perubahan
                                     </button>
                                 </div>
-                            </div>
-                        </form>
+                            </form>
+                        </div>
                     </div>
                 </div>
             </div>
-
         </div>
     </main>
+
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 2000;"></div>
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/admin-main.js"></script>
 
     <script>
-        async function triggerBackup(type) {
-            const btn = event.currentTarget;
-            const originalHtml = btn.innerHTML;
-            
-            if(!confirm('Kirim backup ini sekarang ke Telegram?')) return;
+        function toggleBotToken() {
+            const inp = document.getElementById('botTokenInput');
+            const eye = document.getElementById('botTokenEye');
+            if (inp.type === 'password') {
+                inp.type = 'text';
+                eye.className = 'bi bi-eye-slash';
+            } else {
+                inp.type = 'password';
+                eye.className = 'bi bi-eye';
+            }
+        }
 
+        function showToast(type, message) {
+            const id = 'toast-' + Date.now();
+            const bg = type === 'success' ? '#16a34a' : (type === 'error' ? '#dc2626' : '#2563eb');
+            const html = `
+                <div id="${id}" class="toast align-items-center text-white border-0 shadow mb-2" role="alert" style="border-radius: 8px; background: ${bg};">
+                    <div class="d-flex p-2">
+                        <div class="toast-body py-1 small">${message}</div>
+                        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+                    </div>
+                </div>`;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            new bootstrap.Toast(el, { delay: 4500 }).show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        async function triggerBackup(btn, type) {
+            const label = type === 'full' ? 'Buat Full Binary Backup di router sekarang?' : 'Kirim backup ini sekarang ke Telegram?';
+            if (!confirm(label)) return;
+
+            const originalHtml = btn.innerHTML;
             btn.disabled = true;
-            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Memproses...';
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses...';
 
             const router_id = $('#manualRouterSelect').val();
 
@@ -251,15 +270,14 @@
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ type, router_id })
                 });
-                
                 const res = await response.json();
-                if(res.success) {
-                    alert('✅ BERHASIL: ' + res.message);
+                if (res.success) {
+                    showToast('success', res.message || 'Backup berhasil diproses.');
                 } else {
-                    alert('❌ GAGAL: ' + res.message);
+                    showToast('error', res.message || 'Gagal menjalankan backup.');
                 }
             } catch (err) {
-                alert('❌ Connection Error: ' + err.message);
+                showToast('error', 'Koneksi error: ' + err.message);
             } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalHtml;
@@ -269,13 +287,14 @@
         $('#settingsForm').on('submit', async function(e) {
             e.preventDefault();
             const btn = $(this).find('button[type="submit"]');
+            const origHtml = btn.html();
             const data = {
                 bot_token: $('input[name="bot_token"]').val(),
                 chat_id: $('input[name="chat_id"]').val(),
                 schedule: $('select[name="schedule"]').val()
             };
 
-            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-2"></span>Menyimpan...');
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan...');
 
             try {
                 const response = await fetch('/admin/mikrotik/backup/settings', {
@@ -284,15 +303,15 @@
                     body: JSON.stringify(data)
                 });
                 const res = await response.json();
-                if(res.success) {
-                    alert('✅ Sukses: Pengaturan telah disimpan.');
+                if (res.success) {
+                    showToast('success', 'Pengaturan backup berhasil disimpan.');
                 } else {
-                    alert('❌ Gagal: ' + res.message);
+                    showToast('error', res.message || 'Gagal menyimpan pengaturan.');
                 }
             } catch (err) {
-                alert('❌ Error: ' + err.message);
+                showToast('error', 'Error: ' + err.message);
             } finally {
-                btn.prop('disabled', false).html('<i class="bi bi-check-circle-fill me-2"></i> Simpan Perubahan');
+                btn.prop('disabled', false).html(origHtml);
             }
         });
     </script>
