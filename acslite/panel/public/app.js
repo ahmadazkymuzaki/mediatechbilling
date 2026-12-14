@@ -285,9 +285,10 @@
             moveBtn.querySelector('span').textContent = n ? `Pindahkan ke lokal (${n})` : 'Pindahkan ke lokal';
             moveBtn.disabled = !n || !data.target;
         };
+        const maxBatch = data.maxBatch || 20;
         const doMove = async serials => {
             if (!serials.length) return;
-            const list = serials.slice(0, data.maxBatch || 10);
+            const list = serials.slice(0, maxBatch);
             const label = list.length === 1 ? `modem ${list[0]}` : `${list.length} modem terpilih`;
             const ok = await confirmBox('Pindahkan URL ACS ke Lokal',
                 `Ubah URL ACS ${label} menjadi ${data.target}? Pastikan modem dapat menjangkau alamat lokal tersebut. Modem yang memakai domain otomatis dilewati.`,
@@ -330,43 +331,53 @@
             onclick: () => { acsUrlState.tab = id; run(route)(); }
         }, text)));
 
-        const body = rows.length ? table([
-            { label: '', cls: 'col-pick' }, { label: 'Status' }, { label: 'Serial' }, { label: 'Model / PPPoE' }, { label: 'URL ACS Saat Ini' }, { label: 'Aksi' }
-        ], rows.map(d => {
-            const [lbl, tone] = KIND_LABEL[d.kind] || ['-', 'neutral'];
-            const cb = h('input', {
-                type: 'checkbox', disabled: !d.movable, checked: acsUrlState.picked.has(d.sn),
-                title: d.kind === 'domain' ? 'URL domain dilindungi, tidak diubah' : d.movable ? 'Pilih ' + d.sn : '',
-                onchange: e => {
-                    if (e.target.checked) {
-                        if (acsUrlState.picked.size >= (data.maxBatch || 10)) { e.target.checked = false; toast(`Maksimal ${data.maxBatch || 10} modem sekali kirim.`); return; }
-                        acsUrlState.picked.add(d.sn);
-                    } else acsUrlState.picked.delete(d.sn);
-                    syncMove();
-                }
-            });
-            const act = h('div', { class: 'acts' },
-                btn('Summon', run(() => summonModem(d.sn)), { kind: 'sm', ic: 'activity' }),
-                d.movable
-                    ? btn('Uji 1 modem', run(() => doMove([d.sn])), { kind: 'sm', ic: 'refresh' })
-                    : d.kind === 'unknown'
-                        ? btn('Baca URL', run(async () => { const r = await api('/acs-url/read', { method: 'POST', body: { sn: d.sn } }); toast(r.immediate ? 'Permintaan dikirim ke ' + d.sn : 'Masuk antrean untuk ' + d.sn); }), { kind: 'sm', ic: 'search' })
-                        : d.kind === 'domain' ? h('span', { class: 'mut' }, 'Dilindungi') : null);
-            return h('tr', null,
-                td('', cb, 'col-pick'),
-                td('Status', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
-                td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
-                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
-                td('URL ACS', h('div', null, badge(tone === 'neutral' ? '' : tone, lbl), ' ', h('span', { class: 'mono' }, d.url || '-'))),
-                td('Aksi', act));
-        })) : emptyState('router', 'Tidak ada modem di kategori ini',
+        const movableRows = rows.filter(d => d.movable);
+        const pickBatch = movableRows.length ? btn(`Pilih ${Math.min(movableRows.length, maxBatch)} sekaligus`, () => {
+            acsUrlState.picked.clear();
+            for (const d of movableRows.slice(0, maxBatch)) acsUrlState.picked.add(d.sn);
+            run(route)();
+        }, { ic: 'check' }) : null;
+        const clearPick = acsUrlState.picked.size ? btn('Batal pilih', () => { acsUrlState.picked.clear(); run(route)(); }) : null;
+
+        const body = rows.length ? table(
+            ['Pilih', 'Status', 'Serial', 'Model / PPPoE', 'URL ACS Saat Ini', 'Aksi'],
+            rows.map(d => {
+                const [lbl, tone] = KIND_LABEL[d.kind] || ['-', 'neutral'];
+                const cb = h('input', {
+                    type: 'checkbox', disabled: !d.movable, checked: acsUrlState.picked.has(d.sn),
+                    title: d.kind === 'domain' ? 'URL domain dilindungi, tidak diubah' : d.movable ? 'Pilih ' + d.sn : '',
+                    onchange: e => {
+                        if (e.target.checked) {
+                            if (acsUrlState.picked.size >= maxBatch) { e.target.checked = false; toast(`Maksimal ${maxBatch} modem sekali kirim.`); return; }
+                            acsUrlState.picked.add(d.sn);
+                        } else acsUrlState.picked.delete(d.sn);
+                        syncMove();
+                    }
+                });
+                const act = h('div', { class: 'acts' },
+                    btn('Summon', run(() => summonModem(d.sn)), { kind: 'sm', ic: 'activity' }),
+                    d.movable
+                        ? btn('Uji 1 modem', run(() => doMove([d.sn])), { kind: 'sm', ic: 'refresh' })
+                        : d.kind === 'unknown'
+                            ? btn('Baca URL', run(async () => { const r = await api('/acs-url/read', { method: 'POST', body: { sn: d.sn } }); toast(r.immediate ? 'Permintaan dikirim ke ' + d.sn : 'Masuk antrean untuk ' + d.sn); }), { kind: 'sm', ic: 'search' })
+                            : d.kind === 'domain' ? h('span', { class: 'mut' }, 'Dilindungi') : null);
+                return h('tr', null,
+                    td('Pilih', cb),
+                    td('Status', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
+                    td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
+                    td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
+                    td('URL ACS', h('div', null, badge(tone === 'neutral' ? '' : tone, lbl), ' ', h('span', { class: 'mono' }, d.url || '-'))),
+                    td('Aksi', act));
+            })) : emptyState('router', 'Tidak ada modem di kategori ini',
             acsUrlState.tab === 'public_ip' && c.unknown ? 'Sebagian modem belum melaporkan URL ACS-nya. Tekan "Baca URL ACS" dulu untuk memeriksa.' : 'Ubah filter atau kata kunci pencarian.');
 
         put(card('Pindah URL ACS ke Lokal', h('div', { class: 'billing-token' },
             h('p', null, 'Alamat lokal tujuan: ', h('b', { class: 'mono' }, data.target || 'Belum terdeteksi (isi ACS_LAN_URL)'),
-                ' · Modem dengan URL domain otomatis dilindungi dan tidak akan diubah. Uji 1 modem dulu sebelum pindah beberapa sekaligus (maks. ', String(data.maxBatch || 10), ' per kirim).'),
+                ' · Modem dengan URL domain otomatis dilindungi dan tidak akan diubah. Maksimal ', String(maxBatch), ' modem sekali kirim.'),
             h('div', { class: 'acts' },
                 btn('Baca URL ACS', readAll, { ic: 'search' }),
+                pickBatch,
+                clearPick,
                 moveBtn),
             tabBar,
             h('div', { class: 'toolbar' }, search),
@@ -444,32 +455,32 @@
             run(route)();
         }) : null;
 
-        const body = rows.length ? table([
-            { label: '', cls: 'col-pick' }, { label: 'Modem' }, { label: 'Serial' }, { label: 'Model / PPPoE' }, { label: 'Hasil Summon' }, { label: 'Aksi' }
-        ], rows.map(d => {
-            const [lbl, tone] = STAT_LABEL[d.status] || ['-', ''];
-            const cb = h('input', {
-                type: 'checkbox', disabled: !d.canReset, checked: crState.picked.has(d.sn),
-                onchange: e => {
-                    if (e.target.checked) {
-                        if (crState.picked.size >= (data.maxBatch || 20)) { e.target.checked = false; toast(`Maksimal ${data.maxBatch || 20} modem sekali kirim.`); return; }
-                        crState.picked.add(d.sn);
-                    } else crState.picked.delete(d.sn);
-                    syncReset();
-                }
-            });
-            const sec = d.ms != null ? ' (' + (d.ms / 1000).toFixed(1) + ' dtk)' : '';
-            const act = h('div', { class: 'acts' },
-                btn('Summon', run(async () => { await summonModem(d.sn); run(route)(); }), { kind: 'sm', ic: 'activity' }),
-                d.canReset && d.status === 'rejected' ? btn('Reset CR', run(() => doReset([d.sn])), { kind: 'sm', ic: 'key' }) : null);
-            return h('tr', null,
-                td('', cb, 'col-pick'),
-                td('Modem', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
-                td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
-                td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
-                td('Hasil Summon', h('div', null, badge(tone, lbl + sec), ' ', d.resetAt ? badge('', 'Reset antre') : null)),
-                td('Aksi', act));
-        })) : emptyState('activity', 'Tidak ada modem di kategori ini',
+        const body = rows.length ? table(
+            ['Pilih', 'Modem', 'Serial', 'Model / PPPoE', 'Hasil Summon', 'Aksi'],
+            rows.map(d => {
+                const [lbl, tone] = STAT_LABEL[d.status] || ['-', ''];
+                const cb = h('input', {
+                    type: 'checkbox', disabled: !d.canReset, checked: crState.picked.has(d.sn),
+                    onchange: e => {
+                        if (e.target.checked) {
+                            if (crState.picked.size >= (data.maxBatch || 20)) { e.target.checked = false; toast(`Maksimal ${data.maxBatch || 20} modem sekali kirim.`); return; }
+                            crState.picked.add(d.sn);
+                        } else crState.picked.delete(d.sn);
+                        syncReset();
+                    }
+                });
+                const sec = d.ms != null ? ' (' + (d.ms / 1000).toFixed(1) + ' dtk)' : '';
+                const act = h('div', { class: 'acts' },
+                    btn('Summon', run(async () => { await summonModem(d.sn); run(route)(); }), { kind: 'sm', ic: 'activity' }),
+                    d.canReset && d.status === 'rejected' ? btn('Reset CR', run(() => doReset([d.sn])), { kind: 'sm', ic: 'key' }) : null);
+                return h('tr', null,
+                    td('Pilih', cb),
+                    td('Modem', badge(d.online ? 'ok' : '', d.online ? 'Online' : 'Offline')),
+                    td('Serial', h('button', { type: 'button', class: 'link mono', onclick: () => openDevice(d.sn) }, d.sn)),
+                    td('Model / PPPoE', h('div', null, d.model || '-', d.pppoe ? h('small', { class: 'mut', style: 'display:block' }, d.pppoe) : null)),
+                    td('Hasil Summon', h('div', null, badge(tone, lbl + sec), ' ', d.resetAt ? badge('', 'Reset antre') : null)),
+                    td('Aksi', act));
+            })) : emptyState('activity', 'Tidak ada modem di kategori ini',
             !c.ok && !c.rejected && !c.timeout ? 'Klik "Cek semua modem online" untuk memeriksa modem mana yang menolak 401.' : 'Ubah filter atau kata kunci pencarian.');
 
         const progress = data.running

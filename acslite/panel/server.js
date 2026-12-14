@@ -764,7 +764,7 @@ const routes = [
     ['POST', /^\/api\/update\/check$/, 'admin', () => checkUpdate()],
     ['GET', /^\/api\/acs-url$/, 'admin', () => acsUrlOverview()],
     ['POST', /^\/api\/acs-url\/read$/, 'admin', ({ body, user }) => readAcsUrls(user.username, body || {})],
-    ['POST', /^\/api\/acs-url\/move$/, 'admin', ({ body, user }) => moveAcsUrls(body && body.serials, user.username)],
+    ['POST', /^\/api\/acs-url\/move$/, 'admin', ({ body, user }) => moveAcsUrls(body && body.serials, user.username, MOVE_PANEL_MAX)],
     ['GET', /^\/api\/cr-check$/, 'admin', () => crOverview()],
     ['POST', /^\/api\/cr-check\/scan$/, 'admin', ({ user }) => crStartScan(user.username)],
     ['POST', /^\/api\/cr-check\/reset$/, 'admin', ({ body, user }) => crReset(body && body.serials, user.username)],
@@ -1385,6 +1385,7 @@ async function billingSummon(res, sn) {
 // tidak boleh bisa mengalihkan modem ke server lain.
 const ACS_URL = IGD + 'ManagementServer.URL';
 const MOVE_MAX = 10;
+const MOVE_PANEL_MAX = 20;
 function lanUrl() {
     if (process.env.ACS_LAN_URL) return process.env.ACS_LAN_URL;
     const ip = Object.values(require('os').networkInterfaces()).flat()
@@ -1423,7 +1424,7 @@ async function acsUrlOverview() {
             movable: !!target && (kind === 'public_ip' || kind === 'local_other')
         };
     }).sort((a, b) => (order[a.kind] - order[b.kind]) || (Number(b.online) - Number(a.online)) || a.sn.localeCompare(b.sn));
-    return { target, maxBatch: MOVE_MAX, counts, devices };
+    return { target, maxBatch: MOVE_PANEL_MAX, counts, devices };
 }
 async function readAcsUrls(actor, opts = {}) {
     const all = await allDevices(true);
@@ -1443,9 +1444,9 @@ async function readAcsUrls(actor, opts = {}) {
     audit(actor, 'baca URL ACS semua modem', '-', 'antre ' + queued);
     return { queued };
 }
-async function moveAcsUrls(rawSerials, actor) {
+async function moveAcsUrls(rawSerials, actor, max = MOVE_MAX) {
     const serials = Array.isArray(rawSerials) ? [...new Set(rawSerials.map(String))] : [];
-    need(serials.length >= 1 && serials.length <= MOVE_MAX, `Pilih 1–${MOVE_MAX} modem.`);
+    need(serials.length >= 1 && serials.length <= max, `Pilih 1–${max} modem.`);
     const url = lanUrl(), results = [];
     const list = await allDevices();
     for (const sn of serials) {
