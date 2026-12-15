@@ -54,6 +54,11 @@ if (global.whatsappStatus && global.whatsappStatus.connected) {
 // Middleware untuk check agent session
 const requireAgentAuth = (req, res, next) => {
     if (req.session && req.session.agentId) {
+        res.locals.currentAgent = {
+            id: req.session.agentId,
+            name: req.session.agentName || 'Agent',
+            username: req.session.agentUsername || ''
+        };
         return next();
     } else {
         return res.redirect('/agent/login');
