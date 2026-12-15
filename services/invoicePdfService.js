@@ -493,7 +493,7 @@ function renderFormal(invoices, settings, company, signature) {
                 x: fSx,
                 y: 632,
                 width: fSw,
-                qrSize: 52,
+                qrSize: 48,
                 qrPng: signature.qr,
                 qrUrl: signature.url,
                 signerName: company.name,

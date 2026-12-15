@@ -156,33 +156,47 @@ function drawOfficialStampOnPdfKit(doc, {
         doc.link(x, y, qrSize, qrSize, qrUrl);
     }
 
-    // Scale font cleanly to fit beside QR height
-    const baseFs = Math.min(7.1, Math.max(5.5, textW / 23.5));
+    const line1 = 'Telah ditandatangani secara elektronik oleh :';
+    const line2 = String(signerName || 'MEDIATECH DIGITAL').trim();
+    const line3 = `Menggunakan Sertifikat Elektronik ${String(issuerOrg || 'MediaTech Digital').trim()}.`;
+    const line4 = 'Verifikasi dokumen bisa dilakukan melalui :';
+    const line5 = String(verifyUrlLabel || DEFAULT_VERIFY_URL).trim();
+
+    // Measure exact rendered width of all 5 lines at 7pt and auto-fit so NO line ever wraps or overlaps!
+    const refFs = 7.0;
+    const w1 = doc.font('Helvetica-Oblique').fontSize(refFs).widthOfString(line1);
+    const w2 = doc.font('Helvetica-Bold').fontSize(refFs * 1.12).widthOfString(line2);
+    const w3 = doc.font('Helvetica').fontSize(refFs).widthOfString(line3);
+    const w4 = doc.font('Helvetica').fontSize(refFs).widthOfString(line4);
+    const w5 = doc.font('Helvetica-Oblique').fontSize(refFs).widthOfString(line5);
+    const maxLineW = Math.max(w1, w2, w3, w4, w5, 1);
+
+    const baseFs = Math.min(7.0, Math.max(4.6, (textW / maxLineW) * refFs * 0.97));
     const nameFs = baseFs * 1.12;
-    const step = baseFs * 1.42;
+    const step = baseFs * 1.48;
     const blockH = step * 4 + nameFs;
     let ty = y + Math.max(0, (qrSize - blockH) / 2);
 
     doc.font('Helvetica-Oblique').fontSize(baseFs).fillColor(COLOR_DARK_HEX)
-        .text('Telah ditandatangani secara elektronik oleh :', textX, ty, { width: textW, lineBreak: false, ellipsis: true });
-    ty += step * 1.02;
+        .text(line1, textX, ty, { lineBreak: false });
+    ty += step * 1.04;
 
     doc.font('Helvetica-Bold').fontSize(nameFs).fillColor(COLOR_BLUE_HEX)
-        .text(String(signerName || 'MEDIATECH DIGITAL'), textX, ty, { width: textW, lineBreak: false, ellipsis: true });
-    ty += step * 1.08;
+        .text(line2, textX, ty, { lineBreak: false });
+    ty += step * 1.12;
 
     doc.font('Helvetica').fontSize(baseFs).fillColor(COLOR_DARK_HEX)
-        .text(`Menggunakan Sertifikat Elektronik ${issuerOrg || 'MediaTech Digital'}.`, textX, ty, { width: textW, lineBreak: false, ellipsis: true });
+        .text(line3, textX, ty, { lineBreak: false });
     ty += step;
 
     doc.font('Helvetica').fontSize(baseFs).fillColor(COLOR_DARK_HEX)
-        .text('Verifikasi dokumen bisa dilakukan melalui :', textX, ty, { width: textW, lineBreak: false, ellipsis: true });
+        .text(line4, textX, ty, { lineBreak: false });
     ty += step;
 
-    const urlStr = String(verifyUrlLabel || DEFAULT_VERIFY_URL);
     doc.font('Helvetica-Oblique').fontSize(baseFs).fillColor(COLOR_BLUE_HEX)
-        .text(urlStr, textX, ty, { width: textW, lineBreak: false, ellipsis: true });
-    doc.link(textX, ty - 1, textW, baseFs + 3, urlStr);
+        .text(line5, textX, ty, { lineBreak: false });
+    const urlW = doc.widthOfString(line5);
+    doc.link(textX, ty - 1, urlW, baseFs + 3, line5);
 
     return y + Math.max(qrSize, blockH);
 }
