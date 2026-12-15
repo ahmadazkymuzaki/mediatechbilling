@@ -472,15 +472,31 @@ function issuesOf(d) {
     return list.map(p => ({ sn: s.sn, model: s.model, pppoe: s.pppoe, lastInform: s.lastInform, ...p }));
 }
 
+// Hanya klien yang benar-benar aktif (Active=1/true); modem menyimpan lease DHCP lama dengan Active=0
+function activeHosts(d) {
+    const p = params(d), map = {};
+    for (const [k, v] of Object.entries(p)) {
+        const m = k.match(/\.Hosts\.Host\.(\d+)\.(HostName|IPAddress|MACAddress|InterfaceType|Active)$/);
+        if (m) (map[m[1]] = map[m[1]] || {})[m[2]] = v == null ? '' : String(v);
+    }
+    const list = Object.values(map).filter(h => h.MACAddress || h.IPAddress);
+    const hasActive = list.some(h => h.Active !== undefined && h.Active !== '');
+    const filtered = hasActive ? list.filter(h => /^(1|true)$/i.test(h.Active || '')) : list;
+    const seen = new Set();
+    return filtered.filter(h => {
+        const key = (h.MACAddress || h.IPAddress).toUpperCase();
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).map(({ HostName, IPAddress, MACAddress, InterfaceType }) => ({
+        HostName: HostName || '', IPAddress: IPAddress || '', MACAddress: MACAddress || '', InterfaceType: InterfaceType || ''
+    }));
+}
 function detail(d) {
     const p = params(d);
     const upKey = Object.keys(p).find(k => /WANPPPConnection\.\d+\.Uptime$/.test(k));
     const wan = upKey ? upKey.replace(/Uptime$/, '') : '';
-    const hosts = {};
-    for (const [k, v] of Object.entries(p)) {
-        const m = k.match(/\.Hosts\.Host\.(\d+)\.(\w+)$/);
-        if (m) (hosts[m[1]] = hosts[m[1]] || {})[m[2]] = v;
-    }
+    const hosts = activeHosts(d);
     return {
         ...summary(d),
         // nilai rahasia tidak pernah ikut; hanya penanda ada/tidak
@@ -491,7 +507,7 @@ function detail(d) {
         pppStatus: wan ? p[wan + 'ConnectionStatus'] || '' : '', pppUptime: wan ? p[wan + 'Uptime'] || '' : '',
         txPower: dbm(parseFloat(p[PON + 'TXPower'])), ponStatus: p[PON + 'Status'] || '',
         channel: p[WLAN + 'Channel'] || '', standard: p[WLAN + 'Standard'] || '', clients: p[WLAN + 'TotalAssociations'] || '',
-        hosts: Object.values(hosts), hostCount: p[IGD + 'LANDevice.1.Hosts.HostNumberOfEntries'] || null,
+        hosts, hostCount: hosts.length,
         canWifi: Object.values(d.wifi_services || {}).some(w => w.ssid_path),
         wans: wanList(d),
         ...catalogInfo(d),
@@ -1256,11 +1272,7 @@ function billingExtra(d) {
             channel: channel || null, security: r.BeaconType || '', clients: r.TotalAssociations === undefined || r.TotalAssociations === '' ? null : parseInt(r.TotalAssociations, 10) || 0
         };
     });
-    const hosts = {};
-    for (const k of keys) {
-        const m = k.match(/\.Hosts\.Host\.(\d+)\.(HostName|IPAddress|MACAddress|InterfaceType)$/);
-        if (m) (hosts[m[1]] = hosts[m[1]] || {})[m[2]] = str(p[k]);
-    }
+    const hosts = activeHosts(d);
     const txKey = keys.find(k => /(Epon|Gpon|GponInteraf|WANPON)\w*InterfaceConfig\.TXPower$/i.test(k));
     const txRaw = txKey ? parseFloat(p[txKey]) : NaN;
     const tx = isNaN(txRaw) || txRaw === 0 ? null : (txKey.includes('X_CT-COM') ? dbm(txRaw) : txRaw);
@@ -1274,7 +1286,7 @@ function billingExtra(d) {
         wanStatus: first(/WANPPPConnection\.\d+\.ConnectionStatus$/) || first(/WANIPConnection\.\d+\.ConnectionStatus$/),
         uptime: str(p[IGD + 'DeviceInfo.UpTime']), cpu: str(p[IGD + 'DeviceInfo.ProcessStatus.CPUUsage']),
         memTotal: str(p[IGD + 'DeviceInfo.MemoryStatus.Total']), memFree: str(p[IGD + 'DeviceInfo.MemoryStatus.Free']),
-        txPower: tx, wifi, hosts: Object.values(hosts).slice(0, 32)
+        txPower: tx, wifi, hosts: hosts.slice(0, 32)
     };
 }
 function billingDevice(d) {

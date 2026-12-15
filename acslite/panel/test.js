@@ -111,6 +111,14 @@ function totp(secret, step) {
     check('daftar perangkat', list.json().total === 2);
     const det = await call('/api/devices/SN-0000ABCD', { cookie: admin });
     check('password perangkat tidak dikirim ke browser', det.status === 200 && !/RAHASIA/.test(det.text + list.text));
+    // hanya host dengan Active=1/true yang ditampilkan (lease DHCP lama Active=0 disaring)
+    const HP = 'InternetGatewayDevice.LANDevice.1.Hosts.Host.';
+    Object.assign(devices[0].parameters, {
+        [HP + '1.HostName']: 'HP-Aktif', [HP + '1.IPAddress']: '192.168.1.4', [HP + '1.MACAddress']: 'AA:BB:CC:00:00:01', [HP + '1.InterfaceType']: '802.11', [HP + '1.Active']: '1',
+        [HP + '2.HostName']: 'HP-Lama', [HP + '2.IPAddress']: '192.168.1.5', [HP + '2.MACAddress']: 'AA:BB:CC:00:00:02', [HP + '2.InterfaceType']: '802.11', [HP + '2.Active']: '0'
+    });
+    const detHosts = (await call('/api/devices/SN-0000ABCD', { cookie: admin })).json().hosts;
+    check('host tersambung hanya menampilkan yang Active=1', detHosts.length === 1 && detHosts[0].HostName === 'HP-Aktif');
 
     check('tanpa header panel ditolak (CSRF)', (await call('/api/users', { method: 'POST', cookie: admin, headers: { 'x-requested-with': '' }, body: {} })).status === 403);
     check('Origin asing ditolak', (await call('/api/users', { method: 'POST', cookie: admin, headers: { origin: 'http://evil.test' }, body: {} })).status === 403);
