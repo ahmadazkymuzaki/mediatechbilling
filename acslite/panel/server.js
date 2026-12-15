@@ -1325,7 +1325,7 @@ async function probeSummon(sn, timeoutMs = 15000) {
         const r = await fetch(UPSTREAM + '/api/refresh?sn=' + encodeURIComponent(sn), { method: 'POST', signal: AbortSignal.timeout(timeoutMs), headers: { 'X-API-Key': apiKey } });
         answered = r.ok;
         // 401 berarti ada yang menjawab di alamat modem, hanya kredensial panggilannya tidak cocok
-        rejected = !r.ok && /\b401\b/.test(await r.text());
+        rejected = !r.ok && /\b401\b|Kredensial Connection Request/i.test(await r.text());
     } catch { /* tidak menjawab */ }
     const ms = Date.now() - start;
     const status = answered ? 'ok' : rejected ? 'rejected' : 'timeout';

@@ -26,7 +26,7 @@ CONF=/etc/$NAME.conf
 if [ -f "$CONF" ]; then
     while IFS='=' read -r k v; do
         case $k in
-            MODEM_SUBNET|LISTEN_IP|GATE_PORT|ACS_PORT|PANEL_PORT|PANEL_DOMAIN) [ -n "${!k:-}" ] || printf -v "$k" '%s' "$v" ;;
+            MODEM_SUBNET|LISTEN_IP|GATE_PORT|ACS_PORT|PANEL_PORT|PANEL_DOMAIN|ACS_ENGINE) [ -n "${!k:-}" ] || printf -v "$k" '%s' "$v" ;;
         esac
     done < "$CONF"
 fi
@@ -36,6 +36,8 @@ GATE_PORT=${GATE_PORT:-7547}
 ACS_PORT=${ACS_PORT:-7546}
 PANEL_PORT=${PANEL_PORT:-7548}
 PANEL_DOMAIN=${PANEL_DOMAIN:-}
+ACS_ENGINE=${ACS_ENGINE:-node}
+[[ $ACS_ENGINE == node || $ACS_ENGINE == go ]] || die "ACS_ENGINE harus node atau go"
 
 CIDR='([0-9]{1,3}\.){3}[0-9]{1,3}(/([0-9]|[12][0-9]|3[0-2]))?'
 [ -n "$MODEM_SUBNET" ] || die "isi MODEM_SUBNET, contoh: sudo MODEM_SUBNET=10.20.20.0/24 ./install.sh"
@@ -50,7 +52,13 @@ case $(uname -m) in
     aarch64) BIN=build/acs-linux-arm64; NODE_ARCH=arm64 ;;
     *) die "arsitektur tidak didukung: $(uname -m)" ;;
 esac
-for f in update.sh "$BIN" web/templates/index.html panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/public/cwmp.js panel/public/app.js panel/public/catalog.js panel/public/dashboard.js panel/public/icons.js; do
+REQ_FILES=(update.sh panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/public/cwmp.js panel/public/app.js panel/public/catalog.js panel/public/dashboard.js panel/public/icons.js)
+if [ "$ACS_ENGINE" = node ]; then
+    REQ_FILES+=(engine/server.js engine/soap.js engine/xml.js engine/model.js engine/store.js engine/connreq.js)
+else
+    REQ_FILES+=("$BIN" web/templates/index.html)
+fi
+for f in "${REQ_FILES[@]}"; do
     [ -f "$f" ] || die "file tidak ada di paket: $f"
 done
 
@@ -58,6 +66,7 @@ CORE=/opt/$NAME
 PANEL=/opt/$NAME-panel
 NODE_DIR=/opt/$NAME-node
 DATA=/var/lib/$NAME-panel
+ENGINE_DATA=/var/lib/$NAME-engine
 # aturan autentikasi ONU: dibaca gerbang, diubah panel; terpisah dari akun panel
 CWMP_DIR=/var/lib/$NAME-cwmp
 CWMP_GROUP=$NAME-cwmp
@@ -71,7 +80,9 @@ command -v curl >/dev/null || MISSING+=(curl ca-certificates)
 command -v xz >/dev/null || MISSING+=(xz-utils)
 command -v nft >/dev/null || [ -x /usr/sbin/nft ] || MISSING+=(nftables)
 command -v ss >/dev/null || MISSING+=(iproute2)
-command -v mariadb >/dev/null || MISSING+=(mariadb-server)
+if [ "$ACS_ENGINE" = go ]; then
+    command -v mariadb >/dev/null || MISSING+=(mariadb-server)
+fi
 if [ ${#MISSING[@]} -gt 0 ]; then
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y "${MISSING[@]}"
@@ -102,22 +113,32 @@ if ! node_ok; then
     node_ok || die "Node.js tidak bisa dipakai"
 fi
 
-info "Database"
+info "Database & cadangan (mesin: $ACS_ENGINE)"
 umask 077
+rand() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
+DB_DSN=
+API_KEY=
 if [ -f "$CORE/.env" ]; then
-    # pembaruan: cukup akun database milik ACS sendiri, jadi bisa jalan tanpa password root
-    DB_DSN=$(sed -n 's/^DB_DSN=//p' "$CORE/.env")
-    API_KEY=$(sed -n 's/^API_KEY=//p' "$CORE/.env")
-    DB_PW=${DB_DSN#*:}
-    DB_PW=${DB_PW%%@*}
+    DB_DSN=$(sed -n 's/^DB_DSN=//p' "$CORE/.env" || true)
+    API_KEY=$(sed -n 's/^ENGINE_API_KEY=//p' "$CORE/.env" || true)
+    [ -n "$API_KEY" ] || API_KEY=$(sed -n 's/^API_KEY=//p' "$CORE/.env" || true)
     BACKUP=/var/backups/$NAME/$(date +%Y%m%d-%H%M%S)
     mkdir -p "$BACKUP"
-    DUMP=$(command -v mariadb-dump || command -v mysqldump || echo /www/server/mysql/bin/mariadb-dump)
-    MYSQL_PWD="$DB_PW" "$DUMP" -h127.0.0.1 -u"$NAME" --single-transaction --no-tablespaces "$NAME" > "$BACKUP/acs.sql" || die "cadangan database gagal"
+    if [ -n "$DB_DSN" ] && [ -n "$(ss -ltnH 'sport = :3306')" ]; then
+        DB_PW=${DB_DSN#*:}
+        DB_PW=${DB_PW%%@*}
+        DUMP=$(command -v mariadb-dump || command -v mysqldump || echo /www/server/mysql/bin/mariadb-dump)
+        if [ -x "$DUMP" ]; then
+            MYSQL_PWD="$DB_PW" "$DUMP" -h127.0.0.1 -u"$NAME" --single-transaction --no-tablespaces "$NAME" > "$BACKUP/acs.sql" || { [ "$ACS_ENGINE" = node ] || die "cadangan database gagal"; }
+        fi
+    fi
     cp -a "$CORE/.env" "$BACKUP/core.env"
     [ -d "$DATA" ] && cp -a "$DATA" "$BACKUP/panel-data"
+    [ -d "$ENGINE_DATA" ] && cp -a "$ENGINE_DATA" "$BACKUP/engine-data"
     info "Cadangan: $BACKUP"
-else
+fi
+[ -n "$API_KEY" ] || API_KEY=$(rand)
+if [ "$ACS_ENGINE" = go ] && [ -z "$DB_DSN" ]; then
     # Database yang sudah jalan (mis. MariaDB bawaan aaPanel) dipakai apa adanya; systemctl hanya bila belum jalan
     db_ok() { mariadb -uroot -e 'select 1' >/dev/null 2>&1; }
     if ! db_ok; then
@@ -129,9 +150,7 @@ else
         fi
     fi
     [ -z "$(mariadb -uroot -N -e "show databases like '$NAME'")" ] || die "database '$NAME' sudah ada dan bukan hasil installer ini. Pakai NAME=lain."
-    rand() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
     DB_PASS=$(rand)
-    API_KEY=$(rand)
     mariadb -uroot <<SQL
 CREATE DATABASE \`$NAME\`;
 CREATE USER '$NAME'@'localhost' IDENTIFIED BY '$DB_PASS';
@@ -146,7 +165,8 @@ umask 022
 info "Menyalin berkas"
 id "$NAME" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$NAME"
 id "$PUSER" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$PUSER"
-install -d -m 755 "$CORE" "$CORE/web" "$CORE/web/templates" "$PANEL" "$PANEL/public"
+install -d -m 755 "$CORE" "$CORE/engine" "$CORE/web" "$CORE/web/templates" "$PANEL" "$PANEL/public"
+install -d -m 700 -o "$NAME" -g "$NAME" "$ENGINE_DATA"
 install -d -m 700 -o "$PUSER" -g "$PUSER" "$DATA"
 getent group "$CWMP_GROUP" >/dev/null || groupadd --system "$CWMP_GROUP"
 id "$NAME-gate" >/dev/null 2>&1 || useradd --system --no-create-home --shell /usr/sbin/nologin "$NAME-gate"
@@ -155,8 +175,12 @@ usermod -aG "$CWMP_GROUP" "$PUSER"
 install -d -m 2770 -o "$PUSER" -g "$CWMP_GROUP" "$CWMP_DIR"
 # SQLite membuat berkas 0644; disiapkan 0660 supaya gerbang dan panel sama-sama bisa menulis
 [ -f "$CWMP_DIR/cwmp.db" ] || install -m 660 -o "$PUSER" -g "$CWMP_GROUP" /dev/null "$CWMP_DIR/cwmp.db"
-install -m 755 "$BIN" "$CORE/acs"
-install -m 644 web/templates/index.html "$CORE/web/templates/index.html"
+if [ "$ACS_ENGINE" = node ]; then
+    install -m 644 engine/server.js engine/soap.js engine/xml.js engine/model.js engine/store.js engine/connreq.js "$CORE/engine/"
+else
+    install -m 755 "$BIN" "$CORE/acs"
+    install -m 644 web/templates/index.html "$CORE/web/templates/index.html"
+fi
 install -m 644 panel/server.js panel/cwmp-gate.js panel/cwmpauth.js panel/vparams.js panel/registry.js panel/README.md "$PANEL/"
 install -m 644 panel/public/* "$PANEL/public/"
 
@@ -172,9 +196,17 @@ write_env() { # berkas grup isi
     chmod 640 "$1.new"
     mv "$1.new" "$1"
 }
-write_env "$CORE/.env" "$NAME" "ACS_PORT=$ACS_PORT
+if [ "$ACS_ENGINE" = node ]; then
+    write_env "$CORE/.env" "$NAME" "ENGINE_PORT=$ACS_PORT
+ENGINE_DATA=$ENGINE_DATA
+ENGINE_API_KEY=$API_KEY
+API_KEY=$API_KEY${DB_DSN:+
+DB_DSN=$DB_DSN}"
+else
+    write_env "$CORE/.env" "$NAME" "ACS_PORT=$ACS_PORT
 DB_DSN=$DB_DSN
 API_KEY=$API_KEY"
+fi
 write_env "$PANEL/.env" "$PUSER" "PANEL_PORT=$PANEL_PORT
 PANEL_DATA=$DATA
 UPDATE_DIR=$UPDATE_DIR
@@ -182,8 +214,8 @@ CWMP_DB=$CWMP_DIR/cwmp.db
 ACS_UPSTREAM=http://127.0.0.1:$ACS_PORT
 ACS_API_KEY=$API_KEY
 PANEL_HOSTS=$PANEL_DOMAIN"
-printf 'MODEM_SUBNET=%s\nLISTEN_IP=%s\nGATE_PORT=%s\nACS_PORT=%s\nPANEL_PORT=%s\nPANEL_DOMAIN=%s\n' \
-    "$MODEM_SUBNET" "$LISTEN_IP" "$GATE_PORT" "$ACS_PORT" "$PANEL_PORT" "$PANEL_DOMAIN" > "$CONF"
+printf 'MODEM_SUBNET=%s\nLISTEN_IP=%s\nGATE_PORT=%s\nACS_PORT=%s\nPANEL_PORT=%s\nPANEL_DOMAIN=%s\nACS_ENGINE=%s\n' \
+    "$MODEM_SUBNET" "$LISTEN_IP" "$GATE_PORT" "$ACS_PORT" "$PANEL_PORT" "$PANEL_DOMAIN" "$ACS_ENGINE" > "$CONF"
 
 # Log: hanya baris kejadian; isi parameter (termasuk password perangkat) tidak dicatat
 cat > "$CORE/run.sh" <<EOF
@@ -236,6 +268,30 @@ ExecStop=$NFT delete table inet ${NAME}_guard
 WantedBy=multi-user.target
 EOF
 
+if [ "$ACS_ENGINE" = node ]; then
+cat > "/etc/systemd/system/$NAME.service" <<EOF
+[Unit]
+Description=Mesin ACS Lite ($NAME)
+Requires=$NAME-firewall.service
+After=network.target $NAME-firewall.service
+
+[Service]
+User=$NAME
+Group=$NAME
+WorkingDirectory=$CORE/engine
+EnvironmentFile=$CORE/.env
+ExecStart=$NODE_DIR/bin/node $CORE/engine/server.js
+Restart=always
+RestartSec=5
+$HARDEN
+ReadWritePaths=$ENGINE_DATA
+IPAddressDeny=any
+IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+else
 cat > "/etc/systemd/system/$NAME.service" <<EOF
 [Unit]
 Description=acslite TR-069 ($NAME)
@@ -257,6 +313,7 @@ IPAddressAllow=localhost 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10
 [Install]
 WantedBy=multi-user.target
 EOF
+fi
 
 cat > "/etc/systemd/system/$NAME-gate.service" <<EOF
 [Unit]

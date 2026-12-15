@@ -15,7 +15,7 @@ const connreq = require('./connreq');
 const MAX_BODY = 8 * 1024 * 1024;
 const SESSION_MS = 90 * 1000;
 const MAX_SESSIONS = 3000;
-const REFRESH_MS = 30 * 60 * 1000;
+const REFRESH_MS = 10 * 60 * 1000;
 const PUBLIC_TASKS = ['GetParameterValues', 'GetParameterNames', 'GetRPCMethods', 'SetParameterValues', 'SetParameterAttributes', 'AddObject', 'DeleteObject', 'Reboot', 'FactoryReset', 'Download'];
 
 function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }) {
@@ -65,10 +65,12 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
             for (const sub of model.DISCOVERY[root]) store.addTask(inform.sn, 'GetParameterValues', { parameter_names: [root + sub] }, { internal: true });
             store.mark(inform.sn, 'discovered_at'); store.mark(inform.sn, 'refreshed_at');
         } else if (Date.now() - (d.refreshed_at || 0) > REFRESH_MS) {
-            // hanya nilai yang cepat berubah, bukan seluruh pohon
+            // hanya nilai yang cepat berubah (RX/suhu + daftar klien aktif), bukan seluruh pohon
             const derived = model.derive(store.paramsOf(inform.sn));
             const names = [derived.rx_power_path, derived.temperature_path].filter(Boolean);
             if (names.length) store.addTask(inform.sn, 'GetParameterValues', { parameter_names: names }, { internal: true });
+            const hostsBranch = root === model.IGD ? model.IGD + 'LANDevice.1.Hosts.' : model.DEV + 'Hosts.';
+            store.addTask(inform.sn, 'GetParameterValues', { parameter_names: [hostsBranch] }, { internal: true });
             store.mark(inform.sn, 'refreshed_at');
         }
     }

@@ -52,7 +52,7 @@ async function connect(raw, { cred, sourceIp, allowLoopback } = {}) {
             if (header) r = await get(url, { Authorization: header });
         }
         if (r.status === 200 || r.status === 204) return { ok: true };
-        return { ok: false, reason: r.status === 401 ? (cred ? 'Kredensial Connection Request ditolak.' : 'Kredensial Connection Request belum diisi.') : 'Perangkat menjawab ' + r.status + '.' };
+        return { ok: false, status: r.status, reason: r.status === 401 ? (cred ? 'Kredensial Connection Request ditolak (401).' : 'Kredensial Connection Request belum diisi (401).') : 'Perangkat menjawab ' + r.status + '.' };
     } catch (e) { return { ok: false, reason: 'Perangkat tidak bisa dijangkau.' }; }
 }
 
