@@ -24,6 +24,8 @@ const { verifyPdfSignatures } = require('../services/digitalSignature/pdfVerifie
 
 const MAX_PUBLIC_PDF_MB = 25;
 const MAX_PUBLIC_PDF_BYTES = MAX_PUBLIC_PDF_MB * 1024 * 1024;
+const MAX_CONCURRENT_VERIFICATIONS = 4;
+let activeVerifications = 0;
 
 const publicVerifyPageLimiter = createRateLimiter({
     windowMs: 5 * 60 * 1000,
@@ -43,12 +45,18 @@ const uploadMemory = multer({
     storage: multer.memoryStorage(),
     limits: {
         fileSize: MAX_PUBLIC_PDF_BYTES,
-        files: 1
+        files: 1,
+        fields: 0,
+        parts: 2
     },
     fileFilter: (req, file, cb) => {
-        const nameOk = /\.pdf$/i.test(file.originalname || '');
-        const mimeOk = !file.mimetype || file.mimetype === 'application/pdf' || file.mimetype === 'application/octet-stream';
-        if (!nameOk && !mimeOk) {
+        const orig = String(file.originalname || '');
+        if (orig.includes('\0') || orig.length > 255) {
+            return cb(new Error('Nama berkas tidak valid.'));
+        }
+        const nameOk = /\.pdf$/i.test(orig);
+        const mimeOk = file.mimetype === 'application/pdf' || file.mimetype === 'application/octet-stream';
+        if (!nameOk || !mimeOk) {
             return cb(new Error('Hanya berkas berformat PDF (.pdf) yang diperbolehkan.'));
         }
         return cb(null, true);
@@ -80,6 +88,9 @@ function buildPublicLocalPkiMeta() {
 }
 
 function renderPublicVerifyPage(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
     const company = getSetting('company_header', 'MediaTech Digital');
     const localPkiInfo = buildPublicLocalPkiMeta();
     return res.render('public/verify-pdf', {
@@ -93,6 +104,17 @@ router.get('/verify-pdf', publicVerifyPageLimiter, renderPublicVerifyPage);
 router.get('/verifikasi', publicVerifyPageLimiter, renderPublicVerifyPage);
 
 router.post('/api/public/verify-pdf', publicVerifyApiLimiter, (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+
+    if (activeVerifications >= MAX_CONCURRENT_VERIFICATIONS) {
+        return res.status(503).json({
+            success: false,
+            message: 'Server verifikasi sedang sibuk memproses dokumen lain. Silakan coba beberapa detik lagi.'
+        });
+    }
+
     uploadMemory.single('pdf_file')(req, res, async (uploadErr) => {
         if (uploadErr) {
             const msg = uploadErr.code === 'LIMIT_FILE_SIZE'
@@ -101,15 +123,21 @@ router.post('/api/public/verify-pdf', publicVerifyApiLimiter, (req, res) => {
             return res.status(400).json({ success: false, message: msg });
         }
 
-        if (!req.file || !req.file.buffer || req.file.buffer.length < 8) {
-            return res.status(400).json({ success: false, message: 'Silakan pilih berkas PDF terlebih dahulu.' });
+        if (!req.file || !req.file.buffer || req.file.buffer.length < 64) {
+            return res.status(400).json({ success: false, message: 'Berkas PDF kosong atau terlalu kecil untuk menjadi dokumen PDF yang valid.' });
         }
 
         const pdfBuffer = req.file.buffer;
-        if (pdfBuffer.subarray(0, 5).toString('latin1') !== '%PDF-') {
-            return res.status(400).json({ success: false, message: 'Berkas yang diunggah bukan dokumen PDF yang valid (magic bytes %PDF- tidak ditemukan).' });
+        const headerStr = pdfBuffer.subarray(0, 16).toString('latin1');
+        if (!/^%PDF-\d\.\d/.test(headerStr)) {
+            return res.status(400).json({ success: false, message: 'Berkas yang diunggah bukan dokumen PDF yang valid (header %PDF-x.y tidak ditemukan).' });
+        }
+        const tailStr = pdfBuffer.subarray(Math.max(0, pdfBuffer.length - 1024)).toString('latin1');
+        if (!tailStr.includes('%%EOF')) {
+            return res.status(400).json({ success: false, message: 'Struktur berkas PDF tidak lengkap atau terpotong (penanda %%EOF tidak ditemukan).' });
         }
 
+        activeVerifications++;
         try {
             await dsigService.ensureReady();
             const dbTrustedCas = await dsigService.getTrustedCaPems();
@@ -254,6 +282,8 @@ router.post('/api/public/verify-pdf', publicVerifyApiLimiter, (req, res) => {
                 success: false,
                 message: 'Gagal melakukan pemeriksaan kriptografis pada dokumen PDF.'
             });
+        } finally {
+            activeVerifications = Math.max(0, activeVerifications - 1);
         }
     });
 });

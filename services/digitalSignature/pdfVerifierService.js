@@ -52,9 +52,10 @@ function extractRawPdfSignatures(pdfBuffer) {
     const latin = pdfBuffer.toString('latin1');
     const results = [];
     const brRegex = /\/ByteRange\s*\[\s*(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s*\]/g;
+    const MAX_SIGNATURES_PER_PDF = 20;
     let match;
 
-    while ((match = brRegex.exec(latin)) !== null) {
+    while ((match = brRegex.exec(latin)) !== null && results.length < MAX_SIGNATURES_PER_PDF) {
         const byteRange = [
             parseInt(match[1], 10),
             parseInt(match[2], 10),
@@ -190,18 +191,23 @@ async function extractDssMaterial(pdfBuffer) {
         const dssDict = ctx.lookup(dssVal);
         if (!(dssDict instanceof PDFDict)) return empty;
 
+        const MAX_DSS_ITEMS_PER_ARRAY = 64;
+        const MAX_DSS_STREAM_BYTES = 2 * 1024 * 1024; // 2 MB cap per stream (prevents FlateDecode zip-bomb OOM)
+
         const decodeStreamRefArray = (arrKey) => {
             const out = [];
             const arrObj = ctx.lookup(dssDict.get(PDFName.of(arrKey)));
             if (!(arrObj instanceof PDFArray)) return out;
-            for (const item of arrObj.asArray()) {
+            const items = arrObj.asArray().slice(0, MAX_DSS_ITEMS_PER_ARRAY);
+            for (const item of items) {
                 try {
                     const stream = ctx.lookup(item);
                     if (stream instanceof PDFRawStream) {
                         const rawBytes = Buffer.from(stream.contents);
+                        if (rawBytes.length > MAX_DSS_STREAM_BYTES) continue;
                         const filter = stream.dict.get(PDFName.of('Filter'));
                         if (filter && filter.toString().includes('FlateDecode')) {
-                            out.push(zlib.inflateSync(rawBytes));
+                            out.push(zlib.inflateSync(rawBytes, { maxOutputLength: MAX_DSS_STREAM_BYTES }));
                         } else {
                             out.push(rawBytes);
                         }
