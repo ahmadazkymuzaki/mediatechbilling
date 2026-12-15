@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= settings.company_header || 'MEDIATECH DIGITAL' %></title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/collector-pages.css" rel="stylesheet">
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-blue">
+                        <i class="bi bi-key-fill"></i>
+                    </div>
+                    <div>
+                        <h1 class="col-title">Pengaturan Sertifikat Digital, PSrE &amp; TSA</h1>
+                        <p class="col-subtitle">Kelola integrasi PSrE Komdigi, RFC 3161 Time Stamping Authority, Keystore PKCS#12 terenkripsi, dan Trusted CA Store</p>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/admin/digital-signature" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-pen me-1"></i>Workspace Signing
+                    </a>
+                    <a href="/admin/digital-signature/verify" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-shield-check me-1"></i>Verifikasi PDF
+                    </a>
+                </div>
+            </div>
+
+            <% const defaultProv = providers.find(p => p.is_default) || providers[0]; %>
+
+            <div class="row g-4 mb-4">
+                <!-- 1. KONFIGURASI PROVIDER PSrE & TSA -->
+                <div class="col-lg-7">
+                    <div class="col-panel h-100">
+                        <div class="col-panel-header">
+                            <div class="col-panel-title">
+                                <i class="bi bi-sliders me-2 text-primary"></i>Konfigurasi Provider PSrE, TSA &amp; Kebijakan PAdES
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="btnTestConn" onclick="testConnection()">
+                                <i class="bi bi-broadcast me-1"></i>Test Connection &amp; TSA
+                            </button>
+                        </div>
+                        <div class="p-3 p-md-4">
+                            <div id="connTestAlert" class="d-none alert py-2 px-3 small mb-3"></div>
+
+                            <form id="providerConfigForm" onsubmit="saveProviderSettings(event)">
+                                <div class="row g-3">
+                                    <div class="col-md-8">
+                                        <label class="form-label small fw-semibold">Pilih Provider Signing</label>
+                                        <select id="cfgProviderCode" class="form-select form-select-sm" onchange="populateProviderForm()">
+                                            <% providers.forEach(p => { %>
+                                                <option value="<%= p.provider_code %>" <%= p.is_default ? 'selected' : '' %>>
+                                                    <%= p.provider_name %> [<%= p.connection_status %>]
+                                                </option>
+                                            <% }) %>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-4 d-flex align-items-end">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="cfgIsDefault" checked>
+                                            <label class="form-check-label small fw-semibold" for="cfgIsDefault">Jadikan Default</label>
+                                        </div>
+                                    </div>
+
+                                    <!-- External PSrE API Credentials -->
+                                    <div class="col-12" id="externalPsreConfigSection">
+                                        <div class="border rounded p-3 bg-light">
+                                            <div class="fw-bold small mb-2 text-dark">Endpoint &amp; Kredensial API PSrE (Disimpan Terenkripsi via Secret Manager / .env)</div>
+                                            <div class="row g-2">
+                                                <div class="col-md-8">
+                                                    <label class="form-label small mb-1">PSrE API Base URL</label>
+                                                    <input type="url" id="cfgApiBaseUrl" class="form-control form-control-sm font-monospace" placeholder="https://api-psre.domain.go.id">
+                                                </div>
+                                                <div class="col-md-4">
+                                                    <label class="form-label small mb-1">Skema Auth</label>
+                                                    <select id="cfgAuthScheme" class="form-select form-select-sm">
+                                                        <option value="bearer">Bearer / API Key</option>
+                                                        <option value="basic">HTTP Basic Auth (BSrE)</option>
+                                                    </select>
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label small mb-1">Client ID / Username API</label>
+                                                    <input type="text" id="cfgClientId" class="form-control form-control-sm font-monospace" placeholder="Client ID / Basic Auth User">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label small mb-1">API Key / Bearer Token</label>
+                                                    <input type="password" id="cfgApiKey" class="form-control form-control-sm" placeholder="<%= secretPresence.psreApiKeySet ? '•••••••• (Tersimpan aman)' : 'Kosong (Belum diatur)' %>">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label small mb-1">Client Secret / Basic Password</label>
+                                                    <input type="password" id="cfgClientSecret" class="form-control form-control-sm" placeholder="<%= secretPresence.psreClientSecretSet ? '•••••••• (Tersimpan aman)' : 'Kosong (Belum diatur)' %>">
+                                                </div>
+                                                <div class="col-md-6">
+                                                    <label class="form-label small mb-1">Default Passphrase Sistem (Opsional)</label>
+                                                    <input type="password" id="cfgPsrePassphrase" class="form-control form-control-sm" placeholder="<%= secretPresence.psrePassphraseSet ? '•••••••• (Tersimpan aman)' : 'Kosong' %>">
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- RFC 3161 TSA & OCSP/CRL -->
+                                    <div class="col-md-8">
+                                        <label class="form-label small fw-semibold mb-1">RFC 3161 TSA Endpoint URL (Trusted Timestamp)</label>
+                                        <input type="url" id="cfgTsaUrl" class="form-control form-control-sm font-monospace" placeholder="http://timestamp.digicert.com">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small fw-semibold mb-1">Default Level PAdES</label>
+                                        <select id="cfgDefaultPades" class="form-select form-select-sm">
+                                            <option value="B-B">PAdES B-B</option>
+                                            <option value="B-T">PAdES B-T</option>
+                                            <option value="B-LT">PAdES B-LT</option>
+                                            <option value="B-LTA">PAdES B-LTA</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">TSA Username (Jika TSA Berbayar)</label>
+                                        <input type="text" id="cfgTsaUser" class="form-control form-control-sm" placeholder="Opsional">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">TSA Password</label>
+                                        <input type="password" id="cfgTsaPass" class="form-control form-control-sm" placeholder="<%= secretPresence.tsaPasswordSet ? '••••••••' : 'Opsional' %>">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">OCSP Override URL (Opsional)</label>
+                                        <input type="url" id="cfgOcspUrl" class="form-control form-control-sm font-monospace" placeholder="Otomatis dari AIA sertifikat">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">CRL Override URL (Opsional)</label>
+                                        <input type="url" id="cfgCrlUrl" class="form-control form-control-sm font-monospace" placeholder="Otomatis dari CDP sertifikat">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small mb-1">Maks. Ukuran PDF (MB)</label>
+                                        <input type="number" id="cfgMaxMb" class="form-control form-control-sm" min="1" max="100" value="25">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small mb-1">Retensi Arsip (Hari)</label>
+                                        <input type="number" id="cfgRetention" class="form-control form-control-sm" min="30" value="3650">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label small mb-1">Lokasi Default</label>
+                                        <input type="text" id="cfgLocation" class="form-control form-control-sm" value="Indonesia">
+                                    </div>
+                                    <div class="col-12 d-flex flex-wrap gap-3 small">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="cfgLtvEnabled" checked>
+                                            <label class="form-check-label" for="cfgLtvEnabled">Aktifkan Long-Term Validation (/DSS + OCSP/CRL otomatis)</label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="cfgRequireTsa">
+                                            <label class="form-check-label" for="cfgRequireTsa">Wajibkan TSA berhasil (gagalkan signing bila server TSA offline)</label>
+                                        </div>
+                                    </div>
+                                    <div class="col-12">
+                                        <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold">
+                                            <i class="bi bi-save me-1"></i>Simpan Konfigurasi Provider &amp; TSA
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. UPLOAD KEYSTORE PKCS#12 & TRUSTED ROOT/PSrE CA -->
+                <div class="col-lg-5">
+                    <div class="col-panel mb-3">
+                        <div class="col-panel-header">
+                            <div class="col-panel-title">
+                                <i class="bi bi-file-earmark-lock2 me-2 text-primary"></i>Impor Sertifikat Penandatangan (.p12 / .pfx)
+                            </div>
+                        </div>
+                        <div class="p-3">
+                            <form id="importP12Form" onsubmit="uploadPkcs12(event)">
+                                <div class="mb-2">
+                                    <label class="form-label small fw-semibold mb-1">File PKCS#12 (.p12 / .pfx) *</label>
+                                    <input type="file" id="p12File" accept=".p12,.pfx,application/x-pkcs12" class="form-control form-control-sm" required>
+                                </div>
+                                <div class="row g-2 mb-2">
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">Passphrase P12</label>
+                                        <input type="password" id="p12Pass" class="form-control form-control-sm" placeholder="Passphrase keystore">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small mb-1">Jabatan Penandatangan</label>
+                                        <input type="text" id="p12Title" class="form-control form-control-sm" placeholder="Contoh: Direktur Utama">
+                                    </div>
+                                </div>
+                                <div class="form-check small mb-2">
+                                    <input class="form-check-input" type="checkbox" id="p12SetDefault" checked>
+                                    <label class="form-check-label" for="p12SetDefault">Jadikan sertifikat penandatangan utama (enkripsi AES-256-GCM)</label>
+                                </div>
+                                <button type="submit" class="btn btn-outline-primary btn-sm w-100 fw-semibold">
+                                    <i class="bi bi-upload me-1"></i>Enkripsi &amp; Simpan Sertifikat Penandatangan
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <div class="col-panel">
+                        <div class="col-panel-header">
+                            <div class="col-panel-title">
+                                <i class="bi bi-award me-2 text-success"></i>Tambah Root / Intermediate CA Tepercaya (PSrE / Komdigi)
+                            </div>
+                        </div>
+                        <div class="p-3">
+                            <form id="importCaForm" onsubmit="uploadTrustedCa(event)">
+                                <div class="row g-2 mb-2">
+                                    <div class="col-md-7">
+                                        <label class="form-label small fw-semibold mb-1">File Sertifikat CA (.pem / .crt / .cer)</label>
+                                        <input type="file" id="caFile" accept=".pem,.crt,.cer,.der" class="form-control form-control-sm" required>
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label small fw-semibold mb-1">Peran CA</label>
+                                        <select id="caRole" class="form-select form-select-sm">
+                                            <option value="root_ca">Root CA / Komdigi</option>
+                                            <option value="intermediate_ca">Intermediate / PSrE CA</option>
+                                            <option value="tsa_ca">TSA Authority CA</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <button type="submit" class="btn btn-outline-success btn-sm w-100 fw-semibold">
+                                    <i class="bi bi-shield-plus me-1"></i>Tambahkan ke Trust Store Verifikasi
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. DAFTAR SERTIFIKAT PENANDATANGAN & TRUSTED CA -->
+            <div class="col-panel mb-4">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-collection me-2 text-primary"></i>Inventaris Sertifikat Elektronik &amp; Trust Store CA
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="col-table">
+                        <thead>
+                            <tr>
+                                <th>Peran</th>
+                                <th>Common Name &amp; Organisasi</th>
+                                <th>Issuer</th>
+                                <th>Algoritma</th>
+                                <th>Masa Berlaku</th>
+                                <th>Fingerprint SHA-256</th>
+                                <th>Status</th>
+                                <th class="text-end">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% [...signerCerts, ...trustedCaCerts].filter(c => c.isActive).forEach(c => { %>
+                                <tr>
+                                    <td>
+                                        <span class="badge <%= c.certRole === 'signer' ? 'bg-primary' : 'bg-success' %>"><%= c.certRole.toUpperCase() %></span>
+                                        <% if (c.isDefault) { %><span class="badge bg-dark ms-1">DEFAULT</span><% } %>
+                                    </td>
+                                    <td>
+                                        <div class="fw-semibold text-dark"><%= c.commonName %></div>
+                                        <div class="small text-muted"><%= c.organization || '-' %> <%= c.isSelfSigned ? '(Self-Signed)' : '' %></div>
+                                    </td>
+                                    <td class="small"><%= c.issuerDn %></td>
+                                    <td class="small font-monospace"><%= c.keyAlgorithm %> <%= c.keySize || '' %></td>
+                                    <td class="small text-nowrap"><%= c.notBefore.slice(0,10) %> s/d <%= c.notAfter.slice(0,10) %></td>
+                                    <td class="font-monospace text-muted" style="font-size:0.72rem;"><%= c.fingerprintSha256.slice(0, 24) %>...</td>
+                                    <td>
+                                        <span class="badge <%= c.status === 'ACTIVE' ? 'bg-success-subtle text-success' : 'bg-danger-subtle text-danger' %>"><%= c.status %></span>
+                                    </td>
+                                    <td class="text-end text-nowrap">
+                                        <% if (c.certRole === 'signer' && !c.isDefault) { %>
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" onclick="setDefaultCert(<%= c.id %>)">Set Default</button>
+                                        <% } %>
+                                        <% if (!c.isDefault) { %>
+                                            <button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" onclick="deactivateCert(<%= c.id %>)"><i class="bi bi-trash"></i></button>
+                                        <% } %>
+                                    </td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- 4. TAMPER-EVIDENT HASH-CHAINED AUDIT LOG -->
+            <div class="col-panel">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-shield-shaded me-2 text-primary"></i>Audit Trail Digital Signature (Hash-Chained SHA-256)
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="col-table">
+                        <thead>
+                            <tr>
+                                <th>Waktu</th>
+                                <th>Aksi</th>
+                                <th>Pelaku</th>
+                                <th>IP</th>
+                                <th>Ringkasan Aktivitas</th>
+                                <th>Status</th>
+                                <th>Entry Hash</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (!auditLogs || auditLogs.length === 0) { %>
+                                <tr><td colspan="7" class="text-center text-muted py-4">Belum ada log audit Digital Signature.</td></tr>
+                            <% } else { %>
+                                <% auditLogs.forEach(log => { %>
+                                    <tr>
+                                        <td class="small text-nowrap"><%= log.created_at %></td>
+                                        <td><span class="badge bg-light text-dark border font-monospace"><%= log.action %></span></td>
+                                        <td class="small fw-medium"><%= log.actor_username %></td>
+                                        <td class="small font-monospace text-muted"><%= log.ip_address || '-' %></td>
+                                        <td class="small"><%= log.summary %></td>
+                                        <td><span class="badge <%= log.status === 'SUCCESS' ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning' %>"><%= log.status %></span></td>
+                                        <td class="font-monospace text-muted" style="font-size:0.7rem;" title="Prev: <%= log.prev_hash %>"><%= (log.entry_hash || '').slice(0, 16) %>...</td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        const PROVIDERS_DATA = <%- JSON.stringify(providers) %>;
+
+        function populateProviderForm() {
+            const code = document.getElementById('cfgProviderCode').value;
+            const p = PROVIDERS_DATA.find(x => x.provider_code === code);
+            if (!p) return;
+            document.getElementById('cfgIsDefault').checked = Boolean(p.is_default);
+            document.getElementById('cfgApiBaseUrl').value = p.api_base_url || '';
+            document.getElementById('cfgAuthScheme').value = p.auth_scheme || 'bearer';
+            document.getElementById('cfgClientId').value = p.api_client_id || '';
+            document.getElementById('cfgTsaUrl').value = p.tsa_url || '';
+            document.getElementById('cfgTsaUser').value = p.tsa_username || '';
+            document.getElementById('cfgOcspUrl').value = p.ocsp_override_url || '';
+            document.getElementById('cfgCrlUrl').value = p.crl_override_url || '';
+            document.getElementById('cfgDefaultPades').value = p.default_pades_level || 'B-LT';
+            document.getElementById('cfgMaxMb').value = p.max_pdf_size_mb || 25;
+            document.getElementById('cfgRetention').value = p.retention_days || 3650;
+            document.getElementById('cfgLocation').value = p.default_location || 'Indonesia';
+            document.getElementById('cfgLtvEnabled').checked = Boolean(p.ltv_enabled);
+            document.getElementById('cfgRequireTsa').checked = Boolean(p.require_tsa);
+
+            const isLocal = p.provider_code === 'local_pkcs12' || p.provider_type === 'local_keystore';
+            document.getElementById('externalPsreConfigSection').classList.toggle('d-none', isLocal);
+        }
+
+        async function saveProviderSettings(e) {
+            e.preventDefault();
+            const payload = {
+                provider_code: document.getElementById('cfgProviderCode').value,
+                is_default: document.getElementById('cfgIsDefault').checked,
+                is_enabled: true,
+                api_base_url: document.getElementById('cfgApiBaseUrl').value,
+                auth_scheme: document.getElementById('cfgAuthScheme').value,
+                api_client_id: document.getElementById('cfgClientId').value,
+                psre_api_key: document.getElementById('cfgApiKey').value,
+                psre_client_secret: document.getElementById('cfgClientSecret').value,
+                psre_passphrase: document.getElementById('cfgPsrePassphrase').value,
+                tsa_url: document.getElementById('cfgTsaUrl').value,
+                tsa_username: document.getElementById('cfgTsaUser').value,
+                tsa_password: document.getElementById('cfgTsaPass').value,
+                ocsp_override_url: document.getElementById('cfgOcspUrl').value,
+                crl_override_url: document.getElementById('cfgCrlUrl').value,
+                default_pades_level: document.getElementById('cfgDefaultPades').value,
+                max_pdf_size_mb: document.getElementById('cfgMaxMb').value,
+                retention_days: document.getElementById('cfgRetention').value,
+                default_location: document.getElementById('cfgLocation').value,
+                ltv_enabled: document.getElementById('cfgLtvEnabled').checked,
+                require_tsa: document.getElementById('cfgRequireTsa').checked
+            };
+
+            const res = await fetch('/admin/digital-signature/api/settings/provider', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const json = await res.json();
+            alert(json.message || (json.success ? 'Tersimpan' : 'Gagal menyimpan'));
+            if (json.success) location.reload();
+        }
+
+        async function testConnection() {
+            const btn = document.getElementById('btnTestConn');
+            const alertEl = document.getElementById('connTestAlert');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menguji...';
+            try {
+                const code = document.getElementById('cfgProviderCode').value;
+                const res = await fetch('/admin/digital-signature/api/settings/test-connection', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ provider_code: code })
+                });
+                const json = await res.json();
+                if (!json.success) {
+                    alertEl.className = 'alert alert-danger py-2 px-3 small mb-3';
+                    alertEl.textContent = json.message;
+                } else {
+                    const p = json.data.providerCheck;
+                    const t = json.data.tsaCheck;
+                    alertEl.className = `alert ${p.connected && t.ok ? 'alert-success' : 'alert-warning'} py-2 px-3 small mb-3`;
+                    alertEl.innerHTML = `<div><strong>Provider (${p.status}):</strong> ${p.message}</div><div><strong>RFC 3161 TSA (${t.status}):</strong> ${t.message || t.reason}</div>`;
+                }
+                alertEl.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-broadcast me-1"></i>Test Connection &amp; TSA';
+            }
+        }
+
+        async function uploadPkcs12(e) {
+            e.preventDefault();
+            const fd = new FormData();
+            fd.append('p12_file', document.getElementById('p12File').files[0]);
+            fd.append('passphrase', document.getElementById('p12Pass').value);
+            fd.append('signer_title', document.getElementById('p12Title').value);
+            fd.append('set_default', document.getElementById('p12SetDefault').checked ? 'true' : 'false');
+
+            const res = await fetch('/admin/digital-signature/api/certificates/import-p12', { method: 'POST', body: fd });
+            const json = await res.json();
+            alert(json.message);
+            if (json.success) location.reload();
+        }
+
+        async function uploadTrustedCa(e) {
+            e.preventDefault();
+            const fd = new FormData();
+            fd.append('ca_file', document.getElementById('caFile').files[0]);
+            fd.append('cert_role', document.getElementById('caRole').value);
+
+            const res = await fetch('/admin/digital-signature/api/certificates/import-ca', { method: 'POST', body: fd });
+            const json = await res.json();
+            alert(json.message);
+            if (json.success) location.reload();
+        }
+
+        async function setDefaultCert(id) {
+            const res = await fetch(`/admin/digital-signature/api/certificates/${id}/set-default`, { method: 'POST' });
+            const json = await res.json();
+            if (json.success) location.reload();
+            else alert(json.message);
+        }
+
+        async function deactivateCert(id) {
+            if (!confirm('Nonaktifkan sertifikat ini?')) return;
+            const res = await fetch(`/admin/digital-signature/api/certificates/${id}`, { method: 'DELETE' });
+            const json = await res.json();
+            if (json.success) location.reload();
+            else alert(json.message);
+        }
+
+        populateProviderForm();
+    </script>
+</body>
+</html>

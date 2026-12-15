@@ -29,7 +29,12 @@ const SECRET_KEY_ENV_MAP = {
     'bot_ai.claude_key': 'ANTHROPIC_API_KEY',
     'bot_ai.openai_key': 'OPENAI_API_KEY',
     'google_drive.client_secret': 'GOOGLE_DRIVE_CLIENT_SECRET',
-    'google_drive.refresh_token': 'GOOGLE_DRIVE_REFRESH_TOKEN'
+    'google_drive.refresh_token': 'GOOGLE_DRIVE_REFRESH_TOKEN',
+    'digital_signature.psre_api_key': 'PSRE_API_KEY',
+    'digital_signature.psre_client_secret': 'PSRE_CLIENT_SECRET',
+    'digital_signature.psre_passphrase': 'PSRE_PASSPHRASE',
+    'digital_signature.tsa_password': 'TSA_AUTH_PASSWORD',
+    'digital_signature.keystore_passphrase': 'PDF_SIGN_P12_PASSPHRASE'
 };
 
 const DEPRECATED_ADMIN_SETTING_KEYS = new Set([

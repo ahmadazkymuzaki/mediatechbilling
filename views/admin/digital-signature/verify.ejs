@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= settings.company_header || 'MEDIATECH DIGITAL' %></title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/collector-pages.css" rel="stylesheet">
+
+    <style>
+        .ver-dropzone {
+            border: 1.5px dashed #cbd5e1;
+            border-radius: 10px;
+            padding: 2rem 1.25rem;
+            text-align: center;
+            cursor: pointer;
+            background: rgba(248, 250, 252, 0.7);
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .ver-dropzone:hover, .ver-dropzone.dragover {
+            border-color: #2563eb;
+            background: rgba(37, 99, 235, 0.04);
+        }
+        .ver-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.75rem;
+        }
+        @media (max-width: 991.98px) { .ver-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        @media (max-width: 575.98px) { .ver-summary-grid { grid-template-columns: 1fr; } }
+        .ver-indicator {
+            border: 1px solid var(--card-border, #e2e8f0);
+            border-radius: 9px;
+            padding: 0.85rem 1rem;
+            background: var(--card-bg, #fff);
+        }
+        .ver-indicator__label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted, #64748b);
+            margin-bottom: 0.3rem;
+        }
+        .ver-kv {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .ver-kv th, .ver-kv td {
+            padding: 0.45rem 0.6rem;
+            border-bottom: 1px solid var(--card-border, #e2e8f0);
+            vertical-align: top;
+        }
+        .ver-kv th { width: 185px; color: var(--text-muted, #64748b); font-weight: 600; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-blue">
+                        <i class="bi bi-shield-check"></i>
+                    </div>
+                    <div>
+                        <h1 class="col-title">Verifikasi Tanda Tangan PDF (PAdES)</h1>
+                        <p class="col-subtitle">Pemeriksaan kriptografis independen CMS/CAdES, ByteRange, ESSCertIDv2, Certificate Chain, OCSP/CRL, Timestamp TSA &amp; DSS/LTV</p>
+                    </div>
+                </div>
+                <div class="d-flex gap-2">
+                    <a href="/admin/digital-signature" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-pen me-1"></i>Tanda Tangani PDF
+                    </a>
+                    <a href="/admin/settings/digital-signature" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-gear me-1"></i>Trust Store &amp; PSrE
+                    </a>
+                </div>
+            </div>
+
+            <!-- UPLOAD PANEL -->
+            <div class="col-panel mb-4">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-file-earmark-check me-2 text-primary"></i>Unggah Dokumen PDF untuk Diperiksa
+                    </div>
+                </div>
+                <div class="p-3 p-md-4">
+                    <input type="file" id="verifyPdfInput" accept="application/pdf,.pdf" class="d-none">
+                    <div class="ver-dropzone" id="verifyDropzone" onclick="document.getElementById('verifyPdfInput').click()">
+                        <i class="bi bi-cloud-arrow-up fs-2 text-primary d-block mb-1"></i>
+                        <div class="fw-semibold text-dark" id="verifyDropLabel">Klik atau seret dokumen PDF ke sini untuk verifikasi kriptografis</div>
+                        <div class="small text-muted">Memeriksa seluruh signature, deteksi modifikasi pasca-signing, rantai sertifikat X.509, RFC 3161 TSA, dan DSS/VRI</div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2">
+                        <div class="form-check small">
+                            <input class="form-check-input" type="checkbox" id="liveRevocationCheck" checked>
+                            <label class="form-check-label text-muted" for="liveRevocationCheck">Periksa status pencabutan sertifikat (OCSP / CRL) secara live jika belum tertanam di /DSS</label>
+                        </div>
+                        <div id="verifySpinner" class="d-none small text-primary fw-semibold">
+                            <span class="spinner-border spinner-border-sm me-1"></span>Memverifikasi struktur ASN.1 CMS &amp; rantai sertifikat...
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- VERIFICATION RESULT PANEL -->
+            <div id="verifyResultWrap" class="d-none mb-4">
+                <div class="col-panel mb-3">
+                    <div class="col-panel-header">
+                        <div class="col-panel-title">
+                            <i class="bi bi-clipboard2-check me-2 text-primary"></i>Ringkasan Hasil Verifikasi Kriptografis
+                        </div>
+                        <div class="d-flex flex-wrap gap-2">
+                            <a href="#" id="dlPdfReportBtn" class="btn btn-sm btn-primary fw-semibold">
+                                <i class="bi bi-file-earmark-pdf me-1"></i>Unduh Laporan PDF
+                            </a>
+                            <a href="#" id="dlJsonReportBtn" class="btn btn-sm btn-outline-secondary fw-semibold">
+                                <i class="bi bi-filetype-json me-1"></i>Unduh JSON
+                            </a>
+                        </div>
+                    </div>
+                    <div class="p-3 p-md-4">
+                        <div class="small text-muted mb-3" id="verFileHeader"></div>
+
+                        <!-- 7 Core Indicators required by Komdigi / PAdES specification -->
+                        <div class="ver-summary-grid mb-3" id="verSummaryGrid"></div>
+
+                        <!-- DSS & Multi-Signature Breakdown -->
+                        <div id="verDssBanner" class="border rounded p-2 px-3 small bg-light mb-3"></div>
+                        <div id="verSignaturesList"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RECENT VERIFICATION LOGS -->
+            <div class="col-panel">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-clock-history me-2 text-primary"></i>Riwayat Pemeriksaan PDF Terakhir
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="col-table">
+                        <thead>
+                            <tr>
+                                <th>Waktu</th>
+                                <th>Nama File</th>
+                                <th>Signature</th>
+                                <th>Keaslian Dokumen</th>
+                                <th>Identitas Penandatangan</th>
+                                <th>Timestamp TSA</th>
+                                <th>LTV</th>
+                                <th>Tingkat PAdES</th>
+                                <th class="text-end">Laporan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (!recentValidations || recentValidations.length === 0) { %>
+                                <tr><td colspan="9" class="text-center text-muted py-4">Belum ada riwayat verifikasi PDF.</td></tr>
+                            <% } else { %>
+                                <% recentValidations.forEach(v => { %>
+                                    <tr>
+                                        <td class="small text-nowrap"><%= v.verified_at %></td>
+                                        <td>
+                                            <div class="fw-semibold text-dark"><%= v.filename %></div>
+                                            <div class="font-monospace text-muted" style="font-size:0.72rem;"><%= (v.file_sha256 || '').slice(0, 24) %>...</div>
+                                        </td>
+                                        <td><%= v.signature_count %></td>
+                                        <td><span class="badge <%= v.document_authentic === 'Valid' ? 'bg-success' : (v.document_authentic === 'Invalid' ? 'bg-danger' : 'bg-secondary') %>"><%= v.document_authentic %></span></td>
+                                        <td><span class="badge <%= v.signer_identity_status === 'Valid' ? 'bg-success' : (v.signer_identity_status === 'Invalid' ? 'bg-danger' : 'bg-warning text-dark') %>"><%= v.signer_identity_status %></span></td>
+                                        <td><%= v.timestamp_status %></td>
+                                        <td><%= v.ltv_status %></td>
+                                        <td><span class="badge bg-light text-dark border"><%= v.pades_level %></span></td>
+                                        <td class="text-end">
+                                            <a href="/admin/digital-signature/api/validations/<%= v.id %>/report" class="btn btn-sm btn-outline-primary py-1 px-2" title="Unduh Laporan PDF">
+                                                <i class="bi bi-download"></i>
+                                            </a>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        function badgeHtml(status) {
+            const s = String(status || 'Tidak Tersedia');
+            if (s === 'Valid' || s.startsWith('PAdES Baseline')) return `<span class="badge bg-success">${s}</span>`;
+            if (s === 'Invalid' || s.includes('Invalid') || s.includes('Berubah')) return `<span class="badge bg-danger">${s}</span>`;
+            if (s === 'Tidak Terverifikasi') return `<span class="badge bg-warning text-dark">${s}</span>`;
+            return `<span class="badge bg-secondary">${s}</span>`;
+        }
+
+        const dz = document.getElementById('verifyDropzone');
+        dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+        dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+        dz.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dz.classList.remove('dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) runPdfVerification(e.dataTransfer.files[0]);
+        });
+        document.getElementById('verifyPdfInput').addEventListener('change', function() {
+            if (this.files && this.files[0]) runPdfVerification(this.files[0]);
+        });
+
+        async function runPdfVerification(file) {
+            document.getElementById('verifySpinner').classList.remove('d-none');
+            document.getElementById('verifyDropLabel').textContent = 'Memeriksa: ' + file.name;
+
+            const fd = new FormData();
+            fd.append('pdf_file', file);
+            fd.append('check_live_revocation', document.getElementById('liveRevocationCheck').checked ? 'true' : 'false');
+
+            try {
+                const res = await fetch('/admin/digital-signature/api/verify', { method: 'POST', body: fd });
+                const json = await res.json();
+                if (!json.success) {
+                    alert('Verifikasi gagal: ' + json.message);
+                    return;
+                }
+                renderVerificationReport(json.data);
+            } catch (err) {
+                alert('Kesalahan jaringan: ' + err.message);
+            } finally {
+                document.getElementById('verifySpinner').classList.add('d-none');
+            }
+        }
+
+        function renderVerificationReport(d) {
+            document.getElementById('verifyResultWrap').classList.remove('d-none');
+            document.getElementById('dlPdfReportBtn').href = d.reportDownloadUrl;
+            document.getElementById('dlJsonReportBtn').href = d.reportDownloadUrl + '?format=json';
+
+            document.getElementById('verFileHeader').innerHTML =
+                `File: <strong>${d.filename}</strong> (${((d.fileSize || 0) / 1024).toFixed(1)} KB, ${d.pageCount || 0} halaman) &nbsp;|&nbsp; ` +
+                `SHA-256: <code class="text-dark">${d.fileSha256}</code> &nbsp;|&nbsp; ` +
+                `Ditemukan: <strong>${d.signatureCount} Signature</strong>${d.docTimestampCount ? ' &amp; <strong>' + d.docTimestampCount + ' Document Timestamp</strong>' : ''}`;
+
+            const s = d.summary || {};
+            const cards = [
+                ['Keaslian Dokumen', s.keaslianDokumen, s.keutuhanDokumen],
+                ['Identitas Penandatangan', s.identitasPenandatangan, 'Berdasarkan validasi X.509 Trust Store / PSrE'],
+                ['Waktu Tanda Tangan', s.waktuTandaTangan, 'Berdasarkan RFC 3161 Electronic Timestamp'],
+                ['Validasi Jangka Panjang (LTV)', s.ltvStatus, 'Berdasarkan kecukupan /DSS + OCSP/CRL'],
+                ['Tingkat PAdES', s.tingkatPades, 'Klasifikasi ETSI EN 319 142-1 aktual'],
+                ['Rantai Sertifikat', s.rantaiSertifikat, 'Validasi kriptografi menuju Root CA'],
+                ['Status Timestamp TSA', s.statusTimestamp, 'Verifikasi token & EKU timeStamping'],
+                ['Keutuhan ByteRange', s.keaslianDokumen === 'Valid' ? 'Valid' : s.keaslianDokumen, s.keutuhanDokumen]
+            ];
+
+            document.getElementById('verSummaryGrid').innerHTML = cards.map(([label, val, hint]) => `
+                <div class="ver-indicator">
+                    <div class="ver-indicator__label">${label}</div>
+                    <div class="mb-1">${badgeHtml(val)}</div>
+                    <div class="text-muted" style="font-size:0.73rem;">${hint || ''}</div>
+                </div>
+            `).join('');
+
+            const dss = d.dss || {};
+            document.getElementById('verDssBanner').innerHTML = dss.present
+                ? `<i class="bi bi-archive-fill text-success me-1"></i><strong>Document Security Store (/DSS) Ditemukan:</strong> ${dss.certCount} Sertifikat, ${dss.ocspCount} Respons OCSP, ${dss.crlCount} CRL, ${dss.vriCount} Entri /VRI.`
+                : `<i class="bi bi-info-circle text-secondary me-1"></i><strong>Document Security Store (/DSS):</strong> Tidak ditemukan di dalam Catalog PDF.`;
+
+            const sigs = d.signatures || [];
+            if (sigs.length === 0) {
+                document.getElementById('verSignaturesList').innerHTML = `<div class="alert alert-secondary mb-0">Dokumen PDF ini tidak mengandung tanda tangan digital kriptografis (/Type /Sig).</div>`;
+                return;
+            }
+
+            document.getElementById('verSignaturesList').innerHTML = sigs.map(sig => `
+                <div class="border rounded p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-2 border-bottom">
+                        <div class="fw-bold text-dark">
+                            Signature #${sig.index}: ${sig.signerName || '-'}
+                            ${sig.isSelfSigned ? '<span class="badge bg-warning text-dark ms-1">Self-Signed</span>' : ''}
+                            ${sig.isPsreIssued ? '<span class="badge bg-success ms-1">PSrE</span>' : ''}
+                        </div>
+                        <div class="d-flex gap-1">
+                            ${badgeHtml(sig.documentAuthentic)}
+                            <span class="badge bg-primary">${sig.padesLevel}</span>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <table class="ver-kv">
+                                <tr><th>Keutuhan Revisi</th><td>${sig.integrityLabel}</td></tr>
+                                <tr><th>Penandatangan (CN / Org)</th><td><strong>${sig.signerName || '-'}</strong> (${sig.signerOrg || '-'})</td></tr>
+                                <tr><th>Certificate Issuer</th><td class="small">${sig.certIssuerDn || '-'}</td></tr>
+                                <tr><th>Serial &amp; Masa Berlaku</th><td class="font-monospace small">${sig.certSerialNumber || '-'}<br>${(sig.certNotBefore || '').slice(0,10)} s/d ${(sig.certNotAfter || '').slice(0,10)}</td></tr>
+                                <tr><th>SHA-256 Fingerprint</th><td class="font-monospace small text-break">${sig.certFingerprintSha256 || '-'}</td></tr>
+                            </table>
+                        </div>
+                        <div class="col-md-6">
+                            <table class="ver-kv">
+                                <tr><th>SubFilter &amp; Algoritma</th><td class="font-monospace small">/${sig.subFilter} | ${sig.signatureAlgorithm || '-'} | ${sig.hashAlgorithm || '-'}</td></tr>
+                                <tr><th>ByteRange &amp; ESSCertIDv2</th><td class="font-monospace small">[${(sig.byteRange || []).join(' ')}] | ESSCertIDv2: ${sig.hasSigningCertV2 && sig.signingCertV2Matches ? 'Valid' : 'Tidak Ada'}</td></tr>
+                                <tr><th>Waktu Klaim (/M)</th><td>${sig.claimedSigningTime || 'Tidak Tersedia'}</td></tr>
+                                <tr><th>Trusted Timestamp TSA</th><td>${sig.trustedTimestamp ? `<strong>${sig.trustedTimestamp}</strong> (${sig.tsaIssuer || 'TSA'})` : `Tidak Tersedia (${sig.timestampStatus})`}</td></tr>
+                                <tr><th>Rantai &amp; OCSP/CRL</th><td>Chain: <strong>${sig.chainStatus}</strong> | Revokasi: <strong>${sig.revocationStatus}</strong> (${sig.revocationMethod || '-'}) | LTV: <strong>${sig.ltvStatus}</strong></td></tr>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+    </script>
+</body>
+</html>

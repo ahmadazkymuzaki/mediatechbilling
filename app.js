@@ -545,6 +545,11 @@ app.use('/admin', blockTechnicianAccess, adminMikrotikBackupRouter);
 const adminHotspotRouter = require('./routes/adminHotspot');
 app.use('/admin/hotspot', blockTechnicianAccess, adminHotspotRouter);
 
+// Import dan gunakan route Enterprise Digital Signature & Settings (/admin/digital-signature & /admin/settings/digital-signature)
+const adminDigitalSignatureRoutes = require('./routes/adminDigitalSignature');
+app.get('/admin/settings/digital-signature', noCache, blockTechnicianAccess, adminAuth, adminDigitalSignatureRoutes.renderSettingsPage);
+app.use('/admin/digital-signature', noCache, blockTechnicianAccess, adminAuth, adminDigitalSignatureRoutes.router);
+
 // Import dan gunakan route adminSetting
 const { router: adminSettingRouter } = require('./routes/adminSetting');
 app.use('/admin/settings', noCache, blockTechnicianAccess, adminAuth, adminSettingRouter);
@@ -1346,6 +1351,9 @@ function startServer(portToUse) {
                 .catch((err) => {
                     logger.warn(`[AUTH-SECURITY] Startup migration check warning: ${err.message}`);
                 });
+            require('./services/digitalSignature/digitalSignatureService').ensureReady().catch((err) => {
+                logger.warn(`[DIGITAL-SIGNATURE] Startup schema check warning: ${err.message}`);
+            });
             const ocrService = require('./services/ocrService');
             ocrService.warmup().catch((err) => {
                 logger.warn(`[OCR] Background warmup skipped: ${err.message}`);

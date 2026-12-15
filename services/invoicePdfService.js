@@ -4,6 +4,7 @@
  * adalah kode verifikasi di tabel baru invoice_signatures.
  */
 const { arrearsNoteEnabled } = require('./invoiceBalance');
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const PDFDocument = require('pdfkit');
@@ -23,14 +24,18 @@ const dbGet = (sql, p = []) => new Promise((resolve, reject) => billingManager.d
 let tableReady = null;
 function ensureTable() {
     if (!tableReady) {
-        // invoice_key memuat id dan nomor, sehingga id yang dipakai ulang tidak mewarisi tanda tangan lama
+        // invoice_key memuat id, nomor, dan fingerprint konten sehingga perubahan isi invoice
+        // menghasilkan revisi dokumen & kode verifikasi baru (tidak diam-diam menimpa dokumen lama).
         tableReady = dbRun(`CREATE TABLE IF NOT EXISTS invoice_signatures (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             invoice_key TEXT NOT NULL UNIQUE,
             verify_code TEXT NOT NULL UNIQUE,
             created_at TEXT DEFAULT (datetime('now','+7 hours')),
             revoked INTEGER NOT NULL DEFAULT 0
-        )`).catch((e) => { tableReady = null; throw e; });
+        )`)
+            .then(() => dbRun('ALTER TABLE invoice_signatures ADD COLUMN content_hash TEXT').catch(() => {}))
+            .then(() => dbRun('ALTER TABLE invoice_signatures ADD COLUMN revision INTEGER DEFAULT 1').catch(() => {}))
+            .catch((e) => { tableReady = null; throw e; });
     }
     return tableReady;
 }
@@ -76,12 +81,30 @@ function totals(invoices) {
 }
 
 const customerName = (inv) => inv.customer_name || inv.non_customer_name || '-';
-const keyOf = (invoices) => invoices.map((i) => `${i.id}:${i.invoice_number}`).sort().join(',');
+const invoiceContentHash = (invoices) => crypto.createHash('sha256').update(
+    JSON.stringify(invoices.map((i) => ({
+        id: i.id,
+        num: i.invoice_number,
+        amt: i.amount,
+        disc: i.discount,
+        paid: i.amount_paid,
+        arr: i.arrears_amount,
+        st: i.status,
+        due: i.due_date,
+        items: i.items
+    })))
+).digest('hex').slice(0, 12).toUpperCase();
+const baseKeyOf = (invoices) => invoices.map((i) => `${i.id}:${i.invoice_number}`).sort().join(',');
+const keyOf = (invoices) => `${baseKeyOf(invoices)}#${invoiceContentHash(invoices)}`;
 
 async function signatureFor(invoices) {
     await ensureTable();
+    const cHash = invoiceContentHash(invoices);
     const key = keyOf(invoices);
-    await dbRun('INSERT OR IGNORE INTO invoice_signatures (invoice_key, verify_code) VALUES (?, ?)', [key, reg.generateVerifyCode()]);
+    await dbRun(
+        'INSERT OR IGNORE INTO invoice_signatures (invoice_key, verify_code, content_hash) VALUES (?, ?, ?)',
+        [key, reg.generateVerifyCode(), cHash]
+    );
     return dbGet('SELECT * FROM invoice_signatures WHERE invoice_key = ?', [key]);
 }
 
@@ -493,12 +516,23 @@ async function build(invoices, baseUrl = '', template = '') {
     // pilihan per cetak, lalu pilihan di Pengaturan, lalu gelombang
     const draw = [template, settings.invoice_template].map((k) => Object.prototype.hasOwnProperty.call(TEMPLATES, k) && TEMPLATES[k]).find(Boolean) || render;
     const pdf = await draw(invoices, settings, company, { qr, url });
-    const signed = await signPdfBufferAsync(pdf, {
-        reason: `Invoice ${invoices.map((i) => i.invoice_number).join(', ')}`.slice(0, 200),
-        name: company.name, commonName: company.name, contactInfo: company.email || '-'
-    });
+    const invNumbers = invoices.map((i) => i.invoice_number).join(', ');
     const name = invoices.length === 1 ? invoices[0].invoice_number : `gabungan-${invoices.length}`;
-    return { buffer: signed, filename: `Invoice-${String(name).replace(/[^A-Za-z0-9-]/g, '-')}.pdf` };
+    const outFilename = `Invoice-${String(name).replace(/[^A-Za-z0-9-]/g, '-')}.pdf`;
+    const signed = await signPdfBufferAsync(pdf, {
+        docType: 'invoice',
+        docNumber: invNumbers.slice(0, 120),
+        docTitle: `Invoice Tagihan ${invNumbers}`.slice(0, 180),
+        filename: outFilename,
+        invoiceId: invoices.length === 1 ? invoices[0].id : null,
+        customerId: invoices[0] && invoices[0].customer_id ? invoices[0].customer_id : null,
+        reason: `Invoice ${invNumbers}`.slice(0, 200),
+        name: company.name,
+        commonName: company.name,
+        contactInfo: company.email || '-',
+        persistFiles: false
+    });
+    return { buffer: signed, filename: outFilename };
 }
 
 /** Kirim PDF ke browser. false bila gagal, agar pemanggil memakai tampilan cetak lama. */
@@ -523,7 +557,8 @@ async function verify(rawCode) {
     if (!sig) return { valid: false, reason: 'not_found' };
     if (sig.revoked) return { valid: false, reason: 'revoked' };
     const invoices = [];
-    for (const part of sig.invoice_key.split(',')) {
+    const rawKeyPart = String(sig.invoice_key || '').split('#')[0];
+    for (const part of rawKeyPart.split(',')) {
         const [id, number] = [part.slice(0, part.indexOf(':')), part.slice(part.indexOf(':') + 1)];
         const inv = await billingManager.getInvoiceById(id);
         if (!inv || inv.invoice_number !== number) return { valid: false, reason: 'invoice_missing' };

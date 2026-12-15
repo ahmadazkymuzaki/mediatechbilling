@@ -1,0 +1,945 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - <%= settings.company_header || 'MEDIATECH DIGITAL' %></title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <link href="/css/collector-pages.css" rel="stylesheet">
+
+    <style>
+        .dsig-kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(6, minmax(0, 1fr));
+            gap: 0.75rem;
+            margin-bottom: 1.25rem;
+        }
+        @media (max-width: 1199.98px) { .dsig-kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+        @media (max-width: 575.98px) { .dsig-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+        .dsig-kpi {
+            background: var(--card-bg, #fff);
+            border: 1px solid var(--card-border, #e2e8f0);
+            border-radius: 10px;
+            padding: 0.85rem 1rem;
+        }
+        .dsig-kpi__label {
+            font-size: 0.72rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--text-muted, #64748b);
+            margin-bottom: 0.25rem;
+        }
+        .dsig-kpi__val {
+            font-size: 1.35rem;
+            font-weight: 700;
+            color: var(--text-main, #0f172a);
+            line-height: 1.2;
+        }
+        .dsig-dropzone {
+            border: 1.5px dashed #cbd5e1;
+            border-radius: 10px;
+            padding: 1.5rem 1rem;
+            text-align: center;
+            cursor: pointer;
+            background: rgba(248, 250, 252, 0.7);
+            transition: border-color 0.15s ease, background-color 0.15s ease;
+        }
+        .dsig-dropzone:hover, .dsig-dropzone.dragover {
+            border-color: #2563eb;
+            background: rgba(37, 99, 235, 0.04);
+        }
+        .dsig-preview-stage {
+            position: relative;
+            display: inline-block;
+            border: 1px solid #cbd5e1;
+            background: #fff;
+            max-width: 100%;
+            user-select: none;
+        }
+        #pdfPreviewCanvas {
+            display: block;
+            max-width: 100%;
+            height: auto;
+        }
+        .dsig-sig-box {
+            position: absolute;
+            border: 2px solid #2563eb;
+            background: rgba(37, 99, 235, 0.12);
+            color: #0f172a;
+            font-size: 10px;
+            font-weight: 600;
+            padding: 4px 6px;
+            cursor: move;
+            box-sizing: border-box;
+            overflow: hidden;
+        }
+        .dsig-kv {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.82rem;
+        }
+        .dsig-kv th, .dsig-kv td {
+            padding: 0.45rem 0.6rem;
+            border-bottom: 1px solid var(--card-border, #e2e8f0);
+            vertical-align: top;
+        }
+        .dsig-kv th {
+            width: 165px;
+            color: var(--text-muted, #64748b);
+            font-weight: 600;
+        }
+        .dsig-step-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.4rem;
+            font-size: 0.75rem;
+            margin-bottom: 1rem;
+        }
+        .dsig-step-chip {
+            padding: 0.25rem 0.65rem;
+            border-radius: 6px;
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            color: #64748b;
+            font-weight: 600;
+        }
+        .dsig-step-chip.active {
+            border-color: #2563eb;
+            background: #eff6ff;
+            color: #1d4ed8;
+        }
+        .dsig-step-chip.done {
+            border-color: #10b981;
+            background: #ecfdf5;
+            color: #047857;
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-4">
+            <!-- Page Header -->
+            <div class="col-page-header">
+                <div class="col-header-left">
+                    <div class="col-page-icon col-icon-blue">
+                        <i class="bi bi-patch-check-fill"></i>
+                    </div>
+                    <div>
+                        <h1 class="col-title">Digital Signature Center (PAdES)</h1>
+                        <p class="col-subtitle">Penandatanganan elektronik kriptografis X.509, RFC 3161 Trusted Timestamp &amp; Long-Term Validation (ETSI EN 319 142-1)</p>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <a href="/admin/digital-signature/verify" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-shield-check me-1"></i>Verifikasi PDF
+                    </a>
+                    <a href="/admin/settings/digital-signature" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
+                        <i class="bi bi-gear me-1"></i>Sertifikat, PSrE &amp; TSA
+                    </a>
+                </div>
+            </div>
+
+            <!-- 6 KPI Summary Row -->
+            <div class="dsig-kpi-grid">
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Total Ditandatangani</div>
+                    <div class="dsig-kpi__val"><%= stats.totalSigned %></div>
+                </div>
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Dokumen Valid</div>
+                    <div class="dsig-kpi__val text-success"><%= stats.validDocuments %></div>
+                </div>
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Tidak Valid / Rusak</div>
+                    <div class="dsig-kpi__val <%= stats.invalidDocuments > 0 ? 'text-danger' : '' %>"><%= stats.invalidDocuments %></div>
+                </div>
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Sertifikat Aktif</div>
+                    <div class="dsig-kpi__val text-primary"><%= stats.activeCertificates %></div>
+                </div>
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Timestamp TSA Valid</div>
+                    <div class="dsig-kpi__val"><%= stats.trustedTimestamps %></div>
+                </div>
+                <div class="dsig-kpi">
+                    <div class="dsig-kpi__label">Dukungan LTV (B-LT/LTA)</div>
+                    <div class="dsig-kpi__val"><%= stats.ltvSupportedDocuments %></div>
+                </div>
+            </div>
+
+            <% const activeCert = capabilities && capabilities.activeCertificate; %>
+            <% if (activeCert && activeCert.isSelfSigned) { %>
+                <div class="alert alert-warning py-2 px-3 small d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+                    <div>
+                        <i class="bi bi-exclamation-triangle-fill me-1"></i>
+                        <strong>Perhatian Status Sertifikat:</strong> Sertifikat default saat ini (<code><%= activeCert.commonName %></code>) adalah <strong>Self-Signed Testing Certificate</strong>. Struktur kriptografi PAdES &amp; Timestamp TSA tetap valid, namun identitas penandatangan akan berstatus <em>Tidak Terverifikasi</em> di Komdigi sampai Anda mengunggah sertifikat resmi PSrE / CA Tepercaya.
+                    </div>
+                    <a href="/admin/settings/digital-signature" class="btn btn-sm btn-warning fw-semibold">Kelola Sertifikat / PSrE</a>
+                </div>
+            <% } %>
+
+            <!-- WORKSPACE SIGNING PDF -->
+            <div class="col-panel mb-4">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-pen me-2 text-primary"></i>Tanda Tangani Dokumen PDF Baru
+                    </div>
+                    <span class="badge bg-light text-dark border font-monospace">ETSI.CAdES.detached / SHA-256</span>
+                </div>
+                <div class="p-3 p-md-4">
+                    <div class="dsig-step-bar" id="signingStepsBar">
+                        <span class="dsig-step-chip active" data-step="1">1. Upload &amp; Validasi PDF</span>
+                        <span class="dsig-step-chip" data-step="2">2. Preview &amp; Posisi Visual</span>
+                        <span class="dsig-step-chip" data-step="3">3. Identitas Sertifikat &amp; Level PAdES</span>
+                        <span class="dsig-step-chip" data-step="4">4. Persetujuan &amp; Autentikasi</span>
+                        <span class="dsig-step-chip" data-step="5">5. Signing, TSA, LTV &amp; Verifikasi</span>
+                    </div>
+
+                    <div class="row g-4">
+                        <!-- Left Column: Upload + PDF Preview & Visual Placement -->
+                        <div class="col-lg-6">
+                            <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" class="d-none">
+                            <div class="dsig-dropzone" id="pdfDropzone" onclick="document.getElementById('pdfFileInput').click()">
+                                <i class="bi bi-file-earmark-pdf fs-2 text-primary d-block mb-1"></i>
+                                <div class="fw-semibold text-dark">Klik atau seret file PDF ke sini</div>
+                                <div class="small text-muted">Validasi otomatis magic bytes <code>%PDF-</code>, struktur XRef, dan proteksi exploit</div>
+                            </div>
+
+                            <!-- Inspected File Metadata -->
+                            <div id="inspectedMetaBox" class="d-none mt-3 border rounded p-3 bg-light">
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="fw-bold small text-dark"><i class="bi bi-check-circle-fill text-success me-1"></i>Dokumen PDF Tervalidasi</span>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="resetSelectedPdf()">Ganti File</button>
+                                </div>
+                                <table class="dsig-kv">
+                                    <tr><th>Nama File</th><td id="metaFilename" class="fw-semibold text-break">-</td></tr>
+                                    <tr><th>Ukuran &amp; Versi</th><td id="metaSizeVer">-</td></tr>
+                                    <tr><th>Jumlah Halaman</th><td id="metaPages">-</td></tr>
+                                    <tr><th>Signature Eksisting</th><td id="metaExistingSigs">-</td></tr>
+                                    <tr><th>SHA-256 Asli</th><td id="metaSha256" class="font-monospace small text-break">-</td></tr>
+                                </table>
+                            </div>
+
+                            <!-- PDF Canvas Preview + Visual Position Selector -->
+                            <div id="previewContainer" class="d-none mt-3">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <div class="small fw-semibold">Preview Halaman &amp; Posisi Tanda Tangan Visual</div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <select id="visualModeSelect" class="form-select form-select-sm" style="width:auto;" onchange="toggleVisualBox()">
+                                            <option value="visible" selected>Tampilkan Stamp Visual</option>
+                                            <option value="invisible">Invisible (Kriptografi Saja)</option>
+                                        </select>
+                                        <select id="pageSelect" class="form-select form-select-sm" style="width:auto;" onchange="renderSelectedPage()"></select>
+                                    </div>
+                                </div>
+                                <div class="text-center p-2 border rounded bg-light overflow-auto">
+                                    <div class="dsig-preview-stage" id="previewStage">
+                                        <canvas id="pdfPreviewCanvas"></canvas>
+                                        <div class="dsig-sig-box" id="visualSigBox" style="left: 20px; top: 20px; width: 190px; height: 64px;">
+                                            <div class="text-primary" style="font-size:8px;">TTE PAdES</div>
+                                            <div class="text-truncate" id="boxSignerPreview"><%= activeCert ? activeCert.commonName : 'MediaTech Digital' %></div>
+                                            <div class="text-muted" style="font-size:8px;">Geser untuk atur posisi</div>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="row g-2 mt-1" id="visualSizeRow">
+                                    <div class="col-6">
+                                        <label class="form-label small text-muted mb-0">Lebar Area (pt)</label>
+                                        <input type="number" id="sigWidthPt" class="form-control form-control-sm" value="220" min="130" max="420" onchange="syncBoxSizeFromInputs()">
+                                    </div>
+                                    <div class="col-6">
+                                        <label class="form-label small text-muted mb-0">Tinggi Area (pt)</label>
+                                        <input type="number" id="sigHeightPt" class="form-control form-control-sm" value="72" min="50" max="180" onchange="syncBoxSizeFromInputs()">
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Right Column: Signer Identity, Document Info & PAdES Settings -->
+                        <div class="col-lg-6">
+                            <form id="signConfigForm" onsubmit="openAuthConsentModal(event)">
+                                <!-- B. Informasi Penandatangan (Read-only from X.509 Certificate / PSrE) -->
+                                <div class="mb-3">
+                                    <label class="form-label fw-semibold small">Provider &amp; Sertifikat Elektronik Penandatangan</label>
+                                    <div class="row g-2">
+                                        <div class="col-md-5">
+                                            <select id="providerSelect" class="form-select form-select-sm" onchange="onProviderChange()">
+                                                <% providers.forEach(p => { %>
+                                                    <option value="<%= p.provider_code %>" data-type="<%= p.provider_type %>" data-status="<%= p.connection_status %>" <%= p.is_default ? 'selected' : '' %>>
+                                                        <%= p.provider_name %> <%= p.connection_status === 'NOT_CONFIGURED' ? '(Belum Aktif)' : '' %>
+                                                    </option>
+                                                <% }) %>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-7" id="localCertSelectWrap">
+                                            <select id="certificateSelect" class="form-select form-select-sm" onchange="renderSelectedCertInfo()">
+                                                <% signerCerts.filter(c => c.isActive).forEach(c => { %>
+                                                    <option value="<%= c.id %>"
+                                                            data-cn="<%= c.commonName %>"
+                                                            data-email="<%= c.email || '-' %>"
+                                                            data-title="<%= c.title || '-' %>"
+                                                            data-org="<%= c.organization || '-' %>"
+                                                            data-issuer="<%= c.issuerDn %>"
+                                                            data-valid="<%= c.notBefore.slice(0,10) %> s/d <%= c.notAfter.slice(0,10) %>"
+                                                            data-status="<%= c.status %>"
+                                                            data-self="<%= c.isSelfSigned ? '1' : '0' %>"
+                                                            data-psre="<%= c.isPsreIssued ? '1' : '0' %>"
+                                                            <%= c.isDefault ? 'selected' : '' %>>
+                                                        <%= c.label %> [<%= c.status %>]
+                                                    </option>
+                                                <% }) %>
+                                            </select>
+                                        </div>
+                                    </div>
+
+                                    <!-- Read-only Verified Certificate Identity Table -->
+                                    <div class="border rounded p-2 mt-2 bg-light" id="certIdentityCard">
+                                        <table class="dsig-kv">
+                                            <tr><th>Nama Penandatangan</th><td id="ciName" class="fw-semibold">-</td></tr>
+                                            <tr><th>Organisasi &amp; Jabatan</th><td id="ciOrgTitle">-</td></tr>
+                                            <tr><th>Email Sertifikat</th><td id="ciEmail">-</td></tr>
+                                            <tr><th>Issuer / Penerbit</th><td id="ciIssuer" class="small">-</td></tr>
+                                            <tr><th>Masa Berlaku &amp; Status</th><td id="ciValidity">-</td></tr>
+                                        </table>
+                                    </div>
+
+                                    <!-- External PSrE Fields (shown only when BSrE/PSrE selected) -->
+                                    <div id="psreFieldsBox" class="d-none border rounded p-2 mt-2 bg-light">
+                                        <div class="row g-2">
+                                            <div class="col-md-6">
+                                                <label class="form-label small mb-1">NIK Penandatangan PSrE</label>
+                                                <input type="text" id="psreNik" class="form-control form-control-sm font-monospace" maxlength="16" placeholder="16 digit NIK terdaftar PSrE">
+                                            </div>
+                                            <div class="col-md-6">
+                                                <label class="form-label small mb-1">Passphrase TTE PSrE</label>
+                                                <input type="password" id="psrePassphrase" class="form-control form-control-sm" placeholder="Passphrase sertifikat PSrE">
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- C. Informasi Dokumen -->
+                                <div class="row g-2 mb-3">
+                                    <div class="col-md-7">
+                                        <label class="form-label small fw-semibold mb-1">Nama / Judul Dokumen *</label>
+                                        <input type="text" id="docTitle" class="form-control form-control-sm" placeholder="Contoh: Perjanjian Berlangganan Korporat" required>
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label small fw-semibold mb-1">Nomor Dokumen</label>
+                                        <input type="text" id="docNumber" class="form-control form-control-sm font-monospace" placeholder="Contoh: DOC/2026/001">
+                                    </div>
+                                    <div class="col-md-7">
+                                        <label class="form-label small fw-semibold mb-1">Alasan Penandatanganan *</label>
+                                        <input type="text" id="signReason" class="form-control form-control-sm" value="Dokumen Resmi MediaTech Digital" required>
+                                    </div>
+                                    <div class="col-md-5">
+                                        <label class="form-label small fw-semibold mb-1">Lokasi Penandatanganan *</label>
+                                        <input type="text" id="signLocation" class="form-control form-control-sm" value="Indonesia" required>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-semibold mb-1">Keterangan Tambahan</label>
+                                        <input type="text" id="signNotes" class="form-control form-control-sm" placeholder="Catatan internal audit (opsional)">
+                                    </div>
+                                </div>
+
+                                <!-- E. Pengaturan Tingkat PAdES, TSA & LTV -->
+                                <div class="border rounded p-3 mb-3">
+                                    <div class="fw-semibold small mb-2">Tingkat Standar PAdES (ETSI EN 319 142-1)</div>
+                                    <select id="padesLevelSelect" class="form-select form-select-sm mb-2" onchange="updatePadesReasonHint()">
+                                        <% ['B-B', 'B-T', 'B-LT', 'B-LTA'].forEach(lvl => {
+                                            const cap = capabilities.levels[lvl];
+                                        %>
+                                            <option value="<%= lvl %>"
+                                                    data-supported="<%= cap.supported ? '1' : '0' %>"
+                                                    data-reason="<%= cap.reason %>"
+                                                    <%= !cap.supported ? 'disabled' : '' %>
+                                                    <%= (lvl === 'B-LT' && cap.supported) || (lvl === 'B-T' && !capabilities.levels['B-LT'].supported && cap.supported) ? 'selected' : '' %>>
+                                                PAdES Baseline <%= lvl %> <%= !cap.supported ? '— (Belum Memenuhi Syarat)' : '' %>
+                                            </option>
+                                        <% }) %>
+                                    </select>
+                                    <div id="padesReasonHint" class="small text-muted mb-2"></div>
+                                    <div class="d-flex flex-wrap gap-3 small">
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="enableTsaCheck" checked>
+                                            <label class="form-check-label" for="enableTsaCheck">Sertakan Trusted Timestamp (RFC 3161 TSA)</label>
+                                        </div>
+                                        <div class="form-check">
+                                            <input class="form-check-input" type="checkbox" id="enableLtvCheck" checked>
+                                            <label class="form-check-label" for="enableLtvCheck">Sertakan Material LTV (/DSS, OCSP/CRL)</label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <button type="submit" class="btn btn-primary w-100 fw-semibold" id="btnProceedSign" disabled>
+                                    <i class="bi bi-shield-lock me-1"></i>Lanjut Persetujuan &amp; Tanda Tangani PDF
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+
+                    <!-- G. HASIL SIGNING & VERIFIKASI KRIPTOGRAFIS FINAL -->
+                    <div id="signResultPanel" class="d-none mt-4 border border-success rounded p-3 bg-light">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 pb-2 mb-3 border-bottom">
+                            <div>
+                                <span class="badge bg-success me-1">SIGNATURE VALID</span>
+                                <strong class="text-dark">Hasil Penandatanganan &amp; Verifikasi Otomatis Pasca-Signing</strong>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <a href="#" id="resDownloadBtn" class="btn btn-sm btn-success fw-semibold">
+                                    <i class="bi bi-download me-1"></i>Download PDF Bertanda Tangan
+                                </a>
+                                <a href="/admin/digital-signature/verify" class="btn btn-sm btn-outline-primary fw-semibold">
+                                    <i class="bi bi-patch-check me-1"></i>Uji di Halaman Verifikasi
+                                </a>
+                            </div>
+                        </div>
+                        <div class="row g-3">
+                            <div class="col-md-6">
+                                <table class="dsig-kv">
+                                    <tr><th>Keutuhan Dokumen</th><td id="resIntegrity" class="fw-semibold text-success">-</td></tr>
+                                    <tr><th>Tingkat PAdES Aktual</th><td><span class="badge bg-primary" id="resPades">-</span></td></tr>
+                                    <tr><th>Nama Penandatangan</th><td id="resSigner">-</td></tr>
+                                    <tr><th>Certificate Issuer</th><td id="resIssuer" class="small">-</td></tr>
+                                    <tr><th>Fingerprint Sertifikat</th><td id="resFp" class="font-monospace small text-break">-</td></tr>
+                                    <tr><th>Algoritma &amp; Hash</th><td id="resAlg">-</td></tr>
+                                </table>
+                            </div>
+                            <div class="col-md-6">
+                                <table class="dsig-kv">
+                                    <tr><th>Waktu Klaim (/M)</th><td id="resClaimedTime">-</td></tr>
+                                    <tr><th>Trusted Timestamp TSA</th><td id="resTsaTime" class="fw-semibold">-</td></tr>
+                                    <tr><th>TSA Issuer</th><td id="resTsaIssuer" class="small">-</td></tr>
+                                    <tr><th>Status Certificate Chain</th><td id="resChain">-</td></tr>
+                                    <tr><th>Status OCSP / CRL</th><td id="resRevocation">-</td></tr>
+                                    <tr><th>Status LTV (/DSS)</th><td id="resLtv">-</td></tr>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIWAYAT DOKUMEN BERTANDA TANGAN -->
+            <div class="col-panel">
+                <div class="col-panel-header">
+                    <div class="col-panel-title">
+                        <i class="bi bi-journal-check me-2 text-primary"></i>Riwayat Dokumen Bertanda Tangan (<%= totalDocuments %>)
+                    </div>
+                </div>
+                <div class="p-3 border-bottom">
+                    <form method="GET" action="/admin/digital-signature" class="row g-2 align-items-end">
+                        <div class="col-md-3">
+                            <label class="form-label small text-muted mb-1">Nomor / Judul / Penandatangan</label>
+                            <input type="text" name="q" class="form-control form-control-sm" value="<%= filters.q %>" placeholder="Cari nomor, judul, penandatangan...">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small text-muted mb-1">Jenis Dokumen</label>
+                            <select name="doc_type" class="form-select form-select-sm">
+                                <option value="">Semua Jenis</option>
+                                <option value="uploaded_pdf" <%= filters.doc_type === 'uploaded_pdf' ? 'selected' : '' %>>Upload PDF</option>
+                                <option value="registration" <%= filters.doc_type === 'registration' ? 'selected' : '' %>>Form Registrasi</option>
+                                <option value="invoice" <%= filters.doc_type === 'invoice' ? 'selected' : '' %>>Invoice Tagihan</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small text-muted mb-1">Tingkat PAdES</label>
+                            <select name="pades" class="form-select form-select-sm">
+                                <option value="">Semua Level</option>
+                                <option value="B-LTA" <%= filters.pades === 'B-LTA' ? 'selected' : '' %>>PAdES B-LTA</option>
+                                <option value="B-LT" <%= filters.pades === 'B-LT' ? 'selected' : '' %>>PAdES B-LT</option>
+                                <option value="B-T" <%= filters.pades === 'B-T' ? 'selected' : '' %>>PAdES B-T</option>
+                                <option value="B-B" <%= filters.pades === 'B-B' ? 'selected' : '' %>>PAdES B-B</option>
+                            </select>
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small text-muted mb-1">Dari Tanggal</label>
+                            <input type="date" name="from" class="form-control form-control-sm" value="<%= filters.from %>">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label small text-muted mb-1">Sampai</label>
+                            <input type="date" name="to" class="form-control form-control-sm" value="<%= filters.to %>">
+                        </div>
+                        <div class="col-md-1 d-grid">
+                            <button type="submit" class="btn btn-primary btn-sm">Filter</button>
+                        </div>
+                    </form>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="col-table">
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>Dokumen</th>
+                                <th>Jenis</th>
+                                <th>Penandatangan</th>
+                                <th>Tingkat PAdES</th>
+                                <th>Timestamp TSA</th>
+                                <th>LTV</th>
+                                <th>Integritas</th>
+                                <th class="text-end">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% if (!documents || documents.length === 0) { %>
+                                <tr>
+                                    <td colspan="9" class="text-center text-muted py-4">Belum ada riwayat dokumen bertanda tangan sesuai filter.</td>
+                                </tr>
+                            <% } else { %>
+                                <% documents.forEach(doc => { %>
+                                    <tr>
+                                        <td class="small text-nowrap"><%= doc.created_at %></td>
+                                        <td>
+                                            <div class="fw-semibold text-dark"><%= doc.doc_title %></div>
+                                            <div class="small text-muted font-monospace"><%= doc.doc_number || doc.verify_code %></div>
+                                        </td>
+                                        <td><span class="badge bg-light text-dark border"><%= doc.doc_type %></span></td>
+                                        <td>
+                                            <div class="fw-medium"><%= doc.signer_name || '-' %></div>
+                                            <div class="small text-muted"><%= doc.identity_status %></div>
+                                        </td>
+                                        <td><span class="badge bg-primary bg-opacity-10 text-primary border border-primary-subtle"><%= doc.actual_pades_level %></span></td>
+                                        <td>
+                                            <% if (doc.timestamp_status === 'Valid') { %>
+                                                <span class="badge bg-success-subtle text-success">Valid</span>
+                                            <% } else if (doc.timestamp_status === 'Invalid') { %>
+                                                <span class="badge bg-danger-subtle text-danger">Invalid</span>
+                                            <% } else { %>
+                                                <span class="badge bg-secondary-subtle text-secondary">Tidak Tersedia</span>
+                                            <% } %>
+                                        </td>
+                                        <td>
+                                            <span class="badge <%= doc.ltv_supported ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' %>">
+                                                <%= doc.ltv_supported ? 'Valid' : 'Tidak Didukung' %>
+                                            </span>
+                                        </td>
+                                        <td>
+                                            <span class="badge <%= doc.validation_status === 'Valid' ? 'bg-success' : 'bg-danger' %>"><%= doc.validation_status %></span>
+                                        </td>
+                                        <td class="text-end text-nowrap">
+                                            <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2" onclick="inspectDocumentModal(<%= doc.id %>)" title="Detail Pemeriksaan">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                            <% if (doc.signed_path) { %>
+                                                <a href="/admin/digital-signature/documents/<%= doc.id %>/download" class="btn btn-sm btn-outline-success py-1 px-2" title="Unduh PDF">
+                                                    <i class="bi bi-download"></i>
+                                                </a>
+                                            <% } %>
+                                        </td>
+                                    </tr>
+                                <% }) %>
+                            <% } %>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- MODAL PERSETUJUAN EKSPLISIT & AUTENTIKASI PENANDATANGAN -->
+    <div class="modal fade" id="authConsentModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header py-3">
+                    <h6 class="modal-title fw-bold"><i class="bi bi-shield-lock-fill text-primary me-2"></i>Persetujuan &amp; Autentikasi Penandatangan</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="small text-muted mb-3">
+                        Sesuai standar keamanan Tanda Tangan Elektronik (TTE), penandatangan wajib memberikan persetujuan eksplisit dan mengonfirmasi kredensial sebelum kunci kriptografi digunakan.
+                    </div>
+                    <div class="form-check mb-3 p-3 border rounded bg-light ms-0">
+                        <input class="form-check-input ms-0 me-2" type="checkbox" id="consentCheckbox">
+                        <label class="form-check-label small fw-medium" for="consentCheckbox">
+                            Saya telah memeriksa isi dokumen PDF ini dan menyetujui pembubuhan tanda tangan elektronik kriptografis yang mengikat secara hukum.
+                        </label>
+                    </div>
+                    <div class="mb-2">
+                        <label class="form-label small fw-semibold">Konfirmasi Password Administrator (<%= adminUser %>) *</label>
+                        <input type="password" id="confirmAdminPassword" class="form-control" placeholder="Masukkan password akun Admin Anda">
+                    </div>
+                    <div id="signModalError" class="alert alert-danger py-2 px-3 small d-none mt-2 mb-0"></div>
+                </div>
+                <div class="modal-footer py-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary btn-sm px-3 fw-semibold" id="btnExecuteSign" onclick="executeCryptographicSigning()">
+                        <i class="bi bi-patch-check me-1"></i>Tanda Tangani Sekarang
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DETAIL PEMERIKSAAN DOKUMEN -->
+    <div class="modal fade" id="docDetailModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header py-3">
+                    <h6 class="modal-title fw-bold">Detail Kriptografi &amp; Audit Dokumen</h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body" id="docDetailBody">Memuat...</div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+        if (window.pdfjsLib) {
+            window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        let selectedPdfFile = null;
+        let pdfJsDoc = null;
+        let inspectedMeta = null;
+        let currentPageScale = 1;
+        let currentPagePdfSize = { width: 595.28, height: 841.89 };
+
+        function setStepState(activeStep) {
+            document.querySelectorAll('#signingStepsBar .dsig-step-chip').forEach(el => {
+                const s = Number(el.dataset.step);
+                el.classList.toggle('done', s < activeStep);
+                el.classList.toggle('active', s === activeStep);
+            });
+        }
+
+        function renderSelectedCertInfo() {
+            const sel = document.getElementById('certificateSelect');
+            const opt = sel && sel.options[sel.selectedIndex];
+            if (!opt) return;
+            document.getElementById('ciName').textContent = opt.dataset.cn || '-';
+            document.getElementById('ciOrgTitle').textContent = [opt.dataset.org, opt.dataset.title !== '-' ? opt.dataset.title : ''].filter(Boolean).join(' — ') || '-';
+            document.getElementById('ciEmail').textContent = opt.dataset.email || '-';
+            document.getElementById('ciIssuer').textContent = opt.dataset.issuer || '-';
+            const badge = opt.dataset.self === '1'
+                ? ' <span class="badge bg-warning text-dark">Self-Signed (Non-PSrE)</span>'
+                : (opt.dataset.psre === '1' ? ' <span class="badge bg-success">PSrE Terverifikasi</span>' : ' <span class="badge bg-info text-dark">CA X.509</span>');
+            document.getElementById('ciValidity').innerHTML = `${opt.dataset.valid} [${opt.dataset.status}]${badge}`;
+            document.getElementById('boxSignerPreview').textContent = opt.dataset.cn || 'MediaTech Digital';
+        }
+
+        function onProviderChange() {
+            const sel = document.getElementById('providerSelect');
+            const opt = sel.options[sel.selectedIndex];
+            const isLocal = opt.value === 'local_pkcs12' || opt.dataset.type === 'local_keystore';
+            document.getElementById('localCertSelectWrap').classList.toggle('d-none', !isLocal);
+            document.getElementById('certIdentityCard').classList.toggle('d-none', !isLocal);
+            document.getElementById('psreFieldsBox').classList.toggle('d-none', isLocal);
+        }
+
+        function updatePadesReasonHint() {
+            const sel = document.getElementById('padesLevelSelect');
+            const opt = sel.options[sel.selectedIndex];
+            document.getElementById('padesReasonHint').textContent = opt ? opt.dataset.reason : '';
+        }
+
+        // Drag & Drop PDF handling
+        const dz = document.getElementById('pdfDropzone');
+        dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
+        dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+        dz.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dz.classList.remove('dragover');
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) handlePdfChosen(e.dataTransfer.files[0]);
+        });
+        document.getElementById('pdfFileInput').addEventListener('change', function() {
+            if (this.files && this.files[0]) handlePdfChosen(this.files[0]);
+        });
+
+        async function handlePdfChosen(file) {
+            const fd = new FormData();
+            fd.append('pdf_file', file);
+            try {
+                const res = await fetch('/admin/digital-signature/api/inspect', { method: 'POST', body: fd });
+                const json = await res.json();
+                if (!json.success) {
+                    alert('Validasi PDF Gagal: ' + json.message);
+                    return;
+                }
+                selectedPdfFile = file;
+                inspectedMeta = json.data;
+                document.getElementById('pdfDropzone').classList.add('d-none');
+                document.getElementById('inspectedMetaBox').classList.remove('d-none');
+                document.getElementById('metaFilename').textContent = json.data.filename;
+                document.getElementById('metaSizeVer').textContent = `${(json.data.fileSize / 1024).toFixed(1)} KB  |  PDF v${json.data.pdfVersion}`;
+                document.getElementById('metaPages').textContent = `${json.data.pageCount} halaman`;
+                document.getElementById('metaExistingSigs').textContent = json.data.existingSignatureCount > 0
+                    ? `${json.data.existingSignatureCount} signature eksisting (mode multi-signature incremental aktif)`
+                    : 'Belum ada signature';
+                document.getElementById('metaSha256').textContent = json.data.sha256;
+
+                if (!document.getElementById('docTitle').value) {
+                    document.getElementById('docTitle').value = json.data.filename.replace(/\.pdf$/i, '');
+                }
+
+                const pageSelect = document.getElementById('pageSelect');
+                pageSelect.innerHTML = json.data.pages.map(p => `<option value="${p.pageNumber}">Halaman ${p.pageNumber}</option>`).join('');
+                pageSelect.value = String(json.data.pageCount); // Default last page
+
+                document.getElementById('btnProceedSign').disabled = false;
+                setStepState(2);
+
+                // Load preview via PDF.js
+                if (window.pdfjsLib) {
+                    const buf = await file.arrayBuffer();
+                    pdfJsDoc = await window.pdfjsLib.getDocument({ data: buf }).promise;
+                    document.getElementById('previewContainer').classList.remove('d-none');
+                    await renderSelectedPage();
+                }
+            } catch (err) {
+                alert('Gagal memeriksa file PDF: ' + err.message);
+            }
+        }
+
+        function resetSelectedPdf() {
+            selectedPdfFile = null;
+            pdfJsDoc = null;
+            inspectedMeta = null;
+            document.getElementById('pdfFileInput').value = '';
+            document.getElementById('pdfDropzone').classList.remove('d-none');
+            document.getElementById('inspectedMetaBox').classList.add('d-none');
+            document.getElementById('previewContainer').classList.add('d-none');
+            document.getElementById('btnProceedSign').disabled = true;
+            setStepState(1);
+        }
+
+        async function renderSelectedPage() {
+            if (!pdfJsDoc) return;
+            const pageNum = Number(document.getElementById('pageSelect').value) || 1;
+            const page = await pdfJsDoc.getPage(pageNum);
+            const unscaled = page.getViewport({ scale: 1 });
+            currentPagePdfSize = { width: unscaled.width, height: unscaled.height };
+
+            const targetWidthPx = Math.min(460, document.getElementById('previewContainer').clientWidth - 28 || 420);
+            currentPageScale = targetWidthPx / unscaled.width;
+            const viewport = page.getViewport({ scale: currentPageScale });
+
+            const canvas = document.getElementById('pdfPreviewCanvas');
+            canvas.width = viewport.width;
+            canvas.height = viewport.height;
+            await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+
+            syncBoxSizeFromInputs(true);
+        }
+
+        function toggleVisualBox() {
+            const vis = document.getElementById('visualModeSelect').value === 'visible';
+            document.getElementById('visualSigBox').classList.toggle('d-none', !vis);
+            document.getElementById('visualSizeRow').classList.toggle('d-none', !vis);
+        }
+
+        function syncBoxSizeFromInputs(repositionBottomRight = false) {
+            const box = document.getElementById('visualSigBox');
+            const canvas = document.getElementById('pdfPreviewCanvas');
+            const wPt = Math.max(120, Number(document.getElementById('sigWidthPt').value) || 220);
+            const hPt = Math.max(48, Number(document.getElementById('sigHeightPt').value) || 72);
+            const wPx = Math.min(canvas.width, Math.round(wPt * currentPageScale));
+            const hPx = Math.min(canvas.height, Math.round(hPt * currentPageScale));
+            box.style.width = wPx + 'px';
+            box.style.height = hPx + 'px';
+
+            if (repositionBottomRight) {
+                box.style.left = Math.max(10, canvas.width - wPx - 24) + 'px';
+                box.style.top = Math.max(10, canvas.height - hPx - 30) + 'px';
+            }
+        }
+
+        // Draggable signature box inside previewStage
+        (function initDrag() {
+            const box = document.getElementById('visualSigBox');
+            const canvas = document.getElementById('pdfPreviewCanvas');
+            let dragging = false, startX = 0, startY = 0, origL = 0, origT = 0;
+
+            const onDown = (clientX, clientY) => {
+                dragging = true;
+                startX = clientX; startY = clientY;
+                origL = parseFloat(box.style.left) || 0;
+                origT = parseFloat(box.style.top) || 0;
+            };
+            const onMove = (clientX, clientY) => {
+                if (!dragging) return;
+                const maxL = Math.max(0, canvas.width - box.offsetWidth);
+                const maxT = Math.max(0, canvas.height - box.offsetHeight);
+                const nextL = Math.min(maxL, Math.max(0, origL + (clientX - startX)));
+                const nextT = Math.min(maxT, Math.max(0, origT + (clientY - startY)));
+                box.style.left = nextL + 'px';
+                box.style.top = nextT + 'px';
+            };
+            box.addEventListener('mousedown', (e) => { e.preventDefault(); onDown(e.clientX, e.clientY); });
+            window.addEventListener('mousemove', (e) => onMove(e.clientX, e.clientY));
+            window.addEventListener('mouseup', () => { dragging = false; });
+
+            box.addEventListener('touchstart', (e) => { if (e.touches[0]) onDown(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+            window.addEventListener('touchmove', (e) => { if (dragging && e.touches[0]) onMove(e.touches[0].clientX, e.touches[0].clientY); }, { passive: true });
+            window.addEventListener('touchend', () => { dragging = false; });
+        })();
+
+        function computePdfRectPoints() {
+            if (document.getElementById('visualModeSelect').value !== 'visible') return null;
+            const box = document.getElementById('visualSigBox');
+            const canvas = document.getElementById('pdfPreviewCanvas');
+            if (!canvas.width || !currentPageScale) return [340, 60, 560, 132];
+
+            const leftPx = parseFloat(box.style.left) || 0;
+            const topPx = parseFloat(box.style.top) || 0;
+            const wPx = box.offsetWidth || 180;
+            const hPx = box.offsetHeight || 60;
+
+            // Convert top-left CSS px to PDF bottom-left coordinate system points [x1, y1, x2, y2]
+            const x1 = leftPx / currentPageScale;
+            const x2 = (leftPx + wPx) / currentPageScale;
+            const y2 = currentPagePdfSize.height - (topPx / currentPageScale);
+            const y1 = currentPagePdfSize.height - ((topPx + hPx) / currentPageScale);
+            return [Math.round(x1), Math.round(y1), Math.round(x2), Math.round(y2)];
+        }
+
+        let authModalInstance = null;
+        function openAuthConsentModal(e) {
+            e.preventDefault();
+            if (!selectedPdfFile) {
+                alert('Pilih file PDF terlebih dahulu.');
+                return;
+            }
+            setStepState(4);
+            document.getElementById('signModalError').classList.add('d-none');
+            document.getElementById('confirmAdminPassword').value = '';
+            document.getElementById('consentCheckbox').checked = false;
+            if (!authModalInstance) {
+                authModalInstance = new bootstrap.Modal(document.getElementById('authConsentModal'));
+            }
+            authModalInstance.show();
+        }
+
+        async function executeCryptographicSigning() {
+            const errEl = document.getElementById('signModalError');
+            if (!document.getElementById('consentCheckbox').checked) {
+                errEl.textContent = 'Centang kotak persetujuan penandatanganan terlebih dahulu.';
+                errEl.classList.remove('d-none');
+                return;
+            }
+            const adminPw = document.getElementById('confirmAdminPassword').value;
+            if (!adminPw) {
+                errEl.textContent = 'Masukkan password Administrator untuk konfirmasi.';
+                errEl.classList.remove('d-none');
+                return;
+            }
+
+            const btn = document.getElementById('btnExecuteSign');
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memproses Signing, TSA & Verifikasi...';
+            errEl.classList.add('d-none');
+            setStepState(5);
+
+            const fd = new FormData();
+            fd.append('pdf_file', selectedPdfFile);
+            fd.append('consent_confirmed', 'true');
+            fd.append('admin_password', adminPw);
+            fd.append('provider_code', document.getElementById('providerSelect').value);
+            fd.append('certificate_id', document.getElementById('certificateSelect').value);
+            fd.append('psre_nik', document.getElementById('psreNik').value);
+            fd.append('psre_passphrase', document.getElementById('psrePassphrase').value);
+            fd.append('doc_title', document.getElementById('docTitle').value);
+            fd.append('doc_number', document.getElementById('docNumber').value);
+            fd.append('reason', document.getElementById('signReason').value);
+            fd.append('location', document.getElementById('signLocation').value);
+            fd.append('notes', document.getElementById('signNotes').value);
+            fd.append('pades_level', document.getElementById('padesLevelSelect').value);
+            fd.append('enable_tsa', document.getElementById('enableTsaCheck').checked ? 'true' : 'false');
+            fd.append('enable_ltv', document.getElementById('enableLtvCheck').checked ? 'true' : 'false');
+            fd.append('visual_mode', document.getElementById('visualModeSelect').value);
+            fd.append('visual_page', document.getElementById('pageSelect').value || '1');
+            const rect = computePdfRectPoints();
+            if (rect) fd.append('visual_rect', JSON.stringify(rect));
+
+            try {
+                const res = await fetch('/admin/digital-signature/api/sign', { method: 'POST', body: fd });
+                const json = await res.json();
+                if (!json.success) {
+                    errEl.textContent = json.message || 'Penandatanganan gagal.';
+                    errEl.classList.remove('d-none');
+                    btn.disabled = false;
+                    btn.innerHTML = '<i class="bi bi-patch-check me-1"></i>Tanda Tangani Sekarang';
+                    return;
+                }
+
+                authModalInstance.hide();
+                const d = json.data;
+                const sig = d.signature || {};
+                document.getElementById('signResultPanel').classList.remove('d-none');
+                document.getElementById('resDownloadBtn').href = d.downloadUrl;
+                document.getElementById('resIntegrity').textContent = sig.integrityLabel || d.summary.keutuhanDokumen;
+                document.getElementById('resPades').textContent = d.actualPadesLevel;
+                document.getElementById('resSigner').textContent = `${sig.signerName || '-'} (${sig.identityStatus || '-'})`;
+                document.getElementById('resIssuer').textContent = sig.certIssuer || '-';
+                document.getElementById('resFp').textContent = sig.certFingerprintSha256 || '-';
+                document.getElementById('resAlg').textContent = `${sig.signatureAlgorithm || '-'} / ${sig.hashAlgorithm || '-'} (/SubFilter /${sig.subFilter})`;
+                document.getElementById('resClaimedTime').textContent = sig.claimedSigningTime || '-';
+                document.getElementById('resTsaTime').textContent = sig.trustedTimestamp ? `${sig.trustedTimestamp} (Valid)` : `Tidak Tersedia (${sig.timestampStatus})`;
+                document.getElementById('resTsaIssuer').textContent = sig.tsaIssuer || '-';
+                document.getElementById('resChain').textContent = `${sig.chainStatus} — ${sig.chainDetail || ''}`;
+                document.getElementById('resRevocation').textContent = `${sig.revocationStatus} (${sig.revocationMethod || 'NONE'})`;
+                document.getElementById('resLtv').textContent = sig.ltvStatus;
+                document.getElementById('signResultPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            } catch (err) {
+                errEl.textContent = 'Terjadi kesalahan jaringan: ' + err.message;
+                errEl.classList.remove('d-none');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="bi bi-patch-check me-1"></i>Tanda Tangani Sekarang';
+            }
+        }
+
+        async function inspectDocumentModal(docId) {
+            const modal = new bootstrap.Modal(document.getElementById('docDetailModal'));
+            const body = document.getElementById('docDetailBody');
+            body.innerHTML = '<div class="text-center py-4"><span class="spinner-border spinner-border-sm me-2"></span>Memuat detail kriptografi...</div>';
+            modal.show();
+
+            const res = await fetch('/admin/digital-signature/api/documents/' + docId);
+            const json = await res.json();
+            if (!json.success) {
+                body.innerHTML = `<div class="alert alert-danger">${json.message}</div>`;
+                return;
+            }
+            const doc = json.data.document;
+            const recs = json.data.records || [];
+            const tss = json.data.timestamps || [];
+
+            body.innerHTML = `
+                <table class="dsig-kv mb-3">
+                    <tr><th>Judul &amp; Nomor</th><td><strong>${doc.doc_title}</strong> (${doc.doc_number || '-'})</td></tr>
+                    <tr><th>Kode Verifikasi</th><td class="font-monospace">${doc.verify_code}</td></tr>
+                    <tr><th>SHA-256 Asli</th><td class="font-monospace small text-break">${doc.original_sha256}</td></tr>
+                    <tr><th>SHA-256 Bertanda Tangan</th><td class="font-monospace small text-break">${doc.signed_sha256 || '-'}</td></tr>
+                    <tr><th>Tingkat PAdES &amp; LTV</th><td><span class="badge bg-primary">${doc.actual_pades_level}</span> | LTV: ${doc.ltv_supported ? 'Valid' : 'Tidak Didukung'}</td></tr>
+                </table>
+                <div class="fw-bold small mb-2">Daftar Tanda Tangan (${recs.length})</div>
+                ${recs.map(r => `
+                    <div class="border rounded p-2 mb-2 bg-light small">
+                        <div><strong>#${r.signature_index} ${r.signer_name}</strong> — <span class="badge bg-secondary">${r.actual_pades_level}</span></div>
+                        <div class="text-muted">SubFilter: /${r.sub_filter} | Alg: ${r.signature_algorithm} | ByteRange: ${r.byte_range_json}</div>
+                        <div class="font-monospace" style="font-size:0.73rem;">Cert SHA-256: ${r.cert_fingerprint_sha256}</div>
+                        <div>Waktu Klaim: ${r.claimed_signing_time} | Trusted TSA: <strong>${r.trusted_signing_time || 'Tidak Tersedia'}</strong></div>
+                    </div>
+                `).join('')}
+                ${tss.length ? `
+                    <div class="fw-bold small mt-3 mb-1">Bukti Token RFC 3161 TSA (${tss.length})</div>
+                    ${tss.map(t => `<div class="small border-top py-1">${t.ts_type}: <strong>${t.tsa_status}</strong> — ${t.gen_time || t.error_message || '-'} (${t.tsa_issuer || t.tsa_url || '-'})</div>`).join('')}
+                ` : ''}
+            `;
+        }
+
+        renderSelectedCertInfo();
+        updatePadesReasonHint();
+    </script>
+</body>
+</html>

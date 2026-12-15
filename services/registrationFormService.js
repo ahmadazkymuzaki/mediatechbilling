@@ -50,7 +50,7 @@ const dbRun = (sql, params = []) => new Promise((resolve, reject) =>
 
 // Naikkan angka ini setiap kali tata letak PDF berubah: dokumen arsip berlayout lama otomatis
 // digantikan versi baru (arsip lama tetap tersimpan, tidak dihapus/ditimpa).
-const LAYOUT_VERSION = 6; // v6: nama penandatangan pada PDF memakai nama perusahaan di Settings tanpa role
+const LAYOUT_VERSION = 7; // v7: PAdES ETSI.CAdES.detached + ESSCertIDv2 + RFC 3161 TSA + LTV
 
 let tableReady = null;
 function ensureArchiveTable() {
@@ -793,7 +793,7 @@ async function createVersion(customerId, data, actor) {
     });
     // Tanda tangan digital PDF (self-signed) agar terdeteksi verifikator seperti tte.komdigi.go.id/verifyPDF.
     // Bila gagal, otomatis memakai PDF tanpa tanda tangan.
-    const buffer = await signPdfBufferAsync(rendered, signOptions(company, data));
+    const buffer = await signPdfBufferAsync(rendered, signOptions(company, { ...data, customerId }, actor));
 
     const dir = path.join(ARCHIVE_ROOT, String(customerId));
     fs.mkdirSync(dir, { recursive: true });
@@ -809,13 +809,21 @@ async function createVersion(customerId, data, actor) {
     return { buffer, filename, version };
 }
 
-function signOptions(company, data) {
+function signOptions(company, data, actor = 'system') {
+    const regNum = data && data.regNumber ? data.regNumber : '';
     return {
+        docType: 'registration',
+        docNumber: regNum,
+        docTitle: `Formulir Pendaftaran Pelanggan ${regNum}`.trim(),
+        filename: `Formulir_Pendaftaran_${regNum || 'PSB'}.pdf`,
+        customerId: data && data.customerId ? data.customerId : null,
         commonName: company.name,
         name: company.name,
-        reason: 'Formulir Pendaftaran Pelanggan ' + (data && data.regNumber ? data.regNumber : ''),
+        reason: ('Formulir Pendaftaran Pelanggan ' + regNum).trim(),
         location: 'Indonesia',
-        contactInfo: company.email || company.phone || '-'
+        contactInfo: company.email || company.phone || '-',
+        actor: { username: String(actor || 'system') },
+        persistFiles: false
     };
 }
 

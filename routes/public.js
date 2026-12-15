@@ -417,6 +417,37 @@ router.get('/verify/registrasi/:code', publicApiRateLimit, async (req, res) => {
     });
 });
 
+router.get('/verify/document/:code', publicApiRateLimit, async (req, res) => {
+    try {
+        const clean = String(req.params.code || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+        const detail = await require('../services/digitalSignature/digitalSignatureService').getDocumentDetail(clean);
+        res.set('Cache-Control', 'no-store').set('X-Robots-Tag', 'noindex, nofollow');
+        if (!detail || !detail.document) {
+            return res.status(404).json({ valid: false, message: 'Kode verifikasi dokumen tidak ditemukan.' });
+        }
+        const doc = detail.document;
+        const latestRec = detail.records[detail.records.length - 1] || {};
+        return res.json({
+            valid: doc.validation_status === 'Valid',
+            verifyCode: doc.verify_code,
+            documentTitle: doc.doc_title,
+            documentNumber: doc.doc_number,
+            documentType: doc.doc_type,
+            sha256: doc.signed_sha256,
+            padesLevel: doc.actual_pades_level,
+            timestampStatus: doc.timestamp_status,
+            ltvSupported: Boolean(doc.ltv_supported),
+            identityStatus: doc.identity_status,
+            signerName: latestRec.signer_name || '-',
+            signerOrg: latestRec.signer_org || '-',
+            signedAt: latestRec.trusted_signing_time || latestRec.claimed_signing_time || doc.created_at
+        });
+    } catch (err) {
+        logger.error(`[VERIFY_DOC] ${err.message}`);
+        return res.status(500).json({ valid: false, message: 'Terjadi kesalahan saat memeriksa dokumen.' });
+    }
+});
+
 // Public Download Endpoint: Customer Android APK ONLY (never exposes Admin/Collector APKs)
 router.get(['/download/apk/customer', '/customer/apk'], publicApiRateLimit, async (req, res) => {
     try {
