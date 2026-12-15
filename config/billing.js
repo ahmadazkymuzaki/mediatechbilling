@@ -536,7 +536,7 @@ class BillingManager {
             `CREATE TABLE IF NOT EXISTS coverage_areas (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT NOT NULL,
-                code TEXT UNIQUE,
+                code TEXT,
                 description TEXT,
                 latitude DECIMAL(10,8),
                 longitude DECIMAL(11,8),

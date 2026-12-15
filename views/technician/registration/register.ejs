@@ -226,7 +226,7 @@
                         <select name="coverage_area_id" id="coverage_area_id" class="form-select" required>
                             <option value="">Pilih Wilayah...</option>
                             <% (coverageAreas || []).forEach(area => { %>
-                                <option value="<%= area.id %>"><%= area.name %></option>
+                                <option value="<%= area.id %>" data-code="<%= area.code || '' %>" data-area-name="<%= area.name %>"><%= area.name %><%= area.code ? ' (' + area.code + ')' : '' %></option>
                             <% }) %>
                         </select>
                     </div>
@@ -510,13 +510,17 @@
             document.getElementById('nikCounter').textContent = this.value.length + '/16 digit';
         });
 
-        // Auto-generate Username Login & Email saat mengetik Nama Lengkap (atau dari OCR KTP)
+        // Auto-generate Username Login, Email & PPPoE saat mengetik Nama Lengkap / memilih Area (atau dari OCR KTP)
         const nameEl = document.getElementById('name');
         const usernameEl = document.getElementById('username');
         const emailEl = document.getElementById('email');
+        const areaSelectEl = document.getElementById('coverage_area_id');
+        const pppoeUserEl = document.getElementById('pppoe_username');
+        const pppoePassEl = document.getElementById('pppoe_password');
         const defaultEmailDomain = <%- JSON.stringify((typeof emailDomain !== 'undefined' && emailDomain) ? String(emailDomain).replace(/^@/, '') : 'mediatechdigital.net') %>;
         let usernameManualEdit = false;
         let emailManualEdit = false;
+        let pppoeManualEdit = false;
 
         usernameEl.addEventListener('input', function() {
             usernameManualEdit = this.value.trim().length > 0;
@@ -524,6 +528,28 @@
         emailEl.addEventListener('input', function() {
             emailManualEdit = this.value.trim().length > 0;
         });
+        if (pppoeUserEl) {
+            pppoeUserEl.addEventListener('input', function() {
+                pppoeManualEdit = this.value.trim().length > 0;
+            });
+        }
+
+        function syncPppoeFromNameAndArea() {
+            if (!pppoeUserEl || !areaSelectEl || pppoeManualEdit) return;
+            const selectedOption = areaSelectEl.options[areaSelectEl.selectedIndex];
+            const rawName = (nameEl.value || '').trim();
+            if (!selectedOption || !selectedOption.value || !rawName) return;
+
+            const areaCode = selectedOption.getAttribute('data-code') || '';
+            const areaName = selectedOption.getAttribute('data-area-name') || selectedOption.textContent || '';
+            const cleanName = rawName.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
+            const cleanArea = areaName.replace(/\s+/g, '').replace(/[^a-zA-Z0-9]/g, '');
+            if (cleanName && cleanArea) {
+                const generated = `${areaCode}${cleanName}${cleanArea}`;
+                pppoeUserEl.value = generated;
+                if (pppoePassEl) pppoePassEl.value = generated;
+            }
+        }
 
         function syncUsernameAndEmailFromName() {
             const rawName = (nameEl.value || '').trim();
@@ -543,9 +569,13 @@
             if (!emailManualEdit) {
                 emailEl.value = emailSlug ? (emailSlug + '@' + defaultEmailDomain) : '';
             }
+            syncPppoeFromNameAndArea();
         }
 
         nameEl.addEventListener('input', syncUsernameAndEmailFromName);
+        if (areaSelectEl) {
+            areaSelectEl.addEventListener('change', syncPppoeFromNameAndArea);
+        }
 
         // Leaflet Map
         const defaultLat = -7.4244;

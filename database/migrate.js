@@ -164,11 +164,49 @@ async function ensureColumn(db, table, column, definition) {
     });
 }
 
+async function dropUniqueOnCoverageAreaCode(db) {
+    const row = await new Promise((resolve) => {
+        db.get("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'coverage_areas'", (err, r) => resolve(err ? null : r));
+    });
+    if (!row || !row.sql || !/\bcode\s+TEXT\s+UNIQUE\b/i.test(row.sql)) return false;
+
+    const cols = await new Promise((resolve) => {
+        db.all('PRAGMA table_info("coverage_areas")', (err, rows) => resolve(err || !Array.isArray(rows) ? [] : rows.map((r) => r.name)));
+    });
+    if (cols.length === 0) return false;
+
+    const newCreateSql = row.sql
+        .replace(/CREATE\s+TABLE\s+["'`]?coverage_areas["'`]?/i, 'CREATE TABLE coverage_areas_migrated')
+        .replace(/\bcode\s+TEXT\s+UNIQUE\b/i, 'code TEXT');
+    const colList = cols.map((c) => `"${c}"`).join(', ');
+
+    try {
+        await execSql(db, `
+            PRAGMA foreign_keys = OFF;
+            BEGIN TRANSACTION;
+            DROP TABLE IF EXISTS coverage_areas_migrated;
+            ${newCreateSql};
+            INSERT INTO coverage_areas_migrated (${colList}) SELECT ${colList} FROM coverage_areas;
+            DROP TABLE coverage_areas;
+            ALTER TABLE coverage_areas_migrated RENAME TO coverage_areas;
+            COMMIT;
+            PRAGMA foreign_keys = ON;
+        `);
+        console.log(`${colors.green}✅ Constraint UNIQUE pada coverage_areas.code berhasil dihapus (kode area boleh sama).${colors.reset}`);
+        return true;
+    } catch (err) {
+        await execSql(db, 'ROLLBACK; PRAGMA foreign_keys = ON;').catch(() => {});
+        console.error(`${colors.red}❌ Gagal menghapus UNIQUE pada coverage_areas.code: ${err.message}${colors.reset}`);
+        return false;
+    }
+}
+
 /**
  * Checks for missing columns/anomalies in the schema and fixes them
  */
 async function fixSchemaAnomalies(db) {
     await ensureColumn(db, 'inventory_items', 'price', 'DECIMAL(15,2) DEFAULT 0');
+    await dropUniqueOnCoverageAreaCode(db);
 
     // Additive Invoices columns (self-healing for older production SQLite databases)
     const invoiceColumns = [

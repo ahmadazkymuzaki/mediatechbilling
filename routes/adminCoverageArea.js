@@ -124,7 +124,6 @@ router.post('/import/xlsx', upload.single('file'), async (req, res) => {
         const existingMap = {};
         existingAreas.forEach(a => {
             existingMap[a.name.toLowerCase().trim()] = a.id;
-            if (a.code) existingMap[a.code.toLowerCase().trim()] = a.id;
         });
 
         let created = 0, updated = 0;
@@ -148,7 +147,7 @@ router.post('/import/xlsx', upload.single('file'), async (req, res) => {
                 radius_meters: getVal(row, 'radius_meters') ? Number(getVal(row, 'radius_meters')) : 100
             };
 
-            const existingId = existingMap[name.toLowerCase()] || (code ? existingMap[code.toLowerCase()] : null);
+            const existingId = existingMap[name.toLowerCase()] || null;
 
             if (existingId) {
                 await coverageAreaService.update(existingId, areaData);
@@ -178,7 +177,6 @@ router.post('/import/json', upload.single('file'), async (req, res) => {
         const existingMap = {};
         existingAreas.forEach(a => {
             existingMap[a.name.toLowerCase().trim()] = a.id;
-            if (a.code) existingMap[a.code.toLowerCase().trim()] = a.id;
         });
 
         let created = 0, updated = 0;
@@ -196,7 +194,7 @@ router.post('/import/json', upload.single('file'), async (req, res) => {
                 radius_meters: item.radius_meters ? Number(item.radius_meters) : 100
             };
 
-            const existingId = existingMap[name.toLowerCase()] || (code ? existingMap[code.toLowerCase()] : null);
+            const existingId = existingMap[name.toLowerCase()] || null;
 
             if (existingId) {
                 await coverageAreaService.update(existingId, areaData);
