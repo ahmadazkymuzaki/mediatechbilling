@@ -276,14 +276,16 @@ function technicianAuth(req, res, next) {
             }
             if (req.session) req.session.technicianSessionId = sessionId;
 
-            // Sliding cookie refresh agar sesi perangkat tetap aktif (30 hari)
-            res.cookie('technician_token', sessionId, {
-                maxAge: 30 * 24 * 60 * 60 * 1000,
-                httpOnly: true,
-                secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
-                sameSite: 'lax',
-                path: '/'
-            });
+            // Sliding cookie refresh agar sesi perangkat tetap aktif (30 hari), kecuali saat logout
+            if (req.path !== '/logout') {
+                res.cookie('technician_token', sessionId, {
+                    maxAge: 30 * 24 * 60 * 60 * 1000,
+                    httpOnly: true,
+                    secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+                    sameSite: 'lax',
+                    path: '/'
+                });
+            }
 
             // Tambahkan info teknisi ke request
             req.technician = {
@@ -815,30 +817,47 @@ router.post('/api/fcm-token', technicianAuth, async (req, res) => {
     }
 });
 
-// GET: Logout
-router.get('/logout', technicianAuth, async (req, res) => {
+// GET: Logout (hapus total sesi DB, session Express, dan cookie perangkat)
+router.get('/logout', async (req, res) => {
+    const cookieOpts = {
+        path: '/',
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: req.secure || req.headers['x-forwarded-proto'] === 'https'
+    };
+
     try {
-        const sessionId = req.session.technicianSessionId;
-        
-        if (sessionId) {
-            // Deactivate session
-            const sql = `UPDATE technician_sessions SET is_active = 0 WHERE session_id = ?`;
-            await dbService.dbRun(sql, [sessionId]);
+        const sessionIds = Array.from(new Set([
+            req.session?.technicianSessionId,
+            getCookie(req, 'technician_token')
+        ].filter(Boolean)));
 
-            // Log aktivitas logout
-            await authManager.logActivity(req.technician.id, 'logout', 'Logout dari portal teknisi');
+        for (const sid of sessionIds) {
+            const existing = await dbService.dbGet(
+                `SELECT technician_id FROM technician_sessions WHERE session_id = ? LIMIT 1`,
+                [sid]
+            ).catch(() => null);
+
+            await dbService.dbRun(
+                `UPDATE technician_sessions SET is_active = 0, expires_at = datetime('now', '+7 hours', '-1 second') WHERE session_id = ?`,
+                [sid]
+            );
+
+            if (existing && existing.technician_id) {
+                await authManager.logActivity(existing.technician_id, 'logout', 'Logout dari portal teknisi');
+            }
         }
-
-        res.clearCookie('technician_token');
-        req.session.technicianSessionId = null;
-        res.redirect('/technician/login');
-        
     } catch (error) {
         logger.error('Error during logout:', error);
-        res.clearCookie('technician_token');
-        req.session.technicianSessionId = null;
-        res.redirect('/technician/login');
     }
+
+    res.clearCookie('technician_token', cookieOpts);
+    if (req.session) {
+        req.session.technicianSessionId = null;
+        req.session.pendingTechnicianPhone = null;
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.redirect('/technician/login');
 });
 
 // GET: Redirect root to dashboard (cek session maupun persistent cookie)
