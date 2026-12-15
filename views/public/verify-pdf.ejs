@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Verifikasi keaslian tanda tangan elektronik kriptografis (PAdES, TSA, LTV) pada dokumen PDF resmi <%= company %>.">
+    <title>Verifikasi Dokumen PDF (PAdES) | <%= company %></title>
+    <link rel="icon" type="image/png" href="/public/logo-512.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@700;800&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --blue: #0B5ED7;
+            --blue-hover: #094BB0;
+            --blue-soft: #EFF6FF;
+            --navy: #0B1220;
+            --bg: #F6F8FA;
+            --surface: #FFFFFF;
+            --line: #E2E8F0;
+            --line-soft: #F1F5F9;
+            --text: #0F172A;
+            --muted: #5B677A;
+            --ok: #059669;
+            --ok-bg: #ECFDF5;
+            --ok-border: #A7F3D0;
+            --warn: #B45309;
+            --warn-bg: #FFFBEB;
+            --warn-border: #FDE68A;
+            --bad: #DC2626;
+            --bad-bg: #FEF2F2;
+            --bad-border: #FECACA;
+            --neutral-bg: #F1F5F9;
+            --neutral-text: #475569;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: var(--bg);
+            color: var(--text);
+            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            line-height: 1.5;
+            -webkit-font-smoothing: antialiased;
+        }
+        .topbar {
+            background: var(--surface);
+            border-bottom: 1px solid var(--line);
+            position: sticky;
+            top: 0;
+            z-index: 20;
+        }
+        .topbar-inner {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 12px 18px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            text-decoration: none;
+            color: var(--navy);
+        }
+        .brand img { width: 34px; height: 34px; object-fit: contain; }
+        .brand b {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1rem;
+            font-weight: 800;
+            display: block;
+            line-height: 1.15;
+        }
+        .brand span {
+            display: block;
+            font-size: .68rem;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            color: var(--muted);
+            font-weight: 600;
+        }
+        .top-links {
+            display: flex;
+            align-items: center;
+            gap: 14px;
+            font-size: .82rem;
+            font-weight: 600;
+        }
+        .top-links a {
+            color: var(--muted);
+            text-decoration: none;
+            padding: 6px 10px;
+            border-radius: 6px;
+            transition: background .15s, color .15s;
+        }
+        .top-links a:hover { background: var(--line-soft); color: var(--navy); }
+        .top-links a.active { background: var(--blue-soft); color: var(--blue); }
+
+        .wrap {
+            max-width: 860px;
+            margin: 0 auto;
+            padding: 26px 18px 56px;
+        }
+        .page-head { margin-bottom: 18px; }
+        .page-head h1 {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1.4rem;
+            font-weight: 800;
+            color: var(--navy);
+            margin: 0 0 4px;
+        }
+        .page-head p {
+            margin: 0;
+            color: var(--muted);
+            font-size: .88rem;
+        }
+
+        .card {
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 1px 4px rgba(11, 18, 32, .04);
+            margin-bottom: 16px;
+        }
+
+        /* Upload Dropzone */
+        .upload-box {
+            padding: 28px 22px;
+            text-align: center;
+            cursor: pointer;
+            border: 1.5px dashed #CBD5E1;
+            border-radius: 8px;
+            margin: 18px;
+            background: #FAFCFF;
+            transition: border-color .15s, background .15s;
+        }
+        .upload-box:hover, .upload-box.dragover {
+            border-color: var(--blue);
+            background: var(--blue-soft);
+        }
+        .upload-icon {
+            width: 44px;
+            height: 44px;
+            margin: 0 auto 10px;
+            border-radius: 10px;
+            background: var(--blue-soft);
+            color: var(--blue);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        .upload-title {
+            font-weight: 700;
+            font-size: .96rem;
+            color: var(--navy);
+            margin-bottom: 4px;
+        }
+        .upload-sub {
+            font-size: .82rem;
+            color: var(--muted);
+            margin-bottom: 12px;
+        }
+        .btn-primary {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: var(--blue);
+            color: #fff;
+            border: none;
+            border-radius: 6px;
+            padding: 9px 18px;
+            font-size: .84rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background .15s;
+        }
+        .btn-primary:hover { background: var(--blue-hover); }
+        .btn-outline {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            background: #fff;
+            color: var(--navy);
+            border: 1px solid #CBD5E1;
+            border-radius: 6px;
+            padding: 7px 14px;
+            font-size: .82rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+        }
+        .btn-outline:hover { background: var(--line-soft); }
+        .privacy-bar {
+            padding: 10px 18px;
+            border-top: 1px solid var(--line);
+            background: #F8FAFC;
+            font-size: .78rem;
+            color: var(--muted);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        /* Loading & Error */
+        .loading-box {
+            display: none;
+            padding: 28px 22px;
+            text-align: center;
+        }
+        .spinner {
+            width: 28px;
+            height: 28px;
+            border: 3px solid #DBEAFE;
+            border-top-color: var(--blue);
+            border-radius: 50%;
+            margin: 0 auto 10px;
+            animation: spin .8s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .alert-err {
+            display: none;
+            background: var(--bad-bg);
+            border: 1px solid var(--bad-border);
+            color: #991B1B;
+            padding: 12px 16px;
+            border-radius: 8px;
+            font-size: .86rem;
+            font-weight: 500;
+            margin-bottom: 16px;
+        }
+
+        /* Result Area */
+        #resultArea { display: none; }
+        .status-banner {
+            padding: 20px 22px;
+            background: var(--navy);
+            color: #fff;
+        }
+        .status-top {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .status-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            border-radius: 4px;
+            font-size: .72rem;
+            font-weight: 700;
+            letter-spacing: .05em;
+            text-transform: uppercase;
+        }
+        .status-banner.ok .status-pill { background: rgba(5,150,105,.24); color: #6EE7B7; border: 1px solid rgba(5,150,105,.5); }
+        .status-banner.warn .status-pill { background: rgba(245,158,11,.22); color: #FDE68A; border: 1px solid rgba(245,158,11,.45); }
+        .status-banner.bad .status-pill { background: rgba(220,38,38,.25); color: #FCA5A5; border: 1px solid rgba(220,38,38,.5); }
+        .status-banner.neutral .status-pill { background: rgba(148,163,184,.2); color: #E2E8F0; border: 1px solid rgba(148,163,184,.4); }
+        .status-banner h2 {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1.2rem;
+            font-weight: 800;
+            margin: 10px 0 4px;
+            color: #fff;
+        }
+        .status-banner p { margin: 0; font-size: .85rem; color: #CBD5E1; }
+
+        .file-meta-strip {
+            padding: 12px 22px;
+            background: #F8FAFC;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            flex-wrap: wrap;
+            gap: 14px 22px;
+            font-size: .8rem;
+            color: var(--muted);
+        }
+        .file-meta-strip strong { color: var(--navy); font-weight: 600; }
+        .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; }
+
+        .summary-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            border-bottom: 1px solid var(--line);
+        }
+        .summary-cell {
+            padding: 14px 16px;
+            border-right: 1px solid var(--line);
+        }
+        .summary-cell:last-child { border-right: none; }
+        .summary-label {
+            font-size: .72rem;
+            text-transform: uppercase;
+            letter-spacing: .04em;
+            color: var(--muted);
+            font-weight: 600;
+            margin-bottom: 6px;
+        }
+        .summary-val { font-size: .86rem; font-weight: 700; color: var(--navy); }
+
+        .badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-size: .75rem;
+            font-weight: 700;
+            line-height: 1.4;
+        }
+        .badge-ok { background: var(--ok-bg); color: #047857; border: 1px solid var(--ok-border); }
+        .badge-blue { background: var(--blue-soft); color: var(--blue); border: 1px solid #BFDBFE; }
+        .badge-warn { background: var(--warn-bg); color: var(--warn); border: 1px solid var(--warn-border); }
+        .badge-bad { background: var(--bad-bg); color: #B91C1C; border: 1px solid var(--bad-border); }
+        .badge-neutral { background: var(--neutral-bg); color: var(--neutral-text); border: 1px solid #CBD5E1; }
+
+        /* Signature Detail Card */
+        .sig-card-head {
+            padding: 16px 22px;
+            border-bottom: 1px solid var(--line);
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .sig-kicker {
+            font-size: .7rem;
+            font-weight: 700;
+            letter-spacing: .08em;
+            text-transform: uppercase;
+            color: var(--muted);
+            margin-bottom: 2px;
+        }
+        .sig-name {
+            font-family: 'Plus Jakarta Sans', sans-serif;
+            font-size: 1.05rem;
+            font-weight: 800;
+            color: var(--navy);
+        }
+        .sig-email { font-size: .82rem; color: var(--muted); }
+
+        .kv-table { width: 100%; border-collapse: collapse; }
+        .kv-table tr { border-bottom: 1px solid var(--line-soft); }
+        .kv-table tr:last-child { border-bottom: none; }
+        .kv-table th {
+            width: 34%;
+            padding: 11px 22px;
+            text-align: left;
+            font-size: .82rem;
+            font-weight: 500;
+            color: var(--muted);
+            vertical-align: top;
+        }
+        .kv-table td {
+            padding: 11px 22px 11px 8px;
+            font-size: .84rem;
+            color: var(--text);
+            vertical-align: top;
+            word-break: break-word;
+        }
+        .sub-note {
+            display: block;
+            margin-top: 3px;
+            font-size: .77rem;
+            color: var(--muted);
+            line-height: 1.45;
+        }
+
+        details.chain-box {
+            border-top: 1px solid var(--line);
+            background: #FAFCFF;
+        }
+        details.chain-box summary {
+            padding: 11px 22px;
+            font-size: .82rem;
+            font-weight: 600;
+            color: var(--blue);
+            cursor: pointer;
+            user-select: none;
+            list-style: none;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        details.chain-box summary::-webkit-details-marker { display: none; }
+        details.chain-box summary::after { content: '▾'; font-size: .9rem; }
+        details.chain-box[open] summary::after { content: '▴'; }
+        .chain-list { padding: 0 22px 16px; }
+        .chain-item {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 6px;
+            padding: 10px 12px;
+            margin-top: 8px;
+            font-size: .79rem;
+        }
+        .chain-item-title { font-weight: 700; color: var(--navy); margin-bottom: 4px; }
+        .chain-meta { color: var(--muted); display: grid; gap: 2px; }
+
+        /* Archive match banner */
+        .archive-strip {
+            padding: 12px 22px;
+            background: var(--blue-soft);
+            border-top: 1px solid #BFDBFE;
+            font-size: .82rem;
+            color: #1E3A8A;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+
+        /* Footer PKI Trust Info */
+        .pki-footer {
+            margin-top: 22px;
+            padding: 16px 20px;
+            background: var(--surface);
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            font-size: .8rem;
+            color: var(--muted);
+        }
+        .pki-footer-title {
+            font-weight: 700;
+            color: var(--navy);
+            margin-bottom: 6px;
+            font-size: .84rem;
+        }
+        .pki-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px 14px;
+            margin-top: 8px;
+        }
+        .pki-links a {
+            color: var(--blue);
+            text-decoration: none;
+            font-weight: 600;
+        }
+        .pki-links a:hover { text-decoration: underline; }
+
+        @media (max-width: 720px) {
+            .summary-grid { grid-template-columns: repeat(2, 1fr); }
+            .summary-cell:nth-child(2) { border-right: none; }
+            .summary-cell:nth-child(1), .summary-cell:nth-child(2) { border-bottom: 1px solid var(--line); }
+            .kv-table th, .kv-table td { display: block; width: 100%; padding: 6px 16px; }
+            .kv-table th { padding-bottom: 0; font-size: .76rem; }
+            .kv-table td { padding-top: 2px; padding-bottom: 10px; }
+            .top-links { gap: 6px; }
+            .top-links a { padding: 5px 7px; font-size: .76rem; }
+        }
+    </style>
+</head>
+<body>
+<header class="topbar">
+    <div class="topbar-inner">
+        <a href="/" class="brand">
+            <img src="/public/logo-512.png" alt="Logo <%= company %>">
+            <div>
+                <b><%= company %></b>
+                <span>Verifikasi Tanda Tangan PDF</span>
+            </div>
+        </a>
+        <nav class="top-links">
+            <a href="/verify-pdf" class="active">Verifikasi PDF</a>
+            <a href="/verify/registrasi">Cek QR Registrasi</a>
+            <a href="/">Website</a>
+        </nav>
+    </div>
+</header>
+
+<main class="wrap">
+    <div class="page-head">
+        <h1>Verifikasi Dokumen PDF (PAdES)</h1>
+        <p>Periksa keaslian, keutuhan dokumen, cap waktu elektronik (RFC 3161 TSA), tingkat PAdES, dan validasi jangka panjang (LTV) dari dokumen PDF <%= company %>.</p>
+    </div>
+
+    <div id="errorAlert" class="alert-err" role="alert"></div>
+
+    <section id="uploadCard" class="card">
+        <div id="dropzone" class="upload-box" tabindex="0" role="button" aria-label="Pilih atau seret berkas PDF untuk diverifikasi">
+            <input type="file" id="pdfInput" accept="application/pdf,.pdf" style="display:none">
+            <div class="upload-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+                    <polyline points="14 2 14 8 20 8"/>
+                    <path d="m9 15 2 2 4-4"/>
+                </svg>
+            </div>
+            <div class="upload-title">Seret berkas PDF ke sini atau klik untuk memilih</div>
+            <div class="upload-sub">Format PDF (.pdf) &middot; Maksimal <%= maxSizeMb %> MB &middot; Mendukung PAdES B-B, B-T, B-LT &amp; B-LTA</div>
+            <button type="button" class="btn-primary" id="pickBtn">Pilih Berkas PDF</button>
+        </div>
+
+        <div id="loadingBox" class="loading-box">
+            <div class="spinner"></div>
+            <div style="font-weight:700;font-size:.92rem;color:var(--navy);">Memeriksa struktur kriptografis PDF...</div>
+            <div style="font-size:.8rem;color:var(--muted);margin-top:3px;">Memvalidasi ByteRange, CMS/CAdES, ESSCertIDv2, rantai CA, TSA &amp; /DSS</div>
+        </div>
+
+        <div class="privacy-bar">
+            <span>Berkas diperiksa langsung di memori (RAM) lalu dibuang — tidak disimpan di server.</span>
+            <span>Standar: ETSI EN 319 142-1 (PAdES)</span>
+        </div>
+    </section>
+
+    <section id="resultArea">
+        <div class="card">
+            <div id="statusBanner" class="status-banner neutral">
+                <div class="status-top">
+                    <span id="statusPill" class="status-pill">—</span>
+                    <button type="button" class="btn-outline" id="resetBtn" style="background:rgba(255,255,255,.1);color:#fff;border-color:rgba(255,255,255,.25);">
+                        Periksa Dokumen Lain
+                    </button>
+                </div>
+                <h2 id="statusHeadline">—</h2>
+                <p id="statusSubtitle">—</p>
+            </div>
+
+            <div id="fileMetaStrip" class="file-meta-strip"></div>
+
+            <div class="summary-grid" id="summaryGrid"></div>
+
+            <div id="archiveStrip" class="archive-strip" style="display:none;"></div>
+        </div>
+
+        <div id="signaturesContainer"></div>
+        <div id="docTsContainer"></div>
+    </section>
+
+    <footer class="pki-footer">
+        <div class="pki-footer-title">Informasi Otoritas Sertifikat (CA) &amp; Verifikasi Independen</div>
+        <div>
+            Dokumen resmi <%= company %> ditandatangani secara kriptografis mengikuti standar PAdES (ETSI EN 319 142-1) dengan cap waktu RFC 3161 TSA dan bukti revokasi OCSP/CRL di <code>/DSS</code>.
+            <% if (localPkiInfo && localPkiInfo.initialized) { %>
+                Hierarki CA aktif: <strong><%= localPkiInfo.rootCommonName %></strong> &rarr; <strong><%= localPkiInfo.issuingCommonName %></strong> (CA internal perusahaan, non-PSrE Komdigi).
+            <% } %>
+        </div>
+        <% if (localPkiInfo && localPkiInfo.initialized && localPkiInfo.endpoints) { %>
+        <div class="pki-links">
+            <a href="<%= localPkiInfo.endpoints.rootCaCert %>" download>Unduh Root CA (.cer)</a>
+            <a href="<%= localPkiInfo.endpoints.issuingCaCert %>" download>Unduh Issuing CA (.cer)</a>
+            <a href="<%= localPkiInfo.endpoints.issuingCrl %>" download>Unduh CRL Terbaru (.crl)</a>
+        </div>
+        <% } %>
+    </footer>
+</main>
+
+<script>
+(function () {
+    const MAX_BYTES = <%= maxSizeMb %> * 1024 * 1024;
+    const dropzone = document.getElementById('dropzone');
+    const pdfInput = document.getElementById('pdfInput');
+    const pickBtn = document.getElementById('pickBtn');
+    const loadingBox = document.getElementById('loadingBox');
+    const uploadCard = document.getElementById('uploadCard');
+    const errorAlert = document.getElementById('errorAlert');
+    const resultArea = document.getElementById('resultArea');
+    const resetBtn = document.getElementById('resetBtn');
+
+    function esc(v) {
+        return String(v == null ? '' : v)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function fmtBytes(n) {
+        const b = Number(n || 0);
+        if (b < 1024) return b + ' B';
+        if (b < 1024 * 1024) return (b / 1024).toFixed(1) + ' KB';
+        return (b / (1024 * 1024)).toFixed(2) + ' MB';
+    }
+
+    function fmtWib(iso) {
+        if (!iso) return '—';
+        try {
+            const d = new Date(iso);
+            if (isNaN(d.getTime())) return String(iso);
+            return new Intl.DateTimeFormat('id-ID', {
+                timeZone: 'Asia/Jakarta',
+                day: '2-digit',
+                month: 'long',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+                hour12: false
+            }).format(d) + ' WIB';
+        } catch (_) {
+            return String(iso);
+        }
+    }
+
+    function showError(msg) {
+        errorAlert.textContent = msg;
+        errorAlert.style.display = 'block';
+    }
+
+    function clearError() {
+        errorAlert.style.display = 'none';
+        errorAlert.textContent = '';
+    }
+
+    function setLoading(on) {
+        dropzone.style.display = on ? 'none' : 'block';
+        loadingBox.style.display = on ? 'block' : 'none';
+    }
+
+    function resetView() {
+        clearError();
+        resultArea.style.display = 'none';
+        uploadCard.style.display = 'block';
+        setLoading(false);
+        pdfInput.value = '';
+    }
+
+    pickBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        pdfInput.click();
+    });
+    dropzone.addEventListener('click', () => pdfInput.click());
+    dropzone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            pdfInput.click();
+        }
+    });
+    resetBtn.addEventListener('click', resetView);
+
+    ['dragenter', 'dragover'].forEach((ev) => {
+        dropzone.addEventListener(ev, (e) => {
+            e.preventDefault();
+            dropzone.classList.add('dragover');
+        });
+    });
+    ['dragleave', 'drop'].forEach((ev) => {
+        dropzone.addEventListener(ev, (e) => {
+            e.preventDefault();
+            dropzone.classList.remove('dragover');
+        });
+    });
+    dropzone.addEventListener('drop', (e) => {
+        const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) handleFile(f);
+    });
+    pdfInput.addEventListener('change', () => {
+        const f = pdfInput.files && pdfInput.files[0];
+        if (f) handleFile(f);
+    });
+
+    async function handleFile(file) {
+        clearError();
+        if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+            showError('Hanya berkas berformat PDF (.pdf) yang dapat diverifikasi.');
+            return;
+        }
+        if (file.size > MAX_BYTES) {
+            showError('Ukuran berkas melebihi batas maksimal <%= maxSizeMb %> MB.');
+            return;
+        }
+
+        setLoading(true);
+        try {
+            const fd = new FormData();
+            fd.append('pdf_file', file);
+            const resp = await fetch('/api/public/verify-pdf', {
+                method: 'POST',
+                body: fd
+            });
+            const json = await resp.json().catch(() => null);
+            if (!resp.ok || !json || !json.success) {
+                throw new Error((json && json.message) || 'Gagal memverifikasi dokumen PDF.');
+            }
+            renderReport(json.data);
+        } catch (err) {
+            setLoading(false);
+            showError(err.message || 'Terjadi kesalahan saat memverifikasi berkas.');
+        }
+    }
+
+    function renderReport(d) {
+        uploadCard.style.display = 'none';
+        resultArea.style.display = 'block';
+
+        const banner = document.getElementById('statusBanner');
+        const pill = document.getElementById('statusPill');
+        const headline = document.getElementById('statusHeadline');
+        const subtitle = document.getElementById('statusSubtitle');
+
+        let bannerCls = 'neutral';
+        let pillText = 'TANPA TANDA TANGAN';
+        if (d.overallVerdict === 'VALID_PSRE') {
+            bannerCls = 'ok';
+            pillText = '✓ TERVERIFIKASI PSrE RESMI';
+        } else if (d.overallVerdict === 'VALID_MEDIATECH') {
+            bannerCls = 'ok';
+            pillText = '✓ TERVERIFIKASI CA MEDIATECH DIGITAL';
+        } else if (d.overallVerdict === 'VALID_TRUSTED') {
+            bannerCls = 'ok';
+            pillText = '✓ TERVERIFIKASI CA TERPERCAYA';
+        } else if (d.overallVerdict === 'VALID_EXTERNAL') {
+            bannerCls = 'warn';
+            pillText = '• DOKUMEN UTUH (CA LUAR)';
+        } else if (d.overallVerdict === 'TAMPERED') {
+            bannerCls = 'bad';
+            pillText = '✕ TIDAK SAH / DIMODIFIKASI';
+        }
+
+        banner.className = 'status-banner ' + bannerCls;
+        pill.textContent = pillText;
+        headline.textContent = d.overallHeadline;
+        subtitle.textContent = d.overallSubtitle;
+
+        document.getElementById('fileMetaStrip').innerHTML =
+            '<span>Berkas: <strong>' + esc(d.filename) + '</strong></span>' +
+            '<span>Ukuran: <strong>' + fmtBytes(d.fileSize) + '</strong></span>' +
+            '<span>Halaman: <strong>' + esc(d.pageCount || '-') + '</strong></span>' +
+            '<span>Tanda Tangan: <strong>' + esc(d.signatureCount) + '</strong>' +
+            (d.docTimestampCount > 0 ? ' + <strong>' + esc(d.docTimestampCount) + '</strong> DocTimeStamp' : '') + '</span>' +
+            '<span>SHA-256: <strong class="mono">' + esc((d.fileSha256 || '').slice(0, 16)) + '…</strong></span>';
+
+        const s = d.summary || {};
+        const keaslianBadge = s.keaslianDokumen === 'Valid'
+            ? '<span class="badge badge-ok">Asli &amp; Utuh</span>'
+            : (d.signatureCount === 0
+                ? '<span class="badge badge-neutral">Tidak Ada</span>'
+                : '<span class="badge badge-bad">Rusak / Berubah</span>');
+
+        let issuerSummaryBadge = '<span class="badge badge-neutral">—</span>';
+        if (d.overallVerdict === 'VALID_PSRE') issuerSummaryBadge = '<span class="badge badge-ok">PSrE Komdigi</span>';
+        else if (d.overallVerdict === 'VALID_MEDIATECH') issuerSummaryBadge = '<span class="badge badge-blue">CA MediaTech Digital</span>';
+        else if (d.overallVerdict === 'VALID_TRUSTED') issuerSummaryBadge = '<span class="badge badge-ok">CA Terpercaya</span>';
+        else if (d.overallVerdict === 'VALID_EXTERNAL') issuerSummaryBadge = '<span class="badge badge-warn">CA Luar (Non-MediaTech)</span>';
+        else if (d.overallVerdict === 'TAMPERED') issuerSummaryBadge = '<span class="badge badge-bad">Tidak Sah</span>';
+
+        const tsBadge = s.statusTimestamp === 'Valid'
+            ? '<span class="badge badge-ok">TSA Valid</span>'
+            : (s.statusTimestamp === 'Invalid'
+                ? '<span class="badge badge-bad">TSA Invalid</span>'
+                : '<span class="badge badge-neutral">Tidak Tersedia</span>');
+
+        const padesVal = s.tingkatPades || 'Tidak Tersedia';
+        const ltvOk = s.ltvStatus === 'Valid';
+        const padesBadge = d.signatureCount === 0
+            ? '<span class="badge badge-neutral">—</span>'
+            : (padesVal === 'Invalid'
+                ? '<span class="badge badge-bad">Invalid</span>'
+                : '<span class="badge ' + (ltvOk ? 'badge-ok' : 'badge-blue') + '">' + esc(padesVal) + '</span>');
+
+        document.getElementById('summaryGrid').innerHTML =
+            '<div class="summary-cell"><div class="summary-label">Keaslian Dokumen</div><div class="summary-val">' + keaslianBadge + '</div></div>' +
+            '<div class="summary-cell"><div class="summary-label">Otoritas Penerbit</div><div class="summary-val">' + issuerSummaryBadge + '</div></div>' +
+            '<div class="summary-cell"><div class="summary-label">Cap Waktu (TSA)</div><div class="summary-val">' + tsBadge + '</div></div>' +
+            '<div class="summary-cell"><div class="summary-label">Tingkat PAdES &amp; LTV</div><div class="summary-val">' + padesBadge + (ltvOk ? ' <span class="badge badge-ok">LTV Aktif</span>' : '') + '</div></div>';
+
+        const archEl = document.getElementById('archiveStrip');
+        if (d.archiveMatch && d.archiveMatch.matched) {
+            archEl.style.display = 'flex';
+            archEl.innerHTML =
+                '<span><strong>Tercatat pada Arsip Resmi <%= company %></strong> &middot; ' +
+                esc(d.archiveMatch.docTitle || d.archiveMatch.docType || 'Dokumen') +
+                (d.archiveMatch.docNumber ? ' (<span class="mono">' + esc(d.archiveMatch.docNumber) + '</span>)' : '') +
+                '</span>' +
+                '<span class="mono">Terbit: ' + esc(d.archiveMatch.issuedAt || '-') + '</span>';
+        } else {
+            archEl.style.display = 'none';
+        }
+
+        // Render signatures
+        const sigsEl = document.getElementById('signaturesContainer');
+        if (!d.signatures || d.signatures.length === 0) {
+            sigsEl.innerHTML = '';
+        } else {
+            sigsEl.innerHTML = d.signatures.map((sig) => renderSignatureCard(sig, d.dss)).join('');
+        }
+
+        // Render Document Timestamps (B-LTA)
+        const dtsEl = document.getElementById('docTsContainer');
+        if (!d.docTimestamps || d.docTimestamps.length === 0) {
+            dtsEl.innerHTML = '';
+        } else {
+            dtsEl.innerHTML = d.docTimestamps.map((dts, i) => {
+                const ok = Boolean(dts.integrityValid);
+                return '<div class="card">' +
+                    '<div class="sig-card-head">' +
+                        '<div>' +
+                            '<div class="sig-kicker">STEMPEL WAKTU DOKUMEN #' + (i + 1) + ' (ARSIP B-LTA)</div>' +
+                            '<div class="sig-name">' + esc(dts.tsaCommonName || 'RFC 3161 Document Timestamp') + '</div>' +
+                            '<div class="sig-email">Melindungi revisi dokumen &amp; material validasi jangka panjang (/DSS)</div>' +
+                        '</div>' +
+                        '<span class="badge ' + (ok ? 'badge-ok' : 'badge-bad') + '">' + (ok ? '✓ DocTimeStamp Valid' : '✕ Invalid') + '</span>' +
+                    '</div>' +
+                    '<table class="kv-table">' +
+                        '<tr><th>Waktu Stempel Arsip</th><td><strong>' + fmtWib(dts.genTime) + '</strong></td></tr>' +
+                        '<tr><th>Cakupan /DSS</th><td>' + (dts.coversDss ? '<span class="badge badge-ok">Ya — ByteRange mencakup /DSS</span>' : '<span class="badge badge-warn">Tidak mencakup /DSS</span>') + '</td></tr>' +
+                        '<tr><th>SubFilter &amp; ByteRange</th><td class="mono">/' + esc(dts.subFilter || 'ETSI.RFC3161') + ' &middot; [' + esc((dts.byteRange || []).join(' ')) + ']</td></tr>' +
+                    '</table>' +
+                '</div>';
+            }).join('');
+        }
+    }
+
+    function renderSignatureCard(sig, dss) {
+        let issuerPillCls = 'badge-neutral';
+        if (sig.issuerCategory === 'PSRE_KOMDIGI') issuerPillCls = 'badge-ok';
+        else if (sig.issuerCategory === 'MEDIATECH_LOCAL_CA') issuerPillCls = 'badge-blue';
+        else if (sig.issuerCategory === 'TRUSTED_CA') issuerPillCls = 'badge-ok';
+        else if (sig.issuerCategory === 'EXTERNAL_UNKNOWN') issuerPillCls = 'badge-warn';
+        else if (sig.issuerCategory === 'INVALID_INTEGRITY') issuerPillCls = 'badge-bad';
+
+        const tsaHtml = sig.trustedTimestamp
+            ? '<strong>' + fmtWib(sig.trustedTimestamp) + '</strong>' +
+              '<span class="sub-note">' + esc(sig.tsaIssuer || 'RFC 3161 TSA') + ' &middot; Cap waktu kriptografis valid</span>'
+            : '<span class="badge badge-neutral">Tidak Tersedia</span>';
+
+        const padesCls = sig.padesLevel === 'Invalid'
+            ? 'badge-bad'
+            : (sig.ltvStatus === 'Valid' ? 'badge-ok' : 'badge-blue');
+
+        const dssSummary = dss && dss.present
+            ? 'Tersedia (' + dss.certCount + ' Cert, ' + dss.ocspCount + ' OCSP, ' + dss.crlCount + ' CRL, ' + dss.vriCount + ' VRI)'
+            : 'Tidak Tersedia';
+
+        const signerChainHtml = renderChainList(sig.signerChain || [], 'Tidak ada detail rantai sertifikat penandatangan.');
+        const tsaChainHtml = (sig.tsaChain && sig.tsaChain.length > 0)
+            ? '<details class="chain-box"><summary>Lihat Rantai Sertifikat TSA (' + sig.tsaChain.length + ' sertifikat)</summary><div class="chain-list">' +
+              sig.tsaChain.map((c) =>
+                  '<div class="chain-item">' +
+                      '<div class="chain-item-title">' + esc(c.commonName || '-') + (c.isSelfSigned ? ' <span class="badge badge-neutral">Root CA</span>' : '') + '</div>' +
+                      '<div class="chain-meta">' +
+                          '<span>Penerbit: ' + esc(c.issuerCommonName || '-') + '</span>' +
+                          '<span>Sumber: ' + esc(c.source || 'PKCS7') + ' &middot; Revokasi /DSS: ' + esc(c.revocationInDss || '-') + '</span>' +
+                      '</div>' +
+                  '</div>'
+              ).join('') +
+              '</div></details>'
+            : '';
+
+        return '<div class="card">' +
+            '<div class="sig-card-head">' +
+                '<div>' +
+                    '<div class="sig-kicker">TANDA TANGAN ' + esc(sig.index) + '</div>' +
+                    '<div class="sig-name">' + esc(sig.signerName || '-') + '</div>' +
+                    (sig.signerEmail ? '<div class="sig-email">' + esc(sig.signerEmail) + '</div>' : '') +
+                '</div>' +
+                '<span class="badge ' + issuerPillCls + '">' + esc(sig.issuerBadge || '-') + '</span>' +
+            '</div>' +
+            '<table class="kv-table">' +
+                '<tr><th>Waktu (Cap Waktu TSA)</th><td>' + tsaHtml + '</td></tr>' +
+                '<tr><th>Waktu Klaim (/M)</th><td>' + fmtWib(sig.claimedSigningTime) + '</td></tr>' +
+                '<tr><th>Tingkat PAdES</th><td><span class="badge ' + padesCls + '">' + esc(sig.padesLevel || '-') + '</span>' +
+                    (sig.hasSigningCertV2 ? '<span class="sub-note">SubFilter /' + esc(sig.subFilter) + ' &middot; ESSCertIDv2 terverifikasi</span>' : '') +
+                '</td></tr>' +
+                '<tr><th>Keutuhan Dokumen</th><td>' +
+                    (sig.integrityValid ? '<span class="badge badge-ok">Utuh</span> ' : '<span class="badge badge-bad">Rusak</span> ') +
+                    esc(sig.documentModificationStatus || '-') +
+                '</td></tr>' +
+                '<tr><th>Alasan &amp; Lokasi</th><td>' + esc(sig.reason || '—') + (sig.location ? ' &middot; ' + esc(sig.location) : '') + '</td></tr>' +
+                '<tr><th>Rantai Sertifikat &amp; Penerbit</th><td><strong>' + esc(sig.certIssuer || '-') + '</strong>' +
+                    '<span class="sub-note">' + esc(sig.issuerNote || '') + '</span>' +
+                '</td></tr>' +
+                '<tr><th>Validasi Jangka Panjang (LTV)</th><td>' +
+                    (sig.ltvStatus === 'Valid'
+                        ? '<span class="badge badge-ok">Mendukung LTV (Aktif)</span>'
+                        : '<span class="badge badge-warn">Tidak Mendukung LTV</span>') +
+                    '<span class="sub-note">/DSS: ' + esc(dssSummary) + '</span>' +
+                    '<span class="sub-note">Rantai Penandatangan: ' + esc(sig.signerDssRevocationStatus || '-') + '</span>' +
+                    (sig.tsaDssRevocationStatus ? '<span class="sub-note">Rantai TSA: ' + esc(sig.tsaDssRevocationStatus) + '</span>' : '') +
+                '</td></tr>' +
+                '<tr><th>Sidik Jari Sertifikat (SHA-256)</th><td class="mono">' + esc(sig.certFingerprintSha256 || '-') + '</td></tr>' +
+            '</table>' +
+            '<details class="chain-box"><summary>Lihat Rantai Sertifikat Penandatangan (' + ((sig.signerChain && sig.signerChain.length) || 0) + ' sertifikat)</summary>' +
+                '<div class="chain-list">' + signerChainHtml + '</div>' +
+            '</details>' +
+            tsaChainHtml +
+        '</div>';
+    }
+
+    function renderChainList(chain, emptyMsg) {
+        if (!chain || chain.length === 0) {
+            return '<div class="chain-item">' + esc(emptyMsg) + '</div>';
+        }
+        return chain.map((c, idx) =>
+            '<div class="chain-item">' +
+                '<div class="chain-item-title">' +
+                    (idx === 0 ? 'End-Entity: ' : (c.isSelfSigned ? 'Root CA: ' : 'Issuing CA: ')) +
+                    esc(c.commonName || '-') +
+                '</div>' +
+                '<div class="chain-meta">' +
+                    '<span>Penerbit: ' + esc(c.issuerCommonName || '-') + '</span>' +
+                    '<span>Masa Berlaku: ' + fmtWib(c.notBefore) + ' s/d ' + fmtWib(c.notAfter) + '</span>' +
+                    '<span>Kunci: ' + esc(c.keyAlgorithm || '-') + ' &middot; Serial: <span class="mono">' + esc(c.serialNumber || '-') + '</span></span>' +
+                    '<span>Revokasi /DSS: ' + esc(c.revocationInDss || '-') + '</span>' +
+                    '<span>SHA-256: <span class="mono">' + esc(c.fingerprintSha256 || '-') + '</span></span>' +
+                '</div>' +
+            '</div>'
+        ).join('');
+    }
+})();
+</script>
+</body>
+</html>

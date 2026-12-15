@@ -699,6 +699,10 @@ app.use('/admin/hris', blockTechnicianAccess, adminAuth, adminHrisRouter); // AD
 const publicRouter = require('./routes/public.js');
 app.use('/', publicRouter);
 
+// Public PDF Digital Signature (PAdES) Verifier Portal & API (/verify-pdf, /verifikasi, /api/public/verify-pdf)
+const publicVerifyPdfRouter = require('./routes/publicVerifyPdf');
+app.use('/', publicVerifyPdfRouter);
+
 // Import dan gunakan route NMS API
 const nmsApiRouter = require('./routes/api/nms');
 app.use('/api/nms', blockTechnicianAccess, adminAuth, nmsApiRouter);
