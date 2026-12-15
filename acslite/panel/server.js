@@ -704,10 +704,12 @@ function currentUser(req) {
 }
 const dropSessions = (uid, keep) => { for (const [k, s] of sessions) if (s.uid === uid && k !== keep) sessions.delete(k); };
 
+const totpEnabled = () => { const r = db.prepare("SELECT value FROM settings WHERE key = 'totp_required'").get(); return !r || r.value !== '0'; };
 async function login(req, res) {
     const { username = '', password = '', code = '' } = await readBody(req);
     const key = String(username).toLowerCase().slice(0, 64);
     const remote = EXTRA_HOSTS.includes(req.headers.host);
+    const need2fa = remote && totpEnabled();
     const ip = String(req.headers['x-real-ip'] || req.socket.remoteAddress).slice(0, 45);
     // dikunci per alamat, supaya penyerang tidak bisa mengunci akun admin dari tempat lain
     const limits = [[ip + '|' + key, 5], [ip, 20]];
@@ -715,12 +717,12 @@ async function login(req, res) {
     const u = users().find(x => x.username.toLowerCase() === key);
     const given = Buffer.from(scrypt(String(password).slice(0, 128), u ? u.salt : '00'), 'hex'); // waktu sama walau user tidak ada
     const ok = u && crypto.timingSafeEqual(given, Buffer.from(u.hash, 'hex'));
-    if (ok && remote && !u.totp) {
+    if (ok && need2fa && !u.totp) {
         audit(u.username, 'login ditolak', ip, 'belum ada 2FA');
         throw new HttpError(403, 'Akun ini belum punya 2FA. Di server jalankan: mtacs-admin 2fa ' + u.username);
     }
-    const step = ok && remote ? totpStep(u, String(code).trim()) : 0;
-    if (!ok || (remote && !step)) {
+    const step = ok && need2fa ? totpStep(u, String(code).trim()) : 0;
+    if (!ok || (need2fa && !step)) {
         if (attempts.size > 1000) attempts.clear();
         for (const [k, max] of limits) {
             const a = attempts.get(k) || { count: 0, until: 0 };
@@ -728,7 +730,7 @@ async function login(req, res) {
             attempts.set(k, a);
         }
         audit(key, 'login gagal', ip);
-        throw new HttpError(401, remote ? 'Username, password, atau kode salah.' : 'Username atau password salah.');
+        throw new HttpError(401, need2fa ? 'Username, password, atau kode salah.' : 'Username atau password salah.');
     }
     attempts.delete(limits[0][0]);
     if (step) db.prepare('UPDATE users SET totp_last = ? WHERE id = ?').run(step, u.id);
@@ -799,6 +801,13 @@ const routes = [
         fs.rmSync(BILLING_FILE, { force: true });
         audit(user.username, 'cabut token integrasi Billing');
         return { ok: true };
+    }],
+    ['GET', /^\/api\/settings\/security$/, 'admin', () => ({ totp: totpEnabled() })],
+    ['PUT', /^\/api\/settings\/security$/, 'admin', ({ body, user }) => {
+        const on = body && body.totp === true;
+        db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('totp_required', ?)").run(on ? '1' : '0');
+        audit(user.username, on ? 'aktifkan 2FA login' : 'nonaktifkan 2FA login');
+        return { totp: on };
     }],
     ['GET', /^\/api\/update$/, 'admin', () => updateInfo()],
     ['POST', /^\/api\/update\/check$/, 'admin', () => checkUpdate()],
@@ -1322,6 +1331,7 @@ async function handle(req, res) {
         need(req.headers['x-requested-with'] === 'panel', 'Permintaan ditolak.', 403);
         need(!req.headers.origin || origins.includes(req.headers.origin), 'Origin ditolak.', 403);
     }
+    if (url.pathname === '/api/login-config' && req.method === 'GET') return sendJson(res, 200, { totp: totpEnabled() });
     if (url.pathname === '/api/login' && req.method === 'POST') return login(req, res);
     if (url.pathname === '/api/logout' && req.method === 'POST') {
         sessions.delete(tokenOf(req));

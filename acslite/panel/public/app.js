@@ -167,14 +167,25 @@
         me = null; shell = null; currentPage = ''; clearInterval(timer); selected.clear(); expanded.clear(); closeMenu();
         document.body.classList.remove('nav-open');
         document.querySelectorAll('dialog').forEach(d => d.remove());
-        document.title = 'ACS Lite — Network Management';
-        const user = h('input', { id: 'u', autocomplete: 'username', required: true, autocapitalize: 'none' });
-        const pass = h('input', { id: 'p', type: 'password', autocomplete: 'current-password', required: true });
-        const code = h('input', { id: 'c', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6 });
-        const peek = iconBtn('eye', 'Tampilkan password', () => { pass.type = pass.type === 'password' ? 'text' : 'password'; });
+        document.title = 'Masuk — ACS Lite · MediaTech Digital';
+        const year = new Date().getFullYear();
+        const user = h('input', { id: 'u', autocomplete: 'username', required: true, autocapitalize: 'none', placeholder: 'Masukkan username admin' });
+        const pass = h('input', { id: 'p', type: 'password', autocomplete: 'current-password', required: true, placeholder: 'Masukkan kata sandi' });
+        const code = h('input', { id: 'c', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: 'Kode 6 digit (Google Authenticator)' });
+        const peek = h('button', { type: 'button', class: 'login-peek', 'aria-label': 'Tampilkan password', onclick: () => { pass.type = pass.type === 'password' ? 'text' : 'password'; } }, icon('eye', 17));
         const err = h('div', { class: 'form-error', role: 'alert' }, message || '');
-        const submit = h('button', { type: 'submit', class: 'btn primary block' }, h('span', null, 'Masuk'));
-        root.replaceChildren(h('main', { class: 'login' }, h('form', {
+        const submit = h('button', { type: 'submit', class: 'btn primary block login-submit' }, h('span', null, 'Masuk ke Dasbor'), icon('right', 16));
+        const wrapInput = (ic, input, tail) => h('span', { class: 'login-input' }, h('span', { class: 'login-ic' }, icon(ic, 16)), input, tail || null);
+        const hero = h('section', { class: 'login-hero', 'aria-hidden': 'true' },
+            h('div', { class: 'login-logo' }, h('span', { class: 'logo' }, icon('router', 20)), h('span', { class: 'login-logo-text' }, 'MediaTech ', h('b', null, 'Digital'))),
+            h('div', { class: 'login-copy' },
+                h('div', { class: 'login-eyebrow' }, h('span', { class: 'login-bar' }), 'ACS LITE · TR-069 PORTAL'),
+                h('h2', null, 'Pusat Kendali Modem & Jaringan ONU', h('span', { class: 'login-dot' }, '.')),
+                h('p', null, 'Pantau sinyal optik, kelola konfigurasi WiFi & WAN, autentikasi CWMP, dan pemeliharaan perangkat dalam satu dasbor terpusat.'),
+                h('div', { class: 'login-accent' })),
+            h('div', { class: 'login-copy-foot' }, `© ${year} MediaTech Digital. Hak cipta dilindungi.`));
+        const fCode = field('Kode 2FA', wrapInput('shield', code), 'Diisi bila panel dibuka lewat alamat IP atau domain.');
+        const form = h('form', {
             onsubmit: async e => {
                 e.preventDefault();
                 err.textContent = '';
@@ -182,9 +193,18 @@
                 try { me = await api('/login', { method: 'POST', body: { username: user.value, password: pass.value, code: code.value } }); showApp(); }
                 catch (x) { err.textContent = x.message; pass.value = ''; code.value = ''; submit.classList.remove('loading'); }
             }
-        }, h('div', { class: 'login-brand' }, h('span', { class: 'logo' }, icon('router', 22)), h('div', null, h('h1', null, 'ACS Lite'), h('p', null, 'Modern Network Management'))),
-        field('Username', user), field('Password', h('span', { class: 'input-group' }, pass, peek)), field('Kode 2FA', code, 'Diisi bila panel dibuka lewat alamat IP atau domain.'), submit, err,
-        h('p', { class: 'login-foot' }, 'MediaTech Digital'))));
+        },
+            h('div', { class: 'login-kicker' }, 'ADMINISTRATOR PORTAL'),
+            h('h1', null, 'Masuk Akun Admin'),
+            h('p', { class: 'login-sub' }, 'Masukkan kredensial administrator untuk mengakses panel pengelolaan ACS Lite.'),
+            field('Username', wrapInput('user', user)),
+            field('Kata Sandi', wrapInput('key', pass, peek)),
+            fCode,
+            submit,
+            err,
+            h('p', { class: 'login-foot' }, `© ${year} MediaTech Digital`));
+        root.replaceChildren(h('main', { class: 'login' }, hero, h('section', { class: 'login-pane' }, form)));
+        fetch('/api/login-config').then(r => r.ok ? r.json() : null).then(cfg => { if (cfg && cfg.totp === false) fCode.hidden = true; }).catch(() => {});
         user.focus();
     }
 
@@ -1157,12 +1177,27 @@
 
     /* ---------- pengguna ---------- */
     async function pageUsers(put) {
-        const list = await api('/users');
+        const [list, sec] = await Promise.all([api('/users'), api('/settings/security')]);
+        const toggle2fa = run(async () => {
+            const next = !sec.totp;
+            if (!await confirmBox(next ? 'Aktifkan 2FA Login' : 'Nonaktifkan 2FA Login',
+                next
+                    ? 'Login lewat alamat IP atau domain akan kembali mewajibkan kode 6 digit Google Authenticator.'
+                    : 'Login lewat alamat IP atau domain tidak lagi meminta kode 2FA. Pastikan panel tetap memakai password kuat dan dibatasi aksesnya.',
+                next ? 'Aktifkan' : 'Nonaktifkan')) return;
+            await api('/settings/security', { method: 'PUT', body: { totp: next } });
+            toast(next ? '2FA login diaktifkan.' : '2FA login dinonaktifkan.');
+            reload();
+        });
         const remove = u => run(async () => {
             if (!await confirmBox('Hapus pengguna', `Pengguna "${u.username}" akan dihapus dan sesinya diputus.`, 'Hapus')) return;
             await api('/users/' + u.id, { method: 'DELETE' }); toast('Pengguna dihapus.'); reload();
         });
         put(
+            card('Keamanan Login (2FA)', h('div', { class: 'billing-token' },
+                h('p', null, 'Status 2FA Google Authenticator: ', badge(sec.totp ? 'ok' : 'warn', sec.totp ? 'Aktif' : 'Nonaktif'),
+                    sec.totp ? ' · Wajib saat panel dibuka lewat IP atau domain.' : ' · Login cukup dengan username dan kata sandi.'),
+                h('div', { class: 'acts' }, btn(sec.totp ? 'Nonaktifkan 2FA' : 'Aktifkan 2FA', toggle2fa, { kind: sec.totp ? '' : 'primary', ic: 'shield' })))),
             h('div', { class: 'toolbar end' }, btn('Tambah pengguna', () => editUser(), { kind: 'primary', ic: 'plus' })),
             card('', table(['Username', 'Role', 'Tanggal dibuat', 'Aksi'], list.map(u => h('tr', null,
                 td('Username', h('div', { class: 'user' }, h('span', { class: 'avatar' }, u.username.slice(0, 1).toUpperCase()), h('b', null, u.username), u.id === me.id ? badge('', 'Anda') : null)),

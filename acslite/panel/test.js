@@ -501,6 +501,11 @@ function totp(secret, step) {
     check('admin meminta pembaruan', (await upd('POST', admin)).status === 200 && fs.existsSync(path.join(dir, 'update', 'minta', 'update')));
     check('permintaan pembaruan ganda ditolak', (await upd('POST', admin)).status === 409);
     check('versi terpasang tampil', (await upd('GET', admin)).json().version === 'abc1234');
+    // opsi on/off 2FA
+    check('pengaturan 2FA hanya untuk admin', (await call('/api/settings/security', { method: 'PUT', cookie: viewer, body: { totp: false } })).status === 403);
+    check('nonaktifkan 2FA lewat pengaturan', (await call('/api/settings/security', { method: 'PUT', cookie: admin, body: { totp: false } })).json().totp === false && (await call('/api/login-config')).json().totp === false);
+    check('login lewat domain tanpa kode diterima saat 2FA nonaktif', (await viaHost('acs.contoh.test', 'https://acs.contoh.test')).status === 200);
+    check('aktifkan kembali 2FA', (await call('/api/settings/security', { method: 'PUT', cookie: admin, body: { totp: true } })).json().totp === true && (await viaHost('acs.contoh.test', 'https://acs.contoh.test')).status === 401);
     await call('/api/logout', { method: 'POST', cookie: admin });
     check('logout mengakhiri sesi', (await call('/api/me', { cookie: admin })).status === 401);
 })().catch(e => { console.error(e); process.exitCode = 1; }).finally(async () => {
