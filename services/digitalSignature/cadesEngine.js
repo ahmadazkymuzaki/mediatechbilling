@@ -191,7 +191,7 @@ async function buildPadesCmsSignature({
     const signerInfoFields = [
         forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.INTEGER, false, '\x01'),
         issuerAndSerial,
-        makeAlgorithmIdentifier(OIDS.sha256, true),
+        makeAlgorithmIdentifier(OIDS.sha256, false), // RFC 5754 §2: parameters absent for SHA-2
         signedAttrsContextNode,
         sigAlgId,
         forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.OCTETSTRING, false, signatureBytes.toString('binary'))
@@ -227,7 +227,7 @@ async function buildPadesCmsSignature({
         forge.asn1.Class.UNIVERSAL,
         forge.asn1.Type.SET,
         true,
-        [makeAlgorithmIdentifier(OIDS.sha256, true)]
+        [makeAlgorithmIdentifier(OIDS.sha256, false)] // RFC 5754 §2: parameters absent for SHA-2
     );
     const encapContentInfo = forge.asn1.create(
         forge.asn1.Class.UNIVERSAL,

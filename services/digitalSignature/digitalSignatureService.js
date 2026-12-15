@@ -23,7 +23,8 @@ const { requestTrustedTimestamp } = require('./tsaClient');
 const {
     completeCertificateChainViaAia,
     checkCertificateRevocation,
-    validateCertificateChain
+    validateCertificateChain,
+    collectCompleteLtvMaterial
 } = require('./revocationService');
 const {
     inspectAndValidatePdf,
@@ -478,18 +479,22 @@ async function getCapabilitiesMatrix() {
                     : 'Didukung (RFC 3161 Signature Timestamp dari TSA).'
             },
             'B-LT': {
-                supported: hasCert && hasTsaConfigured && !isSelfSigned && chainTrusted && hasRevocationEndpoints,
-                reason: isSelfSigned
-                    ? 'Tidak didukung pada sertifikat Self-Signed karena tidak memiliki CA Issuer & OCSP/CRL responder resmi.'
-                    : (!chainTrusted
-                        ? 'Rantai sertifikat belum lengkap / Root CA belum ditambahkan ke Trust Store.'
-                        : (!hasRevocationEndpoints ? 'Sertifikat tidak memiliki endpoint OCSP atau CRL.' : 'Didukung penuh (/DSS + Certificate Chain + OCSP/CRL + /VRI).'))
+                supported: hasCert && hasTsaConfigured && (isSelfSigned || (chainTrusted && hasRevocationEndpoints)),
+                reason: !hasTsaConfigured
+                    ? 'Membutuhkan endpoint RFC 3161 TSA aktif.'
+                    : (isSelfSigned
+                        ? 'Struktur PAdES B-LT (/DSS + Rantai & OCSP/CRL TSA + /VRI) aktif; identitas penandatangan tetap berstatus Self-Signed (Non-PSrE) sampai sertifikat PSrE dipasang.'
+                        : (!chainTrusted
+                            ? 'Rantai sertifikat belum lengkap / Root CA belum ditambahkan ke Trust Store.'
+                            : (!hasRevocationEndpoints ? 'Sertifikat tidak memiliki endpoint OCSP atau CRL.' : 'Didukung penuh (/DSS + Certificate Chain + OCSP/CRL + /VRI).')))
             },
             'B-LTA': {
-                supported: hasCert && hasTsaConfigured && !isSelfSigned && chainTrusted && hasRevocationEndpoints,
-                reason: isSelfSigned
-                    ? 'Membutuhkan PAdES B-LT valid (sertifikat CA/PSrE dengan OCSP/CRL) + Document Timestamp RFC 3161.'
-                    : 'Didukung penuh (PAdES B-LT + Incremental /DocTimeStamp ETSI.RFC3161).'
+                supported: hasCert && hasTsaConfigured && (isSelfSigned || (chainTrusted && hasRevocationEndpoints)),
+                reason: !hasTsaConfigured
+                    ? 'Membutuhkan endpoint RFC 3161 TSA aktif.'
+                    : (isSelfSigned
+                        ? 'Struktur PAdES B-LTA (/DSS + Incremental /DocTimeStamp ETSI.RFC3161) aktif; identitas penandatangan berstatus Self-Signed (Non-PSrE).'
+                        : 'Didukung penuh (PAdES B-LT + Incremental /DocTimeStamp ETSI.RFC3161).')
             }
         }
     };
@@ -751,23 +756,33 @@ async function signPdfDocument(pdfBuffer, {
             throw new Error(`Kebijakan sistem mewajibkan Trusted Timestamp TSA, namun TSA gagal: ${(sigTsaResult && sigTsaResult.reason) || 'TSA tidak tersedia'}`);
         }
 
-        // Collect TSA certificate chain & revocation material for full B-LT LTV!
-        if (sigTsaResult && sigTsaResult.ok && Array.isArray(sigTsaResult.certsDer)) {
-            collectedDssCerts.push(...sigTsaResult.certsDer);
-            if (Array.isArray(sigTsaResult.certsInfo) && sigTsaResult.certsInfo.length >= 2) {
-                const tsaRev = await checkCertificateRevocation(sigTsaResult.certsInfo[0], sigTsaResult.certsInfo[1]).catch(() => null);
-                if (tsaRev && tsaRev.ocspDer) collectedOcsps.push(tsaRev.ocspDer);
-                if (tsaRev && tsaRev.crlDer) collectedCrls.push(tsaRev.crlDer);
-            }
+        // Collect complete validation material (Certs + OCSP + CRL up to Self-Signed Root CA) for BOTH Signer chain AND TSA chain!
+        const allValidationCertCandidates = [...fullChain];
+        if (sigTsaResult && sigTsaResult.ok && Array.isArray(sigTsaResult.certsInfo)) {
+            allValidationCertCandidates.push(...sigTsaResult.certsInfo);
         }
 
-        // Step B: PAdES B-LT Incremental `/DSS` + `/VRI` Revision (only when real validation material exists)
-        if (wantLtv && (collectedOcsps.length > 0 || collectedCrls.length > 0 || (!certInfo.isSelfSigned && collectedDssCerts.length > 1))) {
+        if (wantLtv) {
+            const ltvMat = await collectCompleteLtvMaterial(allValidationCertCandidates, {
+                trustedCaPems,
+                includeSystemRoots: true,
+                ocspOverrideUrl: provider.ocsp_override_url || certRow.ocsp_url || '',
+                crlOverrideUrl: provider.crl_override_url || certRow.crl_url || ''
+            });
+            collectedDssCerts.push(...ltvMat.certsDer);
+            collectedOcsps.push(...ltvMat.ocspsDer);
+            collectedCrls.push(...ltvMat.crlsDer);
+        }
+
+        // Step B: PAdES B-LT Incremental `/DSS` + `/VRI` Revision (keyed by exact SHA-1 of full /Contents + TSA token!)
+        if (wantLtv && (collectedOcsps.length > 0 || collectedCrls.length > 0 || collectedDssCerts.length > 0)) {
             const dssRes = await appendDssLtvRevision(workingSignedBuffer, {
                 certsDer: collectedDssCerts,
                 ocspsDer: collectedOcsps,
                 crlsDer: collectedCrls,
-                signatureCmsDer: signRes.cmsDer
+                rawContentsBuffer: signRes.rawContentsBuffer,
+                signatureCmsDer: signRes.cmsDer,
+                tsaTokenDer: (sigTsaResult && sigTsaResult.ok && sigTsaResult.tokenDer) ? sigTsaResult.tokenDer : null
             });
             workingSignedBuffer = dssRes.pdfBuffer;
             dssAdded = dssRes.dssEmbedded;
@@ -1234,6 +1249,29 @@ function safeJson(s) {
     try { return JSON.parse(s); } catch (_) { return null; }
 }
 
+async function regenerateLocalSelfSignedSigner({
+    commonName = '',
+    organization = '',
+    signerTitle = '',
+    actor = {}
+} = {}) {
+    await ensureReady();
+    const companyName = String(commonName || getSetting('company_header', 'MediaTech Digital') || 'MediaTech Digital').trim();
+    const orgName = String(organization || companyName).trim();
+    const pass = crypto.randomBytes(24).toString('hex');
+    const p12Buf = generateLocalTestingPkcs12(companyName, orgName, pass);
+
+    return importPkcs12Signer({
+        p12Buffer: p12Buf,
+        passphrase: pass,
+        label: `${companyName} (Self-Signed X.509v3)`,
+        signerTitle,
+        setAsDefault: true,
+        trustBundledCa: false,
+        actor
+    });
+}
+
 module.exports = {
     STORAGE_ROOT,
     ORIGINALS_DIR,
@@ -1246,6 +1284,7 @@ module.exports = {
     listCertificates,
     importPkcs12Signer,
     importTrustedCaCertificate,
+    regenerateLocalSelfSignedSigner,
     getCapabilitiesMatrix,
     testProviderAndTsaConnection,
     signPdfDocument,

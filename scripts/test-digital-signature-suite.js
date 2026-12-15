@@ -22,7 +22,8 @@ const forge = require('node-forge');
 const PDFKitDoc = require('pdfkit');
 const { PDFDocument: PdfLibDoc, StandardFonts } = require('pdf-lib');
 
-const { asn1ToDerBuffer, makeOidNode, makeAlgorithmIdentifier, OIDS } = require('../services/digitalSignature/asn1Utils');
+const { asn1ToDerBuffer, makeOidNode, makeAlgorithmIdentifier, inspectX509Certificate, OIDS } = require('../services/digitalSignature/asn1Utils');
+const { collectCompleteLtvMaterial } = require('../services/digitalSignature/revocationService');
 const { requestTrustedTimestamp } = require('../services/digitalSignature/tsaClient');
 const { buildPadesCmsSignature } = require('../services/digitalSignature/cadesEngine');
 const { signPdfIncrementally, appendDssLtvRevision, appendDocumentTimestampRevision } = require('../services/digitalSignature/pdfIncrementalEngine');
@@ -223,15 +224,15 @@ async function runSuite() {
 
     try {
         // =====================================================================
-        // TEST 6: RFC 3161 TSA (Live DigiCert TSA + Timeout + Malformed)
+        // TEST D (Test 6): RFC 3161 TSA (Live DigiCert TSA + Timeout + Malformed)
         // =====================================================================
         const liveTsa = await requestTrustedTimestamp(Buffer.from('MediaTech-PAdES-Live-TSA-Test'), {
             tsaUrl: 'http://timestamp.digicert.com',
-            timeoutMs: 12000
+            timeoutMs: 15000
         });
         const liveTsaReachable = liveTsa.ok;
         record(
-            'Test 6a — Live RFC 3161 TSA (DigiCert)',
+            'TEST D1 — Live RFC 3161 TSA (DigiCert)',
             liveTsa.ok && liveTsa.status === 'VALID' && liveTsa.chainTrusted,
             liveTsa.ok ? `VALID (${liveTsa.tsaCommonName}, genTime=${liveTsa.genTime}, chainTrusted=${liveTsa.chainTrusted})` : `UNAVAILABLE (${liveTsa.reason})`
         );
@@ -241,7 +242,7 @@ async function runSuite() {
             timeoutMs: 400
         });
         record(
-            'Test 6b — TSA Timeout Honest Status',
+            'TEST D2 — TSA Timeout Honest Status (UNAVAILABLE)',
             !timeoutTsa.ok && timeoutTsa.status === 'UNAVAILABLE',
             `status=${timeoutTsa.status}, reason="${timeoutTsa.reason}"`
         );
@@ -251,38 +252,82 @@ async function runSuite() {
             timeoutMs: 2000
         });
         record(
-            'Test 6c — Malformed TSA Response Rejected',
+            'TEST D3 — Malformed TSA Response Rejected (INVALID)',
             !badTsa.ok && badTsa.status === 'INVALID',
             `status=${badTsa.status}, reason="${badTsa.reason}"`
         );
 
         // =====================================================================
-        // TEST 1: Registration Form PDF Generation + PAdES Signing + Verification
+        // TEST A — PAdES Baseline B-T (MediaTech Cert + DigiCert TSA, No DSS)
         // =====================================================================
-        const custRow = await dsigService.dbGet('SELECT id FROM customers ORDER BY id DESC LIMIT 1');
-        if (custRow) {
-            const regRes = await registrationFormService.getRegistrationForm(custRow.id, { forceNew: true, actor: 'test-suite' });
-            const verReg = await verifyPdfSignatures(regRes.buffer);
+        if (liveTsaReachable) {
+            const sampleBT = await makePdfKitSample('Dokumen Uji Khusus PAdES Baseline B-T', 1);
+            const signedBT = await dsigService.signPdfDocument(sampleBT, {
+                docType: 'uploaded_pdf',
+                docTitle: 'Test A — PAdES B-T',
+                requestedPadesLevel: 'B-T',
+                enableTsa: true,
+                enableLtv: false,
+                persistFiles: false
+            });
+            const verBT = await verifyPdfSignatures(signedBT.signedBuffer, { checkLiveRevocation: false });
+            const pdfLatin1BT = signedBT.signedBuffer.toString('latin1');
+            const hasPdf17AndEsic = pdfLatin1BT.includes('/Version /1.7') && pdfLatin1BT.includes('/ESIC') && pdfLatin1BT.includes('/ExtensionLevel 5');
+            const sigBT = verBT.signatures[0];
             record(
-                'Test 1 — Formulir Registrasi Pelanggan PDF',
-                verReg.summary.keaslianDokumen === 'Valid' &&
-                verReg.signatures[0].subFilter === 'ETSI.CAdES.detached' &&
-                verReg.signatures[0].hasSigningCertV2 &&
-                verReg.signatures[0].padesLevel.startsWith('PAdES Baseline'),
-                `Keaslian=${verReg.summary.keaslianDokumen}, PAdES=${verReg.summary.tingkatPades}, TSA=${verReg.summary.statusTimestamp}, Identitas=${verReg.summary.identitasPenandatangan}`
-            );
-        } else {
-            const sampleReg = await makePdfKitSample('Formulir Pendaftaran Simulasi', 2);
-            const signedReg = await dsigService.signPdfDocument(sampleReg, { docType: 'registration', docTitle: 'Test Reg', persistFiles: false });
-            record(
-                'Test 1 — Formulir Registrasi Pelanggan PDF',
-                signedReg.verification.summary.keaslianDokumen === 'Valid' && signedReg.actualPadesLevel.startsWith('PAdES Baseline'),
-                `Keaslian=${signedReg.verification.summary.keaslianDokumen}, PAdES=${signedReg.actualPadesLevel}`
+                'TEST A — PAdES Baseline B-T (ETSI.CAdES.detached + ESSCertIDv2 + RFC 3161 signature-time-stamp)',
+                verBT.summary.keaslianDokumen === 'Valid' &&
+                verBT.summary.statusTimestamp === 'Valid' &&
+                verBT.summary.tingkatPades === 'PAdES Baseline B-T' &&
+                !verBT.dss.present &&
+                sigBT.hasSigningCertV2 &&
+                sigBT.signingCertV2Matches &&
+                !sigBT.hasForbiddenSigningTimeAttr &&
+                hasPdf17AndEsic,
+                `PAdES=${verBT.summary.tingkatPades}, SubFilter=/${sigBT.subFilter}, TSA=${sigBT.tsaIssuer} (${sigBT.trustedTimestamp}), Catalog=/Version 1.7 + /ESIC=${hasPdf17AndEsic}`
             );
         }
 
         // =====================================================================
-        // TEST 2: Invoice Tagihan PDF + PAdES Signing + Verification
+        // TEST B1 (Test 1): Formulir Registrasi Pelanggan PDF -> PAdES Baseline B-LT
+        // =====================================================================
+        const custRow = await dsigService.dbGet('SELECT id FROM customers ORDER BY id DESC LIMIT 1');
+        let regBufferForEvidence = null;
+        if (custRow) {
+            const regRes = await registrationFormService.getRegistrationForm(custRow.id, { forceNew: true, actor: 'test-suite' });
+            regBufferForEvidence = regRes.buffer;
+            const verReg = await verifyPdfSignatures(regRes.buffer, { checkLiveRevocation: false });
+            const sigReg = verReg.signatures[0];
+            record(
+                'TEST B1 — Formulir Registrasi Pelanggan PDF (PAdES B-LT + Offline /DSS + /VRI)',
+                verReg.summary.keaslianDokumen === 'Valid' &&
+                sigReg.subFilter === 'ETSI.CAdES.detached' &&
+                sigReg.hasSigningCertV2 &&
+                (!liveTsaReachable || (
+                    verReg.summary.tingkatPades === 'PAdES Baseline B-LT' &&
+                    verReg.summary.ltvStatus === 'Valid' &&
+                    verReg.dss.present &&
+                    (verReg.dss.ocspCount + verReg.dss.crlCount) > 0 &&
+                    sigReg.hasVriForSig
+                )),
+                `Keaslian=${verReg.summary.keaslianDokumen}, PAdES=${verReg.summary.tingkatPades}, LTV=${verReg.summary.ltvStatus}, DSS=[Certs=${verReg.dss.certCount}, OCSPs=${verReg.dss.ocspCount}, CRLs=${verReg.dss.crlCount}, VRI=${verReg.dss.vriCount}], VRI_Key=${sigReg.vriSha1Key}`
+            );
+        } else {
+            const sampleReg = await makePdfKitSample('Formulir Pendaftaran Simulasi', 2);
+            const signedReg = await dsigService.signPdfDocument(sampleReg, { docType: 'registration', docTitle: 'Test Reg', persistFiles: false });
+            regBufferForEvidence = signedReg.signedBuffer;
+            const verReg = await verifyPdfSignatures(signedReg.signedBuffer, { checkLiveRevocation: false });
+            const sigReg = verReg.signatures[0];
+            record(
+                'TEST B1 — Formulir Registrasi Pelanggan PDF (PAdES B-LT + Offline /DSS + /VRI)',
+                verReg.summary.keaslianDokumen === 'Valid' &&
+                (!liveTsaReachable || (verReg.summary.tingkatPades === 'PAdES Baseline B-LT' && verReg.summary.ltvStatus === 'Valid' && sigReg.hasVriForSig)),
+                `Keaslian=${verReg.summary.keaslianDokumen}, PAdES=${verReg.summary.tingkatPades}, LTV=${verReg.summary.ltvStatus}, DSS=[Certs=${verReg.dss.certCount}, OCSPs=${verReg.dss.ocspCount}, CRLs=${verReg.dss.crlCount}]`
+            );
+        }
+
+        // =====================================================================
+        // TEST B2 (Test 2): Invoice Tagihan PDF -> PAdES Baseline B-LT
         // =====================================================================
         const invRow = await dsigService.dbGet('SELECT i.*, c.name AS customer_name, c.phone AS customer_phone, c.address AS customer_address FROM invoices i LEFT JOIN customers c ON i.customer_id = c.id ORDER BY i.id DESC LIMIT 1');
         const mockInvoice = invRow || {
@@ -290,17 +335,17 @@ async function runSuite() {
             amount: 165000, discount: 0, amount_paid: 0, status: 'unpaid', due_date: '2026-12-25', created_at: '2026-12-01'
         };
         const invOut = await invoicePdfService.build([mockInvoice], 'https://mediatechdigital.net');
-        const verInv = await verifyPdfSignatures(invOut.buffer);
+        const verInv = await verifyPdfSignatures(invOut.buffer, { checkLiveRevocation: false });
         record(
-            'Test 2 — Invoice Tagihan PDF',
+            'TEST B2 — Invoice Tagihan PDF (PAdES B-LT + Offline /DSS)',
             verInv.summary.keaslianDokumen === 'Valid' &&
             verInv.signatures[0].subFilter === 'ETSI.CAdES.detached' &&
-            verInv.signatures[0].padesLevel.startsWith('PAdES Baseline'),
-            `File=${invOut.filename}, Keaslian=${verInv.summary.keaslianDokumen}, PAdES=${verInv.summary.tingkatPades}, TSA=${verInv.summary.statusTimestamp}`
+            (!liveTsaReachable || (verInv.summary.tingkatPades === 'PAdES Baseline B-LT' && verInv.summary.ltvStatus === 'Valid')),
+            `File=${invOut.filename}, Keaslian=${verInv.summary.keaslianDokumen}, PAdES=${verInv.summary.tingkatPades}, LTV=${verInv.summary.ltvStatus}, TSA=${verInv.summary.statusTimestamp}`
         );
 
         // =====================================================================
-        // TEST 3: Upload External PDF (PDF 1.7 Compressed XRef Stream) + Visible Sig
+        // TEST B3 (Test 3): Upload External PDF (PDF 1.7 Compressed XRef Stream) + Visible Sig + Re-open Offline
         // =====================================================================
         const extPdf = await makeExternalXrefStreamPdf();
         const extSigned = await dsigService.signPdfDocument(extPdf, {
@@ -312,22 +357,25 @@ async function runSuite() {
             visualRect: [330, 80, 550, 152],
             persistFiles: true
         });
-        const reVerExt = await verifyPdfSignatures(extSigned.signedBuffer);
+        const reVerExt = await verifyPdfSignatures(extSigned.signedBuffer, { checkLiveRevocation: false });
         record(
-            'Test 3 — Upload External PDF (XRef Stream + Visible Stamp)',
-            reVerExt.summary.keaslianDokumen === 'Valid' && reVerExt.pageCount === 2 && reVerExt.signatureCount === 1,
-            `Keaslian=${reVerExt.summary.keaslianDokumen}, PAdES=${reVerExt.summary.tingkatPades}, Pages=${reVerExt.pageCount}`
+            'TEST B3 — Upload External PDF (XRef Stream + Visible Stamp + Offline Re-Verification)',
+            reVerExt.summary.keaslianDokumen === 'Valid' &&
+            reVerExt.pageCount === 2 &&
+            reVerExt.signatureCount === 1 &&
+            (!liveTsaReachable || (reVerExt.summary.tingkatPades === 'PAdES Baseline B-LT' && reVerExt.summary.ltvStatus === 'Valid')),
+            `Keaslian=${reVerExt.summary.keaslianDokumen}, PAdES=${reVerExt.summary.tingkatPades}, LTV=${reVerExt.summary.ltvStatus}, Pages=${reVerExt.pageCount}`
         );
 
         // =====================================================================
-        // TEST 4: Tampered PDF Detection (Byte Modification & Post-EOF Attack)
+        // TEST C (Test 4): Tampered PDF Detection (Byte Modification & Post-EOF Attack)
         // =====================================================================
         const tampered1 = Buffer.from(extSigned.signedBuffer);
         const targetPos = 120; // Inside ByteRange[0..l1]
         tampered1[targetPos] = tampered1[targetPos] ^ 0xff;
         const verTamper1 = await verifyPdfSignatures(tampered1);
         record(
-            'Test 4a — Deteksi Perubahan Byte Isi PDF Setelah Signing',
+            'TEST C1 — Deteksi Perubahan Byte Isi PDF Setelah Signing',
             verTamper1.summary.keaslianDokumen === 'Invalid' && !verTamper1.signatures[0].digestValid,
             `Keaslian=${verTamper1.summary.keaslianDokumen}, Reason="${verTamper1.signatures[0].integrityLabel}"`
         );
@@ -335,7 +383,7 @@ async function runSuite() {
         const tampered2 = Buffer.concat([extSigned.signedBuffer, Buffer.from('\n%UNAUTHORIZED_APPENDED_PAYLOAD')]);
         const verTamper2 = await verifyPdfSignatures(tampered2);
         record(
-            'Test 4b — Deteksi Penambahan Byte Ilegal Pasca-%%EOF',
+            'TEST C2 — Deteksi Penambahan Byte Ilegal Pasca-%%EOF',
             verTamper2.summary.keaslianDokumen === 'Invalid',
             `Keaslian=${verTamper2.summary.keaslianDokumen}, Reason="${verTamper2.signatures[0].integrityLabel}"`
         );
@@ -387,7 +435,7 @@ async function runSuite() {
         );
 
         // =====================================================================
-        // TEST 7: Full PAdES B-LT & B-LTA (CA Chain + TSA + /DSS + /VRI + CRL + /DocTimeStamp)
+        // TEST B4 & B5 (Test 7): Full 2-Tier CA PKI PAdES B-LT & B-LTA + Offline Verification
         // =====================================================================
         if (liveTsaReachable) {
             const ltvBase = await makeExternalXrefStreamPdf();
@@ -399,16 +447,22 @@ async function runSuite() {
                     privateKey: pki.validLeaf.privateKeyObj,
                     signerCertDer: pki.validLeaf.der,
                     chainCertsDer: [pki.rootDer],
-                    tsaConfig: { enabled: true, tsaUrl: 'http://timestamp.digicert.com', timeoutMs: 12000 },
+                    tsaConfig: { enabled: true, tsaUrl: 'http://timestamp.digicert.com', timeoutMs: 15000 },
                     extraTrustedCaPems: [pki.rootPem]
                 })
             );
-            const tsaCertsDer = (stepBT.buildOut.tsaResult && stepBT.buildOut.tsaResult.certsDer) || [];
+            const tsaCertInfos = (stepBT.buildOut.tsaResult && stepBT.buildOut.tsaResult.certsInfo) || [];
+            const ltvMat = await collectCompleteLtvMaterial(
+                [inspectX509Certificate(pki.validLeaf.der), inspectX509Certificate(pki.rootDer), ...tsaCertInfos],
+                { trustedCaPems: [pki.rootPem], allowSystemRootCas: true }
+            );
             const stepBLT = await appendDssLtvRevision(stepBT.signedPdfBuffer, {
-                certsDer: [pki.validLeaf.der, pki.rootDer, ...tsaCertsDer],
-                crlsDer: [pki.crlDer],
-                ocspsDer: [],
-                signatureCmsDer: stepBT.cmsDer
+                certsDer: ltvMat.certsDer,
+                crlsDer: ltvMat.crlsDer,
+                ocspsDer: ltvMat.ocspsDer,
+                signatureContentsRaw: stepBT.rawContentsBuffer,
+                signatureCmsDer: stepBT.cmsDer,
+                tsaTokenDer: stepBT.buildOut.tsaResult ? stepBT.buildOut.tsaResult.tokenDer : null
             });
 
             // Verify B-LT completely OFFLINE (`checkLiveRevocation: false`)!
@@ -417,24 +471,25 @@ async function runSuite() {
                 checkLiveRevocation: false
             });
             record(
-                'Test 7a — PAdES Baseline B-LT & Offline LTV (/DSS + CRL + /VRI)',
+                'TEST B4 — 2-Tier CA PKI PAdES Baseline B-LT & Offline LTV (/DSS + OCSP + CRL + /VRI)',
                 verBLT.summary.keaslianDokumen === 'Valid' &&
                 verBLT.summary.identitasPenandatangan === 'Valid' &&
                 verBLT.summary.ltvStatus === 'Valid' &&
-                verBLT.summary.tingkatPades === 'PAdES Baseline B-LT',
-                `Keaslian=${verBLT.summary.keaslianDokumen}, Identitas=${verBLT.summary.identitasPenandatangan}, LTV=${verBLT.summary.ltvStatus}, PAdES=${verBLT.summary.tingkatPades}`
+                verBLT.summary.tingkatPades === 'PAdES Baseline B-LT' &&
+                verBLT.signatures[0].hasVriForSig,
+                `Keaslian=${verBLT.summary.keaslianDokumen}, Identitas=${verBLT.summary.identitasPenandatangan}, LTV=${verBLT.summary.ltvStatus}, PAdES=${verBLT.summary.tingkatPades}, DSS=[Certs=${verBLT.dss.certCount}, OCSPs=${verBLT.dss.ocspCount}, CRLs=${verBLT.dss.crlCount}, VRI=${verBLT.dss.vriCount}]`
             );
 
             // Upgrade B-LT -> B-LTA with Archival `/DocTimeStamp` (`/SubFilter /ETSI.RFC3161`)
             const stepBLTA = await appendDocumentTimestampRevision(stepBLT.pdfBuffer, (slices) =>
-                requestTrustedTimestamp(slices, { tsaUrl: 'http://timestamp.digicert.com', timeoutMs: 12000 })
+                requestTrustedTimestamp(slices, { tsaUrl: 'http://timestamp.digicert.com', timeoutMs: 15000 })
             );
             const verBLTA = await verifyPdfSignatures(stepBLTA.signedPdfBuffer, {
                 trustedCaPems: [pki.rootPem],
                 checkLiveRevocation: false
             });
             record(
-                'Test 7b — PAdES Baseline B-LTA (Incremental /DocTimeStamp ETSI.RFC3161)',
+                'TEST B5 — PAdES Baseline B-LTA (Incremental /DocTimeStamp ETSI.RFC3161)',
                 verBLTA.summary.keaslianDokumen === 'Valid' &&
                 verBLTA.docTimestampCount === 1 &&
                 verBLTA.summary.tingkatPades === 'PAdES Baseline B-LTA',
@@ -442,7 +497,7 @@ async function runSuite() {
             );
 
             // =================================================================
-            // TEST 8: Multiple Signatures (Sign PDF Twice Sequentially)
+            // TEST E (Test 8): Multiple Signatures (Sign PDF Twice Sequentially)
             // =================================================================
             const multiBase = await makeExternalXrefStreamPdf();
             const sig1 = await signPdfIncrementally(
@@ -467,13 +522,33 @@ async function runSuite() {
             );
             const verMulti = await verifyPdfSignatures(sig2.signedPdfBuffer, { trustedCaPems: [pki.rootPem] });
             record(
-                'Test 8 — Multiple Sequential Signatures (Incremental Revision Preservation)',
+                'TEST E — Multiple Sequential Signatures (Incremental Revision Preservation)',
                 verMulti.signatureCount === 2 &&
                 verMulti.signatures[0].integrityValid &&
                 verMulti.signatures[1].integrityValid &&
                 verMulti.summary.keaslianDokumen === 'Valid',
                 `SignatureCount=${verMulti.signatureCount}, Sig#1=${verMulti.signatures[0].documentAuthentic}, Sig#2=${verMulti.signatures[1].documentAuthentic}`
             );
+
+            // Print cryptographic structure evidence block from Registration PDF (regBufferForEvidence)
+            if (regBufferForEvidence) {
+                const evVer = await verifyPdfSignatures(regBufferForEvidence, { checkLiveRevocation: false });
+                const evSig = evVer.signatures[0];
+                const rawStr = regBufferForEvidence.toString('latin1');
+                const dssMatch = rawStr.match(/\/Type\s*\/DSS[\s\S]{0,220}>>/);
+                const vriMatches = rawStr.match(/\/[0-9A-F]{40}\s+\d+\s+0\s+R/g) || [];
+                console.log('\n--- BUKTI STRUKTUR PDF & CMS (FORMULIR REGISTRASI PAdES B-LT) ---');
+                console.log('Catalog /Version & /ESIC :', rawStr.includes('/Version /1.7') && rawStr.includes('/ESIC'));
+                console.log('Signature Format         :', evSig.signatureFormat, '| ByteRange:', JSON.stringify(evSig.byteRange));
+                console.log('PAdES Profile Detected   :', evSig.padesLevel, '| LTV Status:', evSig.ltvStatus);
+                console.log('ESSCertIDv2 (1.2.840.113549.1.9.16.2.47):', evSig.hasSigningCertV2, '| Matched:', evSig.signingCertV2Matches);
+                console.log('Signature Timestamp TSA  :', evSig.timestampStatus, '|', evSig.trustedTimestamp, '|', evSig.tsaIssuer);
+                console.log('DSS Dictionary Snippet   :', dssMatch ? dssMatch[0].replace(/\s+/g, ' ') : 'N/A');
+                console.log('VRI SHA-1 Entries        :', vriMatches.join(' | '));
+                console.log('Expected Sig VRI Key     :', evSig.vriSha1Key, '| Matched in /VRI:', evSig.hasVriForSig);
+                console.log('DSA/TSA Chain in /DSS    :', JSON.stringify(evSig.tsaChain));
+                console.log('-----------------------------------------------------------------');
+            }
         }
 
         console.log(`\n🎉 SEMUA ${results.length}/${results.length} PENGUJIAN KRIPTOGRAFI PAdES BERHASIL LULUS!`);

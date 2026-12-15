@@ -489,6 +489,15 @@ async function signPdfIncrementally(pdfBuffer, {
     });
 
     // 4. Update or Create `/AcroForm` preserving ALL existing `/Fields` (multi-signature safe!)
+    // Also declare ISO 32000-1 §7.7.2 /Version /1.7 & ETSI EN 319 142-1 Annex A.1 /Extensions /ESIC on Catalog /Root!
+    const padesCatalogOverrides = {};
+    if (parseFloat(meta.pdfVersion) < 1.7 && !meta.rootDict.get(PDFName.of('Version'))) {
+        padesCatalogOverrides['/Version'] = '/1.7';
+    }
+    if (!meta.rootDict.get(PDFName.of('Extensions'))) {
+        padesCatalogOverrides['/Extensions'] = '<< /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>';
+    }
+
     const existingAcroVal = meta.rootDict.get(PDFName.of('AcroForm'));
     if (existingAcroVal instanceof PDFRef) {
         const acroDict = meta.context.lookup(existingAcroVal, PDFDict);
@@ -508,6 +517,12 @@ async function signPdfIncrementally(pdfBuffer, {
             objNum: existingAcroVal.objectNumber,
             bodyBuffer: updatedAcroBody
         });
+        if (Object.keys(padesCatalogOverrides).length > 0) {
+            incrementalObjects.push({
+                objNum: meta.rootRef.objectNumber,
+                bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, padesCatalogOverrides)
+            });
+        }
     } else if (existingAcroVal instanceof PDFDict) {
         const acroObjNum = nextObj++;
         const existingFieldsVal = existingAcroVal.get(PDFName.of('Fields'));
@@ -525,7 +540,7 @@ async function signPdfIncrementally(pdfBuffer, {
         incrementalObjects.push({ objNum: acroObjNum, bodyBuffer: updatedAcroBody });
         incrementalObjects.push({
             objNum: meta.rootRef.objectNumber,
-            bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, { '/AcroForm': `${acroObjNum} 0 R` })
+            bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, { ...padesCatalogOverrides, '/AcroForm': `${acroObjNum} 0 R` })
         });
     } else {
         const acroObjNum = nextObj++;
@@ -535,7 +550,7 @@ async function signPdfIncrementally(pdfBuffer, {
         });
         incrementalObjects.push({
             objNum: meta.rootRef.objectNumber,
-            bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, { '/AcroForm': `${acroObjNum} 0 R` })
+            bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, { ...padesCatalogOverrides, '/AcroForm': `${acroObjNum} 0 R` })
         });
     }
 
@@ -585,12 +600,14 @@ async function signPdfIncrementally(pdfBuffer, {
     const cmsHex = cmsDer.toString('hex').toUpperCase();
     const paddedCmsHex = cmsHex + '0'.repeat(hexCapacity - cmsHex.length);
     workingPdf.write(paddedCmsHex, ltPos + 1, hexCapacity, 'latin1');
+    const rawContentsBuffer = Buffer.from(paddedCmsHex, 'hex');
 
     return {
         signedPdfBuffer: workingPdf,
         byteRange,
         fieldName,
         cmsDer,
+        rawContentsBuffer,
         buildOut
     };
 }
@@ -603,7 +620,9 @@ async function appendDssLtvRevision(signedPdfBuffer, {
     certsDer = [],
     ocspsDer = [],
     crlsDer = [],
-    signatureCmsDer = null
+    rawContentsBuffer = null,
+    signatureCmsDer = null,
+    tsaTokenDer = null
 }) {
     if (certsDer.length === 0 && ocspsDer.length === 0 && crlsDer.length === 0) {
         return { pdfBuffer: signedPdfBuffer, dssEmbedded: false };
@@ -670,9 +689,13 @@ async function appendDssLtvRevision(signedPdfBuffer, {
     const allOcspRefs = [...prevOcspRefs, ...ocspRefs];
     const allCrlRefs = [...prevCrlRefs, ...crlRefs];
 
-    // VRI key per ETSI EN 319 142-1 §5.4.2: uppercase hex SHA-1 of the raw DER signature /Contents bytes
-    if (Buffer.isBuffer(signatureCmsDer) && signatureCmsDer.length > 0) {
-        const vriKey = crypto.createHash('sha1').update(signatureCmsDer).digest('hex').toUpperCase();
+    // VRI key per ETSI EN 319 142-1 §5.4.2.2 & ISO 32000-2 §12.8.4.3:
+    // Uppercase hex SHA-1 of the FULL decoded /Contents byte string of the signature dictionary!
+    const sigVriSource = Buffer.isBuffer(rawContentsBuffer) && rawContentsBuffer.length > 0
+        ? rawContentsBuffer
+        : signatureCmsDer;
+
+    const buildVriObject = () => {
         const vriSubParts = ['<<', '/Type /VRI'];
         if (certRefs.length > 0) vriSubParts.push(`/Cert [${certRefs.join(' ')}]`);
         if (ocspRefs.length > 0) vriSubParts.push(`/OCSP [${ocspRefs.join(' ')}]`);
@@ -683,8 +706,27 @@ async function appendDssLtvRevision(signedPdfBuffer, {
             objNum: vriObjNum,
             bodyBuffer: Buffer.from(vriSubParts.join('\n'), 'latin1')
         });
+        return vriObjNum;
+    };
+
+    const addedVriKeys = [];
+    if (Buffer.isBuffer(sigVriSource) && sigVriSource.length > 0) {
+        const vriKey = crypto.createHash('sha1').update(sigVriSource).digest('hex').toUpperCase();
+        const vriObjNum = buildVriObject();
         prevVriEntries = prevVriEntries.filter((e) => !e.startsWith(`/${vriKey} `));
         prevVriEntries.push(`/${vriKey} ${vriObjNum} 0 R`);
+        addedVriKeys.push(vriKey);
+    }
+
+    // Also add VRI entry for embedded RFC 3161 Signature Timestamp token (ISO 32000-2 §12.8.4.3)
+    if (Buffer.isBuffer(tsaTokenDer) && tsaTokenDer.length > 0) {
+        const tsVriKey = crypto.createHash('sha1').update(tsaTokenDer).digest('hex').toUpperCase();
+        if (!addedVriKeys.includes(tsVriKey)) {
+            const tsVriObjNum = buildVriObject();
+            prevVriEntries = prevVriEntries.filter((e) => !e.startsWith(`/${tsVriKey} `));
+            prevVriEntries.push(`/${tsVriKey} ${tsVriObjNum} 0 R`);
+            addedVriKeys.push(tsVriKey);
+        }
     }
 
     const dssParts = ['<<', '/Type /DSS'];
@@ -700,10 +742,17 @@ async function appendDssLtvRevision(signedPdfBuffer, {
         bodyBuffer: Buffer.from(dssParts.join('\n'), 'latin1')
     });
 
-    // Incrementally update Catalog /Root with `/DSS <dssObjNum> 0 R`
+    // Incrementally update Catalog /Root with `/DSS <dssObjNum> 0 R` (preserving /Version /1.7 & /Extensions /ESIC)
+    const rootOverrides = { '/DSS': `${dssObjNum} 0 R` };
+    if (parseFloat(meta.pdfVersion) < 1.7 && !meta.rootDict.get(PDFName.of('Version'))) {
+        rootOverrides['/Version'] = '/1.7';
+    }
+    if (!meta.rootDict.get(PDFName.of('Extensions'))) {
+        rootOverrides['/Extensions'] = '<< /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>';
+    }
     incrementalObjects.push({
         objNum: meta.rootRef.objectNumber,
-        bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, { '/DSS': `${dssObjNum} 0 R` })
+        bodyBuffer: serializeUpdatedPdfDict(meta.rootDict, rootOverrides)
     });
 
     const outPdf = writeIncrementalRevision(signedPdfBuffer, meta, incrementalObjects);
@@ -712,7 +761,8 @@ async function appendDssLtvRevision(signedPdfBuffer, {
         dssEmbedded: true,
         certCount: allCertRefs.length,
         ocspCount: allOcspRefs.length,
-        crlCount: allCrlRefs.length
+        crlCount: allCrlRefs.length,
+        vriKeys: addedVriKeys
     };
 }
 

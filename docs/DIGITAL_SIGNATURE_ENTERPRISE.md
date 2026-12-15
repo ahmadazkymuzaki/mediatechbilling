@@ -11,8 +11,9 @@ Modul Digital Signature MediaTech Billing mengimplementasikan penandatanganan el
   - `id-aa-signingCertificateV2` (`1.2.840.113549.1.9.16.2.47` — RFC 5035 `ESSCertIDv2` dengan omit `DEFAULT sha-256`)
   - Menghilangkan `signing-time` dari CMS `SignedAttributes` sesuai **ETSI EN 319 142-1 §5.3 Tabel 1** (waktu klaim dicatat pada PDF Signature Dictionary `/M`).
 - **UnsignedAttributes**: `id-aa-signatureTimeStampToken` (`1.2.840.113549.1.9.16.2.14`) dari server RFC 3161 TSA (**PAdES Baseline B-T**).
+- **Catalog PDF 1.7 & ETSI Extension**: Menambahkan `/Version /1.7` dan `/Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 8 >> /ESIC << /BaseVersion /1.7 /ExtensionLevel 5 >> >>` pada incremental update `/Root` Catalog sesuai **ETSI EN 319 142-1 Annex A.1** (krusial untuk dokumen PDFKit yang memiliki header dasar `%PDF-1.3`).
 - **Long-Term Validation (LTV)**:
-  - Penambahan incremental `/DSS` (`Document Security Store`) pada Catalog PDF yang memuat `/Certs`, `/OCSPs`, `/CRLs`, dan `/VRI` (**PAdES Baseline B-LT**).
+  - Penambahan incremental `/DSS` (`Document Security Store`) pada Catalog PDF yang memuat seluruh rantai sertifikat penandatangan + rantai sertifikat TSA hingga Self-Signed Root CA (`/Certs`), bukti pencabutan `/OCSPs` dan/atau `/CRLs` yang diverifikasi untuk setiap tier non-self-signed, serta `/VRI` dengan kunci `SHA-1(rawContentsBytes)` dan `SHA-1(tsaTokenDer)` sesuai **ISO 32000-2 §12.8.4.3** & **ETSI EN 319 142-1 §5.4.2** (**PAdES Baseline B-LT**).
   - Penambahan incremental `/DocTimeStamp` (`/SubFilter /ETSI.RFC3161`) yang mengunci revisi `/DSS` (**PAdES Baseline B-LTA**).
 
 ---

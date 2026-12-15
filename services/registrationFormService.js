@@ -50,7 +50,7 @@ const dbRun = (sql, params = []) => new Promise((resolve, reject) =>
 
 // Naikkan angka ini setiap kali tata letak PDF berubah: dokumen arsip berlayout lama otomatis
 // digantikan versi baru (arsip lama tetap tersimpan, tidak dihapus/ditimpa).
-const LAYOUT_VERSION = 7; // v7: PAdES ETSI.CAdES.detached + ESSCertIDv2 + RFC 3161 TSA + LTV
+const LAYOUT_VERSION = 8; // v8: PDF 1.7 + ESIC extension + complete /DSS (Signer & TSA chain + OCSP/CRL + exact /VRI SHA-1)
 
 let tableReady = null;
 function ensureArchiveTable() {

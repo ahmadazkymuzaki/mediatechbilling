@@ -295,7 +295,11 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <table class="ver-kv">
-                                <tr><th>Keutuhan Revisi</th><td>${sig.integrityLabel}</td></tr>
+                                <tr><th>Format Signature</th><td class="fw-semibold">${sig.signatureFormat || ('/' + sig.subFilter)}</td></tr>
+                                <tr><th>Profil PAdES Aktual</th><td><span class="badge bg-primary">${sig.padesLevel}</span></td></tr>
+                                <tr><th>Status CMS Signature</th><td>${badgeHtml(sig.cmsSignatureStatus || (sig.contentsValid ? 'Valid' : 'Invalid'))} (${sig.signatureAlgorithm || '-'} / ${sig.hashAlgorithm || '-'})</td></tr>
+                                <tr><th>Status Modifikasi PDF</th><td>${sig.documentModificationStatus || sig.integrityLabel}</td></tr>
+                                <tr><th>ByteRange &amp; ESSCertIDv2</th><td class="font-monospace small">[${(sig.byteRange || []).join(' ')}]<br>ESSCertIDv2: <strong>${sig.hasSigningCertV2 && sig.signingCertV2Matches ? 'Valid (RFC 5035 SHA-256)' : 'Tidak Ada'}</strong></td></tr>
                                 <tr><th>Penandatangan (CN / Org)</th><td><strong>${sig.signerName || '-'}</strong> (${sig.signerOrg || '-'})</td></tr>
                                 <tr><th>Certificate Issuer</th><td class="small">${sig.certIssuerDn || '-'}</td></tr>
                                 <tr><th>Serial &amp; Masa Berlaku</th><td class="font-monospace small">${sig.certSerialNumber || '-'}<br>${(sig.certNotBefore || '').slice(0,10)} s/d ${(sig.certNotAfter || '').slice(0,10)}</td></tr>
@@ -304,14 +308,23 @@
                         </div>
                         <div class="col-md-6">
                             <table class="ver-kv">
-                                <tr><th>SubFilter &amp; Algoritma</th><td class="font-monospace small">/${sig.subFilter} | ${sig.signatureAlgorithm || '-'} | ${sig.hashAlgorithm || '-'}</td></tr>
-                                <tr><th>ByteRange &amp; ESSCertIDv2</th><td class="font-monospace small">[${(sig.byteRange || []).join(' ')}] | ESSCertIDv2: ${sig.hasSigningCertV2 && sig.signingCertV2Matches ? 'Valid' : 'Tidak Ada'}</td></tr>
                                 <tr><th>Waktu Klaim (/M)</th><td>${sig.claimedSigningTime || 'Tidak Tersedia'}</td></tr>
-                                <tr><th>Trusted Timestamp TSA</th><td>${sig.trustedTimestamp ? `<strong>${sig.trustedTimestamp}</strong> (${sig.tsaIssuer || 'TSA'})` : `Tidak Tersedia (${sig.timestampStatus})`}</td></tr>
-                                <tr><th>Rantai &amp; OCSP/CRL</th><td>Chain: <strong>${sig.chainStatus}</strong> | Revokasi: <strong>${sig.revocationStatus}</strong> (${sig.revocationMethod || '-'}) | LTV: <strong>${sig.ltvStatus}</strong></td></tr>
+                                <tr><th>Status Timestamp TSA</th><td>${badgeHtml(sig.timestampStatus)} ${sig.trustedTimestamp ? `<div class="small mt-1"><strong>${sig.trustedTimestamp}</strong><br>TSA: ${sig.tsaIssuer || '-'}</div>` : ''}</td></tr>
+                                <tr><th>Status /DSS &amp; /VRI</th><td class="small">${sig.dssStatus || '-'} ${sig.vriSha1Key ? `<br><span class="font-monospace text-muted" style="font-size:0.7rem;">VRI SHA-1: ${sig.vriSha1Key}</span>` : ''}</td></tr>
+                                <tr><th>Status OCSP</th><td>${sig.ocspStatus || 'Tidak Tersedia'}</td></tr>
+                                <tr><th>Status CRL</th><td>${sig.crlStatus || 'Tidak Tersedia'}</td></tr>
+                                <tr><th>Status LTV</th><td>${badgeHtml(sig.ltvStatus)}</td></tr>
+                                <tr><th>Rantai Sertifikat Signer</th><td class="small">${(sig.signerChain || []).map(c => `<div>• <strong>${c.commonName}</strong> (${c.keyAlgorithm}, KeyUsage: ${c.keyUsage}) ${c.isSelfSigned ? '[Self-Signed]' : '← ' + c.issuerCommonName}</div>`).join('') || sig.chainStatus}</td></tr>
+                                <tr><th>Rantai Sertifikat TSA</th><td class="small">${(sig.tsaChain || []).length ? sig.tsaChain.map(c => `<div>• <strong>${c.commonName}</strong> [${c.source}] — <em>${c.revocationInDss}</em></div>`).join('') : 'Tidak Tersedia'}</td></tr>
                             </table>
                         </div>
                     </div>
+                    ${sig.ltvLimitationNote || sig.tsaTrustNote ? `
+                        <div class="mt-2 p-2 rounded border bg-light small text-muted">
+                            ${sig.ltvLimitationNote ? `<div><i class="bi bi-info-circle text-primary me-1"></i><strong>Catatan Trust LTV Komdigi:</strong> ${sig.ltvLimitationNote}</div>` : ''}
+                            ${sig.tsaTrustNote ? `<div class="mt-1"><i class="bi bi-clock-history text-primary me-1"></i><strong>Catatan Trust TSA:</strong> ${sig.tsaTrustNote}</div>` : ''}
+                        </div>
+                    ` : ''}
                 </div>
             `).join('');
         }

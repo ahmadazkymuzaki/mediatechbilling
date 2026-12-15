@@ -152,10 +152,13 @@ function parseAndVerifyOcspResponse(ocspDerBuffer, issuerCertInfo, expectedSeria
 
         // Candidate OCSP responder keys: issuerCert itself OR embedded OCSP delegated responder cert signed by issuerCert
         const responderCerts = [issuerCertInfo];
+        const embeddedOcspCertsDer = [];
         if (basic.value[3] && basic.value[3].value && basic.value[3].value[0]) {
             for (const cNode of (basic.value[3].value[0].value || [])) {
                 try {
-                    const cInfo = inspectX509Certificate(asn1ToDerBuffer(cNode));
+                    const cDer = asn1ToDerBuffer(cNode);
+                    const cInfo = inspectX509Certificate(cDer);
+                    embeddedOcspCertsDer.push(cDer);
                     if (cInfo.x509.verify(issuerCertInfo.x509.publicKey) && cInfo.ekuOids.includes(OIDS.kpOCSPSigning)) {
                         responderCerts.unshift(cInfo);
                     }
@@ -206,7 +209,8 @@ function parseAndVerifyOcspResponse(ocspDerBuffer, issuerCertInfo, expectedSeria
                 status: certStatus,
                 producedAt: producedAt ? producedAt.toISOString() : null,
                 thisUpdate: thisUpdate ? thisUpdate.toISOString() : null,
-                ocspDer: ocspDerBuffer
+                ocspDer: ocspDerBuffer,
+                responderCertsDer: embeddedOcspCertsDer
             };
         }
 
@@ -365,7 +369,8 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
                     method: 'OCSP',
                     responderUrl: safeUrl,
                     producedAt: parsed.producedAt,
-                    ocspDer: parsed.ocspDer
+                    ocspDer: parsed.ocspDer,
+                    responderCertsDer: parsed.responderCertsDer || []
                 };
             }
         } catch (_) {}
@@ -525,11 +530,185 @@ function validateCertificateChain(leafCertInfo, intermediateCertInfos = [], {
     };
 }
 
+/**
+ * Resolves the complete certificate hierarchy (up to self-signed Root CAs) and collects live OCSP / CRL
+ * validation material for EVERY non-self-signed certificate in `inputCertInfos` (regardless of input array order!).
+ *
+ * Crucially prefers self-signed Root CAs from `trustedCaPems` and `tls.rootCertificates` over cross-signed bridge
+ * certificates so `/DSS` chains terminate cleanly at self-signed Root anchors with 100% revocation coverage!
+ */
+async function collectCompleteLtvMaterial(inputCertInfos = [], {
+    trustedCaPems = [],
+    includeSystemRoots = true,
+    ocspOverrideUrl = '',
+    crlOverrideUrl = '',
+    timeoutMs = 7000
+} = {}) {
+    const rootPool = [];
+    for (const pem of trustedCaPems) {
+        try { rootPool.push(inspectX509Certificate(pem)); } catch (_) {}
+    }
+    if (includeSystemRoots) {
+        for (const pem of (tls.rootCertificates || [])) {
+            try {
+                const x = new crypto.X509Certificate(pem);
+                rootPool.push({ rawPem: pem, x509: x, subject: x.subject, issuer: x.issuer });
+            } catch (_) {}
+        }
+    }
+
+    const certMap = new Map(); // fingerprintSha256 -> inspected certInfo
+    const queue = [];
+    for (const c of inputCertInfos) {
+        if (!c) continue;
+        const info = c.der ? c : inspectX509Certificate(c);
+        // If input contains a cross-signed version of a self-signed system Root CA, swap/supplement with the self-signed Root!
+        if (!info.isSelfSigned) {
+            const selfSignedMatch = findSelfSignedEquivalentInRoots(info, rootPool);
+            if (selfSignedMatch) {
+                if (!certMap.has(selfSignedMatch.fingerprintSha256)) {
+                    certMap.set(selfSignedMatch.fingerprintSha256, selfSignedMatch);
+                }
+                continue;
+            }
+        }
+        if (!certMap.has(info.fingerprintSha256)) {
+            certMap.set(info.fingerprintSha256, info);
+            queue.push(info);
+        }
+    }
+
+    const ocspsDer = [];
+    const crlsDer = [];
+    const extraResponderCertsDer = [];
+    const revocationDetails = [];
+    const checkedChildren = new Set();
+
+    while (queue.length > 0) {
+        const child = queue.shift();
+        if (child.isSelfSigned || checkedChildren.has(child.fingerprintSha256)) continue;
+        checkedChildren.add(child.fingerprintSha256);
+
+        // 1. Prefer self-signed Root CA from rootPool first
+        let issuerInfo = findIssuerInRootPool(child, rootPool);
+
+        // 2. Otherwise look inside certMap
+        if (!issuerInfo) {
+            for (const cand of certMap.values()) {
+                if (cand.fingerprintSha256 === child.fingerprintSha256) continue;
+                if (child.x509.issuer === cand.x509.subject && safeVerifyCert(child.x509, cand.x509)) {
+                    issuerInfo = cand;
+                    break;
+                }
+            }
+        }
+
+        // 3. Otherwise fetch via AIA caIssuers URL
+        if (!issuerInfo && child.caIssuersUrls && child.caIssuersUrls.length > 0) {
+            for (const rawUrl of child.caIssuersUrls) {
+                try {
+                    const safeUrl = await assertSafeExternalUrl(rawUrl);
+                    const res = await axios.get(safeUrl, { responseType: 'arraybuffer', timeout: timeoutMs, maxContentLength: 512 * 1024 });
+                    let fetched = inspectX509Certificate(Buffer.from(res.data));
+                    if (safeVerifyCert(child.x509, fetched.x509)) {
+                        // Replace cross-signed root with self-signed root if same public key exists in rootPool!
+                        const selfRoot = !fetched.isSelfSigned ? findSelfSignedEquivalentInRoots(fetched, rootPool) : null;
+                        issuerInfo = selfRoot || fetched;
+                        break;
+                    }
+                } catch (_) {}
+            }
+        }
+
+        if (!issuerInfo) {
+            revocationDetails.push({
+                subject: child.commonName,
+                status: 'ISSUER_MISSING',
+                method: 'NONE'
+            });
+            continue;
+        }
+
+        if (!certMap.has(issuerInfo.fingerprintSha256)) {
+            certMap.set(issuerInfo.fingerprintSha256, issuerInfo);
+            if (!issuerInfo.isSelfSigned) {
+                queue.push(issuerInfo);
+            }
+        }
+
+        // 4. Fetch live OCSP (or CRL) for (child, issuerInfo)
+        const rev = await checkCertificateRevocation(child, issuerInfo, {
+            ocspOverrideUrl,
+            crlOverrideUrl,
+            timeoutMs
+        });
+        revocationDetails.push({
+            subject: child.commonName,
+            issuer: issuerInfo.commonName,
+            fingerprintSha256: child.fingerprintSha256,
+            status: rev.status,
+            method: rev.method,
+            responderUrl: rev.responderUrl || null
+        });
+
+        if (rev.ocspDer) ocspsDer.push(rev.ocspDer);
+        if (rev.crlDer) crlsDer.push(rev.crlDer);
+        if (Array.isArray(rev.responderCertsDer) && rev.responderCertsDer.length > 0) {
+            extraResponderCertsDer.push(...rev.responderCertsDer);
+        }
+    }
+
+    const allCertsDer = [
+        ...[...certMap.values()].map((c) => c.der),
+        ...extraResponderCertsDer
+    ];
+
+    const nonSelfSignedCerts = [...certMap.values()].filter((c) => !c.isSelfSigned);
+    const allNonSelfSignedCovered = nonSelfSignedCerts.length > 0 &&
+        nonSelfSignedCerts.every((c) => revocationDetails.some((r) => r.fingerprintSha256 === c.fingerprintSha256 && r.status === 'GOOD'));
+
+    return {
+        certsDer: allCertsDer,
+        certInfos: [...certMap.values()],
+        ocspsDer,
+        crlsDer,
+        revocationDetails,
+        allNonSelfSignedCovered
+    };
+}
+
+function findIssuerInRootPool(childInfo, rootPool) {
+    for (const r of rootPool) {
+        const x = r.x509;
+        if (childInfo.x509.issuer === x.subject && x.subject === x.issuer && safeVerifyCert(childInfo.x509, x)) {
+            return r.der ? r : inspectX509Certificate(x.raw);
+        }
+    }
+    return null;
+}
+
+function findSelfSignedEquivalentInRoots(certInfo, rootPool) {
+    try {
+        const targetPub = certInfo.x509.publicKey.export({ type: 'spki', format: 'der' });
+        for (const r of rootPool) {
+            const x = r.x509;
+            if (x.subject === certInfo.x509.subject && x.subject === x.issuer) {
+                const rPub = x.publicKey.export({ type: 'spki', format: 'der' });
+                if (Buffer.compare(targetPub, rPub) === 0) {
+                    return r.der ? r : inspectX509Certificate(x.raw);
+                }
+            }
+        }
+    } catch (_) {}
+    return null;
+}
+
 module.exports = {
     buildOcspRequest,
     parseAndVerifyOcspResponse,
     parseAndVerifyCrl,
     completeCertificateChainViaAia,
     checkCertificateRevocation,
-    validateCertificateChain
+    validateCertificateChain,
+    collectCompleteLtvMaterial
 };

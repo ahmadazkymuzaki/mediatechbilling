@@ -611,6 +611,25 @@ router.post('/api/settings/test-connection', dsigRateLimit(10), async (req, res)
     }
 });
 
+// POST /api/certificates/regenerate-self-signed — Regenerate X.509v3 Compliant Local Self-Signed Signer Certificate
+router.post('/api/certificates/regenerate-self-signed', dsigRateLimit(5), async (req, res) => {
+    try {
+        const cert = await dsigService.regenerateLocalSelfSignedSigner({
+            commonName: String(req.body?.common_name || '').trim(),
+            organization: String(req.body?.organization || '').trim(),
+            signerTitle: String(req.body?.signer_title || '').trim(),
+            actor: buildActor(req)
+        });
+        res.json({
+            success: true,
+            message: `Sertifikat Self-Signed X.509v3 baru ("${cert.commonName}") berhasil dibuat & diaktifkan.`,
+            data: cert
+        });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+});
+
 // POST /api/certificates/import-p12 — Upload & Encrypt PKCS#12 (.p12 / .pfx) Signer Certificate
 router.post('/api/certificates/import-p12', dsigRateLimit(10), certUpload.single('p12_file'), async (req, res) => {
     try {

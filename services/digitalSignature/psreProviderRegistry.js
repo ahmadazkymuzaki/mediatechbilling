@@ -46,14 +46,14 @@ function generateLocalTestingPkcs12(commonName = 'MediaTech Digital', orgName = 
     const keys = forge.pki.rsa.generateKeyPair({ bits: 2048, e: 0x10001 });
     const cert = forge.pki.createCertificate();
     cert.publicKey = keys.publicKey;
-    cert.serialNumber = '01' + crypto.randomBytes(10).toString('hex');
-    cert.validity.notBefore = new Date(Date.now() - 60 * 1000);
-    cert.validity.notAfter = new Date(Date.now() + 3 * 365 * 24 * 3600 * 1000);
+    cert.serialNumber = '01' + crypto.randomBytes(12).toString('hex');
+    cert.validity.notBefore = new Date(Date.now() - 5 * 60 * 1000);
+    cert.validity.notAfter = new Date(Date.now() + 5 * 365 * 24 * 3600 * 1000);
 
     const attrs = [
         { name: 'commonName', value: commonName },
         { name: 'organizationName', value: orgName },
-        { shortName: 'OU', value: 'Self-Signed Testing Certificate (Non-PSrE)' },
+        { shortName: 'OU', value: 'Digital Document Signing (Self-Signed Non-PSrE)' },
         { name: 'countryName', value: 'ID' }
     ];
     cert.setSubject(attrs);
@@ -61,7 +61,9 @@ function generateLocalTestingPkcs12(commonName = 'MediaTech Digital', orgName = 
     cert.setExtensions([
         { name: 'basicConstraints', cA: false, critical: true },
         { name: 'keyUsage', digitalSignature: true, nonRepudiation: true, critical: true },
-        { name: 'subjectKeyIdentifier' }
+        { name: 'extKeyUsage', emailProtection: true },
+        { name: 'subjectKeyIdentifier' },
+        { name: 'authorityKeyIdentifier', keyIdentifier: true }
     ]);
     cert.sign(keys.privateKey, forge.md.sha256.create());
 
