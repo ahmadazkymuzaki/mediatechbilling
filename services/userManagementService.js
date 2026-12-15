@@ -175,10 +175,9 @@ async function fetchAllNormalizedUsers() {
         `).catch(() => []),
         dbAll(`
             SELECT a.id, a.username, a.name, a.phone, a.email, a.address, a.status, a.commission_rate, a.created_at, a.updated_at,
-                   COALESCE(ab.balance, 0) AS balance,
+                   COALESCE((SELECT ab.balance FROM agent_balances ab WHERE ab.agent_id = a.id ORDER BY ab.id DESC LIMIT 1), 0) AS balance,
                    (SELECT COUNT(*) FROM agent_transactions at WHERE at.agent_id = a.id) AS transaction_count
             FROM agents a
-            LEFT JOIN agent_balances ab ON ab.agent_id = a.id
             ORDER BY a.name ASC
         `),
         dbAll(`
@@ -584,9 +583,8 @@ async function getUserByRoleAndId(role, id) {
     if (normRole === 'agent') {
         const row = await dbGet(
             `SELECT a.id, a.username, a.name, a.phone, a.email, a.address, a.status, a.commission_rate, a.created_at, a.updated_at,
-                    COALESCE(ab.balance, 0) AS balance
+                    COALESCE((SELECT ab.balance FROM agent_balances ab WHERE ab.agent_id = a.id ORDER BY ab.id DESC LIMIT 1), 0) AS balance
              FROM agents a
-             LEFT JOIN agent_balances ab ON ab.agent_id = a.id
              WHERE a.id = ?`,
             [numId]
         );

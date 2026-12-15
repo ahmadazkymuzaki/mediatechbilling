@@ -159,16 +159,33 @@
     let confirmResolver = null;
     function askConfirm({ title = 'Konfirmasi Tindakan', subtitle = 'Pastikan tindakan ini sudah sesuai.', message = '', confirmText = 'Ya, Lanjutkan', variant = 'danger' }) {
         return new Promise((resolve) => {
-            confirmResolver = resolve;
-            document.getElementById('umConfirmTitle').textContent = title;
-            document.getElementById('umConfirmSubtitle').textContent = subtitle;
-            document.getElementById('umConfirmMessage').textContent = message;
-            const iconBox = document.getElementById('umConfirmIcon');
-            iconBox.className = `um-modal-icon ${variant === 'warning' ? 'warning' : (variant === 'primary' ? '' : 'danger')}`;
-            const okBtn = document.getElementById('umBtnConfirmOk');
-            okBtn.textContent = confirmText;
-            okBtn.className = `um-btn ${variant === 'primary' ? 'um-btn-primary' : 'um-btn-danger'}`;
-            bsConfirmModal.show();
+            const modalEl = document.getElementById('umConfirmModal');
+            const openModal = () => {
+                confirmResolver = resolve;
+                document.getElementById('umConfirmTitle').textContent = title;
+                document.getElementById('umConfirmSubtitle').textContent = subtitle;
+                document.getElementById('umConfirmMessage').textContent = message;
+                const iconBox = document.getElementById('umConfirmIcon');
+                iconBox.className = `um-modal-icon ${variant === 'warning' ? 'warning' : (variant === 'primary' ? '' : 'danger')}`;
+                const okBtn = document.getElementById('umBtnConfirmOk');
+                okBtn.textContent = confirmText;
+                okBtn.className = `um-btn ${variant === 'primary' ? 'um-btn-primary' : 'um-btn-danger'}`;
+                bsConfirmModal.show();
+            };
+
+            // Bootstrap 5 ignores .show() if the modal is still mid-transition hiding from a prior confirm.
+            if (modalEl && (modalEl.classList.contains('show') || bsConfirmModal._isTransitioning)) {
+                let opened = false;
+                const onHidden = () => {
+                    if (opened) return;
+                    opened = true;
+                    setTimeout(openModal, 30);
+                };
+                modalEl.addEventListener('hidden.bs.modal', onHidden, { once: true });
+                setTimeout(onHidden, 380);
+            } else {
+                openModal();
+            }
         });
     }
 
