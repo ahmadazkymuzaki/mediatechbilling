@@ -43,6 +43,7 @@
         'voucher_cleanup.': 'otomasi',
         'otp_': 'otomasi',
         'customerPortalOtp': 'otomasi',
+        'technicianPortalOtp': 'otomasi',
         'zte_provisioning_': 'otomasi',
         'billing_': 'otomasi',
         'mikrotik_backup_schedule': 'otomasi',
@@ -69,7 +70,7 @@
             return 'notifikasi_network';
         },
         otomasi: (k) => {
-            if (k === 'customerPortalOtp' || k.startsWith('otp_')) return 'otomasi_otp';
+            if (k === 'customerPortalOtp' || k === 'technicianPortalOtp' || k.startsWith('otp_')) return 'otomasi_otp';
             if (k.startsWith('auto_suspension') || k.startsWith('auto_restoration') || k.startsWith('suspension_')) return 'otomasi_suspension';
             if (k.startsWith('voucher_cleanup.') || k === 'mikrotik_backup_schedule') return 'otomasi_tasks';
             return 'otomasi_billing';
@@ -103,6 +104,7 @@
         rx_power_warning_interval_hours: { label: 'RX Power Warning Interval', unit: 'jam' },
         offline_device_threshold_hours: { label: 'Offline Device Threshold', unit: 'jam' },
         customerPortalOtp: { label: 'Customer Portal OTP', help: 'Wajibkan verifikasi kode OTP WhatsApp saat pelanggan login.' },
+        technicianPortalOtp: { label: 'Technician Portal OTP', help: 'Aktifkan login via OTP WhatsApp di Portal Teknisi. Jika dimatikan, teknisi login memakai Password.' },
         otp_length: { label: 'OTP Length', unit: 'digit' },
         otp_expiry_minutes: { label: 'OTP Expiry', unit: 'menit' },
         suspension_grace_period_days: { label: 'Suspension Grace Period', unit: 'hari' },
@@ -137,6 +139,7 @@
         { key: 'push_on_payment_success', label: 'Event Push Notifications', section: 'notifikasi', sectionLabel: 'Notifikasi' },
         { key: 'fcmJsonInput', label: 'Firebase Cloud Messaging (FCM) Service Account', section: 'notifikasi', sectionLabel: 'Notifikasi' },
         { key: 'customerPortalOtp', label: 'Customer Portal OTP', section: 'otomasi', sectionLabel: 'Otomasi' },
+        { key: 'technicianPortalOtp', label: 'Technician Portal OTP', section: 'otomasi', sectionLabel: 'Otomasi' },
         { key: 'auto_suspension_enabled', label: 'Auto Suspension & Grace Period', section: 'otomasi', sectionLabel: 'Otomasi' },
         { key: 'billing_api_token', label: 'Billing Automation & API Token', section: 'otomasi', sectionLabel: 'Otomasi' },
         { key: 'voucher_cleanup.enabled', label: 'Scheduled Tasks & Voucher Cleanup', section: 'otomasi', sectionLabel: 'Otomasi' },

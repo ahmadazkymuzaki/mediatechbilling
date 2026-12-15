@@ -6,6 +6,9 @@
         ? parseInt(settings.otp_length, 10)
         : 6;
     const isOtpStep = (typeof step !== 'undefined' && step === 'otp');
+    const otpEnabled = (typeof technicianOtpEnabled === 'undefined') ? true : Boolean(technicianOtpEnabled);
+    const activeAuthMode = (otpEnabled && typeof authMode !== 'undefined' && authMode === 'otp') ? 'otp' : 'password';
+    const tsSiteKey = (typeof captchaRequired !== 'undefined' && captchaRequired && typeof turnstileSiteKey !== 'undefined' && turnstileSiteKey) ? turnstileSiteKey : '';
 %>
 <!DOCTYPE html>
 <html lang="id" data-theme="light">
@@ -24,6 +27,54 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="stylesheet" href="/css/auth-unified.css">
     <%- include('../../partials/intl-phone-assets') %>
+    <style>
+        .mt-auth-tabs {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+            padding: 4px;
+            background: #f1f5f9;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            margin-bottom: 18px;
+        }
+        .mt-auth-tab {
+            border: 0;
+            background: transparent;
+            color: #475569;
+            font-size: 0.8125rem;
+            font-weight: 600;
+            padding: 8px 10px;
+            border-radius: 7px;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+        }
+        .mt-auth-tab.is-active {
+            background: #ffffff;
+            color: #0f172a;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        }
+        .mt-auth-pass-wrap {
+            position: relative;
+        }
+        .mt-auth-pass-toggle {
+            position: absolute;
+            right: 10px;
+            top: 50%;
+            transform: translateY(-50%);
+            border: 0;
+            background: transparent;
+            color: #64748b;
+            padding: 4px 6px;
+            cursor: pointer;
+            line-height: 1;
+        }
+        .mt-auth-pass-toggle:hover { color: #0f172a; }
+    </style>
 </head>
 <body class="mt-auth-body">
 
@@ -61,15 +112,56 @@
 
                 <div data-oauth-banner-slot></div>
 
-                <!-- STEP 1: INPUT NOMOR HP -->
+                <!-- STEP 1: PILIH LOGIN PASSWORD ATAU OTP WHATSAPP -->
                 <div class="mt-auth-step <%= !isOtpStep ? 'active' : '' %>" id="phoneStep">
                     <div class="mt-auth-card__header">
                         <div class="mt-auth-portal-badge">Technical Service Portal</div>
                         <h2 class="mt-auth-heading">Masuk Akun Teknisi</h2>
-                        <p class="mt-auth-subheading">Masukkan nomor WhatsApp terdaftar untuk menerima kode OTP akses sistem.</p>
+                        <p class="mt-auth-subheading" id="techAuthSubtitle"><%= activeAuthMode === 'password' ? 'Masuk menggunakan username atau nomor WhatsApp beserta password akun teknisi Anda.' : 'Masukkan nomor WhatsApp terdaftar untuk menerima kode OTP akses sistem.' %></p>
                     </div>
 
-                    <form method="POST" action="/technician/request-otp" id="phoneForm">
+                    <% if (otpEnabled) { %>
+                        <div class="mt-auth-tabs" role="tablist" aria-label="Metode Login Teknisi">
+                            <button type="button" class="mt-auth-tab <%= activeAuthMode === 'password' ? 'is-active' : '' %>" id="tabPassword" role="tab" aria-selected="<%= activeAuthMode === 'password' ? 'true' : 'false' %>" onclick="switchTechAuthMode('password')">
+                                <i class="bi bi-key"></i> Password
+                            </button>
+                            <button type="button" class="mt-auth-tab <%= activeAuthMode === 'otp' ? 'is-active' : '' %>" id="tabOtp" role="tab" aria-selected="<%= activeAuthMode === 'otp' ? 'true' : 'false' %>" onclick="switchTechAuthMode('otp')">
+                                <i class="bi bi-whatsapp"></i> OTP WhatsApp
+                            </button>
+                        </div>
+                    <% } %>
+
+                    <!-- Form Login Password -->
+                    <form method="POST" action="/technician/login-password" id="passwordForm" data-turnstile-sitekey="<%= activeAuthMode === 'password' ? tsSiteKey : '' %>" style="<%= activeAuthMode === 'password' ? '' : 'display:none;' %>">
+                        <div class="mt-auth-field">
+                            <label class="mt-auth-label" for="identifier">Username atau Nomor WhatsApp</label>
+                            <input type="text" class="mt-auth-input" id="identifier" name="identifier"
+                                placeholder="Username atau 0812xxxx"
+                                value="<%= typeof identifier !== 'undefined' && identifier ? identifier : '' %>"
+                                required autocomplete="username" <%= activeAuthMode === 'password' ? 'autofocus' : '' %>>
+                        </div>
+
+                        <div class="mt-auth-field">
+                            <label class="mt-auth-label" for="techPassword">Password</label>
+                            <div class="mt-auth-pass-wrap">
+                                <input type="password" class="mt-auth-input" id="techPassword" name="password"
+                                    placeholder="Masukkan password"
+                                    style="padding-right: 42px;"
+                                    required autocomplete="current-password">
+                                <button type="button" class="mt-auth-pass-toggle" id="toggleTechPass" aria-label="Tampilkan password" onclick="toggleTechPassword()">
+                                    <i class="bi bi-eye"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <button type="submit" class="mt-auth-btn-primary mt-1">
+                            Masuk ke Portal <i class="bi bi-arrow-right ms-1"></i>
+                        </button>
+                    </form>
+
+                    <% if (otpEnabled) { %>
+                    <!-- Form Login OTP WhatsApp -->
+                    <form method="POST" action="/technician/request-otp" id="phoneForm" data-turnstile-sitekey="<%= activeAuthMode === 'otp' ? tsSiteKey : '' %>" style="<%= activeAuthMode === 'otp' ? '' : 'display:none;' %>">
                         <div class="mt-auth-field">
                             <label class="mt-auth-label" for="phone">Nomor WhatsApp Teknisi</label>
                             <div class="mt-auth-input-wrap">
@@ -77,7 +169,7 @@
                                     placeholder="812-3456-7890"
                                     pattern="\+?[0-9]{8,15}"
                                     value="<%= typeof phone !== 'undefined' && phone ? phone : '' %>"
-                                    required autocomplete="off" autofocus>
+                                    required autocomplete="off">
                             </div>
                         </div>
 
@@ -90,6 +182,7 @@
                             </button>
                         <% } %>
                     </form>
+                    <% } %>
 
                     <%- include('../../partials/auth-google-btn', { portal: 'technician', dividerText: 'Atau masuk melalui' }) %>
                 </div>
@@ -147,6 +240,41 @@
     <script src="/js/security-turnstile.js"></script>
 
     <script>
+        function switchTechAuthMode(mode) {
+            const isPass = mode === 'password';
+            const pwForm = document.getElementById('passwordForm');
+            const phForm = document.getElementById('phoneForm');
+            const tabPw = document.getElementById('tabPassword');
+            const tabOtp = document.getElementById('tabOtp');
+            const sub = document.getElementById('techAuthSubtitle');
+            if (pwForm) pwForm.style.display = isPass ? '' : 'none';
+            if (phForm) phForm.style.display = isPass ? 'none' : '';
+            if (tabPw) {
+                tabPw.classList.toggle('is-active', isPass);
+                tabPw.setAttribute('aria-selected', isPass ? 'true' : 'false');
+            }
+            if (tabOtp) {
+                tabOtp.classList.toggle('is-active', !isPass);
+                tabOtp.setAttribute('aria-selected', !isPass ? 'true' : 'false');
+            }
+            if (sub) {
+                sub.textContent = isPass
+                    ? 'Masuk menggunakan username atau nomor WhatsApp beserta password akun teknisi Anda.'
+                    : 'Masukkan nomor WhatsApp terdaftar untuk menerima kode OTP akses sistem.';
+            }
+            const focusEl = isPass ? document.getElementById('identifier') : document.getElementById('phone');
+            if (focusEl) setTimeout(() => focusEl.focus(), 50);
+        }
+
+        function toggleTechPassword() {
+            const input = document.getElementById('techPassword');
+            const btn = document.getElementById('toggleTechPass');
+            if (!input || !btn) return;
+            const show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            btn.innerHTML = show ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
+        }
+
         function showMessage(message, type) {
             const container = document.getElementById('dynamicAlertContainer');
             const alertCls = type === 'error' ? 'mt-auth-alert--danger' : 'mt-auth-alert--success';

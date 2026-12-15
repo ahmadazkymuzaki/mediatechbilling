@@ -10,7 +10,7 @@
 (function () {
     'use strict';
 
-    const AUTH_URL_PATTERN = /\/(admin\/login|customer\/login(\/email)?|customer\/otp(\/email)?|collector\/login|cashier\/login|agent\/login|technician\/request-otp|teknisi\/request-otp|api\/register\/request-otp)(\?|$)/i;
+    const AUTH_URL_PATTERN = /\/(admin\/login|customer\/login(\/email)?|customer\/otp(\/email)?|collector\/login|cashier\/login|agent\/login|technician\/(request-otp|verify-otp|login-password)|teknisi\/(request-otp|verify-otp|login-password)|api\/register\/request-otp)(\?|$)/i;
 
     let turnstileScriptPromise = null;
     let activeSiteKey = '';
@@ -50,15 +50,17 @@
     }
 
     function findPrimaryLoginForm() {
-        return (
-            document.getElementById('loginForm') ||
-            document.getElementById('otpForm') ||
-            document.getElementById('phoneForm') ||
-            document.querySelector('form[action*="/login"]') ||
-            document.querySelector('form[action*="/otp"]') ||
-            document.querySelector('form[action*="/request-otp"]') ||
+        const candidates = [
+            document.getElementById('loginForm'),
+            document.getElementById('passwordForm'),
+            document.getElementById('otpForm'),
+            document.getElementById('phoneForm'),
+            document.querySelector('form[action*="/login"]'),
+            document.querySelector('form[action*="/otp"]'),
+            document.querySelector('form[action*="/request-otp"]'),
             document.querySelector('form')
-        );
+        ].filter(Boolean);
+        return candidates.find((f) => f.style.display !== 'none') || candidates[0] || null;
     }
 
     function ensureHiddenTokenInput(form, token) {

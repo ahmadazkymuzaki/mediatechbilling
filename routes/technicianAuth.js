@@ -3,7 +3,8 @@ const router = express.Router();
 const sqlite3 = require('sqlite3').verbose();
 const path = require('path');
 const crypto = require('crypto');
-const { getSetting } = require('../config/settingsManager');
+const bcrypt = require('bcrypt');
+const { getSetting, getBooleanSetting } = require('../config/settingsManager');
 const { getVersionInfo, getVersionBadge } = require('../config/version-utils');
 const { normalizePhone, generatePhoneVariants } = require('../utils/phone');
 const logger = require('../config/logger');
@@ -133,15 +134,38 @@ class TechnicianAuthManager {
         return { valid: true };
     }
 
-    // Create session untuk teknisi
+    // Cari teknisi aktif berdasarkan username ATAU nomor telepon (untuk login password)
+    async findTechnicianByIdentifier(identifier) {
+        const raw = String(identifier || '').trim();
+        if (!raw) return null;
+
+        try {
+            const byUser = await dbService.dbGet(
+                `SELECT * FROM technicians WHERE is_active = 1 AND LOWER(TRIM(COALESCE(username, ''))) = LOWER(?) LIMIT 1`,
+                [raw]
+            );
+            if (byUser) return byUser;
+
+            const normalized = this.normalizePhone(raw);
+            if (normalized && normalized.length >= 8) {
+                return await this.isValidTechnician(normalized);
+            }
+            return null;
+        } catch (error) {
+            logger.error('Error finding technician by identifier:', error);
+            throw error;
+        }
+    }
+
+    // Create session untuk teknisi (persistent 30 hari per perangkat)
     async createTechnicianSession(technician, req) {
         const sessionId = crypto.randomBytes(32).toString('hex');
-        const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 24 jam
+        const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000); // 30 hari
         const ipAddress = resolveTrustedClientIp(req) || 'unknown';
         const userAgent = req.get('User-Agent') || 'unknown';
 
         try {
-            const sql = `INSERT INTO technician_sessions (session_id, technician_id, expires_at, ip_address, user_agent) VALUES (?, ?, datetime('now', '+7 hours', '+24 hours'), ?, ?)`;
+            const sql = `INSERT INTO technician_sessions (session_id, technician_id, expires_at, ip_address, user_agent) VALUES (?, ?, datetime('now', '+7 hours', '+30 days'), ?, ?)`;
             const result = await dbService.dbRun(sql, [sessionId, technician.id, ipAddress, userAgent]);
             
             // Update last login teknisi
@@ -155,7 +179,7 @@ class TechnicianAuthManager {
         }
     }
 
-    // Validate session
+    // Validate session (sliding expiration: perpanjang 30 hari selama perangkat aktif digunakan)
     async validateSession(sessionId) {
         try {
             const sql = `
@@ -171,8 +195,8 @@ class TechnicianAuthManager {
             const session = await dbService.dbGet(sql, [sessionId]);
             
             if (session) {
-                // Update last activity
-                const updateSql = `UPDATE technician_sessions SET last_activity = datetime('now', '+7 hours') WHERE session_id = ?`;
+                // Update last activity + sliding expiration 30 hari
+                const updateSql = `UPDATE technician_sessions SET last_activity = datetime('now', '+7 hours'), expires_at = datetime('now', '+7 hours', '+30 days') WHERE session_id = ?`;
                 await dbService.dbRun(updateSql, [sessionId]);
             }
             
@@ -252,6 +276,15 @@ function technicianAuth(req, res, next) {
             }
             if (req.session) req.session.technicianSessionId = sessionId;
 
+            // Sliding cookie refresh agar sesi perangkat tetap aktif (30 hari)
+            res.cookie('technician_token', sessionId, {
+                maxAge: 30 * 24 * 60 * 60 * 1000,
+                httpOnly: true,
+                secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
+                sameSite: 'lax',
+                path: '/'
+            });
+
             // Tambahkan info teknisi ke request
             req.technician = {
                 id: session.technician_id || session.id,
@@ -274,28 +307,170 @@ function technicianAuth(req, res, next) {
  * ROUTES
  */
 
-// GET: Halaman login teknisi
-router.get('/login', async (req, res) => {
-    const emailOtpOn = await require('../services/email/otp').available('technician').catch(() => false);
+function isTechnicianOtpEnabled() {
+    return getBooleanSetting('technicianPortalOtp', true);
+}
+
+// Helper render halaman login teknisi
+async function renderTechnicianLogin(res, overrides = {}) {
+    const technicianOtpEnabled = isTechnicianOtpEnabled();
+    const emailOtpOn = technicianOtpEnabled
+        ? await require('../services/email/otp').available('technician').catch(() => false)
+        : false;
     const settings = {
         company_header: getSetting('company_header', 'MEDIATECH DIGITAL'),
         footer_info: getSetting('footer_info', 'Portal Teknisi'),
         otp_length: authManager.otpLength,
         otp_expiry_minutes: authManager.otpExpiryMinutes,
-        customerPortalOtp: true // Portal teknisi selalu mewajibkan verifikasi OTP WhatsApp
+        customerPortalOtp: technicianOtpEnabled
     };
-
-    res.render('technician/auth/technicianLogin', { 
+    const requestedMode = overrides.authMode;
+    const effectiveMode = !technicianOtpEnabled ? 'password' : (requestedMode === 'otp' ? 'otp' : 'password');
+    return res.render('technician/auth/technicianLogin', {
         emailOtpOn,
-        error: null, 
+        technicianOtpEnabled,
+        error: null,
         success: null,
         step: 'phone',
+        identifier: '',
         phone: null,
+        captchaRequired: false,
+        turnstileSiteKey: '',
         settings,
         versionInfo: getVersionInfo(),
-        versionBadge: getVersionBadge()
+        versionBadge: getVersionBadge(),
+        ...overrides,
+        authMode: effectiveMode
+    });
+}
+
+// GET: Halaman login teknisi (otomatis masuk dashboard jika sesi perangkat masih aktif)
+router.get('/login', async (req, res) => {
+    try {
+        const existingSid = req.session?.technicianSessionId || getCookie(req, 'technician_token');
+        if (existingSid) {
+            const validSession = await authManager.validateSession(existingSid);
+            if (validSession) {
+                if (req.session) req.session.technicianSessionId = existingSid;
+                return res.redirect('/technician/dashboard');
+            }
+            res.clearCookie('technician_token');
+        }
+    } catch (_) {}
+
+    return renderTechnicianLogin(res, {
+        authMode: req.query.mode === 'otp' ? 'otp' : 'password'
     });
 });
+
+// POST: Login Teknisi dengan Username/Nomor HP + Password
+router.post('/login-password',
+    authGate('technician', {
+        usernameField: 'identifier',
+        renderHtml: async (res, gate) => {
+            res.status(gate.httpStatus || 403);
+            return renderTechnicianLogin(res, {
+                authMode: 'password',
+                identifier: String(res.req.body?.identifier || '').trim(),
+                error: gate.message,
+                captchaRequired: Boolean(gate.captchaRequired),
+                turnstileSiteKey: gate.turnstileSiteKey || ''
+            });
+        }
+    }),
+    async (req, res) => {
+        const ip_address = resolveTrustedClientIp(req);
+        const user_agent = req.headers['user-agent'];
+        const identifier = String(req.body?.identifier || '').trim();
+        const password = String(req.body?.password || '');
+
+        try {
+            if (!identifier || !password) {
+                return renderTechnicianLogin(res, {
+                    authMode: 'password',
+                    identifier,
+                    error: 'Username/Nomor WhatsApp dan password wajib diisi.'
+                });
+            }
+
+            const technician = await authManager.findTechnicianByIdentifier(identifier);
+            if (!technician) {
+                const fail = await loginFailed(req, { portal: 'technician', rawUsername: identifier, reason: 'Akun teknisi tidak ditemukan' });
+                await authHistoryService.logLogin({
+                    user_id: identifier,
+                    user_type: 'technician',
+                    username: identifier,
+                    ip_address,
+                    user_agent,
+                    status: 'failed',
+                    message: 'Akun teknisi tidak ditemukan'
+                }).catch(() => {});
+                return res.status(401) && renderTechnicianLogin(res, {
+                    authMode: 'password',
+                    identifier,
+                    error: 'Username/Nomor HP atau password salah.',
+                    captchaRequired: Boolean(fail && fail.captchaRequired),
+                    turnstileSiteKey: (fail && fail.turnstileSiteKey) || ''
+                });
+            }
+
+            if (!technician.password) {
+                return renderTechnicianLogin(res, {
+                    authMode: 'password',
+                    identifier,
+                    error: 'Akun ini belum memiliki password. Silakan masuk menggunakan tab OTP WhatsApp atau minta Admin mengatur password.'
+                });
+            }
+
+            let passwordMatch = false;
+            const storedPw = String(technician.password);
+            if (storedPw.startsWith('$2a$') || storedPw.startsWith('$2b$') || storedPw.startsWith('$2y$')) {
+                passwordMatch = await bcrypt.compare(password, storedPw);
+            } else {
+                passwordMatch = timingSafeEqualStr(storedPw, password);
+                if (passwordMatch) {
+                    const upgraded = await bcrypt.hash(password, 10);
+                    await dbService.dbRun('UPDATE technicians SET password = ? WHERE id = ?', [upgraded, technician.id]).catch(() => {});
+                }
+            }
+
+            if (!passwordMatch) {
+                const fail = await loginFailed(req, { portal: 'technician', rawUsername: identifier, reason: 'Password teknisi salah' });
+                await authHistoryService.logLogin({
+                    user_id: technician.id,
+                    user_type: 'technician',
+                    username: technician.username || technician.name,
+                    ip_address,
+                    user_agent,
+                    status: 'failed',
+                    message: 'Password teknisi salah'
+                }).catch(() => {});
+                return res.status(401) && renderTechnicianLogin(res, {
+                    authMode: 'password',
+                    identifier,
+                    error: 'Username/Nomor HP atau password salah.',
+                    captchaRequired: Boolean(fail && fail.captchaRequired),
+                    turnstileSiteKey: (fail && fail.turnstileSiteKey) || ''
+                });
+            }
+
+            await finishTechnicianLogin(req, res, {
+                technician,
+                phone: technician.phone || identifier,
+                method: 'password',
+                ip_address,
+                user_agent
+            });
+        } catch (error) {
+            logger.error('Error technician password login:', error);
+            return renderTechnicianLogin(res, {
+                authMode: 'password',
+                identifier,
+                error: 'Terjadi kesalahan sistem. Silakan coba lagi.'
+            });
+        }
+    }
+);
 
 const authHistoryService = require('../services/authHistoryService');
 
@@ -307,9 +482,16 @@ router.post('/request-otp',
     const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
 
+    if (!isTechnicianOtpEnabled()) {
+        return res.status(403) && renderTechnicianLogin(res, {
+            authMode: 'password',
+            error: 'Login OTP untuk Portal Teknisi sedang dinonaktifkan oleh Administrator. Silakan masuk menggunakan Password.'
+        });
+    }
+
     try {
         const { phone } = req.body;
-        const { getSetting } = require('../config/settingsManager');
+        const { getSetting, getBooleanSetting } = require('../config/settingsManager');
 
         if (!phone) {
             return res.render('technician/auth/technicianLogin', { 
@@ -414,9 +596,9 @@ async function finishTechnicianLogin(req, res, { technician, phone, method, ip_a
     req.session.technicianSessionId = session.sessionId;
     req.session.pendingTechnicianPhone = null;
 
-    // --- SET PERSISTENT COOKIE ---
+    // --- SET PERSISTENT COOKIE (30 HARI, SLIDING) ---
     res.cookie('technician_token', session.sessionId, {
-        maxAge: 14 * 24 * 60 * 60 * 1000, // 14 days
+        maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
         httpOnly: true,
         secure: req.secure || req.headers['x-forwarded-proto'] === 'https',
         sameSite: 'lax',
@@ -465,7 +647,7 @@ router.post('/request-email-otp',
     authGate('technician', { usernameField: 'phone' }),
     async (req, res) => {
     try {
-        if (!(await emailOtp.available('technician'))) return res.redirect('/technician/login');
+        if (!isTechnicianOtpEnabled() || !(await emailOtp.available('technician'))) return res.redirect('/technician/login');
         const phone = normalizePhone(req.body.phone || '');
         if (!phone) return res.redirect('/technician/login');
         const account = await emailTechnician(phone);
@@ -515,6 +697,12 @@ router.post('/verify-otp',
     const user_agent = req.headers['user-agent'];
 
     try {
+        if (!isTechnicianOtpEnabled()) {
+            return res.status(403) && renderTechnicianLogin(res, {
+                authMode: 'password',
+                error: 'Login OTP untuk Portal Teknisi sedang dinonaktifkan oleh Administrator. Silakan masuk menggunakan Password.'
+            });
+        }
         const { otp_code } = req.body;
         const phone = req.session.pendingTechnicianPhone;
 
@@ -653,14 +841,20 @@ router.get('/logout', technicianAuth, async (req, res) => {
     }
 });
 
-// GET: Redirect root to dashboard
-router.get('/', (req, res) => {
-    const sessionId = req.session?.technicianSessionId;
-    if (sessionId) {
-        res.redirect('/technician/dashboard');
-    } else {
-        res.redirect('/technician/login');
-    }
+// GET: Redirect root to dashboard (cek session maupun persistent cookie)
+router.get('/', async (req, res) => {
+    try {
+        const sessionId = req.session?.technicianSessionId || getCookie(req, 'technician_token');
+        if (sessionId) {
+            const valid = await authManager.validateSession(sessionId);
+            if (valid) {
+                if (req.session) req.session.technicianSessionId = sessionId;
+                return res.redirect('/technician/dashboard');
+            }
+            res.clearCookie('technician_token');
+        }
+    } catch (_) {}
+    return res.redirect('/technician/login');
 });
 
 module.exports = { router, technicianAuth, authManager };

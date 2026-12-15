@@ -210,6 +210,10 @@ async function buildFrontendSettingsSnapshot() {
         }
     } catch (_) { }
 
+    if (typeof json.technicianPortalOtp === 'undefined') {
+        json.technicianPortalOtp = true;
+    }
+
     delete json.admin_username;
     delete json.admin_password;
     delete json.admin_phone_number;
