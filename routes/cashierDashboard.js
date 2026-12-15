@@ -431,7 +431,7 @@ router.get('/receipt/:paymentId', cashierAuth, async (req, res) => {
 // =====================================================================
 // Pembeli dan transaksi voucher (hanya baca, tanpa kredensial voucher)
 router.get('/voucher', cashierAuth, require('../utils/voucherStaffPage')({
-    heading: 'Voucher Hotspot', home: '/cashier/dashboard', tabs: ['transactions', 'buyers']
+    heading: 'Voucher Hotspot', home: '/cashier/dashboard', tabs: ['transactions', 'buyers'], view: 'cashier/voucher'
 }));
 
 router.get('/history', cashierAuth, async (req, res) => {

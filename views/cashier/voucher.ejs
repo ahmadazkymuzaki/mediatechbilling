@@ -1,0 +1,124 @@
+<%
+    const cs = (typeof cashier !== 'undefined' && cashier) ? cashier : {};
+    const rows = (result && Array.isArray(result.rows)) ? result.rows : [];
+    const base = '?tab=' + tab + (q ? '&q=' + encodeURIComponent(q) : '') + '&page=';
+%>
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <%- include('./partials/cashier-head', { pageTitle: heading || 'Voucher Hotspot' }) %>
+</head>
+<body>
+
+    <%- include('./partials/cashier-shell-top', {
+        activeNav: 'voucher',
+        pageTitle: heading || 'Voucher Hotspot',
+        cashier: cs
+    }) %>
+
+    <div class="ag-page-head">
+        <div>
+            <h2><%= heading || 'Voucher Hotspot' %></h2>
+            <p>Mode baca saja. Data pembeli voucher terpisah dari pelanggan tagihan bulanan.</p>
+        </div>
+        <span class="ag-badge neutral"><%= Number(result?.total || 0).toLocaleString('id-ID') %> Data</span>
+    </div>
+
+    <div class="ag-card">
+        <div class="ag-card-head">
+            <% if (Array.isArray(tabs) && tabs.length > 1) { %>
+                <div class="ag-filter-tabs">
+                    <% tabs.forEach(([key, text]) => { %>
+                        <a href="?tab=<%= key %>" class="ag-filter-tab <%= tab === key ? 'active' : '' %>"><%= text %></a>
+                    <% }) %>
+                </div>
+            <% } %>
+            <form method="get" class="d-flex gap-2" style="max-width:340px;width:100%;">
+                <input type="hidden" name="tab" value="<%= tab %>">
+                <input type="search" class="form-control form-control-sm" name="q" value="<%= q %>" placeholder="Cari nama, nomor, paket, atau ID..." aria-label="Cari">
+                <button class="btn btn-primary btn-sm px-3 fw-semibold" type="submit">Cari</button>
+            </form>
+        </div>
+
+        <% if (rows.length > 0) { %>
+            <div class="table-responsive">
+                <table class="ag-table">
+                    <% if (tab === 'buyers') { %>
+                        <thead>
+                            <tr>
+                                <th>Nama</th>
+                                <th>WhatsApp</th>
+                                <th class="text-end">Transaksi</th>
+                                <th class="text-end">Total Pembelian</th>
+                                <th>Voucher Terakhir</th>
+                                <th>Pembelian Terakhir</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% rows.forEach((c) => { %>
+                                <tr>
+                                    <td class="fw-semibold text-dark"><%= c.name || '-' %></td>
+                                    <td class="font-monospace small text-muted"><%= c.whatsapp || '-' %></td>
+                                    <td class="text-end cp-tabular fw-semibold"><%= c.total_transactions %></td>
+                                    <td class="text-end cp-tabular fw-bold text-success"><%= labels.rupiah(c.total_purchase) %></td>
+                                    <td><span class="ag-code-pill"><%= c.last_voucher || '-' %></span></td>
+                                    <td class="small text-muted text-nowrap"><%= labels.date(c.last_purchase) %></td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    <% } else { %>
+                        <thead>
+                            <tr>
+                                <th>ID Transaksi</th>
+                                <th>Pembeli</th>
+                                <th>WhatsApp</th>
+                                <th>Paket</th>
+                                <th class="text-end">Total Bayar</th>
+                                <th>Metode</th>
+                                <th>Pembayaran</th>
+                                <th>Voucher</th>
+                                <th>Tanggal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <% rows.forEach((t) => {
+                                const p = labels.payment(t.payment_status);
+                                const s = labels.issue(t.issue_status);
+                                const mapTone = (tone) => tone === 'success' ? 'ok' : (tone === 'danger' ? 'bad' : (tone === 'warning' ? 'warn' : (tone === 'primary' || tone === 'info' ? 'blue' : 'neutral')));
+                            %>
+                                <tr>
+                                    <td><span class="ag-code-pill"><%= t.transaction_code %></span></td>
+                                    <td class="fw-semibold text-dark"><%= t.buyer_name || '-' %></td>
+                                    <td class="font-monospace small text-muted"><%= t.buyer_phone || '-' %></td>
+                                    <td><%= t.package_name || '-' %></td>
+                                    <td class="text-end cp-tabular fw-bold text-dark"><%= labels.rupiah(t.total_amount ?? t.amount) %></td>
+                                    <td class="small text-muted"><%= t.payment_method || '-' %></td>
+                                    <td><span class="ag-badge <%= mapTone(p.tone) %>"><%= p.text %></span></td>
+                                    <td><span class="ag-badge <%= mapTone(s.tone) %>"><%= s.text %></span></td>
+                                    <td class="small text-muted text-nowrap"><%= labels.date(t.created_local) %></td>
+                                </tr>
+                            <% }) %>
+                        </tbody>
+                    <% } %>
+                </table>
+            </div>
+        <% } else { %>
+            <div class="ag-empty">
+                <i class="bi bi-ticket-perforated"></i>
+                <h6>Belum Ada Data Voucher</h6>
+                <p>Data transaksi dan pembeli voucher hotspot akan tampil di halaman ini.</p>
+            </div>
+        <% } %>
+
+        <div class="p-3 border-top d-flex align-items-center justify-content-between gap-2 small">
+            <span class="text-muted"><%= result.total %> data &middot; halaman <%= result.page %> dari <%= result.pages %></span>
+            <div class="btn-group btn-group-sm">
+                <a class="btn btn-outline-secondary <%= result.page <= 1 ? 'disabled' : '' %>" href="<%= base + (result.page - 1) %>">&laquo; Sebelumnya</a>
+                <a class="btn btn-outline-secondary <%= result.page >= result.pages ? 'disabled' : '' %>" href="<%= base + (result.page + 1) %>">Berikutnya &raquo;</a>
+            </div>
+        </div>
+    </div>
+
+    <%- include('./partials/cashier-shell-bottom', { activeNav: 'voucher' }) %>
+</body>
+</html>
