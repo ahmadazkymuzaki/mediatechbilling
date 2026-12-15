@@ -937,6 +937,12 @@
         try { paint(await api(path)); } catch (e) { dlg.close(); throw e; }
     });
 
+    const PORT_NAMES = ['LAN1', 'LAN2', 'LAN3', 'LAN4', 'SSID1', 'SSID2', 'SSID3', 'SSID4'];
+    function portPicker() {
+        const boxes = PORT_NAMES.map(name => ({ name, el: h('input', { type: 'checkbox' }) }));
+        const ui = h('div', { class: 'chips' }, boxes.map(b => h('label', { class: 'check' }, b.el, h('span', null, b.name))));
+        return { ui, values: () => boxes.filter(b => b.el.checked).map(b => b.name) };
+    }
     function addWanDialog(d) {
         const mode = h('select', null, [['pppoe', 'PPPoE (Router)'], ['dhcp', 'DHCP / IPoE (Router)'], ['bridge', 'Bridge']].map(([v, t]) => h('option', { value: v }, t)));
         const service = h('select', null, [['INTERNET', 'INTERNET'], ['OTHER', 'OTHER'], ['IPTV', 'IPTV']].map(([v, t]) => h('option', { value: v }, t)));
@@ -944,6 +950,7 @@
         const user = h('input', { autocomplete: 'off', maxlength: 64, placeholder: 'Username PPPoE' });
         const pass = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 64, placeholder: 'Password PPPoE' });
         const nat = h('select', null, [['true', 'Aktif'], ['false', 'Nonaktif']].map(([v, t]) => h('option', { value: v }, t)));
+        const ports = portPicker();
         const fUser = field('Username PPPoE', user), fPass = field('Password PPPoE', pass), fNat = field('NAT', nat);
         const sync = () => {
             const m = mode.value;
@@ -955,13 +962,14 @@
         sync();
         formDialog('Tambah WAN Baru', [
             h('p', { class: 'mut mono' }, d.sn),
-            field('Mode WAN', mode), field('Layanan (ServiceList)', service), field('VLAN ID (0 = tanpa tag)', vlan),
+            field('Mode WAN', mode), field('Layanan (ServiceList)', service), field('VLAN ID (0 = tanpa tag / untag)', vlan),
+            field('Port Binding (opsional)', ports.ui),
             fUser, fPass, fNat,
             h('p', { class: 'callout warn' }, 'Membuat WAN baru memakai AddObject (butuh mesin engine Node). Setelah terkirim, tunggu beberapa detik lalu tekan "Ambil info terbaru".')
         ], 'Buat WAN', async close => {
             await api('/devices/' + encodeURIComponent(d.sn) + '/wan/add', {
                 method: 'POST',
-                body: { mode: mode.value, service: service.value, vlan: vlan.value, username: user.value, password: pass.value, nat: nat.value === 'true' }
+                body: { mode: mode.value, service: service.value, vlan: vlan.value, username: user.value, password: pass.value, nat: nat.value === 'true', ports: ports.values() }
             });
             close(); toast('Permintaan tambah WAN masuk antrean.');
         });
@@ -972,15 +980,17 @@
         const choice = () => h('select', null, [['', 'Tidak diubah'], ['true', 'Aktif'], ['false', 'Nonaktif']].map(([v, t]) => h('option', { value: v }, t)));
         const enable = choice(), nat = choice();
         const vlan = h('input', { type: 'number', min: 0, max: 4094, value: w.vlan, disabled: !w.hasVlan, inputmode: 'numeric' });
+        const ports = portPicker();
         const code = h('input', { maxlength: 4, minlength: 4, class: 'mono', autocomplete: 'off', required: w.management });
         formDialog('Ubah WAN', [h('p', { class: 'mut mono' }, d.sn + ' · ' + (w.name || w.kind)),
             w.management ? h('p', { class: 'callout bad' }, 'WAN ini dipakai modem untuk terhubung ke ACS. Bila salah, modem putus dari ACS dan harus diperbaiki di lokasi.') : null,
             w.kind === 'PPPoE' ? [field('Username PPPoE', user), field('Password PPPoE', pass)] : null,
             field('Status WAN', enable), field('NAT', nat), field('VLAN ID (0 = tanpa tag)', vlan),
-            h('p', { class: 'callout warn' }, 'Status, NAT, dan VLAN dikirim sebagai teks oleh acslite; sebagian modem bisa menolaknya. Cek hasilnya dengan "Ambil info terbaru".'),
+            field('Ubah Port Binding (biarkan kosong jika tidak diubah)', ports.ui),
             w.management ? field('Ketik 4 karakter terakhir serial', code) : null],
         'Kirim ke modem', async close => {
-            await api('/devices/' + encodeURIComponent(d.sn) + '/wan', { method: 'POST', body: { id: w.id, username: w.kind === 'PPPoE' ? user.value : null, password: pass.value, enable: enable.value, nat: nat.value, vlan: vlan.value, confirm: code.value } });
+            const p = ports.values();
+            await api('/devices/' + encodeURIComponent(d.sn) + '/wan', { method: 'POST', body: { id: w.id, username: w.kind === 'PPPoE' ? user.value : null, password: pass.value, enable: enable.value, nat: nat.value, vlan: vlan.value, ports: p.length ? p : undefined, confirm: code.value } });
             close(); toast('Perubahan WAN masuk antrean.');
         });
     }

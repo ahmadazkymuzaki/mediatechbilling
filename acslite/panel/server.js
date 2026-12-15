@@ -32,6 +32,17 @@ const MAX_SESSION_MS = 12 * 60 * 60 * 1000; // wajib masuk ulang walau terus akt
 const ROLES = { viewer: 1, operator: 2, admin: 3 };
 const MAX_APPLY = 20;
 const IGD = 'InternetGatewayDevice.';
+const PORT_MAP = {
+    LAN1: IGD + 'LANDevice.1.LANEthernetInterfaceConfig.1',
+    LAN2: IGD + 'LANDevice.1.LANEthernetInterfaceConfig.2',
+    LAN3: IGD + 'LANDevice.1.LANEthernetInterfaceConfig.3',
+    LAN4: IGD + 'LANDevice.1.LANEthernetInterfaceConfig.4',
+    SSID1: IGD + 'LANDevice.1.WLANConfiguration.1',
+    SSID2: IGD + 'LANDevice.1.WLANConfiguration.2',
+    SSID3: IGD + 'LANDevice.1.WLANConfiguration.3',
+    SSID4: IGD + 'LANDevice.1.WLANConfiguration.4'
+};
+const portPaths = list => [...new Set(list.map(x => String(x || '').toUpperCase()))].filter(x => PORT_MAP[x]).map(x => PORT_MAP[x]);
 const PON = IGD + 'WANDevice.1.X_CT-COM_EponInterfaceConfig.';
 const WLAN = IGD + 'LANDevice.1.WLANConfiguration.1.';
 const { SECRET } = vp;
@@ -966,6 +977,10 @@ const routes = [
             set(cfg + 'VLANIDMark', String(v), 'vlan=' + v);
             set(cfg + 'Mode', v ? '2' : '0', 'mode vlan=' + (v ? 'tag' : 'untag'));
         }
+        if (Array.isArray(body.ports)) {
+            const bound = portPaths(body.ports);
+            set(w.id + 'X_CT-COM_LanInterface', bound.join(','), 'binding=' + (body.ports.join(',') || 'kosong'));
+        }
         need(changed.length, 'Tidak ada yang diubah.');
         await task(d.serial_number, 'SetParameterValues', { parameters });
         await kick(d.serial_number);
@@ -987,6 +1002,8 @@ const routes = [
             need(password.length <= 64, 'Password PPPoE maksimal 64 karakter.');
         }
         const nat = body.nat !== false && body.nat !== 'false';
+        const ports = Array.isArray(body.ports) ? body.ports : [];
+        const bound = portPaths(ports);
         const p = params(d), keys = Object.keys(p);
         const linkObj = keys.some(k => k.includes('X_CT-COM_WANGponLinkConfig')) ? 'X_CT-COM_WANGponLinkConfig'
             : keys.some(k => k.includes('X_CT-COM_WANEponLinkConfig')) ? 'X_CT-COM_WANEponLinkConfig'
@@ -996,14 +1013,13 @@ const routes = [
         const connPrefix = devPrefix + connObj + '.{j}.';
         const parameters = {}, types = {};
         const set = (k, v, type) => { parameters[k] = v; if (type) types[k] = type; };
-        if (vlan > 0) {
-            set(devPrefix + linkObj + '.Enable', true, 'xsd:boolean');
-            set(devPrefix + linkObj + '.Mode', '2', 'xsd:unsignedInt');
-            set(devPrefix + linkObj + '.VLANIDMark', String(vlan), 'xsd:unsignedInt');
-        }
+        set(devPrefix + linkObj + '.Enable', true, 'xsd:boolean');
+        set(devPrefix + linkObj + '.Mode', vlan > 0 ? '2' : '0', 'xsd:unsignedInt');
+        set(devPrefix + linkObj + '.VLANIDMark', String(vlan), 'xsd:unsignedInt');
         set(connPrefix + 'Enable', true, 'xsd:boolean');
         set(connPrefix + 'ConnectionType', mode === 'bridge' ? 'PPPoE_Bridged' : 'IP_Routed', 'xsd:string');
         set(connPrefix + 'X_CT-COM_ServiceList', service, 'xsd:string');
+        if (bound.length) set(connPrefix + 'X_CT-COM_LanInterface', bound.join(','), 'xsd:string');
         if (mode === 'pppoe') {
             set(connPrefix + 'Username', username, 'xsd:string');
             if (password) set(connPrefix + 'Password', password, 'xsd:string');
@@ -1032,7 +1048,7 @@ const routes = [
             throw new HttpError(409, 'Tambah WAN gagal (pastikan mesin ACS memakai engine Node).');
         }
         const immediate = await kick(d.serial_number);
-        audit(user.username, 'tambah WAN', d.serial_number, `${mode.toUpperCase()} ${service}${vlan ? ' VLAN ' + vlan : ''}${username ? ' user=' + username : ''}`);
+        audit(user.username, 'tambah WAN', d.serial_number, `${mode.toUpperCase()} ${service}${vlan ? ' VLAN ' + vlan : ' untag'}${bound.length ? ' bind=' + ports.join(',') : ''}${username ? ' user=' + username : ''}`);
         return { queued: true, immediate };
     }],
     ['GET', /^\/api\/templates$/, 'viewer', () => templates().map(maskTemplate)],
