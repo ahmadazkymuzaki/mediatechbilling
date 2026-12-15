@@ -10,7 +10,7 @@
 (function () {
     'use strict';
 
-    const AUTH_URL_PATTERN = /\/(admin\/login|customer\/login|collector\/login|cashier\/login|agent\/login|technician\/request-otp|teknisi\/request-otp|api\/register\/request-otp)(\?|$)/i;
+    const AUTH_URL_PATTERN = /\/(admin\/login|customer\/login(\/email)?|customer\/otp(\/email)?|collector\/login|cashier\/login|agent\/login|technician\/request-otp|teknisi\/request-otp|api\/register\/request-otp)(\?|$)/i;
 
     let turnstileScriptPromise = null;
     let activeSiteKey = '';
@@ -52,8 +52,10 @@
     function findPrimaryLoginForm() {
         return (
             document.getElementById('loginForm') ||
+            document.getElementById('otpForm') ||
             document.getElementById('phoneForm') ||
             document.querySelector('form[action*="/login"]') ||
+            document.querySelector('form[action*="/otp"]') ||
             document.querySelector('form[action*="/request-otp"]') ||
             document.querySelector('form')
         );
@@ -214,9 +216,15 @@
         });
     }
 
-    // 3. Initial page-load check (covers traditional form-POST pages like /agent/login & /technician/login)
+    // 3. Initial page-load check (covers traditional form-POST pages like /agent/login, /technician/login, /customer/otp)
     async function checkInitialRequirement() {
         hookJQuery();
+        const form = findPrimaryLoginForm();
+        const serverSiteKey = form && form.dataset ? (form.dataset.turnstileSitekey || '').trim() : '';
+        if (serverSiteKey) {
+            activateTurnstile(serverSiteKey);
+            return;
+        }
         try {
             const portal = detectPortalFromLocation();
             const res = await fetch('/api/security/captcha-status?portal=' + encodeURIComponent(portal), {

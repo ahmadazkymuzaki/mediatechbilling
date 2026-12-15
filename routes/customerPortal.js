@@ -694,18 +694,18 @@ router.post('/login', (req, res, next) => {
 
         const failNf = await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'Nomor HP tidak terdaftar' });
 
-        // Anti-enumeration: when OTP login is on, behave exactly like a real OTP dispatch
-        if (getBooleanSetting('customerPortalOtp', false)) {
-            if (wantsJson(req)) {
-                return res.json({ success: true, message: 'OTP berhasil dikirim', redirect: `/customer/otp?phone=${normalizedPhone}` });
-            }
-            return res.render('customer/auth/otp', { phone: normalizedPhone, error: null, otp_length: parseInt(settings.otp_length || '6', 10), settings });
-        }
-
         if (wantsJson(req)) {
-            return res.status(401).json({ success: false, code: 'LOGIN_FAILED', message: 'Nomor HP tidak dapat diverifikasi. Periksa kembali nomor Anda.', ...captchaInfo(failNf) });
+            return res.status(401).json({
+                success: false,
+                code: 'PHONE_NOT_REGISTERED',
+                message: 'Nomor WhatsApp belum terdaftar. Periksa kembali nomor Anda atau daftar layanan baru.',
+                ...captchaInfo(failNf)
+            });
         }
-        return res.render('customer/auth/login', { settings, error: 'Nomor HP tidak dapat diverifikasi.' });
+        return res.status(401).render('customer/auth/login', {
+            settings,
+            error: 'Nomor WhatsApp belum terdaftar. Periksa kembali nomor Anda atau daftar layanan baru.'
+        });
     }
 
     // Aktifkan OTP hanya jika setting boolean kanonik bernilai true
@@ -937,7 +937,21 @@ router.post('/login/email',
 router.post('/otp/email',
   (req, res, next) => { req.body = req.body || {}; req.body.phone = normalizePhone(req.body.phone || ''); next(); },
   actionLimiter({ actionType: 'OTP_VERIFY', portal: 'customer', targetField: 'phone', maxPerTarget: 12, maxPerIp: 60 }),
-  authGate('customer', { usernameField: 'phone' }),
+  authGate('customer', {
+    usernameField: 'phone',
+    renderHtml: (res, gate) => {
+      const settings = getSettingsWithCache();
+      return res.status(gate.httpStatus || 403).render('customer/auth/otp', {
+        phone: normalizePhone(res.req.body && res.req.body.phone),
+        via: 'email',
+        error: gate.message,
+        otp_length: settings.otp_length || 6,
+        captchaRequired: Boolean(gate.captchaRequired),
+        turnstileSiteKey: gate.turnstileSiteKey || '',
+        settings
+      });
+    }
+  }),
   async (req, res) => {
     const reqStart = Date.now();
     const requestId = req.requestId || crypto.randomUUID();
@@ -945,16 +959,16 @@ router.post('/otp/email',
     const ip_address = resolveTrustedClientIp(req);
     const user_agent = req.headers['user-agent'];
     const settings = getSettingsWithCache();
-    const page = (status, error) => res.status(status).render('customer/auth/otp', { phone: normalizedPhone, via: 'email', error, otp_length: res.locals.emailOtpLength || 6, settings });
+    const page = (status, error, extra = {}) => res.status(status).render('customer/auth/otp', { phone: normalizedPhone, via: 'email', error, otp_length: res.locals.emailOtpLength || 6, settings, ...extra });
     try {
       res.locals.emailOtpLength = (await require('../services/email/settings').get()).otp.length;
       if (!(await emailLoginReady())) return page(409, 'Email OTP sedang tidak tersedia. Gunakan WhatsApp.');
       const account = await emailAccount(normalizedPhone);
       const result = account && await emailOtp.verify({ purpose: 'login', role: 'customer', accountId: account.id, code: req.body.otp, req });
       if (!result?.ok) {
-        await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'Email OTP salah' });
+        const failEmailOtp = await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'Email OTP salah' });
         authHistoryService.logLogin({ user_id: normalizedPhone, user_type: 'customer', username: normalizedPhone, ip_address, user_agent, status: 'failed', message: 'Email OTP salah' }).catch(() => {});
-        return page(200, 'Kode salah atau sudah kedaluwarsa.');
+        return page(200, 'Kode salah atau sudah kedaluwarsa.', captchaInfo(failEmailOtp));
       }
       return await finishOtpLogin(req, res, { normalizedPhone, method: 'email_otp', endpoint: 'POST /customer/otp/email', requestId, reqStart, ip_address, user_agent, verifyDurationMs: 0, maskedUser: maskIdentifier(normalizedPhone) });
     } catch (e) {
@@ -1038,7 +1052,20 @@ router.get('/otp', async (req, res) => {
 router.post('/otp',
   (req, res, next) => { req.body = req.body || {}; req.body.phone = normalizePhone(req.body.phone || ''); next(); },
   actionLimiter({ actionType: 'OTP_VERIFY', portal: 'customer', targetField: 'phone', maxPerTarget: 12, maxPerIp: 60 }),
-  authGate('customer', { usernameField: 'phone' }),
+  authGate('customer', {
+    usernameField: 'phone',
+    renderHtml: (res, gate) => {
+      const settings = getSettingsWithCache();
+      return res.status(gate.httpStatus || 403).render('customer/auth/otp', {
+        phone: normalizePhone(res.req.body && res.req.body.phone),
+        error: gate.message,
+        otp_length: settings.otp_length || 6,
+        captchaRequired: Boolean(gate.captchaRequired),
+        turnstileSiteKey: gate.turnstileSiteKey || '',
+        settings
+      });
+    }
+  }),
   async (req, res) => {
   const reqStart = Date.now();
   const requestId = req.requestId || crypto.randomUUID();
@@ -1054,7 +1081,7 @@ router.post('/otp',
   try {
     if (!data || Date.now() > data.expires) {
       if (data) otpStore.delete(normalizedPhone);
-      await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'OTP kadaluarsa/tidak ada' });
+      const failExp = await loginFailed(req, { portal: 'customer', rawUsername: normalizedPhone, reason: 'OTP kadaluarsa/tidak ada' });
       logCustomerAuthEvent({
           requestId, endpoint: 'POST /customer/otp', stage: 'otp_verify', httpStatus: 400,
           totalDurationMs: Date.now() - reqStart, errorCategory: 'OTP_EXPIRED', maskedUser, clientIp: ip_address
@@ -1063,7 +1090,7 @@ router.post('/otp',
         user_id: normalizedPhone, user_type: 'customer', username: normalizedPhone,
         ip_address, user_agent, status: 'failed', message: 'OTP tidak valid atau kadaluarsa'
       }).catch(() => {});
-      return res.render('customer/auth/otp', { phone: normalizedPhone, error: 'OTP salah atau sudah kadaluarsa.', otp_length: settings.otp_length || 6, settings });
+      return res.render('customer/auth/otp', { phone: normalizedPhone, error: 'OTP salah atau sudah kadaluarsa.', otp_length: settings.otp_length || 6, ...captchaInfo(failExp), settings });
     }
 
     data.attempts = (data.attempts || 0) + 1;
@@ -1094,7 +1121,7 @@ router.post('/otp',
         user_id: normalizedPhone, user_type: 'customer', username: normalizedPhone,
         ip_address, user_agent, status: 'failed', message: 'OTP salah'
       }).catch(() => {});
-      return res.render('customer/auth/otp', { phone: normalizedPhone, error: 'OTP salah atau sudah kadaluarsa.', otp_length: settings.otp_length || 6, settings });
+      return res.render('customer/auth/otp', { phone: normalizedPhone, error: 'OTP salah atau sudah kadaluarsa.', otp_length: settings.otp_length || 6, ...captchaInfo(failOtp), settings });
     }
 
     // Sukses login: hapus OTP & regenerate session ID
