@@ -20,7 +20,8 @@ function handleError(res, err, fallbackMsg = 'Terjadi kesalahan pada server') {
         return res.status(err.statusCode || 400).json({
             success: false,
             message: err.message,
-            fieldErrors: err.fieldErrors || {}
+            fieldErrors: err.fieldErrors || {},
+            canForceDelete: Boolean(err.canForceDelete)
         });
     }
     logger.error('[USER-MANAGEMENT] Error:', err);
@@ -189,13 +190,14 @@ router.post('/api/telegram/:id/revoke-session', requireInteractiveAdmin, async (
     }
 });
 
-// DELETE /admin/users/api/:role/:id — Safe Delete User
+// DELETE /admin/users/api/:role/:id — Safe Delete User (supports ?force=1 for agent cleanup)
 router.delete('/api/:role/:id', requireInteractiveAdmin, async (req, res) => {
     try {
-        await userManagementService.deleteUser(req.params.role, req.params.id, req);
+        const force = req.query.force === '1' || req.query.force === 'true' || req.body?.force === true;
+        await userManagementService.deleteUser(req.params.role, req.params.id, req, { force });
         res.json({
             success: true,
-            message: 'Akun pengguna berhasil dihapus'
+            message: force ? 'Akun pengguna berhasil dihapus permanen' : 'Akun pengguna berhasil dihapus'
         });
     } catch (err) {
         handleError(res, err, 'Gagal menghapus akun pengguna');

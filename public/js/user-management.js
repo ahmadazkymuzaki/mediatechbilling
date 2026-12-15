@@ -1443,8 +1443,28 @@
                 headers: { Accept: 'application/json' }
             });
             const json = await res.json();
-            if (json.success) { notify('success', json.message); loadList(); }
-            else notify('error', json.message || 'Penghapusan ditolak oleh sistem');
+            if (json.success) {
+                notify('success', json.message);
+                loadList();
+            } else if (json.canForceDelete) {
+                const forceOk = await askConfirm({
+                    title: 'Konfirmasi Hapus Paksa',
+                    subtitle: `${ROLE_META[role]?.label || role}: ${name}`,
+                    message: `${json.message}\n\nTindakan ini akan menghapus akun beserta saldo/mutasi terkait secara permanen dan tidak dapat dibatalkan.`,
+                    confirmText: 'Ya, Hapus Paksa',
+                    variant: 'danger'
+                });
+                if (!forceOk) return;
+                const forceRes = await fetch(`/admin/users/api/${encodeURIComponent(role)}/${id}?force=1`, {
+                    method: 'DELETE',
+                    headers: { Accept: 'application/json' }
+                });
+                const forceJson = await forceRes.json();
+                if (forceJson.success) { notify('success', forceJson.message); loadList(); }
+                else notify('error', forceJson.message || 'Gagal menghapus paksa akun');
+            } else {
+                notify('error', json.message || 'Penghapusan ditolak oleh sistem');
+            }
         }
     });
 

@@ -1350,11 +1350,12 @@ async function revokeTelegramSession(id, req) {
 /**
  * DELETE USER WITH FINANCIAL / AUDIT INTEGRITY GUARDS
  */
-async function deleteUser(role, id, req) {
+async function deleteUser(role, id, req, { force = false } = {}) {
     const normRole = cleanStr(role).toLowerCase();
     const numId = parseInt(id, 10);
     const before = await getUserByRoleAndId(normRole, numId);
     const currentAdminId = req?.session?.adminId ? Number(req.session.adminId) : null;
+    const forceDelete = Boolean(force);
 
     if (normRole === 'admin') {
         if (currentAdminId && currentAdminId === numId) {
@@ -1427,12 +1428,25 @@ async function deleteUser(role, id, req) {
             dbGet('SELECT COUNT(*) AS cnt FROM agent_monthly_payments WHERE agent_id = ?', [numId]).catch(() => ({ cnt: 0 }))
         ]);
         const ledgerCount = Number(txCnt?.cnt || 0) + Number(vsCnt?.cnt || 0) + Number(mpCnt?.cnt || 0);
-        if (ledgerCount > 0 || before.balance > 0) {
-            throw new ValidationError(
-                `Agen memiliki saldo Rp ${before.balance.toLocaleString('id-ID')} atau ${ledgerCount} mutasi transaksi. Gunakan fitur Nonaktifkan/Suspend untuk menjaga histori buku besar.`
+        const bal = Number(before.balance || 0);
+        if ((ledgerCount > 0 || bal > 0) && !forceDelete) {
+            const parts = [];
+            if (bal > 0) parts.push(`saldo Rp ${bal.toLocaleString('id-ID')}`);
+            if (ledgerCount > 0) parts.push(`${ledgerCount} mutasi transaksi`);
+            const err = new ValidationError(
+                `Agen ini masih memiliki ${parts.join(' dan ')}. Anda dapat menggunakan Nonaktifkan/Suspend, atau konfirmasi Hapus Paksa jika yakin ingin menghapus permanen.`
             );
+            err.canForceDelete = true;
+            throw err;
         }
-        await dbRun('DELETE FROM agent_balances WHERE agent_id = ?', [numId]);
+        if (forceDelete) {
+            await dbRun('DELETE FROM agent_transactions WHERE agent_id = ?', [numId]).catch(() => {});
+            await dbRun('DELETE FROM agent_voucher_sales WHERE agent_id = ?', [numId]).catch(() => {});
+            await dbRun('DELETE FROM agent_monthly_payments WHERE agent_id = ?', [numId]).catch(() => {});
+        }
+        await dbRun('DELETE FROM agent_balance_requests WHERE agent_id = ?', [numId]).catch(() => {});
+        await dbRun('DELETE FROM agent_notifications WHERE agent_id = ?', [numId]).catch(() => {});
+        await dbRun('DELETE FROM agent_balances WHERE agent_id = ?', [numId]).catch(() => {});
         await dbRun('DELETE FROM agents WHERE id = ?', [numId]);
     } else if (normRole === 'telegram') {
         await dbRun('DELETE FROM telegram_sessions WHERE CAST(telegram_user_id AS TEXT) = ?', [String(before.telegram_user_id)]).catch(() => {});
@@ -1444,8 +1458,8 @@ async function deleteUser(role, id, req) {
         'DELETE',
         'USER_MANAGEMENT',
         `${normRole.toUpperCase()}:${numId}`,
-        `Menghapus akun ${normRole} (${before.username || before.name})`,
-        { beforeData: sanitizeUserForLog(before) }
+        `Menghapus${forceDelete ? ' paksa' : ''} akun ${normRole} (${before.username || before.name})`,
+        { beforeData: sanitizeUserForLog(before), forceDeleted: forceDelete }
     );
     return { deleted: true };
 }

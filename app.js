@@ -47,36 +47,8 @@ const noCache = (req, res, next) => {
 };
 
 
-// Import technician sync service for hot-reload
-const technicianSync = {
-    start() {
-        const fs = require('fs');
-        const db = billingManager.db;
-
-        const sync = () => {
-            try {
-                const settings = getSettingsWithCache();
-                Object.keys(settings).filter(k => k.startsWith('technician_numbers.')).forEach(k => {
-                    const phone = settings[k];
-                    if (phone) {
-                        db.run(`INSERT OR IGNORE INTO technicians (phone, name, role, is_active, created_at) VALUES (?, ?, "technician", 1, datetime('now', '+7 hours'))`,
-                            [phone, `Teknisi ${phone.slice(-4)}`]);
-                    }
-                });
-                console.log('ðŸ“± Technician numbers synced from settings.json');
-            } catch (e) {
-                console.error('Sync error:', e.message);
-            }
-        };
-
-        fs.watchFile('settings.json', { interval: 1000 }, sync);
-        sync(); // Initial sync
-        console.log('ðŸ”„ Technician auto-sync enabled - settings.json changes will auto-update technicians');
-    }
-};
-
-// Start technician sync service
-technicianSync.start();
+// Technicians are managed exclusively via User Management / DB (`technicians` table), not auto-seeded from settings.json.
+// (`technician_numbers.*` in settings.json is only used for WhatsApp alert routing in config/whatsapp.js & pppoe-notifications.js.)
 
 // Ensure all admin passwords in database use bcrypt (Admins are managed exclusively via User Management DB, not settings.json)
 const adminSync = {
