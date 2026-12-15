@@ -94,12 +94,13 @@ router.post('/ocsp/:tier', ocspRawParser, async (req, res) => {
     }
 });
 
-router.get('/ocsp/:tier/*', async (req, res) => {
+router.get('/ocsp/:tier/*encoded', async (req, res) => {
     const tier = req.params.tier === 'root' ? 'root' : (req.params.tier === 'issuing' ? 'issuing' : null);
     if (!tier) return res.status(404).end();
     try {
         await dsigService.ensureReady();
-        const encoded = decodeURIComponent(String(req.params[0] || '').trim());
+        const rawParam = Array.isArray(req.params.encoded) ? req.params.encoded.join('/') : String(req.params.encoded || '');
+        const encoded = decodeURIComponent(rawParam.trim());
         if (!encoded || encoded.length > 12000) return res.status(400).end();
         const reqBuf = Buffer.from(encoded, 'base64');
         const { knownSerials, revokedMap } = await dsigService.getLocalOcspSerialSets();
