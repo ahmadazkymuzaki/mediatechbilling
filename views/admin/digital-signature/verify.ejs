@@ -10,59 +10,12 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="/css/admin-style.css" rel="stylesheet">
     <link href="/css/collector-pages.css" rel="stylesheet">
-
-    <style>
-        .ver-dropzone {
-            border: 1.5px dashed #cbd5e1;
-            border-radius: 10px;
-            padding: 2rem 1.25rem;
-            text-align: center;
-            cursor: pointer;
-            background: rgba(248, 250, 252, 0.7);
-            transition: border-color 0.15s ease, background-color 0.15s ease;
-        }
-        .ver-dropzone:hover, .ver-dropzone.dragover {
-            border-color: #2563eb;
-            background: rgba(37, 99, 235, 0.04);
-        }
-        .ver-summary-grid {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 0.75rem;
-        }
-        @media (max-width: 991.98px) { .ver-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-        @media (max-width: 575.98px) { .ver-summary-grid { grid-template-columns: 1fr; } }
-        .ver-indicator {
-            border: 1px solid var(--card-border, #e2e8f0);
-            border-radius: 9px;
-            padding: 0.85rem 1rem;
-            background: var(--card-bg, #fff);
-        }
-        .ver-indicator__label {
-            font-size: 0.72rem;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-            color: var(--text-muted, #64748b);
-            margin-bottom: 0.3rem;
-        }
-        .ver-kv {
-            width: 100%;
-            border-collapse: collapse;
-            font-size: 0.82rem;
-        }
-        .ver-kv th, .ver-kv td {
-            padding: 0.45rem 0.6rem;
-            border-bottom: 1px solid var(--card-border, #e2e8f0);
-            vertical-align: top;
-        }
-        .ver-kv th { width: 185px; color: var(--text-muted, #64748b); font-weight: 600; }
-    </style>
+    <link href="/css/digital-signature.css" rel="stylesheet">
 </head>
 <body>
     <%- include('../partials/sidebar') %>
 
-    <main class="main-content">
+    <main class="main-content dsig-page">
         <div class="container-fluid py-4">
             <div class="col-page-header">
                 <div class="col-header-left">
@@ -74,12 +27,12 @@
                         <p class="col-subtitle">Pemeriksaan kriptografis independen CMS/CAdES, ByteRange, ESSCertIDv2, Certificate Chain, OCSP/CRL, Timestamp TSA &amp; DSS/LTV</p>
                     </div>
                 </div>
-                <div class="d-flex gap-2">
-                    <a href="/admin/digital-signature" class="btn btn-outline-primary btn-sm px-3 fw-semibold">
-                        <i class="bi bi-pen me-1"></i>Tanda Tangani PDF
+                <div class="dsig-header-actions">
+                    <a href="/admin/digital-signature" class="btn btn-outline-primary">
+                        <i class="bi bi-pen"></i>Tanda Tangani PDF
                     </a>
-                    <a href="/admin/settings/digital-signature" class="btn btn-outline-secondary btn-sm px-3 fw-semibold">
-                        <i class="bi bi-gear me-1"></i>Trust Store &amp; PSrE
+                    <a href="/admin/settings/digital-signature" class="btn btn-outline-secondary">
+                        <i class="bi bi-gear"></i>Trust Store &amp; PSrE
                     </a>
                 </div>
             </div>
@@ -98,8 +51,8 @@
                         <div class="fw-semibold text-dark" id="verifyDropLabel">Klik atau seret dokumen PDF ke sini untuk verifikasi kriptografis</div>
                         <div class="small text-muted">Memeriksa seluruh signature, deteksi modifikasi pasca-signing, rantai sertifikat X.509, RFC 3161 TSA, dan DSS/VRI</div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center mt-2">
-                        <div class="form-check small">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+                        <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="liveRevocationCheck" checked>
                             <label class="form-check-label text-muted" for="liveRevocationCheck">Periksa status pencabutan sertifikat (OCSP / CRL) secara live jika belum tertanam di /DSS</label>
                         </div>
@@ -147,16 +100,16 @@
                         <i class="bi bi-clock-history me-2 text-primary"></i>Riwayat Pemeriksaan PDF Terakhir
                     </div>
                 </div>
-                <div class="table-responsive">
-                    <table class="col-table">
+                <div class="dsig-table-wrap">
+                    <table class="dsig-table">
                         <thead>
                             <tr>
                                 <th>Waktu</th>
                                 <th>Nama File</th>
-                                <th>Signature</th>
-                                <th>Keaslian Dokumen</th>
-                                <th>Identitas Penandatangan</th>
-                                <th>Timestamp TSA</th>
+                                <th class="text-center">Sig</th>
+                                <th>Keaslian</th>
+                                <th>Identitas</th>
+                                <th>TSA</th>
                                 <th>LTV</th>
                                 <th>Tingkat PAdES</th>
                                 <th class="text-end">Laporan</th>
@@ -168,18 +121,18 @@
                             <% } else { %>
                                 <% recentValidations.forEach(v => { %>
                                     <tr>
-                                        <td class="small text-nowrap"><%= v.verified_at %></td>
-                                        <td>
-                                            <div class="fw-semibold text-dark"><%= v.filename %></div>
-                                            <div class="font-monospace text-muted" style="font-size:0.72rem;"><%= (v.file_sha256 || '').slice(0, 24) %>...</div>
+                                        <td class="small text-nowrap text-muted"><%= v.verified_at %></td>
+                                        <td class="dsig-filename-cell">
+                                            <span class="dsig-filename" title="<%= v.filename %>"><%= v.filename %></span>
+                                            <div class="dsig-hash-sub"><%= (v.file_sha256 || '').slice(0, 20) %>...</div>
                                         </td>
-                                        <td><%= v.signature_count %></td>
-                                        <td><span class="badge <%= v.document_authentic === 'Valid' ? 'bg-success' : (v.document_authentic === 'Invalid' ? 'bg-danger' : 'bg-secondary') %>"><%= v.document_authentic %></span></td>
-                                        <td><span class="badge <%= v.signer_identity_status === 'Valid' ? 'bg-success' : (v.signer_identity_status === 'Invalid' ? 'bg-danger' : 'bg-warning text-dark') %>"><%= v.signer_identity_status %></span></td>
-                                        <td><%= v.timestamp_status %></td>
-                                        <td><%= v.ltv_status %></td>
-                                        <td><span class="badge bg-light text-dark border"><%= v.pades_level %></span></td>
-                                        <td class="text-end">
+                                        <td class="text-center fw-semibold"><%= v.signature_count %></td>
+                                        <td><span class="badge dsig-badge-pill <%= v.document_authentic === 'Valid' ? 'bg-success' : (v.document_authentic === 'Invalid' ? 'bg-danger' : 'bg-secondary') %>"><%= v.document_authentic %></span></td>
+                                        <td><span class="badge dsig-badge-pill text-nowrap <%= v.signer_identity_status === 'Valid' ? 'bg-success' : (v.signer_identity_status === 'Invalid' ? 'bg-danger' : 'bg-warning text-dark') %>"><%= v.signer_identity_status %></span></td>
+                                        <td><span class="badge dsig-badge-pill <%= v.timestamp_status === 'Valid' ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' %>"><%= v.timestamp_status %></span></td>
+                                        <td><span class="badge dsig-badge-pill text-nowrap <%= v.ltv_status === 'Valid' ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary' %>"><%= v.ltv_status %></span></td>
+                                        <td><span class="badge bg-light text-dark border dsig-badge-pill text-nowrap"><%= v.pades_level %></span></td>
+                                        <td class="text-end text-nowrap">
                                             <a href="/admin/digital-signature/api/validations/<%= v.id %>/report" class="btn btn-sm btn-outline-primary py-1 px-2" title="Unduh Laporan PDF">
                                                 <i class="bi bi-download"></i>
                                             </a>
