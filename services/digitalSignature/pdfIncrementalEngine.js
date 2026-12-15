@@ -15,6 +15,7 @@
 const crypto = require('crypto');
 const zlib = require('zlib');
 const { PDFDocument, PDFName, PDFRef, PDFDict, PDFArray } = require('pdf-lib');
+const { DEFAULT_VERIFY_URL, buildOfficialVectorStampStream } = require('./visualStampRenderer');
 
 const BYTE_RANGE_PLACEHOLDER = '/ByteRange [0 /********** /********** /**********]';
 
@@ -282,49 +283,25 @@ function buildVisualSignatureAppearanceObjects({
     apObjNum,
     fontBoldObjNum,
     fontRegularObjNum,
+    fontObliqueObjNum,
     rect,
     signerName,
-    signerTitle,
     signerOrg,
-    reason,
-    docNumber,
-    signedAtLabel
+    verifyUrl
 }) {
-    const w = Math.max(120, Math.round(rect[2] - rect[0]));
-    const h = Math.max(48, Math.round(rect[3] - rect[1]));
+    const w = Math.max(160, Math.round(rect[2] - rect[0]));
+    const h = Math.max(54, Math.round(rect[3] - rect[1]));
 
-    const clean = (s, maxLen = 42) => escapePdfLiteralString(String(s || '').replace(/[^\x20-\x7E]/g, ' ').trim().slice(0, maxLen));
+    const streamCommands = buildOfficialVectorStampStream({
+        width: w,
+        height: h,
+        qrUrl: verifyUrl || DEFAULT_VERIFY_URL,
+        signerName: signerName || 'MEDIATECH DIGITAL',
+        issuerOrg: signerOrg || 'MediaTech Digital',
+        verifyUrlLabel: DEFAULT_VERIFY_URL
+    });
 
-    const l1 = clean(signerOrg || 'MEDIATECH DIGITAL', 38);
-    const l2 = clean(signerName || 'Authorized Signer', 36);
-    const l3 = clean([signerTitle, docNumber].filter(Boolean).join(' | ') || reason || 'Ditandatangani Secara Elektronik', 44);
-    const l4 = clean(`TTE PAdES: ${signedAtLabel}`, 44);
-
-    // Crisp Enterprise Badge Vector Drawing
-    const streamCommands = [
-        'q',
-        '0.96 0.98 1.00 rg',
-        '0.15 0.39 0.92 RG',
-        '1 w',
-        `0.5 0.5 ${w - 1} ${h - 1} re B`,
-        '0.15 0.39 0.92 rg',
-        `0 0 5 ${h} re f`,
-        'BT',
-        `/F1 7.5 Tf 0.15 0.39 0.92 rg 12 ${h - 14} Td (DITANDATANGANI SECARA ELEKTRONIK - ${l1}) Tj`,
-        'ET',
-        'BT',
-        `/F1 10 Tf 0.06 0.09 0.16 rg 12 ${h - 28} Td (${l2}) Tj`,
-        'ET',
-        'BT',
-        `/F2 7.5 Tf 0.28 0.34 0.42 rg 12 ${h - 40} Td (${l3}) Tj`,
-        'ET',
-        'BT',
-        `/F2 7 Tf 0.39 0.45 0.55 rg 12 ${Math.max(6, h - 51)} Td (${l4}) Tj`,
-        'ET',
-        'Q'
-    ].join('\n');
-
-    const streamBuf = Buffer.from(streamCommands, 'latin1');
+    const compressedBuf = zlib.deflateSync(Buffer.from(streamCommands, 'latin1'));
     const fontBoldObj = {
         objNum: fontBoldObjNum,
         bodyBuffer: Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>', 'latin1')
@@ -333,21 +310,25 @@ function buildVisualSignatureAppearanceObjects({
         objNum: fontRegularObjNum,
         bodyBuffer: Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', 'latin1')
     };
+    const fontObliqueObj = {
+        objNum: fontObliqueObjNum,
+        bodyBuffer: Buffer.from('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique >>', 'latin1')
+    };
     const apObj = {
         objNum: apObjNum,
         bodyBuffer: Buffer.concat([
             Buffer.from(
                 `<< /Type /XObject /Subtype /Form /FormType 1 /BBox [0 0 ${w} ${h}] /Matrix [1 0 0 1 0 0] ` +
-                `/Resources << /Font << /F1 ${fontBoldObjNum} 0 R /F2 ${fontRegularObjNum} 0 R >> >> ` +
-                `/Length ${streamBuf.length} >>\nstream\n`,
+                `/Resources << /Font << /F1 ${fontBoldObjNum} 0 R /F2 ${fontRegularObjNum} 0 R /F3 ${fontObliqueObjNum} 0 R >> >> ` +
+                `/Filter /FlateDecode /Length ${compressedBuf.length} >>\nstream\n`,
                 'latin1'
             ),
-            streamBuf,
+            compressedBuf,
             Buffer.from('\nendstream', 'latin1')
         ])
     };
 
-    return [fontBoldObj, fontRegularObj, apObj];
+    return [fontBoldObj, fontRegularObj, fontObliqueObj, apObj];
 }
 
 /**
@@ -411,19 +392,17 @@ async function signPdfIncrementally(pdfBuffer, {
     if (hasVisual && sigType === 'Sig') {
         const fontBoldObjNum = nextObj++;
         const fontRegObjNum = nextObj++;
+        const fontObliqueObjNum = nextObj++;
         const apObjNum = nextObj++;
-        const signedAtLabel = new Date(signingDate.getTime() + 7 * 3600 * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' WIB';
         const apObjs = buildVisualSignatureAppearanceObjects({
             apObjNum,
             fontBoldObjNum,
             fontRegularObjNum: fontRegObjNum,
+            fontObliqueObjNum,
             rect: visualRect.map(Number),
             signerName,
-            signerTitle,
             signerOrg,
-            reason,
-            docNumber,
-            signedAtLabel
+            verifyUrl: DEFAULT_VERIFY_URL
         });
         incrementalObjects.push(...apObjs);
         apEntryStr = `/AP << /N ${apObjNum} 0 R >>\n`;

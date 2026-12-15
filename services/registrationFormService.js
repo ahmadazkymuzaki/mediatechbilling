@@ -18,6 +18,7 @@ const path = require('path');
 const crypto = require('crypto');
 const PDFDocument = require('pdfkit');
 const { signPdfBufferAsync } = require('./pdfSignService');
+const { drawOfficialStampOnPdfKit, DEFAULT_VERIFY_URL } = require('./digitalSignature/visualStampRenderer');
 const QRCode = require('qrcode');
 const billingManager = require('../config/billing');
 const { parsePhone } = require('../utils/phone');
@@ -50,7 +51,7 @@ const dbRun = (sql, params = []) => new Promise((resolve, reject) =>
 
 // Naikkan angka ini setiap kali tata letak PDF berubah: dokumen arsip berlayout lama otomatis
 // digantikan versi baru (arsip lama tetap tersimpan, tidak dihapus/ditimpa).
-const LAYOUT_VERSION = 9; // v9: 3-Tier Local PKI + Signer & TSA OCSP/CRL in /DSS (Komdigi verifyPDF LTV Green)
+const LAYOUT_VERSION = 10; // v10: Official Indonesian TTE visual stamp (QR + 5-line typography) + 3-Tier Local PKI /DSS LTV
 
 let tableReady = null;
 function ensureArchiveTable() {
@@ -676,29 +677,32 @@ function drawSignatures(doc, data) {
     const sig = data.signature;
     const adminX = PAGE.margin + w + gap;
     if (sig) {
-        doc.roundedRect(adminX, y, w, boxH, 4).lineWidth(0.8).stroke(COLORS.line);
-        doc.font('Helvetica-Bold').fontSize(9).fillColor(COLORS.ink)
-            .text('PETUGAS / ADMIN', adminX + 10, y + 8, { width: w - 20, align: 'center', lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(7.2).fillColor('#059669')
-            .text('Ditandatangani Elektronik (Pindai QR Verifikasi)', adminX + 10, y + 19.5, { width: w - 20, align: 'center', lineBreak: false });
+        const companyProfile = getCompanyProfile();
+        doc.font('Helvetica').fontSize(8.2).fillColor(COLORS.ink)
+            .text(`${sig.signedAtLabel}`, adminX, y + 2, { width: w, align: 'left', lineBreak: false });
+        doc.font('Helvetica-Bold').fontSize(8.8).fillColor(COLORS.ink)
+            .text('Petugas / Admin', adminX, y + 14, { width: w, align: 'left', lineBreak: false });
 
-        const qrSize = 52;
-        const qrX = adminX + (w - qrSize) / 2;
-        const qrY = y + 31;
-        doc.roundedRect(qrX - 2.5, qrY - 2.5, qrSize + 5, qrSize + 5, 3).fillAndStroke('#ffffff', COLORS.primaryBorder);
-        if (sig.qrPng) {
-            doc.image(sig.qrPng, qrX, qrY, { width: qrSize, height: qrSize });
-        }
-        if (sig.url) {
-            doc.link(qrX - 2.5, qrY - 2.5, qrSize + 5, qrSize + 5, sig.url);
-        }
+        drawOfficialStampOnPdfKit(doc, {
+            x: adminX,
+            y: y + 30,
+            width: w,
+            qrSize: 52,
+            qrPng: sig.qrPng || null,
+            qrUrl: sig.url || DEFAULT_VERIFY_URL,
+            signerName: sig.signerLabel || companyProfile.name,
+            issuerOrg: companyProfile.name,
+            verifyUrlLabel: DEFAULT_VERIFY_URL
+        });
 
-        doc.font('Helvetica').fontSize(6.5).fillColor(COLORS.muted)
-            .text(`Kode Verifikasi: ${sig.codeLabel}`, adminX + 10, qrY + qrSize + 4.5, { width: w - 20, align: 'center', lineBreak: false });
-        doc.font('Helvetica-Bold').fontSize(8.6).fillColor(COLORS.ink)
-            .text(`( ${sig.signerLabel} )`, adminX + 12, y + boxH - 25, { width: w - 24, align: 'center', ellipsis: true, lineBreak: false });
+        const nameY = y + boxH - 27;
+        const signerText = String(sig.signerLabel || companyProfile.name);
+        doc.font('Helvetica-Bold').fontSize(9.2).fillColor(COLORS.ink)
+            .text(signerText, adminX, nameY, { width: w, ellipsis: true, lineBreak: false });
+        const nameW = Math.min(w, doc.widthOfString(signerText));
+        doc.moveTo(adminX, nameY + 11).lineTo(adminX + nameW, nameY + 11).lineWidth(0.9).strokeColor(COLORS.ink).stroke();
         doc.font('Helvetica').fontSize(7.4).fillColor(COLORS.muted)
-            .text(`Disetujui: ${sig.signedAtLabel}`, adminX + 12, y + boxH - 12.5, { width: w - 24, align: 'center', lineBreak: false });
+            .text(`Kode Verifikasi: ${sig.codeLabel}`, adminX, nameY + 14, { width: w, lineBreak: false });
     } else {
         drawManualBox(adminX, 'PETUGAS / ADMIN', '( ........................................ )', 'Nama jelas & tanda tangan');
     }

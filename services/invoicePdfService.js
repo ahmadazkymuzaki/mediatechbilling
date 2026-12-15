@@ -11,6 +11,7 @@ const PDFDocument = require('pdfkit');
 const QRCode = require('qrcode');
 const billingManager = require('../config/billing');
 const { signPdfBufferAsync } = require('./pdfSignService');
+const { drawOfficialStampOnPdfKit, DEFAULT_VERIFY_URL } = require('./digitalSignature/visualStampRenderer');
 const reg = require('./registrationFormService');
 
 const IMG_DIR = path.join(__dirname, '..', 'public', 'img');
@@ -334,12 +335,27 @@ function render(invoices, settings, company, signature) {
                 if (noteText) doc.font('Helvetica').fontSize(8).fillColor(C.muted).text('Catatan: ' + noteText, LEFT + 8, totalTop + 60, { width: 300, height: 40, ellipsis: true });
             }
 
-            const sx = 372, sw = 190;
-            let sy = Math.min(Math.max(y + 14, 478), 502);
-            doc.font('Helvetica-Bold').fontSize(9.5).fillColor(C.ink).text(company.name, sx, sy, { width: sw, align: 'center', height: 12, ellipsis: true });
-            doc.image(signature.qr, sx + (sw - 84) / 2, sy + 17, { width: 84, height: 84 });
-            doc.link(sx + (sw - 84) / 2, sy + 17, 84, 84, signature.url);
-            doc.font('Helvetica-Bold').fontSize(9.5).fillColor(C.ink).text('FINANCE', sx, sy + 108, { width: sw, align: 'center', lineBreak: false });
+            const sx = 326, sw = 240;
+            let sy = Math.min(Math.max(y + 14, 488), 516);
+            const invDateLabel = longDate(invoices.length > 1 ? todayJakarta() : invoices[0].created_at);
+            doc.font('Helvetica').fontSize(8.5).fillColor(C.ink).text(invDateLabel, sx, sy, { width: sw, lineBreak: false });
+            doc.font('Helvetica-Bold').fontSize(9.2).fillColor(C.ink).text('Finance & Billing', sx, sy + 12, { width: sw, lineBreak: false });
+            drawOfficialStampOnPdfKit(doc, {
+                x: sx,
+                y: sy + 28,
+                width: sw,
+                qrSize: 54,
+                qrPng: signature.qr,
+                qrUrl: signature.url,
+                signerName: company.name,
+                issuerOrg: company.name,
+                verifyUrlLabel: DEFAULT_VERIFY_URL
+            });
+            const finY = sy + 90;
+            doc.font('Helvetica-Bold').fontSize(9.2).fillColor(C.ink).text(company.name, sx, finY, { width: sw, ellipsis: true, lineBreak: false });
+            const finW = Math.min(sw, doc.widthOfString(company.name));
+            doc.moveTo(sx, finY + 11).lineTo(sx + finW, finY + 11).lineWidth(0.9).strokeColor(C.ink).stroke();
+            doc.font('Helvetica').fontSize(7.8).fillColor(C.muted).text('Divisi Finance', sx, finY + 14, { width: sw, lineBreak: false });
 
             drawPaymentAndFooter(doc, settings, company, invoices);
             doc.end();
@@ -470,13 +486,26 @@ function renderFormal(invoices, settings, company, signature) {
             doc.font('Helvetica').fontSize(9).fillColor(GRAY).text(`${info} Cantumkan nomor invoice saat konfirmasi pembayaran.${company.phone ? ' Konfirmasi bisa ke WhatsApp ' + company.phone + '.' : ''}`, 62, py + 3, { width: 258, lineGap: 2.5, height: 62, ellipsis: true });
             doc.rect(L, 601, 2.5, Math.min(Math.max(doc.y, 680), 736) - 601).fill(NAVY);
 
-            doc.rect(345, 601, R - 345, 136).lineWidth(0.8).stroke(RULE);
-            const center = { width: R - 345, align: 'center' };
-            text(company.name, 345, 608, { bold: true, ...center, height: 11 });
-            doc.image(signature.qr, 404, 623, { width: 82, height: 82 });
-            doc.link(404, 623, 82, 82, signature.url);
-            rule(713, 355, 535);
-            text('FINANCE', 345, 721, { bold: true, size: 9, ...center });
+            const fSx = 345, fSw = R - 345;
+            text(longDate(many ? todayJakarta() : first.created_at), fSx, 604, { size: 8.2, color: NAVY, width: fSw });
+            text('Finance & Billing', fSx, 616, { bold: true, size: 8.8, color: NAVY, width: fSw });
+            drawOfficialStampOnPdfKit(doc, {
+                x: fSx,
+                y: 632,
+                width: fSw,
+                qrSize: 52,
+                qrPng: signature.qr,
+                qrUrl: signature.url,
+                signerName: company.name,
+                issuerOrg: company.name,
+                verifyUrlLabel: DEFAULT_VERIFY_URL
+            });
+            const fNameY = 694;
+            text(company.name, fSx, fNameY, { bold: true, size: 9, color: NAVY, width: fSw, height: 11 });
+            doc.font('Helvetica-Bold').fontSize(9);
+            const fNameW = Math.min(fSw, doc.widthOfString(company.name));
+            doc.moveTo(fSx, fNameY + 11).lineTo(fSx + fNameW, fNameY + 11).lineWidth(0.9).strokeColor(NAVY).stroke();
+            text('Divisi Finance', fSx, fNameY + 15, { size: 7.8, color: GRAY, width: fSw });
 
             rule(747);
             doc.font('Helvetica-Bold').fontSize(9);
