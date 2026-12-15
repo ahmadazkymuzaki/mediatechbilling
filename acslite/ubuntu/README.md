@@ -1,182 +1,167 @@
 # MediaTech ACS Lite
 
-ACS TR-069 untuk modem/ONU: server ACS (acslite), gerbang CWMP, dan panel web.
-Bisa dipasang di **Ubuntu 22.04+** (server atau VM) maupun **CT/LXC Proxmox**.
-
-> `acslite` (folder `build/`) adalah program pihak ketiga tanpa source code, dengan hak milik pembuatnya.
+ACS TR-069 ringan untuk manajemen modem/ONU: mesin CWMP (`engine` Node + SQLite), gerbang autentikasi CWMP, dan panel web.
+Bisa dipasang di **Ubuntu 22.04+** (server/VM) maupun **CT/LXC Proxmox**.
 
 ## Daftar isi
 1. [Kebutuhan](#1-kebutuhan)
-2. [Siapkan CT Proxmox](#2-siapkan-ct-proxmox) (lewati bila bukan CT)
-3. [Ambil dari GitHub](#3-ambil-dari-github)
-4. [Pasang](#4-pasang)
-5. [Buka panel](#5-buka-panel)
-6. [Arahkan modem](#6-arahkan-modem)
-7. [Update](#7-update)
-8. [Cadangan dan pemulihan](#8-cadangan-dan-pemulihan)
-9. [Masalah yang sering muncul](#9-masalah-yang-sering-muncul)
-10. [Keamanan dan batasan](#10-keamanan-dan-batasan)
+2. [Siapkan CT Proxmox](#2-siapkan-ct-proxmox)
+3. [Pasang 1 Kali Jalan (Cepat)](#3-pasang-1-kali-jalan-cepat)
+4. [Menyambungkan ke Billing](#4-menyambungkan-ke-billing)
+5. [Arahkan Modem](#5-arahkan-modem)
+6. [Fitur Utama Panel](#6-fitur-utama-panel)
+7. [Pembaruan (Update)](#7-pembaruan-update)
+8. [Cadangan dan Pemulihan](#8-cadangan-dan-pemulihan)
+9. [Masalah yang Sering Muncul](#9-masalah-yang-sering-muncul)
+10. [Keamanan dan Catatan](#10-keamanan-dan-catatan)
+
+---
 
 ## 1. Kebutuhan
-- Ubuntu 22.04 atau lebih baru, 64-bit (x86_64 atau arm64), akses `root`
-- Internet saat memasang (paket Ubuntu dan Node.js diunduh)
-- Saran: RAM 1 GB, disk 8 GB
-- Port kosong: `7547` (modem), `7546` dan `7548` (lokal), `7580` (panel)
+- Ubuntu 22.04 atau lebih baru, 64-bit (`x86_64` atau `arm64`), akses `root`
+- Akses internet saat memasang (untuk mengunduh paket Ubuntu & Node.js)
+- Saran spesifikasi: RAM **512 MB–1 GB** (untuk ±500 modem; **2 GB** untuk 1.500–2.000 modem), disk **8 GB**
+- Port kosong: `7547` (modem/CWMP), `7546` dan `7548` (lokal), `7580` (panel HTTPS)
 - IP tetap
 
-MariaDB dipasang otomatis. Bila server memakai **aaPanel**, MariaDB bawaannya langsung dipakai
-dan installer menanyakan password root MariaDB (aaPanel → Databases → root password).
+> **Mesin bawaan (`ACS_ENGINE=node`)** memakai Node.js + SQLite — **tidak membutuhkan MariaDB**, mendukung **Tambah WAN (`AddObject`)**, pembersihan otomatis daftar klien WiFi, dan hemat RAM. Opsi binari lama tetap tersedia dengan `ACS_ENGINE=go`.
+
+---
 
 ## 2. Siapkan CT Proxmox
+*(Lewati bagian ini bila memakai VM atau server fisik)*
+
 1. Buat CT dari template **Ubuntu 22.04**, *unprivileged*.
-2. **Options → Features → nesting**: aktifkan (perlu untuk service systemd).
-3. **Network**: isi IP tetap.
-4. Nyalakan, lalu masuk lewat **Console**. Bila sulit menempel teks, buka **Shell node** Proxmox
-   dan jalankan `pct enter <ID-CT>`.
+2. **Options → Features → nesting**: **aktifkan** (wajib untuk service systemd).
+3. **Network**: isi IP statis.
+4. Nyalakan CT, lalu masuk lewat **Console** (atau dari Shell node Proxmox jalankan `pct enter <ID-CT>`).
 
-Login `root` dengan password lewat SSH ditolak secara bawaan di Ubuntu. Itu normal; pakai Console.
+---
 
-## 3. Ambil dari GitHub
-Cara ini membuat **tombol update** di panel aktif. Semua perintah dijalankan sebagai `root`.
+## 3. Pasang 1 Kali Jalan (Cepat)
+
+Jalankan perintah berikut sebagai `root` di Console CT. Ganti **`IP_SERVER_BILLING`** dengan IP server Billing Anda *(jika Billing di server yang sama atau belum disambungkan, hapus bagian `BILLING_IP=... `)*:
 
 ```bash
-apt update && apt install -y git
-git clone https://github.com/ahmadazkymuzaki/mediatech-acs.git /opt/mtacs-src
+apt-get update && apt-get install -y git && \
+git clone https://github.com/ahmadazkymuzaki/mediatech-acs.git /opt/mtacs-src && \
+cd /opt/mtacs-src && \
+ACS_ENGINE=node MODEM_SUBNET=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10 bash install.sh && \
+BILLING_IP=IP_SERVER_BILLING bash buka-panel.sh && \
+echo "=== SALIN SERTIFIKAT INI KE BILLING ===" && cat /etc/mtacs-tls/panel.crt
 ```
 
-**Tanpa GitHub:** unggah `acs-ubuntu.tar.gz` ke server, lalu
-`cd /root && tar --no-same-owner -xzf acs-ubuntu.tar.gz && cd acs-ubuntu`. Tombol update tidak aktif.
+> Jika panel juga ingin diakses lewat **IP publik atau domain**, tambahkan di belakang `buka-panel.sh`, contoh:
+> `BILLING_IP=192.168.1.10 bash buka-panel.sh 103.x.x.x`
 
-## 4. Pasang
-```bash
-cd /opt/mtacs-src
-MODEM_SUBNET=10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,100.64.0.0/10 bash install.sh
-```
+Saat installer berjalan:
+1. Isi **username** dan **password admin** (minimal 10 karakter).
+2. Masukkan **kunci 2FA** yang tampil ke Google Authenticator (**+ → Masukkan kunci penyiapan → Berdasarkan waktu**). Jangan bagikan kunci ini.
+3. Di akhir, semua service harus berstatus `active`, dan isi sertifikat `panel.crt` akan tampil di layar.
 
-`MODEM_SUBNET` di atas berarti semua IP lokal. Port modem tertutup untuk internet.
+Buka panel di **`https://<IP-CT>:7580`** (pada peringatan sertifikat self-signed pilih **Advanced → Proceed**), lalu masuk dengan username, password, dan kode 2FA 6 digit.
 
-Installer meminta **username** dan **password admin** (minimal 10 karakter), lalu menampilkan **kunci 2FA**.
-Di Google Authenticator: **+ → Masukkan kunci penyiapan → Berdasarkan waktu**.
-Jangan bagikan atau foto kunci itu.
+### Pilihan instalasi (disimpan di `/etc/mtacs.conf`)
 
-Di akhir, semua service harus `active`.
-
-| Pilihan | Bawaan | Arti |
+| Variabel | Bawaan | Arti |
 |---|---|---|
-| `MODEM_SUBNET` | wajib diisi | subnet modem yang boleh masuk |
-| `GATE_PORT` | 7547 | port ACS URL di modem |
-| `PANEL_PORT` | 7548 | port panel, hanya lokal |
+| `MODEM_SUBNET` | wajib | subnet modem yang boleh mengakses port `7547` |
+| `ACS_ENGINE` | `node` | `node` (engine SQLite, disarankan) atau `go` (binari lama + MariaDB) |
+| `GATE_PORT` | `7547` | port ACS URL untuk modem |
+| `PANEL_PORT` | `7548` | port panel internal (hanya `127.0.0.1`) |
 
-Pilihan disimpan di `/etc/mtacs.conf`, jadi tidak perlu diketik lagi.
+---
 
-### Pindah dari pemasangan paket ke GitHub
-Server yang sudah terpasang dari `acs-ubuntu.tar.gz` cukup menjalankan bagian 3, lalu
-`cd /opt/mtacs-src && bash install.sh`. Akun, pengaturan, dan data tetap.
+## 4. Menyambungkan ke Billing
 
-## 5. Buka panel
+### Bila Billing di server lain
+1. Pastikan `BILLING_IP=<IP-BILLING> bash buka-panel.sh` sudah dijalankan di CT ACS (bisa dijalankan ulang kapan saja).
+2. Di **Panel ACS (`https://<IP-CT>:7580`)** → **Administrasi → Integrasi Billing**:
+   - Klik **Buat token** lalu salin tokennya *(hanya tampil sekali)*.
+   - *(Opsional)* Klik **Izinkan ubah WiFi dan restart** bila ingin pelanggan/admin bisa ubah WiFi & reboot dari Billing.
+3. Di **Billing** → **OLT & ONU → ACS Lite → Pengaturan koneksi**:
+   - **Alamat panel**: `https://<IP-CT>:7580`
+   - **Token**: tempel token dari langkah 2
+   - **Sertifikat**: tempel isi `/etc/mtacs-tls/panel.crt` *(jangan pernah menyalin `panel.key`)*
+   - Klik **Tes koneksi** → **Simpan** → klik **Sinkronkan**.
+
+### Bila Billing di server yang sama
+Gunakan alamat `http://127.0.0.1:7548` dan token dari menu **Integrasi Billing** (tanpa perlu sertifikat).
+
+---
+
+## 5. Arahkan Modem
+- **ACS URL di modem**: `http://<IP-CT>:7547/`
+- Uji pada **2–3 modem** dulu (idealnya beda merek), pastikan muncul di panel dan bisa Summon / ubah WiFi / reboot, baru pindahkan sisanya.
+- Untuk modem lama yang masih mengarah ke **IP publik** (NAT ke CT ini), gunakan menu **Administrasi → URL ACS Modem** untuk memindahkan ke IP lokal secara bertahap (modem yang memakai **domain** otomatis dilindungi dan tidak akan diubah).
+
+---
+
+## 6. Fitur Utama Panel
+- **Perangkat & Detail Modem**: info perangkat, RX/TX power, suhu, daftar klien WiFi aktif (`Active=1`), **Summon**, **Ambil info terbaru**, ubah WiFi *(otomatis mengaktifkan WPA2 `11i` saat mengisi password pada WiFi Open)*, dan **Reboot**.
+- **Tab WAN**: ubah WAN yang ada maupun **+ Tambah WAN** baru (**PPPoE / DHCP / Bridge** + **VLAN tag/untag** + **Port Binding LAN1–4 & SSID1–4**).
+- **URL ACS Modem**: deteksi modem ber-IP publik, proteksi otomatis URL ber-domain, uji 1 modem atau pindah 20 modem sekaligus.
+- **Connection Request**: pindai semua modem online untuk cek respon Summon, **Cek & auto-reset 401** otomatis, serta pengaturan massal **Periodic Inform**.
+- **Multi-vendor & Parameter Virtual**: kategori vendor, model perangkat, discovery parameter, dan template massal.
+- **Autentikasi CWMP**: mode *Terbuka / Amati / Wajib* (HTTP Basic) per perangkat, model, atau vendor.
+
+---
+
+## 7. Pembaruan (Update)
+- **Dari panel**: menu **Administrasi → Pembaruan** → klik **Cek pembaruan** → **Perbarui sekarang** *(khusus admin)*.
+- **Dari terminal CT**: `mtacs-update`
+
+Updater otomatis mengambil versi terbaru dari GitHub, mencadangkan data, memasang, dan memeriksa service. Bila gagal, versi sebelumnya otomatis dikembalikan.
+
+### Berpindah / Rollback Mesin (`node` ↔ `go`)
 ```bash
-cd /opt/mtacs-src && bash buka-panel.sh              # lewat IP server ini
-cd /opt/mtacs-src && bash buka-panel.sh IP-PUBLIK    # ditambah IP publik
+cd /opt/mtacs-src && ACS_ENGINE=node bash install.sh   # pakai mesin Node (SQLite)
+cd /opt/mtacs-src && ACS_ENGINE=go bash install.sh     # kembali ke binari Go (MariaDB)
 ```
 
-Panel terbuka di `https://IP-SERVER:7580`. Sertifikatnya dibuat sendiri, jadi browser memperingatkan:
-pilih **Advanced → Proceed**. Login dengan username, password, dan kode 6 digit.
+---
 
-- Akses dari internet: teruskan **hanya** port `7580` di router ke server ini.
-- Jalankan ulang `buka-panel.sh` setelah IP server berubah.
-- Di aaPanel, izinkan juga port `7580` di tab **Security**.
-- Jam server harus benar (`timedatectl`), karena kode 2FA bergantung pada jam. Di CT, jam mengikuti node Proxmox.
-
-Akun lain yang dibuat dari panel perlu kunci 2FA sendiri: `mtacs-admin 2fa namauser`.
-
-### Menyambungkan Billing
-**Billing di server yang sama:** alamat `http://127.0.0.1:7548` dan token dari menu **Integrasi Billing**.
-
-**Billing di server lain:**
-1. Di server ACS: `cd /opt/mtacs-src && BILLING_IP=IP-SERVER-BILLING bash buka-panel.sh`
-2. Salin isi `cat /etc/mtacs-tls/panel.crt` (sertifikat ini bukan rahasia; **jangan** salin `panel.key`).
-3. Di Billing, **ACS Lite → Pengaturan koneksi**: alamat `https://IP-ACS:7580`, token, tempel sertifikat,
-   lalu **Tes koneksi** dan **Simpan**.
-
-Sertifikat berlaku 825 hari. Bila IP server ACS berubah, sertifikat dibuat ulang dan harus ditempel lagi.
-
-### Ganti Wi-Fi dan restart dari portal pelanggan
-Perlu Billing versi terbaru dan dua izin, keduanya mati secara bawaan:
-1. Panel ACS → **Integrasi Billing** → **Izinkan ubah WiFi dan restart**.
-2. Billing → **ACS Lite → Pengaturan koneksi** → centang **Pelanggan boleh mengganti Wi-Fi dan restart**.
-
-Pelanggan hanya melihat modem yang tertaut ke akunnya, dan setiap tindakan memakai kode WhatsApp.
-Yang diganti Wi-Fi pertama (2,4 GHz). Cabut salah satu izin untuk mematikannya.
-
-## 6. Arahkan modem
-ACS URL di modem: `http://IP-SERVER:7547/`
-
-Coba **2–3 modem** dulu (idealnya beda merek), pastikan muncul di panel dan bisa di-reboot, baru pindahkan sisanya.
-Satu modem hanya boleh punya satu ACS.
-
-### Menggantikan GenieACS dengan IP yang sama
-1. Pasang ACS Lite dengan IP sementara dan uji beberapa modem.
-2. Di jam sepi, **matikan** CT/VM GenieACS (jangan dihapus).
-3. Ganti IP ACS Lite menjadi IP GenieACS, lalu jalankan ulang `bash buka-panel.sh`.
-4. Pantau jumlah modem online. Bila bermasalah, kembalikan IP dan nyalakan GenieACS.
-
-Riwayat, preset, provision, dan virtual parameter GenieACS tidak ikut pindah.
-
-## 7. Update
-**Dari panel:** menu **Administrasi → Pembaruan → Perbarui sekarang** (khusus admin).
-**Dari terminal:** `mtacs-update`
-
-Yang dilakukan: mengambil versi terbaru dari GitHub, mencadangkan database dan data panel, memasang,
-lalu memeriksa service. Bila pemasangan gagal, versi sebelumnya dipasang kembali.
-Layanan berhenti sebentar dan Anda perlu masuk lagi ke panel.
-
-Pengaturan, akun, kunci 2FA, dan data modem tidak berubah.
-
-## 8. Cadangan dan pemulihan
-Setiap pembaruan membuat cadangan di `/var/backups/mtacs/<tanggal-jam>/`:
-`acs.sql` (database), `core.env`, dan `panel-data/`. Salin berkala ke mesin lain;
-isinya rahasia.
+## 8. Cadangan dan Pemulihan
+Setiap pembaruan otomatis membuat cadangan di `/var/backups/mtacs/<tanggal-jam>/`:
+- `engine-data/` (database `engine.db` + kunci enkripsi `engine.key`)
+- `panel-data/` (akun, 2FA, template, katalog, audit)
+- `core.env` (dan `acs.sql` bila memakai mode `go`)
 
 Memulihkan (ganti `TANGGAL`):
 ```bash
 systemctl stop mtacs-panel mtacs-gate mtacs
-mariadb -uroot mtacs < /var/backups/mtacs/TANGGAL/acs.sql
+cp -a /var/backups/mtacs/TANGGAL/engine-data/. /var/lib/mtacs-engine/
 cp -a /var/backups/mtacs/TANGGAL/panel-data/. /var/lib/mtacs-panel/
 systemctl start mtacs mtacs-gate mtacs-panel
 ```
 
-## 9. Masalah yang sering muncul
-| Gejala | Penyebab dan jalan keluar |
-|---|---|
-| `tar: Cannot change ownership` | pakai `tar --no-same-owner` |
-| `port ... sudah dipakai` | ada ACS/aplikasi lain; cek `ss -ltnp`, atau ganti `GATE_PORT` |
-| Browser `ERR_CONNECTION_REFUSED` di 7580 | `buka-panel.sh` belum dijalankan atau gagal |
-| nginx `mkdir() ... failed` | konfigurasi situs **lain** merujuk folder yang hilang; buat foldernya |
-| `Akun ini belum punya 2FA` | `mtacs-admin 2fa namauser` |
-| Kode 2FA selalu salah | jam server atau ponsel tidak tepat |
-| Service tidak `active` | `journalctl -u mtacs -u mtacs-gate -u mtacs-panel -e` |
-| Update gagal mengambil dari git | cek internet: `git -C /opt/mtacs-src pull` |
+---
 
-Perintah harian:
+## 9. Masalah yang Sering Muncul
+
+| Gejala | Penyebab & Solusi |
+|---|---|
+| `port ... sudah dipakai` | ada aplikasi lain di port `7547`/`7580`; cek `ss -ltnp` |
+| Browser `ERR_CONNECTION_REFUSED` di 7580 | `buka-panel.sh` belum dijalankan atau nginx gagal reload |
+| `Akun ini belum punya 2FA` | jalankan `mtacs-admin 2fa namauser` di CT |
+| Kode 2FA selalu salah | jam server atau ponsel tidak sinkron (`timedatectl`) |
+| Summon ditolak `401` | kredensial Connection Request di modem belum kosong; gunakan menu **Connection Request → Cek & auto-reset 401** |
+| Service tidak `active` | cek log: `journalctl -u mtacs -u mtacs-gate -u mtacs-panel -e` |
+| Update gagal mengambil dari git | cek internet CT: `git -C /opt/mtacs-src pull` |
+
+Perintah harian di CT:
 ```bash
 systemctl is-active mtacs mtacs-gate mtacs-panel mtacs-firewall
 journalctl -u mtacs -u mtacs-gate -u mtacs-panel -f
-mtacs-admin                # buat/reset admin
-mtacs-admin 2fa namauser   # buat/ganti kunci 2FA
-mtacs-update               # ambil versi terbaru
+mtacs-admin                # buat / reset admin
+mtacs-admin 2fa namauser   # buat / ganti kunci 2FA
+mtacs-update               # perbarui dari terminal
 ```
 
-Mematikan tanpa menghapus data:
-```bash
-systemctl disable --now mtacs-update.path mtacs-panel mtacs-gate mtacs mtacs-firewall
-```
+---
 
-## 10. Keamanan dan batasan
-- Panel dari luar: HTTPS, password, dan 2FA; percobaan gagal dikunci per alamat IP.
-- API untuk Billing hanya bisa diakses dari server itu sendiri, atau dari satu IP `BILLING_IP` bila diisi.
-- Jangan buka port `7546`, `7547`, `7548`, atau `3306` ke internet.
-- Modem diterima tanpa autentikasi secara bawaan; pembatasnya `MODEM_SUBNET`. Atur di **Autentikasi CWMP** bila perlu.
-- Koneksi modem memakai HTTP.
-- Tombol update menjalankan isi repositori ini sebagai `root`. Lindungi akun GitHub dengan 2FA dan
-  jangan beri akses tulis ke orang yang tidak dipercaya.
-- `acslite` adalah program pihak ketiga tanpa source code. Tidak bisa membuat WAN baru.
+## 10. Keamanan dan Catatan
+- Akses panel dari luar wajib **HTTPS + password + 2FA TOTP**; percobaan gagal dikunci per IP.
+- Endpoint `/api/integrations/` hanya terbuka dari `127.0.0.1` atau `BILLING_IP` yang didaftarkan.
+- **Jangan** membuka port `7546`, `7547`, `7548`, atau `3306` ke internet publik.
+- Tombol update di panel menarik isi repositori ini dan menjalankannya sebagai `root`; lindungi akun GitHub dengan 2FA.
