@@ -650,18 +650,34 @@ async function verifyPdfSignatures(pdfBuffer, {
         });
     }
 
-    // Upgrade B-LT signatures to B-LTA if covered by a valid subsequent `/DocTimeStamp`!
+    // Upgrade B-LT signatures to B-LTA ONLY if covered by a valid subsequent `/DocTimeStamp`
+    // whose signed ByteRange mathematically covers the `/DSS` revision (ETSI EN 319 142-1 §5.4.3)!
+    const dssByteOffset = pdfBuffer.lastIndexOf(Buffer.from('/Type /DSS', 'latin1'));
+    for (const dts of verifiedDocTimestamps) {
+        const br = dts.byteRange;
+        dts.coversDss = Boolean(
+            dss.present &&
+            dssByteOffset >= 0 &&
+            Array.isArray(br) &&
+            br.length === 4 &&
+            ((dssByteOffset >= br[0] && dssByteOffset < br[0] + br[1]) ||
+             (dssByteOffset >= br[2] && dssByteOffset < br[2] + br[3]))
+        );
+    }
+
     for (const sig of verifiedSignatures) {
         if (sig.padesLevel === 'PAdES Baseline B-LT') {
             const coveringDocTs = verifiedDocTimestamps.find(
-                (dts) => dts.integrityValid && dts.revisionEnd > sig.revisionEnd
+                (dts) => dts.integrityValid && dts.coversDss && dts.revisionEnd > sig.revisionEnd
             );
             if (coveringDocTs) {
                 sig.padesLevel = 'PAdES Baseline B-LTA';
                 sig.docTimestamp = {
                     genTime: coveringDocTs.genTime,
                     tsaCommonName: coveringDocTs.tsaCommonName,
-                    tsaCertFingerprint: coveringDocTs.tsaCertFingerprint
+                    tsaCertFingerprint: coveringDocTs.tsaCertFingerprint,
+                    coversDss: coveringDocTs.coversDss,
+                    byteRange: coveringDocTs.byteRange
                 };
             }
         }

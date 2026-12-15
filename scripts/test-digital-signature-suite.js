@@ -495,11 +495,12 @@ async function runSuite() {
                 checkLiveRevocation: false
             });
             record(
-                'TEST B5 — PAdES Baseline B-LTA (Incremental /DocTimeStamp ETSI.RFC3161)',
+                'TEST B5 — PAdES Baseline B-LTA (Incremental /DocTimeStamp ETSI.RFC3161 covering /DSS)',
                 verBLTA.summary.keaslianDokumen === 'Valid' &&
                 verBLTA.docTimestampCount === 1 &&
+                verBLTA.docTimestamps[0].coversDss === true &&
                 verBLTA.summary.tingkatPades === 'PAdES Baseline B-LTA',
-                `DocTimestamps=${verBLTA.docTimestampCount}, PAdES=${verBLTA.summary.tingkatPades}, LTV=${verBLTA.summary.ltvStatus}`
+                `DocTimestamps=${verBLTA.docTimestampCount}, CoversDSS=${verBLTA.docTimestamps[0].coversDss}, PAdES=${verBLTA.summary.tingkatPades}, LTV=${verBLTA.summary.ltvStatus}`
             );
 
             // =================================================================
