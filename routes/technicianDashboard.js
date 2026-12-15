@@ -3949,20 +3949,12 @@ router.get('/api/odp/:id/ports', technicianAuth, async (req, res) => {
 });
 
 /**
- * Riwayat Registrasi Teknisi
+ * Riwayat Registrasi Teknisi (Terbuka untuk seluruh akun teknisi: menampilkan pengajuan sendiri maupun teknisi lain)
  */
 router.get('/registrations', technicianAuth, async (req, res) => {
     try {
         const { ensureTechnicianPsbSchema } = require('../migrations/technician_psb_schema');
         await ensureTechnicianPsbSchema(getDb());
-
-        const isSupervisor = req.technician && (req.technician.role === 'supervisor' || req.technician.role === 'admin');
-        const params = [];
-        let whereSql = '';
-        if (!isSupervisor) {
-            whereSql = 'WHERE s.technician_id = ?';
-            params.push(req.technician.id);
-        }
 
         const sql = `
             SELECT
@@ -3977,14 +3969,22 @@ router.get('/registrations', technicianAuth, async (req, res) => {
                 COALESCE(c.username, s.customer_username) AS username,
                 COALESCE(c.email, s.customer_email) AS email,
                 COALESCE(c.address, s.customer_address) AS address,
+                COALESCE(NULLIF(CAST(c.latitude AS TEXT), '0'), NULLIF(CAST(s.latitude AS TEXT), '0'), NULLIF(CAST(s.latitude AS TEXT), '')) AS latitude,
+                COALESCE(NULLIF(CAST(c.longitude AS TEXT), '0'), NULLIF(CAST(s.longitude AS TEXT), '0'), NULLIF(CAST(s.longitude AS TEXT), '')) AS longitude,
+                COALESCE(c.foto_rumah, s.foto_rumah) AS foto_rumah,
+                COALESCE(c.foto_modem, s.foto_modem) AS foto_modem,
                 COALESCE(p.name, s.package_name) AS package_name,
                 COALESCE(ca.name, s.area_name) AS area_name,
                 COALESCE(od.name, s.odp_name) AS odp_name,
                 COALESCE(c.port_number, s.port_number) AS port_number,
                 COALESCE(c.onu_sn, s.onu_sn) AS onu_sn,
+                COALESCE(c.onu_type, s.onu_type) AS onu_type,
+                s.pon_port,
+                COALESCE(c.onu_index, s.onu_index) AS onu_index,
+                COALESCE(c.cable_type, s.cable_type) AS cable_type,
+                COALESCE(c.cable_length, s.cable_length) AS cable_length,
+                COALESCE(c.cable_notes, s.installation_notes) AS installation_notes,
                 c.pppoe_username,
-                c.pppoe_password,
-                c.password AS portal_password,
                 s.status AS approval_status,
                 CASE
                     WHEN s.status = 'REJECTED' THEN 'rejected'
@@ -4001,15 +4001,33 @@ router.get('/registrations', technicianAuth, async (req, res) => {
             LEFT JOIN coverage_areas ca ON COALESCE(c.coverage_area_id, s.coverage_area_id) = ca.id
             LEFT JOIN odps od ON COALESCE(c.odp_id, s.odp_id) = od.id
             LEFT JOIN technicians t ON s.technician_id = t.id
-            ${whereSql}
             ORDER BY s.id DESC
         `;
 
-        const registrations = await dbService.dbAll(sql, params);
+        const rawRows = await dbService.dbAll(sql, []);
+        const resolvePhotoUrl = (val) => {
+            const s = String(val || '').trim();
+            if (!s) return null;
+            if (s.startsWith('http://') || s.startsWith('https://') || s.startsWith('/')) return s;
+            return '/uploads/customers/' + encodeURIComponent(path.basename(s));
+        };
+
+        const currentTechId = req.technician ? Number(req.technician.id) : null;
+        const registrations = rawRows.map((r) => ({
+            ...r,
+            foto_rumah_url: resolvePhotoUrl(r.foto_rumah),
+            foto_modem_url: resolvePhotoUrl(r.foto_modem),
+            is_own_submission: currentTechId !== null && Number(r.technician_id) === currentTechId
+        }));
+
+        const submitterList = Array.from(
+            new Set(registrations.map((r) => String(r.technician_name || 'Teknisi').trim()).filter(Boolean))
+        ).sort((a, b) => a.localeCompare(b, 'id'));
 
         res.render('technician/registration/history', {
             title: 'Riwayat Registrasi PSB',
             registrations,
+            submitterList,
             technician: req.technician,
             activePage: 'registration-history',
             unreadNotifCount: await userNotificationService.countUnread(req.technician.id, 'Technician'),
