@@ -940,7 +940,7 @@
     const PORT_NAMES = ['LAN1', 'LAN2', 'LAN3', 'LAN4', 'SSID1', 'SSID2', 'SSID3', 'SSID4'];
     function portPicker() {
         const boxes = PORT_NAMES.map(name => ({ name, el: h('input', { type: 'checkbox' }) }));
-        const ui = h('div', { class: 'chips' }, boxes.map(b => h('label', { class: 'check' }, b.el, h('span', null, b.name))));
+        const ui = h('div', { class: 'port-grid' }, boxes.map(b => h('label', { class: 'port-opt' }, b.el, h('span', null, b.name))));
         return { ui, values: () => boxes.filter(b => b.el.checked).map(b => b.name) };
     }
     function addWanDialog(d) {
