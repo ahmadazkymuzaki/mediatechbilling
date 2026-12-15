@@ -57,6 +57,7 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
             first_seen: (old && old.first_seen) || now, last_inform: now, last_boot: booted ? now : (old && old.last_boot) || null
         });
         store.saveParams(inform.sn, inform.params);
+        deviceCache.delete(inform.sn);
 
         const d = store.device(inform.sn);
         if (store.pendingInternal(inform.sn)) return;
@@ -90,6 +91,7 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
             case 'GetParameterValues': {
                 const list = soap.parameterList(msg);
                 store.saveParams(t.sn, list, t.payload.parameter_names.filter(n => n.endsWith('.')));
+                deviceCache.delete(t.sn);
                 return store.finish(t.id, 'completed', { result: { count: list.length } });
             }
             case 'GetParameterNames': {
@@ -101,6 +103,7 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
             case 'SetParameterValues': {
                 const status = textOf(msg, 'Status');
                 store.saveParams(t.sn, Object.entries(t.payload.parameters).map(([name, value]) => ({ name, value, type: store.typeOf(t.sn, name) })));
+                deviceCache.delete(t.sn);
                 return store.finish(t.id, 'completed', { result: { applied: status === '1' ? 'setelah reboot' : 'langsung' } });
             }
             case 'AddObject': {
@@ -176,13 +179,18 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
     }
 
     /* ---------- API ---------- */
+    const deviceCache = new Map(); // sn -> hasil deviceJson (dihapus hanya saat sn berubah)
     const deviceJson = d => {
+        const hit = deviceCache.get(d.sn);
+        if (hit && hit.last_inform_time === d.last_inform) return hit;
         const parameters = store.paramsOf(d.sn);
-        return {
+        const obj = {
             serial_number: d.sn, oui: d.oui, product_class: d.product_class, manufacturer: d.manufacturer, ip_address: d.ip,
             software_version: d.software, hardware_version: d.hardware, last_inform_time: d.last_inform, first_seen: d.first_seen,
             connection_request_url: d.cr_url, ...model.derive(parameters), parameters
         };
+        deviceCache.set(d.sn, obj);
+        return obj;
     };
     const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 
@@ -202,6 +210,12 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
         if (p === '/devices' && m === 'GET') {
             const per = Math.min(Math.max(Number(q.get('per_page')) || 100, 1), 500), page = Math.max(Number(q.get('page')) || 1, 1), total = store.countDevices();
             return json(res, 200, { data: store.listDevices(per, (page - 1) * per).map(deviceJson), meta: { page, per_page: per, total, total_pages: Math.max(Math.ceil(total / per), 1) } });
+        }
+        if ((match = /^\/devices\/([^/]+)$/.exec(p)) && m === 'GET') {
+            let sn;
+            try { sn = decodeURIComponent(match[1]); } catch { return json(res, 400, { error: 'URL tidak sah' }); }
+            const d = store.device(sn);
+            return d ? json(res, 200, deviceJson(d)) : json(res, 404, { error: 'tidak ditemukan' });
         }
         if (p === '/stats' && m === 'GET') return json(res, 200, { ...store.stats(), sessions: sessions.size, memory_mb: Math.round(process.memoryUsage().rss / 1048576), uptime_s: Math.round(process.uptime()) });
         if (p === '/tasks' && m === 'POST') {

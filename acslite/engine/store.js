@@ -59,7 +59,11 @@ function open(dir) {
     const scrub = payload => JSON.parse(JSON.stringify(payload), (k, v) => k !== 'parameters' && k && SENSITIVE.test(k) && typeof v !== 'object' ? '***' : v);
 
     const device = sn => row('SELECT * FROM devices WHERE sn = ?', sn);
-    const paramsOf = sn => Object.fromEntries(rows('SELECT name, value FROM params WHERE sn = ?', sn).map(p => [p.name, p.value]));
+    function paramsOf(sn) {
+        const out = {};
+        for (const r of q('SELECT name, value FROM params WHERE sn = ?').all(sn)) out[r.name] = r.value;
+        return out;
+    }
     const typeOf = (sn, name) => (row('SELECT type FROM params WHERE sn = ? AND name = ?', sn, name) || {}).type || null;
     const hasParam = (sn, name) => !!row('SELECT 1 AS x FROM params WHERE sn = ? AND name = ?', sn, name);
 

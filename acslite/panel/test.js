@@ -83,7 +83,7 @@ function totp(secret, step) {
     check('TOTP sesuai RFC 6238', totp('GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 1) === '287082');
     fs.mkdirSync(path.join(dir, 'update', 'minta'), { recursive: true });
     await new Promise(r => mock.listen(0, '127.0.0.1', r));
-    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test', UPDATE_DIR: path.join(dir, 'update'), UPDATE_CHECK_URL: 'http://127.0.0.1:' + mock.address().port + '/mock-github' } });
+    proc = spawn(process.execPath, [path.join(__dirname, 'server.js')], { env: { ...process.env, PANEL_DATA: dir, PANEL_PORT: PORT, ACS_UPSTREAM: 'http://127.0.0.1:' + mock.address().port, ACS_API_KEY: 'kunci-uji', PANEL_SETTLE_MS: '200', PANEL_GAP_MS: '0', PANEL_CACHE_MS: '5000', BILLING_API_TOKEN: 'token-uji-integrasi-billing-0123456789', PANEL_STATS_MS: '0', PANEL_SAMPLE_MS: '1', PANEL_HOSTS: 'acs.contoh.test', UPDATE_DIR: path.join(dir, 'update'), UPDATE_CHECK_URL: 'http://127.0.0.1:' + mock.address().port + '/mock-github' } });
     await new Promise((ok, no) => { proc.stdout.on('data', d => { if (String(d).includes('ACS Panel:')) ok(); }); proc.on('exit', () => no(new Error('server mati'))); proc.stderr.on('data', d => process.stderr.write(d)); });
 
     check('data lama dipindahkan ke SQLite', fs.existsSync(path.join(dir, 'users.json.imported')) && dbText('SELECT username FROM users').includes('admin'));

@@ -176,20 +176,33 @@ const task = (sn, name, payload) => acs('/tasks?sn=' + encodeURIComponent(sn), {
 // Permintaan sambung langsung boleh ditolak modem; task tetap dijalankan pada laporan berikutnya
 const kick = sn => acs('/refresh?sn=' + encodeURIComponent(sn), { method: 'POST' }).then(() => true, () => false);
 
-let cache = { at: 0, data: [] };
+const CACHE_MS = parseInt(process.env.PANEL_CACHE_MS, 10) || 15000;
+let cache = { at: 0, data: [] }, inflight = null;
 async function allDevices(fresh) {
-    if (!fresh && Date.now() - cache.at < 5000) return cache.data;
-    const data = [];
-    for (let page = 1; page <= 20; page++) {
-        const r = await (await acs(`/devices?page=${page}&per_page=500`)).json();
-        const rows = r.data || [];
-        data.push(...rows);
-        if (!r.meta || page >= r.meta.total_pages || !rows.length) break;
-    }
-    cache = { at: Date.now(), data };
-    return data;
+    if (!fresh && Date.now() - cache.at < CACHE_MS && cache.data.length) return cache.data;
+    if (!fresh && inflight) return inflight;
+    const job = (async () => {
+        const data = [];
+        for (let page = 1; page <= 20; page++) {
+            const r = await (await acs(`/devices?page=${page}&per_page=500`)).json();
+            const rows = r.data || [];
+            data.push(...rows);
+            if (!r.meta || page >= r.meta.total_pages || !rows.length) break;
+        }
+        cache = { at: Date.now(), data };
+        return data;
+    })();
+    inflight = job;
+    try { return await job; } finally { if (inflight === job) inflight = null; }
 }
 async function findDevice(sn) {
+    try {
+        const res = await fetch(UPSTREAM + '/api/devices/' + encodeURIComponent(sn), { signal: AbortSignal.timeout(10000), headers: { 'X-API-Key': apiKey } });
+        if (res.ok) {
+            const d = await res.json();
+            if (d && d.serial_number) return d;
+        }
+    } catch { /* fallback untuk binari lama */ }
     const d = (await allDevices(true)).find(x => x.serial_number === sn);
     need(d, 'Perangkat tidak ditemukan.', 404);
     return d;
