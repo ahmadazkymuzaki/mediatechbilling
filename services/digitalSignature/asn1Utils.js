@@ -35,6 +35,8 @@ const OIDS = {
     adCaIssuers: '1.3.6.1.5.5.7.48.2',
     ocspBasic: '1.3.6.1.5.5.7.48.1.1',
     ocspNonce: '1.3.6.1.5.5.7.48.1.2',
+    ocspNoCheck: '1.3.6.1.5.5.7.48.1.5',
+    crlNumber: '2.5.29.20',
     crlDistributionPoints: '2.5.29.31',
     keyUsage: '2.5.29.15',
     extendedKeyUsage: '2.5.29.37',
@@ -50,6 +52,11 @@ function asn1ToDerBuffer(asn1Node) {
 function derBufferToAsn1(buf, strict = false) {
     const bin = Buffer.isBuffer(buf) ? buf.toString('binary') : String(buf);
     return forge.asn1.fromDer(forge.util.createBuffer(bin), { strict, parseAllBytes: false });
+}
+
+function derBufferToAsn1Raw(buf, strict = false) {
+    const bin = Buffer.isBuffer(buf) ? buf.toString('binary') : String(buf);
+    return forge.asn1.fromDer(forge.util.createBuffer(bin), { strict, parseAllBytes: false, decodeBitStrings: false });
 }
 
 function makeOidNode(oidStr) {
@@ -219,6 +226,7 @@ function inspectX509Certificate(pemOrDer) {
     const crlUrls = [];
     const ekuOids = [];
     let isCa = Boolean(x509.ca);
+    let hasOcspNoCheck = false;
     let keyUsageFlags = {};
 
     if (forgeCert && Array.isArray(forgeCert.extensions)) {
@@ -264,6 +272,8 @@ function inspectX509Certificate(pemOrDer) {
                     };
                 } else if (ext.id === OIDS.basicConstraints) {
                     if (typeof ext.cA === 'boolean') isCa = ext.cA;
+                } else if (ext.id === OIDS.ocspNoCheck) {
+                    hasOcspNoCheck = true;
                 }
             } catch (_) {}
         }
@@ -314,6 +324,7 @@ function inspectX509Certificate(pemOrDer) {
         notAfter: new Date(x509.validTo).toISOString(),
         isSelfSigned,
         isCa,
+        hasOcspNoCheck,
         isPsreIssued,
         keyAlgorithm,
         keySize,
@@ -390,6 +401,7 @@ module.exports = {
     OIDS,
     asn1ToDerBuffer,
     derBufferToAsn1,
+    derBufferToAsn1Raw,
     makeOidNode,
     readOid,
     makeNullNode,

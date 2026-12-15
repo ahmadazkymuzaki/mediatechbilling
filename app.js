@@ -186,6 +186,9 @@ app.use(require('./services/scanGuard').createScanGuard({
 }));
 
 
+// Public Read-Only PKI Endpoints (AIA CA certs, X.509v2 CRLs, RFC 6960 OCSP Responder)
+app.use('/public/pki', require('./routes/publicPki'));
+
 // Request context tracking (request_id, IP, User-Agent, role correlation)
 const { requestContextMiddleware } = require('./utils/requestContext');
 app.use(requestContextMiddleware);

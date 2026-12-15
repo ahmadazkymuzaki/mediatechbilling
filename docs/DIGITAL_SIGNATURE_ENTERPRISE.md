@@ -26,7 +26,10 @@ Seluruh kredensial sensitif dikelola melalui `config/secretManager.js` (terenkri
 # Aktifkan penandatanganan PDF otomatis untuk Formulir Registrasi & Invoice
 PDF_SIGNING_ENABLED=true
 
-# Kunci enkripsi AES-256-GCM untuk penyimpanan keystore PKCS#12 (.p12.enc)
+# Domain HTTPS publik aplikasi billing (untuk ekstensi X.509 CRLDP & AIA OCSP Local 3-Tier PKI)
+PUBLIC_BASE_URL=https://domain-billing-produksi-anda.com
+
+# Kunci enkripsi AES-256-GCM untuk penyimpanan keystore PKCS#12 (.p12.enc) & hierarki Local PKI
 DIGITAL_SIGNATURE_MASTER_KEY=isi_minimal_32_karakter_acak_rahasia
 
 # Passphrase Keystore PKCS#12 Lokal (jika menggunakan sertifikat korporat .p12/.pfx)
@@ -62,11 +65,18 @@ Agar hasil pemeriksaan di **`https://tte.komdigi.go.id/verifyPDF`** menampilkan 
 
 ---
 
-## 4. Keterbatasan Saat Sertifikat Resmi PSrE Belum Tersedia
+## 4. Hierarki Local 3-Tier PKI & Perilaku Verifikasi di `verifyPDF` Komdigi
 
-Selama sertifikat resmi dari PSrE yang berinduk ke **Root CA Indonesia (Komdigi)** belum dipasang, sistem berjalan menggunakan sertifikat lokal `Self-Signed Testing Certificate (Non-PSrE)`:
+Selama sertifikat resmi dari PSrE yang berinduk ke **Root CA Indonesia (Komdigi)** belum dipasang, sistem menyediakan **Local 3-Tier Enterprise PKI** terenkripsi AES-256-GCM (`Root CA -> Issuing CA G1 -> Signer` + Delegated OCSP Responders `id-kp-OCSPSigning` & `id-pkix-ocsp-nocheck`) beserta endpoint publik read-only:
 
-- **Keaslian & Keutuhan Dokumen**: **Valid** (terdeteksi utuh oleh validator PAdES & Komdigi; setiap perubahan 1 byte pun langsung terdeteksi tidak sah).
-- **Tingkat PAdES & Waktu Tanda Tangan (TSA)**: **PAdES Baseline B-T Valid** (menggunakan token RFC 3161 asli dari DigiCert TSA selama server memiliki koneksi internet ke endpoint TSA).
-- **Identitas Penandatangan**: Secara jujur ditampilkan **`Tidak Terverifikasi`** karena sertifikat self-signed tidak berinduk ke Root CA Komdigi. Sistem **tidak pernah** memalsukan status terverifikasi untuk sertifikat self-signed.
-- **LTV (`B-LT` / `B-LTA`)**: Hanya diklaim apabila sertifikat memiliki rantai CA lengkap beserta bukti pencabutan OCSP/CRL yang valid di dalam `/DSS`.
+- `GET /public/pki/root-ca.cer` & `GET /public/pki/issuing-ca.cer` (`application/pkix-cert`)
+- `GET /public/pki/root-ca.crl` & `GET /public/pki/issuing-ca.crl` (`application/pkix-crl`, auto-refresh jadwal latar belakang 30 hari)
+- `POST /public/pki/ocsp/root` & `POST /public/pki/ocsp/issuing` (`application/ocsp-response` RFC 6960)
+
+Hasil aktual saat dokumen PDF diunggah ke **`https://tte.komdigi.go.id/verifyPDF` (`CekDokumen.id`)**:
+1. **Keaslian Dokumen**: **HIJAU / Asli** (`Dokumen belum dimodifikasi`).
+2. **Identitas Penandatangan**: Secara jujur **`Tidak Terverifikasi`** sampai sertifikat resmi PSrE dipasang (Root CA lokal tidak pernah dipalsukan ke dalam PSrE Trust Store).
+3. **Waktu Tanda Tangan**: **HIJAU / Valid** (`Tanda tangan memiliki penanda waktu elektronik dari TSA tidak berinduk`).
+4. **Validasi Jangka Panjang (LTV)**: **HIJAU / Aktif** (`Tanda tangan mendukung LTV`, `LTV_B_LTA`, dengan `CRL_IN_DSS` & `OCSP_IN_DSS_IMPLEMENTED` terverifikasi 100% offline dari `/DSS`).
+
+Begitu sertifikat `.p12`/`.pfx` resmi dari PSrE diimpor atau API PSrE diaktifkan di `/admin/settings/digital-signature`, sistem otomatis beralih menggunakan OCSP/CRL resmi PSrE dan tidak menggunakan Local PKI.

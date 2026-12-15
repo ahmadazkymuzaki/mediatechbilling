@@ -203,10 +203,38 @@
                                     <i class="bi bi-upload me-1"></i>Enkripsi &amp; Simpan Sertifikat Penandatangan
                                 </button>
                             </form>
-                            <hr class="my-2">
-                            <button type="button" class="btn btn-outline-secondary btn-sm w-100" onclick="regenerateSelfSigned()">
-                                <i class="bi bi-arrow-repeat me-1"></i>Buat Ulang Sertifikat Self-Signed Standar X.509v3
-                            </button>
+                            <hr class="my-3">
+                            <div class="border rounded p-2 bg-light">
+                                <div class="d-flex justify-content-between align-items-center mb-1">
+                                    <span class="small fw-semibold text-dark"><i class="bi bi-diagram-3 me-1 text-primary"></i>Local 3-Tier PKI (LTV CRL + OCSP)</span>
+                                    <span class="badge <%= localPki && localPki.initialized ? 'bg-success' : 'bg-secondary' %>"><%= localPki && localPki.initialized ? 'AKTIF' : 'BELUM AKTIF' %></span>
+                                </div>
+                                <div class="small text-muted mb-2" style="font-size:0.75rem;">
+                                    Menyediakan hierarki <code>Root CA &rarr; Issuing CA &rarr; Signer</code> terenkripsi AES-256-GCM beserta endpoint publik CRL &amp; OCSP agar <strong>Validasi Jangka Panjang (LTV)</strong> aktif saat sertifikat PSrE belum dipasang.
+                                </div>
+                                <div class="mb-2">
+                                    <label class="form-label small mb-1">Domain Publik Aplikasi (HTTPS untuk CRLDP &amp; AIA OCSP)</label>
+                                    <input type="url" id="localPkiBaseUrl" class="form-control form-control-sm font-monospace" placeholder="https://domain-billing-anda.com" value="<%= localPki && localPki.publicPkiUrl ? localPki.publicPkiUrl.replace(/\/public\/pki$/, '') : '' %>">
+                                </div>
+                                <% if (localPki && localPki.initialized) { %>
+                                    <div class="small font-monospace text-muted mb-2" style="font-size:0.72rem;">
+                                        <div>• Root: <%= localPki.rootCommonName %></div>
+                                        <div>• Issuing: <%= localPki.issuingCommonName %></div>
+                                        <% if (localPki.crl) { %>
+                                            <div>• CRL #<%= localPki.crl.crlNumber %> Berlaku s/d: <strong><%= (localPki.crl.nextUpdate || '').slice(0,10) %></strong> (Auto-Refresh 30 Hari)</div>
+                                        <% } %>
+                                        <div>• Endpoint: <a href="/public/pki/issuing-ca.crl" target="_blank">/public/pki/issuing-ca.crl</a> | <a href="/public/pki/issuing-ca.cer" target="_blank">issuing-ca.cer</a></div>
+                                    </div>
+                                <% } %>
+                                <div class="d-flex gap-2">
+                                    <button type="button" class="btn btn-outline-primary btn-sm flex-grow-1 fw-semibold" onclick="rotateLocalThreeTierPki()">
+                                        <i class="bi bi-arrow-repeat me-1"></i>Generate / Rotate PKI 3-Tier
+                                    </button>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" onclick="refreshLocalPkiCrl()" title="Perbarui masa berlaku CRL 30 hari sekarang">
+                                        <i class="bi bi-clock-history me-1"></i>Refresh CRL
+                                    </button>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -429,9 +457,21 @@
             }
         }
 
-        async function regenerateSelfSigned() {
-            if (!confirm('Buat sertifikat Self-Signed X.509v3 baru (SKI/AKI/KeyUsage/EKU lengkap) dan jadikan default penandatangan?')) return;
-            const res = await fetch('/admin/digital-signature/api/certificates/regenerate-self-signed', {
+        async function rotateLocalThreeTierPki() {
+            const publicBaseUrl = document.getElementById('localPkiBaseUrl').value.trim();
+            if (!confirm('Generate / Rotate Hierarki PKI Lokal 3-Tier (Root CA -> Issuing CA -> Signer + Delegated OCSP + CRL 30 Hari) dan jadikan default penandatangan non-PSrE?')) return;
+            const res = await fetch('/admin/digital-signature/api/local-pki/rotate', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ public_base_url: publicBaseUrl })
+            });
+            const json = await res.json();
+            alert(json.message);
+            if (json.success) location.reload();
+        }
+
+        async function refreshLocalPkiCrl() {
+            const res = await fetch('/admin/digital-signature/api/local-pki/refresh-crl', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({})

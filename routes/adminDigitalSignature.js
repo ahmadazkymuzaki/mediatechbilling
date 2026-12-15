@@ -195,13 +195,13 @@ async function renderSettingsPage(req, res) {
             dsigService.dbAll('SELECT * FROM digital_signature_audit_logs ORDER BY id DESC LIMIT 40')
         ]);
 
-        const secretsStore = secretManager.loadManagedSecrets ? secretManager.loadManagedSecrets() : {};
+        const hasSec = (k, envK) => Boolean((envK && process.env[envK]) || (secretManager.resolveSecret && secretManager.resolveSecret(k)));
         const secretPresence = {
-            psreApiKeySet: Boolean(process.env.PSRE_API_KEY || secretsStore['digital_signature.psre_api_key']),
-            psreClientSecretSet: Boolean(process.env.PSRE_CLIENT_SECRET || secretsStore['digital_signature.psre_client_secret']),
-            psrePassphraseSet: Boolean(process.env.PSRE_PASSPHRASE || secretsStore['digital_signature.psre_passphrase']),
-            tsaPasswordSet: Boolean(process.env.TSA_AUTH_PASSWORD || secretsStore['digital_signature.tsa_password']),
-            keystorePassphraseSet: Boolean(process.env.PDF_SIGN_P12_PASSPHRASE || secretsStore['digital_signature.keystore_passphrase'])
+            psreApiKeySet: hasSec('digital_signature.psre_api_key', 'PSRE_API_KEY'),
+            psreClientSecretSet: hasSec('digital_signature.psre_client_secret', 'PSRE_CLIENT_SECRET'),
+            psrePassphraseSet: hasSec('digital_signature.psre_passphrase', 'PSRE_PASSPHRASE'),
+            tsaPasswordSet: hasSec('digital_signature.tsa_password', 'TSA_AUTH_PASSWORD'),
+            keystorePassphraseSet: hasSec('digital_signature.keystore_passphrase', 'PDF_SIGN_P12_PASSPHRASE')
         };
 
         res.render('admin/digital-signature/settings', {
@@ -210,6 +210,7 @@ async function renderSettingsPage(req, res) {
             signerCerts: allCerts.filter((c) => c.certRole === 'signer'),
             trustedCaCerts: allCerts.filter((c) => c.isTrustedCa),
             capabilities,
+            localPki: dsigService.getLocalPkiStatus(),
             secretPresence,
             auditLogs
         });
@@ -725,6 +726,41 @@ router.delete('/api/certificates/:id', async (req, res) => {
         res.json({ success: true, message: 'Sertifikat berhasil dinonaktifkan.' });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// POST /api/local-pki/rotate — Generate / Rotate Local 3-Tier PKI (Root -> Issuing -> Signer + CRL/OCSP)
+router.post('/api/local-pki/rotate', dsigRateLimit(5), async (req, res) => {
+    try {
+        const b = req.body || {};
+        const out = await dsigService.rotateLocalThreeTierPki({
+            commonName: String(b.common_name || '').trim(),
+            organization: String(b.organization || '').trim(),
+            publicBaseUrl: String(b.public_base_url || '').trim(),
+            signerTitle: String(b.signer_title || '').trim(),
+            actor: buildActor(req)
+        });
+        res.json({
+            success: true,
+            message: `Hierarki PKI Lokal 3-Tier (${out.certificate.commonName} ← ${out.localPki.issuingCommonName} ← ${out.localPki.rootCommonName}) berhasil dibuat & dienkripsi.`,
+            data: out
+        });
+    } catch (err) {
+        res.status(400).json({ success: false, message: 'Gagal membuat PKI 3-Tier: ' + err.message });
+    }
+});
+
+// POST /api/local-pki/refresh-crl — Immediately re-sign X.509v2 Root & Issuing CRLs (30-day window)
+router.post('/api/local-pki/refresh-crl', dsigRateLimit(10), async (req, res) => {
+    try {
+        const out = await dsigService.refreshLocalPkiCrlsNow({ actor: buildActor(req) });
+        res.json({
+            success: true,
+            message: `CRL #${out.crlNumber} berhasil diperbarui (berlaku s/d ${out.nextUpdate.slice(0, 10)}).`,
+            data: out
+        });
+    } catch (err) {
+        res.status(400).json({ success: false, message: 'Gagal memperbarui CRL: ' + err.message });
     }
 });
 

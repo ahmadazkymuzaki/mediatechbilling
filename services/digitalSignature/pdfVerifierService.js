@@ -477,9 +477,12 @@ async function verifyPdfSignatures(pdfBuffer, {
             : null;
         const tsaStartSeeds = tsaLeafCert ? [tsaLeafCert] : tsaEmbeddedCerts;
         const allKnownCertPool = [...(cmsVer.allEmbeddedCerts || []), ...tsaEmbeddedCerts, ...dssCertInfos];
+        const signerChainInspection = inspectChainRevocationInDss(signerCert ? [signerCert] : [], allKnownCertPool, dss);
         const tsaChainInspection = inspectChainRevocationInDss(tsaStartSeeds, allKnownCertPool, dss);
 
-        // Determine honest PAdES Baseline Level per ETSI EN 319 142-1 §6.3 (EU DSS BaselineRequirementsChecker)
+        // Determine honest PAdES Baseline Level per ETSI EN 319 142-1 §6.3 & empirical Komdigi verifyPDF rules:
+        // - Self-signed end-entity signer certificates have 0 non-self-signed tiers -> NO revocation proof in /DSS -> CANNOT claim B-LT / LTV Valid!
+        // - Every non-self-signed tier in BOTH the Signer chain AND the TSA chain MUST have valid GOOD OCSP/CRL embedded in /DSS.
         const isEtsiSubFilter = entry.subFilter === 'ETSI.CAdES.detached';
         const isPadesBB = Boolean(
             integrityValid &&
@@ -491,15 +494,7 @@ async function verifyPdfSignatures(pdfBuffer, {
         );
         const isPadesBT = Boolean(isPadesBB && hasValidSigTs);
 
-        // ETSI EN 319 142-1 LT requirement:
-        // - /DSS dictionary MUST be present
-        // - At least one revocation proof (OCSP or CRL) MUST be embedded in /DSS
-        // - If signer cert is non-self-signed: signer cert MUST have embedded GOOD revocation proof in /DSS
-        // - Every non-self-signed TSA cert in the timestamp path MUST have embedded GOOD revocation proof in /DSS
-        const signerNeedsDssRevocation = Boolean(signerCert && !signerCert.isSelfSigned);
-        const signerDssCovered = signerNeedsDssRevocation
-            ? Boolean(revocation.embeddedInDss && revocation.status === 'GOOD')
-            : true;
+        const signerDssCovered = signerChainInspection.nonSelfSignedCount > 0 && signerChainInspection.allCoveredInDss;
         const anyRevocationInDss = (dss.ocspsDer.length + dss.crlsDer.length) > 0;
         const tsaNeedsDssRevocation = tsaChainInspection.nonSelfSignedCount > 0;
         const tsaDssCovered = tsaNeedsDssRevocation
@@ -511,9 +506,24 @@ async function verifyPdfSignatures(pdfBuffer, {
             dss.present &&
             anyRevocationInDss &&
             signerDssCovered &&
-            tsaDssCovered &&
-            (signerNeedsDssRevocation || tsaNeedsDssRevocation)
+            tsaDssCovered
         );
+
+        const signerDssRevocationStatus = !dss.present
+            ? 'Tidak Tersedia (/DSS Tidak Ditemukan)'
+            : (signerCert && signerCert.isSelfSigned
+                ? 'Tidak Tersedia (Sertifikat Penandatangan Self-Signed Tanpa Issuer CA / Bukti Revokasi)'
+                : (signerDssCovered
+                    ? `Valid di /DSS (${signerChainInspection.coveredCount}/${signerChainInspection.nonSelfSignedCount} Tier Rantai Penandatangan Memiliki Bukti OCSP/CRL)`
+                    : `Tidak Lengkap (${signerChainInspection.coveredCount}/${signerChainInspection.nonSelfSignedCount} Tier Rantai Penandatangan Tertanam di /DSS)`));
+
+        const tsaDssRevocationStatus = !hasValidSigTs
+            ? 'Tidak Tersedia (Tanpa Timestamp TSA)'
+            : (!dss.present
+                ? 'Tidak Tersedia (/DSS Tidak Ditemukan)'
+                : (tsaNeedsDssRevocation && tsaDssCovered
+                    ? `Valid di /DSS (${tsaChainInspection.coveredCount}/${tsaChainInspection.nonSelfSignedCount} Tier Rantai TSA Memiliki Bukti OCSP/CRL)`
+                    : `Tidak Lengkap (${tsaChainInspection.coveredCount}/${tsaChainInspection.nonSelfSignedCount} Tier Rantai TSA Tertanam di /DSS)`));
 
         let padesLevel;
         if (!integrityValid) {
@@ -535,17 +545,23 @@ async function verifyPdfSignatures(pdfBuffer, {
                 ? 'Utuh — Hanya Penambahan Incremental Validasi (/DSS / Signature Berikutnya)'
                 : 'Utuh — Tidak Berubah Sejak Ditandatangani');
 
-        const signerChainSummary = (chainEval.chain && chainEval.chain.length > 0 ? chainEval.chain : (signerCert ? [signerCert] : [])).map((c) => ({
-            commonName: c.commonName,
-            issuerCommonName: c.issuerCommonName,
-            serialNumber: c.serialNumber,
-            fingerprintSha256: c.fingerprintSha256,
-            isSelfSigned: c.isSelfSigned,
-            keyAlgorithm: `${c.keyAlgorithm} ${c.keySize || ''}`.trim(),
-            keyUsage: Object.keys(c.keyUsage || {}).filter((k) => c.keyUsage[k]).join(', ') || 'digitalSignature',
-            notBefore: c.notBefore,
-            notAfter: c.notAfter
-        }));
+        const signerInspMap = new Map(signerChainInspection.chainItems.map((it) => [it.commonName, it]));
+        const signerChainSummary = (chainEval.chain && chainEval.chain.length > 0 ? chainEval.chain : (signerCert ? [signerCert] : [])).map((c) => {
+            const insp = signerInspMap.get(c.commonName);
+            return {
+                commonName: c.commonName,
+                issuerCommonName: c.issuerCommonName,
+                serialNumber: c.serialNumber,
+                fingerprintSha256: c.fingerprintSha256,
+                isSelfSigned: c.isSelfSigned,
+                keyAlgorithm: `${c.keyAlgorithm} ${c.keySize || ''}`.trim(),
+                keyUsage: Object.keys(c.keyUsage || {}).filter((k) => c.keyUsage[k]).join(', ') || 'digitalSignature',
+                notBefore: c.notBefore,
+                notAfter: c.notAfter,
+                source: insp ? insp.source : 'PKCS7',
+                revocationInDss: insp ? insp.revocationInDss : (c.isSelfSigned ? 'Self-Signed (Tanpa Bukti Revokasi)' : 'Tidak Tertanam di /DSS')
+            };
+        });
 
         verifiedSignatures.push({
             index: entry.index,
@@ -612,12 +628,18 @@ async function verifyPdfSignatures(pdfBuffer, {
             crlStatus: dss.crlsDer.length > 0
                 ? `Tersedia di /DSS (${dss.crlsDer.length} CRL)`
                 : (revocation.method.includes('CRL') ? `Valid (${revocation.method})` : 'Tidak Tersedia'),
+            signerDssRevocationOk: signerDssCovered,
+            signerDssRevocationStatus,
+            tsaDssRevocationOk: Boolean(hasValidSigTs && tsaNeedsDssRevocation && tsaDssCovered),
+            tsaDssRevocationStatus,
             signerChain: signerChainSummary,
             tsaChain: tsaChainInspection.chainItems,
             ltvStatus: isPadesBLT ? 'Valid' : 'Tidak Didukung',
             ltvLimitationNote: (signerCert && signerCert.isSelfSigned)
-                ? 'Material LTV (/DSS + OCSP/CRL TSA) tertanam lengkap sesuai ETSI EN 319 142-1, namun validator Komdigi tetap membutuhkan sertifikat penandatangan resmi PSrE (bukan Self-Signed) agar LTV diakui oleh Trust List Nasional.'
-                : null,
+                ? 'Sertifikat penandatangan masih Self-Signed (tanpa Issuing CA & tanpa bukti revokasi OCSP/CRL penandatangan di /DSS), sehingga LTV tidak terpenuhi baik menurut standar PAdES maupun verifyPDF Komdigi.'
+                : (!identityVerified && isPadesBLT
+                    ? 'Bukti revokasi OCSP & CRL untuk rantai penandatangan dan rantai TSA tertanam utuh di /DSS (LTV Aktif / Hijau di verifyPDF Komdigi). Untuk menghijaukan Identitas Penandatangan, gunakan sertifikat resmi dari PSrE Indonesia.'
+                    : null),
             tsaTrustNote: hasValidSigTs
                 ? 'Token RFC 3161 TSA valid secara kriptografis & rantai CA TSA utuh (TSA komersial seperti DigiCert tidak berinduk ke Root CA PSrE Komdigi).'
                 : null,

@@ -14,10 +14,11 @@ const path = require('path');
 const crypto = require('crypto');
 const billingManager = require('../../config/billing');
 const secretManager = require('../../config/secretManager');
-const { getSetting } = require('../../config/settingsManager');
+const { getSetting, updateSetting } = require('../../config/settingsManager');
 const logger = require('../../config/logger');
 const { runDigitalSignatureMigration } = require('../../migrations/digital_signature_schema');
 const { inspectX509Certificate } = require('./asn1Utils');
+const localPki = require('./localPkiManager');
 const { buildPadesCmsSignature } = require('./cadesEngine');
 const { requestTrustedTimestamp } = require('./tsaClient');
 const {
@@ -76,6 +77,7 @@ async function ensureReady() {
             fs.mkdirSync(CERT_STORAGE_DIR, { recursive: true });
             await runDigitalSignatureMigration();
             await ensureBootstrapSignerCertificate();
+            localPki.startCrlAutoRefreshScheduler(getRevokedLocalCertificateSerials);
         })().catch((err) => {
             initPromise = null;
             throw err;
@@ -89,32 +91,41 @@ async function ensureReady() {
  * (migrating existing `data/certs/pdf-signing.p12` if present, or creating a clearly-marked local testing keystore).
  */
 async function ensureBootstrapSignerCertificate() {
-    const existing = await dbGet(`SELECT id FROM digital_signature_certificates WHERE cert_role = 'signer' AND is_active = 1 LIMIT 1`);
-    if (existing) return;
+    const existingDefault = await dbGet(`SELECT * FROM digital_signature_certificates WHERE cert_role = 'signer' AND is_active = 1 AND is_default = 1 LIMIT 1`)
+        || await dbGet(`SELECT * FROM digital_signature_certificates WHERE cert_role = 'signer' AND is_active = 1 ORDER BY id DESC LIMIT 1`);
 
-    const legacyP12 = path.join(CERT_STORAGE_DIR, 'pdf-signing.p12');
-    const legacyPassFile = path.join(CERT_STORAGE_DIR, 'pdf-signing.pass');
-    const companyName = String(getSetting('company_header', 'MediaTech Digital') || 'MediaTech Digital').trim();
-
-    let p12Buf;
-    let pass = process.env.PDF_SIGN_P12_PASSPHRASE || '';
-
-    if (fs.existsSync(legacyP12)) {
-        p12Buf = fs.readFileSync(legacyP12);
-        if (!pass && fs.existsSync(legacyPassFile)) {
-            pass = fs.readFileSync(legacyPassFile, 'utf8').trim();
+    // Preserve any active non-self-signed certificate (either an external/PSrE .p12/.pfx or an already-provisioned Local 3-Tier PKI)
+    if (existingDefault && !existingDefault.is_self_signed) {
+        if (!localPki.loadLocalPkiHierarchy() && !existingDefault.is_psre_issued) {
+            // External corporate/custom CA cert is already active; do not touch it.
         }
-    } else {
-        if (!pass) {
-            pass = crypto.randomBytes(24).toString('hex');
-            fs.writeFileSync(legacyPassFile, pass, { mode: 0o600 });
-        }
-        p12Buf = generateLocalTestingPkcs12(companyName, companyName, pass);
+        return;
     }
 
-    const stored = storeEncryptedPkcs12(p12Buf, pass, 'bootstrap-signer');
-    if (pass && secretManager.updateManagedSecret) {
-        try { secretManager.updateManagedSecret('digital_signature.keystore_passphrase', pass); } catch (_) {}
+    // Either no active signer exists OR the active default is a legacy 1-tier self-signed cert (which lacks an Issuing CA + CRL/OCSP for LTV).
+    // Provision a standards-compliant Local 3-Tier PKI (Root CA -> Issuing CA G1 -> Signer + Delegated OCSP Responders) without adding Root CA to the verified PSrE Trust Store!
+    const companyName = String(
+        (existingDefault && existingDefault.common_name) ||
+        getSetting('company_header', 'MEDIATECH DIGITAL') ||
+        'MEDIATECH DIGITAL'
+    ).trim();
+    const orgName = String(
+        (existingDefault && existingDefault.organization) ||
+        companyName
+    ).trim();
+
+    const gen = localPki.generateAndPersistLocalPkiHierarchy({
+        commonName: companyName,
+        organization: orgName
+    });
+
+    const stored = storeEncryptedPkcs12(gen.p12Buffer, gen.p12Passphrase, 'local-3tier-signer');
+    if (gen.p12Passphrase && secretManager.updateManagedSecret) {
+        try { secretManager.updateManagedSecret('digital_signature.keystore_passphrase', gen.p12Passphrase); } catch (_) {}
+    }
+
+    if (existingDefault && existingDefault.is_self_signed) {
+        await dbRun(`UPDATE digital_signature_certificates SET is_default = 0 WHERE cert_role = 'signer'`);
     }
 
     const info = stored.signerCertInfo;
@@ -126,14 +137,14 @@ async function ensureBootstrapSignerCertificate() {
             fingerprint_sha256, fingerprint_sha1, key_algorithm, key_size, not_before, not_after,
             is_self_signed, is_trusted_ca, is_psre_issued, ocsp_url, crl_url, ca_issuers_url,
             pem_cert, chain_pem, encrypted_keystore_path, is_active, is_default, created_by
-        ) VALUES (?, 'signer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, 1, 1, 'system')`,
+        ) VALUES (?, 'signer', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?, ?, ?, ?, 1, 1, 'system')`,
         [
             'local_pkcs12',
-            info.isSelfSigned ? `${info.commonName} (Self-Signed Testing)` : `${info.commonName} (${info.issuerCommonName})`,
+            `${info.commonName} (Local 3-Tier PKI — Non-PSrE)`,
             info.commonName,
             info.email,
             info.title,
-            info.organization || companyName,
+            info.organization || orgName,
             info.organizationalUnit,
             info.country || 'ID',
             info.subjectDn,
@@ -145,8 +156,6 @@ async function ensureBootstrapSignerCertificate() {
             info.keySize,
             info.notBefore,
             info.notAfter,
-            info.isSelfSigned ? 1 : 0,
-            info.isPsreIssued ? 1 : 0,
             info.ocspUrls[0] || null,
             info.crlUrls[0] || null,
             info.caIssuersUrls[0] || null,
@@ -448,13 +457,16 @@ async function getCapabilitiesMatrix() {
     const hasTsaConfigured = Boolean(provider && provider.tsa_url && /^https?:\/\//i.test(provider.tsa_url));
 
     let chainTrusted = false;
+    let isManagedLocal3Tier = false;
     let hasRevocationEndpoints = false;
     if (certRow && !isSelfSigned) {
         const leafInfo = inspectX509Certificate(certRow.pem_cert);
         const interInfos = parsePemBundle(certRow.chain_pem);
         const chainEval = validateCertificateChain(leafInfo, interInfos, { trustedCaPems, allowSystemRootCas: true });
         chainTrusted = chainEval.trusted;
+        isManagedLocal3Tier = localPki.isCertificateManagedByLocalPki(leafInfo);
         hasRevocationEndpoints = Boolean(
+            isManagedLocal3Tier ||
             provider.ocsp_override_url ||
             provider.crl_override_url ||
             leafInfo.ocspUrls.length > 0 ||
@@ -462,10 +474,13 @@ async function getCapabilitiesMatrix() {
         );
     }
 
+    const canSatisfyLtv = Boolean(hasCert && hasTsaConfigured && !isSelfSigned && (isManagedLocal3Tier || (chainTrusted && hasRevocationEndpoints)));
+
     return {
         provider: provider ? provider.provider_code : 'local_pkcs12',
         providerName: provider ? provider.provider_name : 'Local PKCS#12',
         activeCertificate: sanitizeCertificateRow(certRow),
+        localPki: localPki.getLocalPkiStatusSummary(),
         tsaUrl: provider ? provider.tsa_url : null,
         levels: {
             'B-B': {
@@ -479,21 +494,23 @@ async function getCapabilitiesMatrix() {
                     : 'Didukung (RFC 3161 Signature Timestamp dari TSA).'
             },
             'B-LT': {
-                supported: hasCert && hasTsaConfigured && (isSelfSigned || (chainTrusted && hasRevocationEndpoints)),
+                supported: canSatisfyLtv,
                 reason: !hasTsaConfigured
                     ? 'Membutuhkan endpoint RFC 3161 TSA aktif.'
                     : (isSelfSigned
-                        ? 'Struktur PAdES B-LT (/DSS + Rantai & OCSP/CRL TSA + /VRI) aktif; identitas penandatangan tetap berstatus Self-Signed (Non-PSrE) sampai sertifikat PSrE dipasang.'
-                        : (!chainTrusted
-                            ? 'Rantai sertifikat belum lengkap / Root CA belum ditambahkan ke Trust Store.'
-                            : (!hasRevocationEndpoints ? 'Sertifikat tidak memiliki endpoint OCSP atau CRL.' : 'Didukung penuh (/DSS + Certificate Chain + OCSP/CRL + /VRI).')))
+                        ? 'Sertifikat Self-Signed tidak memiliki Issuing CA & bukti revokasi OCSP/CRL; gunakan Local 3-Tier PKI atau sertifikat PSrE.'
+                        : (isManagedLocal3Tier
+                            ? 'Didukung penuh (/DSS + Local 3-Tier PKI OCSP/CRL + TSA OCSP/CRL + /VRI — LTV Hijau di verifyPDF Komdigi; Identitas tetap Non-PSrE).'
+                            : (!chainTrusted
+                                ? 'Rantai sertifikat belum lengkap / Root CA belum ditambahkan ke Trust Store.'
+                                : (!hasRevocationEndpoints ? 'Sertifikat tidak memiliki endpoint OCSP atau CRL.' : 'Didukung penuh (/DSS + Certificate Chain + OCSP/CRL + /VRI).'))))
             },
             'B-LTA': {
-                supported: hasCert && hasTsaConfigured && (isSelfSigned || (chainTrusted && hasRevocationEndpoints)),
+                supported: canSatisfyLtv,
                 reason: !hasTsaConfigured
                     ? 'Membutuhkan endpoint RFC 3161 TSA aktif.'
-                    : (isSelfSigned
-                        ? 'Struktur PAdES B-LTA (/DSS + Incremental /DocTimeStamp ETSI.RFC3161) aktif; identitas penandatangan berstatus Self-Signed (Non-PSrE).'
+                    : (!canSatisfyLtv
+                        ? 'Membutuhkan persyaratan PAdES B-LT terlebih dahulu.'
                         : 'Didukung penuh (PAdES B-LT + Incremental /DocTimeStamp ETSI.RFC3161).')
             }
         }
@@ -676,12 +693,17 @@ async function signPdfDocument(pdfBuffer, {
         });
         chainStatusLabel = chainEval.trusted ? 'VALID' : (certInfo.isSelfSigned ? 'SELF_SIGNED' : 'UNTRUSTED');
 
-        // Pre-sign revocation check if issuer is available
+        // Pre-sign revocation check & chain resolution
+        const isManagedLocalPki = localPki.isCertificateManagedByLocalPki(certInfo);
         const collectedOcsps = [];
         const collectedCrls = [];
         const collectedDssCerts = fullChain.map((c) => c.der);
 
-        if (!certInfo.isSelfSigned && fullChain.length >= 2) {
+        if (certRow.revocation_status === 'REVOKED') {
+            throw new Error(`Penandatanganan dibatalkan: Sertifikat "${certInfo.commonName}" berstatus DICABUT (REVOKED)!`);
+        }
+
+        if (!isManagedLocalPki && !certInfo.isSelfSigned && fullChain.length >= 2) {
             const rev = await checkCertificateRevocation(certInfo, fullChain[1], {
                 ocspOverrideUrl: provider.ocsp_override_url || certRow.ocsp_url || '',
                 crlOverrideUrl: provider.crl_override_url || certRow.crl_url || ''
@@ -691,18 +713,8 @@ async function signPdfDocument(pdfBuffer, {
                 await dbRun(`UPDATE digital_signature_certificates SET revocation_status = 'REVOKED', revocation_checked_at = datetime('now', '+7 hours') WHERE id = ?`, [certRow.id]);
                 throw new Error(`Penandatanganan dibatalkan: Sertifikat "${certInfo.commonName}" berstatus DICABUT (REVOKED) oleh CA!`);
             }
-            if (rev.ocspDer) collectedOcsps.push(rev.ocspDer);
-            if (rev.crlDer) collectedCrls.push(rev.crlDer);
-
-            // Also fetch revocation for intermediate CAs if multi-tier chain
-            for (let i = 1; i < fullChain.length - 1; i++) {
-                const interRev = await checkCertificateRevocation(fullChain[i], fullChain[i + 1]);
-                if (interRev.status === 'REVOKED') {
-                    throw new Error(`Intermediate CA "${fullChain[i].commonName}" berstatus REVOKED.`);
-                }
-                if (interRev.ocspDer) collectedOcsps.push(interRev.ocspDer);
-                if (interRev.crlDer) collectedCrls.push(interRev.crlDer);
-            }
+        } else if (isManagedLocalPki) {
+            revocationStatusLabel = 'GOOD';
         }
 
         const tsaPassword = getSecretOrEnv('digital_signature.tsa_password', 'TSA_AUTH_PASSWORD');
@@ -756,22 +768,43 @@ async function signPdfDocument(pdfBuffer, {
             throw new Error(`Kebijakan sistem mewajibkan Trusted Timestamp TSA, namun TSA gagal: ${(sigTsaResult && sigTsaResult.reason) || 'TSA tidak tersedia'}`);
         }
 
-        // Collect complete validation material (Certs + OCSP + CRL up to Self-Signed Root CA) for BOTH Signer chain AND TSA chain!
-        const allValidationCertCandidates = [...fullChain];
-        if (sigTsaResult && sigTsaResult.ok && Array.isArray(sigTsaResult.certsInfo)) {
-            allValidationCertCandidates.push(...sigTsaResult.certsInfo);
-        }
-
+        // Collect complete post-timestamp LTV material (Certs + OCSP + CRL up to Self-Signed Root CA) for BOTH Signer chain AND TSA chain!
         if (wantLtv) {
-            const ltvMat = await collectCompleteLtvMaterial(allValidationCertCandidates, {
-                trustedCaPems,
-                includeSystemRoots: true,
-                ocspOverrideUrl: provider.ocsp_override_url || certRow.ocsp_url || '',
-                crlOverrideUrl: provider.crl_override_url || certRow.crl_url || ''
-            });
-            collectedDssCerts.push(...ltvMat.certsDer);
-            collectedOcsps.push(...ltvMat.ocspsDer);
-            collectedCrls.push(...ltvMat.crlsDer);
+            if (isManagedLocalPki) {
+                const revokedItems = await getRevokedLocalCertificateSerials();
+                const localBundle = localPki.generateFreshLocalPkiLtvBundle(certInfo.der, {
+                    afterTimestampIso: sigTsaResult && sigTsaResult.ok ? sigTsaResult.genTime : signingDate.toISOString(),
+                    revokedIssuingSerials: revokedItems
+                });
+                if (localBundle) {
+                    collectedDssCerts.push(...localBundle.certsDer);
+                    collectedOcsps.push(...localBundle.ocspsDer);
+                    collectedCrls.push(...localBundle.crlsDer);
+                }
+                if (sigTsaResult && sigTsaResult.ok && Array.isArray(sigTsaResult.certsInfo)) {
+                    const tsaLtvMat = await collectCompleteLtvMaterial(sigTsaResult.certsInfo, {
+                        trustedCaPems,
+                        includeSystemRoots: true
+                    });
+                    collectedDssCerts.push(...tsaLtvMat.certsDer);
+                    collectedOcsps.push(...tsaLtvMat.ocspsDer);
+                    collectedCrls.push(...tsaLtvMat.crlsDer);
+                }
+            } else {
+                const allValidationCertCandidates = [...fullChain];
+                if (sigTsaResult && sigTsaResult.ok && Array.isArray(sigTsaResult.certsInfo)) {
+                    allValidationCertCandidates.push(...sigTsaResult.certsInfo);
+                }
+                const ltvMat = await collectCompleteLtvMaterial(allValidationCertCandidates, {
+                    trustedCaPems,
+                    includeSystemRoots: true,
+                    ocspOverrideUrl: provider.ocsp_override_url || certRow.ocsp_url || '',
+                    crlOverrideUrl: provider.crl_override_url || certRow.crl_url || ''
+                });
+                collectedDssCerts.push(...ltvMat.certsDer);
+                collectedOcsps.push(...ltvMat.ocspsDer);
+                collectedCrls.push(...ltvMat.crlsDer);
+            }
         }
 
         // Step B: PAdES B-LT Incremental `/DSS` + `/VRI` Revision (keyed by exact SHA-1 of full /Contents + TSA token!)
@@ -1249,27 +1282,114 @@ function safeJson(s) {
     try { return JSON.parse(s); } catch (_) { return null; }
 }
 
-async function regenerateLocalSelfSignedSigner({
+async function getRevokedLocalCertificateSerials() {
+    const rows = await dbAll(
+        `SELECT serial_number, updated_at FROM digital_signature_certificates
+         WHERE provider_code = 'local_pkcs12' AND is_self_signed = 0 AND is_psre_issued = 0 AND revocation_status = 'REVOKED'`
+    );
+    return rows.map((r) => ({
+        serialHex: String(r.serial_number || '').toUpperCase().replace(/^0+/, ''),
+        revokedAt: r.updated_at || new Date().toISOString()
+    })).filter((r) => r.serialHex);
+}
+
+async function getLocalOcspSerialSets() {
+    const rows = await dbAll(
+        `SELECT serial_number, revocation_status, updated_at FROM digital_signature_certificates
+         WHERE provider_code = 'local_pkcs12' AND is_self_signed = 0 AND is_psre_issued = 0`
+    );
+    const knownSerials = new Set();
+    const revokedMap = new Map();
+    for (const r of rows) {
+        const s = String(r.serial_number || '').toUpperCase().replace(/^0+/, '');
+        if (!s) continue;
+        knownSerials.add(s);
+        if (r.revocation_status === 'REVOKED') {
+            revokedMap.set(s, r.updated_at || new Date().toISOString());
+        }
+    }
+    return { knownSerials, revokedMap };
+}
+
+async function rotateLocalThreeTierPki({
     commonName = '',
     organization = '',
+    publicBaseUrl = '',
     signerTitle = '',
     actor = {}
 } = {}) {
     await ensureReady();
-    const companyName = String(commonName || getSetting('company_header', 'MediaTech Digital') || 'MediaTech Digital').trim();
+    if (publicBaseUrl && String(publicBaseUrl).trim()) {
+        try { updateSetting('digital_signature_public_base_url', String(publicBaseUrl).trim()); } catch (_) {}
+    }
+    const companyName = String(commonName || getSetting('company_header', 'MEDIATECH DIGITAL') || 'MEDIATECH DIGITAL').trim();
     const orgName = String(organization || companyName).trim();
-    const pass = crypto.randomBytes(24).toString('hex');
-    const p12Buf = generateLocalTestingPkcs12(companyName, orgName, pass);
 
-    return importPkcs12Signer({
-        p12Buffer: p12Buf,
-        passphrase: pass,
-        label: `${companyName} (Self-Signed X.509v3)`,
+    const gen = localPki.generateAndPersistLocalPkiHierarchy({
+        commonName: companyName,
+        organization: orgName,
+        publicBaseUrl
+    });
+
+    const imported = await importPkcs12Signer({
+        p12Buffer: gen.p12Buffer,
+        passphrase: gen.p12Passphrase,
+        label: `${companyName} (Local 3-Tier PKI — Non-PSrE)`,
         signerTitle,
         setAsDefault: true,
         trustBundledCa: false,
         actor
     });
+
+    await appendAuditLog({
+        action: 'ROTATE_LOCAL_3TIER_PKI',
+        certificateId: imported.id,
+        providerCode: 'local_pkcs12',
+        actorId: actor.id,
+        actorUsername: actor.username || 'admin',
+        ipAddress: actor.ip || '',
+        status: 'SUCCESS',
+        summary: `Generate/Rotate Local 3-Tier PKI (${companyName}) dengan endpoint publik ${gen.publicPkiUrl}`,
+        metadata: { publicPkiUrl: gen.publicPkiUrl, rootCn: gen.rootCertInfo.commonName, issuingCn: gen.issuingCertInfo.commonName }
+    });
+
+    return {
+        certificate: imported,
+        localPki: localPki.getLocalPkiStatusSummary()
+    };
+}
+
+async function refreshLocalPkiCrlsNow({ actor = {} } = {}) {
+    await ensureReady();
+    const revoked = await getRevokedLocalCertificateSerials();
+    const out = localPki.refreshCachedCrlsSync(null, revoked);
+    if (!out) {
+        throw new Error('Local 3-Tier PKI belum diinisialisasi.');
+    }
+    await appendAuditLog({
+        action: 'REFRESH_LOCAL_PKI_CRL',
+        providerCode: 'local_pkcs12',
+        actorId: actor.id,
+        actorUsername: actor.username || 'admin',
+        ipAddress: actor.ip || '',
+        status: 'SUCCESS',
+        summary: `Pembaruan CRL Local PKI berhasil (CRL #${out.crlNumber}, berlaku hingga ${out.nextUpdate})`
+    });
+    return {
+        crlNumber: out.crlNumber,
+        updatedAt: out.updatedAt,
+        nextUpdate: out.nextUpdate
+    };
+}
+
+function getLocalPkiStatus() {
+    return localPki.getLocalPkiStatusSummary();
+}
+
+async function regenerateLocalSelfSignedSigner(opts = {}) {
+    // Upgraded to generate/rotate the full 3-Tier Local PKI so LTV is always supported!
+    const res = await rotateLocalThreeTierPki(opts);
+    return res.certificate;
 }
 
 module.exports = {
@@ -1285,6 +1405,11 @@ module.exports = {
     importPkcs12Signer,
     importTrustedCaCertificate,
     regenerateLocalSelfSignedSigner,
+    rotateLocalThreeTierPki,
+    refreshLocalPkiCrlsNow,
+    getLocalPkiStatus,
+    getRevokedLocalCertificateSerials,
+    getLocalOcspSerialSets,
     getCapabilitiesMatrix,
     testProviderAndTsaConnection,
     signPdfDocument,

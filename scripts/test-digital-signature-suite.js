@@ -16,6 +16,10 @@ process.env.NO_PROXY = '127.0.0.1,localhost';
 process.env.no_proxy = '127.0.0.1,localhost';
 
 const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const { execFileSync } = require('child_process');
 const http = require('http');
 const crypto = require('crypto');
 const forge = require('node-forge');
@@ -23,11 +27,13 @@ const PDFKitDoc = require('pdfkit');
 const { PDFDocument: PdfLibDoc, StandardFonts } = require('pdf-lib');
 
 const { asn1ToDerBuffer, makeOidNode, makeAlgorithmIdentifier, inspectX509Certificate, OIDS } = require('../services/digitalSignature/asn1Utils');
-const { collectCompleteLtvMaterial } = require('../services/digitalSignature/revocationService');
+const { collectCompleteLtvMaterial, buildOcspRequest, parseAndVerifyOcspResponse, parseAndVerifyCrl } = require('../services/digitalSignature/revocationService');
 const { requestTrustedTimestamp } = require('../services/digitalSignature/tsaClient');
-const { buildPadesCmsSignature } = require('../services/digitalSignature/cadesEngine');
+const { buildPadesCmsSignature, extractIdentityFromPkcs12 } = require('../services/digitalSignature/cadesEngine');
 const { signPdfIncrementally, appendDssLtvRevision, appendDocumentTimestampRevision } = require('../services/digitalSignature/pdfIncrementalEngine');
-const { verifyPdfSignatures } = require('../services/digitalSignature/pdfVerifierService');
+const { verifyPdfSignatures, extractRawPdfSignatures, extractDssMaterial, trimDerPaddingZeros } = require('../services/digitalSignature/pdfVerifierService');
+const { generateLocalTestingPkcs12 } = require('../services/digitalSignature/psreProviderRegistry');
+const localPki = require('../services/digitalSignature/localPkiManager');
 const dsigService = require('../services/digitalSignature/digitalSignatureService');
 const invoicePdfService = require('../services/invoicePdfService');
 const registrationFormService = require('../services/registrationFormService');
@@ -460,7 +466,7 @@ async function runSuite() {
                 certsDer: ltvMat.certsDer,
                 crlsDer: ltvMat.crlsDer,
                 ocspsDer: ltvMat.ocspsDer,
-                signatureContentsRaw: stepBT.rawContentsBuffer,
+                rawContentsBuffer: stepBT.rawContentsBuffer,
                 signatureCmsDer: stepBT.cmsDer,
                 tsaTokenDer: stepBT.buildOut.tsaResult ? stepBT.buildOut.tsaResult.tokenDer : null
             });
@@ -530,24 +536,180 @@ async function runSuite() {
                 `SignatureCount=${verMulti.signatureCount}, Sig#1=${verMulti.signatures[0].documentAuthentic}, Sig#2=${verMulti.signatures[1].documentAuthentic}`
             );
 
+            // =================================================================
+            // TEST F1 — Local 3-Tier PKI Extensions (CRLDP + AIA) & Public CRL/OCSP Responder
+            // =================================================================
+            const h = localPki.loadLocalPkiHierarchy();
+            const activeRow = await dsigService.getDefaultSignerCertificate();
+            const activeInfo = inspectX509Certificate(activeRow.pem_cert);
+            const issCrlDer = localPki.getPublicCrlDer('issuing', []);
+            const crlParsed = parseAndVerifyCrl(issCrlDer, h.issuing.certInfo, activeInfo.serialNumber);
+            const ocspReqGood = buildOcspRequest(activeInfo.der, h.issuing.der);
+            const ocspRespGoodDer = localPki.handlePublicOcspRequest('issuing', ocspReqGood.reqDer, {
+                knownSerials: new Set([activeInfo.serialNumber.replace(/^0+/, '')]),
+                revokedSerials: new Map()
+            });
+            const ocspGoodParsed = parseAndVerifyOcspResponse(ocspRespGoodDer, h.issuing.certInfo, activeInfo.serialNumber);
+            const ocspRespRevDer = localPki.handlePublicOcspRequest('issuing', ocspReqGood.reqDer, {
+                knownSerials: new Set(),
+                revokedSerials: new Map([[activeInfo.serialNumber.replace(/^0+/, ''), new Date().toISOString()]])
+            });
+            const ocspRevParsed = parseAndVerifyOcspResponse(ocspRespRevDer, h.issuing.certInfo, activeInfo.serialNumber);
+            record(
+                'TEST F1 — Local 3-Tier PKI Extensions (CRLDP/AIA) + Public CRL & RFC 6960 OCSP Responder',
+                Boolean(h) &&
+                !activeInfo.isSelfSigned &&
+                !activeInfo.isCa &&
+                activeInfo.keyUsage.digitalSignature &&
+                activeInfo.keyUsage.nonRepudiation &&
+                activeInfo.crlUrls.length > 0 &&
+                activeInfo.ocspUrls.length > 0 &&
+                activeInfo.caIssuersUrls.length > 0 &&
+                crlParsed.ok && crlParsed.status === 'GOOD' &&
+                ocspGoodParsed.ok && ocspGoodParsed.status === 'GOOD' &&
+                ocspRevParsed.ok && ocspRevParsed.status === 'REVOKED',
+                `Signer=${activeInfo.commonName}, Issuer=${activeInfo.issuerCommonName}, CRLDP=${activeInfo.crlUrls[0]}, OCSP=${activeInfo.ocspUrls[0]}, CRL=GOOD, OCSP_Good=GOOD, OCSP_Revoked=REVOKED`
+            );
+
+            // =================================================================
+            // TEST F2 — Honest Self-Signed LTV Rejection (Parity with Komdigi verifyPDF)
+            // =================================================================
+            const ssPass = 'test-ss-pass';
+            const ssP12 = generateLocalTestingPkcs12('SelfSigned Legacy Test', 'MediaTech Test', ssPass);
+            const ssId = extractIdentityFromPkcs12(ssP12, ssPass);
+            const ssBase = await makePdfKitSample('Dokumen Uji Self-Signed Tanpa LTV');
+            const ssSig = await signPdfIncrementally(
+                ssBase,
+                { subFilter: 'ETSI.CAdES.detached', signerName: 'SelfSigned Legacy Test' },
+                (slices) => buildPadesCmsSignature({
+                    contentBuffer: slices,
+                    privateKey: ssId.privateKey,
+                    signerCertDer: ssId.signerCertInfo.der,
+                    tsaConfig: { enabled: true, tsaUrl: 'http://timestamp.digicert.com', timeoutMs: 15000 }
+                })
+            );
+            const ssTsaLtv = await collectCompleteLtvMaterial(ssSig.buildOut.tsaResult.certsInfo || [], { includeSystemRoots: true });
+            const ssWithDss = await appendDssLtvRevision(ssSig.signedPdfBuffer, {
+                certsDer: [ssId.signerCertInfo.der, ...ssTsaLtv.certsDer],
+                ocspsDer: ssTsaLtv.ocspsDer,
+                crlsDer: ssTsaLtv.crlsDer,
+                rawContentsBuffer: ssSig.rawContentsBuffer,
+                tsaTokenDer: ssSig.buildOut.tsaResult.tokenDer
+            });
+            const verSs = await verifyPdfSignatures(ssWithDss.pdfBuffer, { checkLiveRevocation: false });
+            record(
+                'TEST F2 — Honest Self-Signed LTV Rejection (Tidak Mengklaim LTV Valid Tanpa Revokasi Signer)',
+                verSs.summary.keaslianDokumen === 'Valid' &&
+                verSs.summary.statusTimestamp === 'Valid' &&
+                verSs.summary.ltvStatus === 'Tidak Didukung' &&
+                verSs.summary.tingkatPades === 'PAdES Baseline B-T' &&
+                !verSs.signatures[0].signerDssRevocationOk &&
+                verSs.signatures[0].tsaDssRevocationOk,
+                `PAdES=${verSs.summary.tingkatPades}, LTV=${verSs.summary.ltvStatus}, SignerDssOk=${verSs.signatures[0].signerDssRevocationOk}, TsaDssOk=${verSs.signatures[0].tsaDssRevocationOk}`
+            );
+
+            // =================================================================
+            // TEST F3 — Dual Chain /DSS Coverage (Signer OCSP+CRL & Live DigiCert OCSP+CRL)
+            // =================================================================
+            if (regBufferForEvidence) {
+                const verDual = await verifyPdfSignatures(regBufferForEvidence, { checkLiveRevocation: false });
+                const s0 = verDual.signatures[0];
+                record(
+                    'TEST F3 — Dual Chain /DSS Coverage (Signer 3-Tier OCSP+CRL & DigiCert TSA OCSP+CRL)',
+                    s0.signerDssRevocationOk &&
+                    s0.tsaDssRevocationOk &&
+                    verDual.dss.ocspCount >= 3 &&
+                    verDual.dss.crlCount >= 3 &&
+                    s0.hasVriForSig &&
+                    verDual.summary.ltvStatus === 'Valid',
+                    `DSS=[Certs=${verDual.dss.certCount}, OCSPs=${verDual.dss.ocspCount}, CRLs=${verDual.dss.crlCount}, VRI=${verDual.dss.vriCount}], SignerDss="${s0.signerDssRevocationStatus}"`
+                );
+
+                // =============================================================
+                // TEST F4 — Independent External OpenSSL 3.5 Verification
+                // =============================================================
+                const opensslBin = fs.existsSync('C:\\Program Files\\Git\\usr\\bin\\openssl.exe')
+                    ? 'C:\\Program Files\\Git\\usr\\bin\\openssl.exe'
+                    : null;
+                if (opensslBin) {
+                    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mtech-pades-ossl-'));
+                    try {
+                        const rawSigs = extractRawPdfSignatures(regBufferForEvidence);
+                        const [o1, l1, o2, l2] = rawSigs[0].byteRange;
+                        const signedContent = Buffer.concat([
+                            regBufferForEvidence.subarray(o1, o1 + l1),
+                            regBufferForEvidence.subarray(o2, o2 + l2)
+                        ]);
+                        const hexStr = regBufferForEvidence.subarray(o1 + l1 + 1, o2 - 1).toString('latin1').trim();
+                        const cmsDer = trimDerPaddingZeros(Buffer.from(hexStr, 'hex'));
+
+                        const fContent = path.join(tmpDir, 'signed_slices.bin');
+                        const fCms = path.join(tmpDir, 'sig.cms');
+                        const fRoot = path.join(tmpDir, 'root.pem');
+                        const fChain = path.join(tmpDir, 'chain.pem');
+                        const fIssCrl = path.join(tmpDir, 'issuing.crl');
+                        const fOcsp = path.join(tmpDir, 'signer_ocsp.der');
+                        const fIss = path.join(tmpDir, 'issuing.pem');
+
+                        fs.writeFileSync(fContent, signedContent);
+                        fs.writeFileSync(fCms, cmsDer);
+                        fs.writeFileSync(fRoot, h.root.pem);
+                        fs.writeFileSync(fIss, h.issuing.pem);
+                        fs.writeFileSync(fChain, h.issuing.pem + '\n' + h.root.pem);
+
+                        const dssMat = await extractDssMaterial(regBufferForEvidence);
+                        fs.writeFileSync(fIssCrl, dssMat.crlsDer[0]);
+                        fs.writeFileSync(fOcsp, dssMat.ocspsDer[0]);
+
+                        // 1. OpenSSL CMS detached signature cryptographic verification
+                        execFileSync(opensslBin, [
+                            'cms', '-verify', '-binary', '-inform', 'DER',
+                            '-in', fCms, '-content', fContent,
+                            '-CAfile', fChain, '-out', path.join(tmpDir, 'verified.out')
+                        ], { stdio: 'pipe' });
+
+                        // 2. OpenSSL CRL verification on embedded /DSS CRL
+                        execFileSync(opensslBin, [
+                            'crl', '-inform', 'DER', '-in', fIssCrl, '-CAfile', fChain, '-noout'
+                        ], { stdio: 'pipe' });
+
+                        // 3. OpenSSL OCSP verification on embedded /DSS OCSP response
+                        const ocspOut = execFileSync(opensslBin, [
+                            'ocsp', '-respin', fOcsp, '-issuer', fIss, '-CAfile', fChain, '-no_nonce'
+                        ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+
+                        record(
+                            'TEST F4 — Independent External OpenSSL 3.5 Verification (CMS + /DSS CRL + /DSS OCSP)',
+                            true,
+                            `openssl cms -verify=OK, openssl crl=OK, openssl ocsp=OK (${ocspOut.trim() || 'Response verify OK'})`
+                        );
+                    } finally {
+                        fs.rmSync(tmpDir, { recursive: true, force: true });
+                    }
+                }
+            }
+
             // Print cryptographic structure evidence block from Registration PDF (regBufferForEvidence)
             if (regBufferForEvidence) {
                 const evVer = await verifyPdfSignatures(regBufferForEvidence, { checkLiveRevocation: false });
                 const evSig = evVer.signatures[0];
                 const rawStr = regBufferForEvidence.toString('latin1');
-                const dssMatch = rawStr.match(/\/Type\s*\/DSS[\s\S]{0,220}>>/);
+                const dssMatch = rawStr.match(/\/Type\s*\/DSS[\s\S]{0,260}>>/);
                 const vriMatches = rawStr.match(/\/[0-9A-F]{40}\s+\d+\s+0\s+R/g) || [];
-                console.log('\n--- BUKTI STRUKTUR PDF & CMS (FORMULIR REGISTRASI PAdES B-LT) ---');
+                console.log('\n--- BUKTI STRUKTUR PDF & CMS FINAL (FORMULIR REGISTRASI PAdES B-LT) ---');
                 console.log('Catalog /Version & /ESIC :', rawStr.includes('/Version /1.7') && rawStr.includes('/ESIC'));
                 console.log('Signature Format         :', evSig.signatureFormat, '| ByteRange:', JSON.stringify(evSig.byteRange));
                 console.log('PAdES Profile Detected   :', evSig.padesLevel, '| LTV Status:', evSig.ltvStatus);
+                console.log('Signer /DSS Revocation   :', evSig.signerDssRevocationStatus);
+                console.log('TSA /DSS Revocation      :', evSig.tsaDssRevocationStatus);
                 console.log('ESSCertIDv2 (1.2.840.113549.1.9.16.2.47):', evSig.hasSigningCertV2, '| Matched:', evSig.signingCertV2Matches);
                 console.log('Signature Timestamp TSA  :', evSig.timestampStatus, '|', evSig.trustedTimestamp, '|', evSig.tsaIssuer);
                 console.log('DSS Dictionary Snippet   :', dssMatch ? dssMatch[0].replace(/\s+/g, ' ') : 'N/A');
                 console.log('VRI SHA-1 Entries        :', vriMatches.join(' | '));
                 console.log('Expected Sig VRI Key     :', evSig.vriSha1Key, '| Matched in /VRI:', evSig.hasVriForSig);
-                console.log('DSA/TSA Chain in /DSS    :', JSON.stringify(evSig.tsaChain));
-                console.log('-----------------------------------------------------------------');
+                console.log('Signer Chain in /DSS     :', JSON.stringify(evSig.signerChain));
+                console.log('TSA Chain in /DSS        :', JSON.stringify(evSig.tsaChain));
+                console.log('-----------------------------------------------------------------------');
             }
         }
 

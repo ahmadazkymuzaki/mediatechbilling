@@ -33,9 +33,12 @@ const { extractIdentityFromPkcs12 } = require('./cadesEngine');
 const CERT_STORAGE_DIR = path.join(__dirname, '..', '..', 'data', 'certs');
 
 function getSecretOrEnv(settingKey, envName) {
+    if (secretManager.resolveSecret) {
+        const resolved = secretManager.resolveSecret(settingKey);
+        if (resolved) return resolved;
+    }
     if (envName && process.env[envName]) return process.env[envName];
-    const store = secretManager.loadManagedSecrets ? secretManager.loadManagedSecrets() : {};
-    return store[settingKey] || '';
+    return '';
 }
 
 /**
@@ -139,9 +142,11 @@ class LocalPkcs12Provider {
 
         // Try explicit passphrase -> managed secret passphrase -> legacy pass file -> empty string
         const legacyPassFile = path.join(CERT_STORAGE_DIR, 'pdf-signing.pass');
+        const managedPass = secretManager.resolveSecret ? secretManager.resolveSecret('digital_signature.keystore_passphrase') : '';
         const candidates = [
             explicitPassphrase,
-            getSecretOrEnv('digital_signature.keystore_passphrase', 'PDF_SIGN_P12_PASSPHRASE'),
+            managedPass || null,
+            process.env.PDF_SIGN_P12_PASSPHRASE || null,
             fs.existsSync(legacyPassFile) ? fs.readFileSync(legacyPassFile, 'utf8').trim() : null,
             ''
         ].filter((v) => v !== null && v !== undefined);

@@ -18,6 +18,7 @@ const {
     OIDS,
     asn1ToDerBuffer,
     derBufferToAsn1,
+    derBufferToAsn1Raw,
     makeAlgorithmIdentifier,
     makePositiveIntegerNode,
     readIntegerHex,
@@ -72,12 +73,13 @@ async function assertSafeExternalUrl(rawUrl) {
  * CertID uses SHA-1 per RFC 6960 §4.1.1 mandatory baseline interoperability with commercial & PSrE OCSP responders.
  */
 function buildOcspRequest(subjectCertDer, issuerCertDer) {
-    const subjectAsn1 = derBufferToAsn1(subjectCertDer);
+    // CRITICAL: decodeBitStrings=false prevents node-forge from decoding RSA RSAPublicKey BIT STRING into an Array!
+    const subjectAsn1 = derBufferToAsn1Raw(subjectCertDer);
     const subjTbs = subjectAsn1.value[0];
     const subjHasVer = subjTbs.value[0].tagClass === forge.asn1.Class.CONTEXT_SPECIFIC && subjTbs.value[0].type === 0;
     const serialNode = subjTbs.value[subjHasVer ? 1 : 0];
 
-    const issuerAsn1 = derBufferToAsn1(issuerCertDer);
+    const issuerAsn1 = derBufferToAsn1Raw(issuerCertDer);
     const issTbs = issuerAsn1.value[0];
     const issHasVer = issTbs.value[0].tagClass === forge.asn1.Class.CONTEXT_SPECIFIC && issTbs.value[0].type === 0;
     const issuerSubjectNode = issTbs.value[issHasVer ? 5 : 4];
@@ -338,7 +340,8 @@ function safeVerifyCert(childX509, issuerX509) {
 async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
     ocspOverrideUrl = '',
     crlOverrideUrl = '',
-    timeoutMs = 7000
+    timeoutMs = 7000,
+    fetchBothOcspAndCrl = false
 } = {}) {
     if (!childCertInfo || !issuerCertInfo || childCertInfo.isSelfSigned) {
         return {
@@ -348,6 +351,8 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
             reason: 'Sertifikat self-signed atau sertifikat issuer tidak tersedia untuk pemeriksaan OCSP/CRL.'
         };
     }
+
+    let ocspOutcome = null;
 
     // 1. Try OCSP
     const ocspUrls = [ocspOverrideUrl, ...(childCertInfo.ocspUrls || [])].filter(Boolean);
@@ -363,7 +368,7 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
             });
             const parsed = parseAndVerifyOcspResponse(Buffer.from(res.data), issuerCertInfo, serialHex);
             if (parsed.ok && (parsed.status === 'GOOD' || parsed.status === 'REVOKED')) {
-                return {
+                ocspOutcome = {
                     checked: true,
                     status: parsed.status,
                     method: 'OCSP',
@@ -372,11 +377,15 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
                     ocspDer: parsed.ocspDer,
                     responderCertsDer: parsed.responderCertsDer || []
                 };
+                if (!fetchBothOcspAndCrl || parsed.status === 'REVOKED') {
+                    return ocspOutcome;
+                }
+                break;
             }
         } catch (_) {}
     }
 
-    // 2. Fallback to CRL
+    // 2. Fetch CRL (either as fallback or alongside OCSP when fetchBothOcspAndCrl=true for complete /DSS B-LT/B-LTA!)
     const crlUrls = [crlOverrideUrl, ...(childCertInfo.crlUrls || [])].filter(Boolean);
     for (const rawUrl of crlUrls) {
         try {
@@ -388,6 +397,16 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
             });
             const parsed = parseAndVerifyCrl(Buffer.from(res.data), issuerCertInfo, childCertInfo.serialNumber);
             if (parsed.ok) {
+                if (ocspOutcome) {
+                    return {
+                        ...ocspOutcome,
+                        status: parsed.status === 'REVOKED' ? 'REVOKED' : ocspOutcome.status,
+                        method: 'OCSP+CRL',
+                        crlDer: parsed.crlDer,
+                        thisUpdate: parsed.thisUpdate,
+                        nextUpdate: parsed.nextUpdate
+                    };
+                }
                 return {
                     checked: true,
                     status: parsed.status,
@@ -400,6 +419,8 @@ async function checkCertificateRevocation(childCertInfo, issuerCertInfo, {
             }
         } catch (_) {}
     }
+
+    if (ocspOutcome) return ocspOutcome;
 
     return {
         checked: false,
@@ -586,7 +607,7 @@ async function collectCompleteLtvMaterial(inputCertInfos = [], {
 
     while (queue.length > 0) {
         const child = queue.shift();
-        if (child.isSelfSigned || checkedChildren.has(child.fingerprintSha256)) continue;
+        if (child.isSelfSigned || child.hasOcspNoCheck || checkedChildren.has(child.fingerprintSha256)) continue;
         checkedChildren.add(child.fingerprintSha256);
 
         // 1. Prefer self-signed Root CA from rootPool first
@@ -636,11 +657,12 @@ async function collectCompleteLtvMaterial(inputCertInfos = [], {
             }
         }
 
-        // 4. Fetch live OCSP (or CRL) for (child, issuerInfo)
+        // 4. Fetch live OCSP + CRL for (child, issuerInfo)
         const rev = await checkCertificateRevocation(child, issuerInfo, {
             ocspOverrideUrl,
             crlOverrideUrl,
-            timeoutMs
+            timeoutMs,
+            fetchBothOcspAndCrl: true
         });
         revocationDetails.push({
             subject: child.commonName,
