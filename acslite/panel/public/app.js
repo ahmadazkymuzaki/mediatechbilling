@@ -874,7 +874,10 @@
                 can('operator') && d.canWifi ? h('div', { class: 'actions' }, btn('Ubah WiFi', () => wifiDialog(d), { ic: 'wifi' })) : null,
                 group(['wifi']), h('h4', null, 'Perangkat tersambung'), hostList(d)
             ]],
-            wan: ['WAN', d => [wanList(d), h('h4', null, 'Jaringan'), group(['wan', 'network', 'lan'])]],
+            wan: ['WAN', d => [
+                can('operator') ? h('div', { class: 'actions' }, btn('Tambah WAN', () => addWanDialog(d), { kind: 'primary', ic: 'plus' })) : null,
+                wanList(d), h('h4', null, 'Jaringan'), group(['wan', 'network', 'lan'])
+            ]],
             optical: ['Optik & Sinyal', () => group(['optical', 'signal'])],
             perf: ['Performa', () => group(['performance'])],
             all: ['Parameter Lanjutan', d => [
@@ -934,6 +937,35 @@
         try { paint(await api(path)); } catch (e) { dlg.close(); throw e; }
     });
 
+    function addWanDialog(d) {
+        const mode = h('select', null, [['pppoe', 'PPPoE (Router)'], ['dhcp', 'DHCP / IPoE (Router)'], ['bridge', 'Bridge']].map(([v, t]) => h('option', { value: v }, t)));
+        const service = h('select', null, [['INTERNET', 'INTERNET'], ['OTHER', 'OTHER'], ['IPTV', 'IPTV']].map(([v, t]) => h('option', { value: v }, t)));
+        const vlan = h('input', { type: 'number', min: 0, max: 4094, value: '0', inputmode: 'numeric' });
+        const user = h('input', { autocomplete: 'off', maxlength: 64, placeholder: 'Username PPPoE' });
+        const pass = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 64, placeholder: 'Password PPPoE' });
+        const nat = h('select', null, [['true', 'Aktif'], ['false', 'Nonaktif']].map(([v, t]) => h('option', { value: v }, t)));
+        const fUser = field('Username PPPoE', user), fPass = field('Password PPPoE', pass), fNat = field('NAT', nat);
+        const sync = () => {
+            const m = mode.value;
+            fUser.hidden = fPass.hidden = m !== 'pppoe';
+            user.required = m === 'pppoe';
+            fNat.hidden = m === 'bridge';
+        };
+        mode.onchange = sync;
+        sync();
+        formDialog('Tambah WAN Baru', [
+            h('p', { class: 'mut mono' }, d.sn),
+            field('Mode WAN', mode), field('Layanan (ServiceList)', service), field('VLAN ID (0 = tanpa tag)', vlan),
+            fUser, fPass, fNat,
+            h('p', { class: 'callout warn' }, 'Membuat WAN baru memakai AddObject (butuh mesin engine Node). Setelah terkirim, tunggu beberapa detik lalu tekan "Ambil info terbaru".')
+        ], 'Buat WAN', async close => {
+            await api('/devices/' + encodeURIComponent(d.sn) + '/wan/add', {
+                method: 'POST',
+                body: { mode: mode.value, service: service.value, vlan: vlan.value, username: user.value, password: pass.value, nat: nat.value === 'true' }
+            });
+            close(); toast('Permintaan tambah WAN masuk antrean.');
+        });
+    }
     function wanDialog(d, w) {
         const user = h('input', { value: w.username, autocomplete: 'off', maxlength: 64 });
         const pass = h('input', { type: 'password', autocomplete: 'new-password', maxlength: 64, placeholder: 'Kosongkan bila tidak diubah' });

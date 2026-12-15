@@ -103,8 +103,20 @@ function create({ dataDir, apiKey, allowLoopbackCpe = false, log = console.log }
                 store.saveParams(t.sn, Object.entries(t.payload.parameters).map(([name, value]) => ({ name, value, type: store.typeOf(t.sn, name) })));
                 return store.finish(t.id, 'completed', { result: { applied: status === '1' ? 'setelah reboot' : 'langsung' } });
             }
-            case 'AddObject':
-                return store.finish(t.id, 'completed', { result: { instance: textOf(msg, 'InstanceNumber') } });
+            case 'AddObject': {
+                const inst = textOf(msg, 'InstanceNumber');
+                store.finish(t.id, 'completed', { result: { instance: inst } });
+                if (inst && t.payload.then) {
+                    const ph = t.payload.placeholder || '{i}';
+                    const follow = Array.isArray(t.payload.then) ? t.payload.then : [t.payload.then];
+                    for (const f of follow) {
+                        if (!PUBLIC_TASKS.includes(f.name)) continue;
+                        const payload = JSON.parse(JSON.stringify(f.payload || {}).split(ph).join(inst));
+                        store.addTask(t.sn, f.name, payload, { internal: false });
+                    }
+                }
+                return;
+            }
             case 'Reboot':
                 return store.waitFor(t.id, 'boot'); // selesai setelah Inform "boot" datang
             case 'Download':

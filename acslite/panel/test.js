@@ -184,6 +184,10 @@ function totp(secret, step) {
     check('operator tidak bisa ubah WAN manajemen', (await wanCall(op, mgmt)).status === 403);
     check('admin tanpa kode konfirmasi ditolak', (await wanCall(admin, mgmt)).status === 400);
     check('admin dengan konfirmasi berhasil', (await wanCall(admin, { ...mgmt, confirm: 'abcd' })).status === 200);
+    const addWan = await call('/api/devices/SN-0000ABCD/wan/add', { method: 'POST', cookie: op, body: { mode: 'pppoe', service: 'INTERNET', vlan: '120', username: 'userbaru', password: 'sandi-wan-baru', nat: true } });
+    const addTask = tasks.at(-1);
+    check('tambah WAN mengirim rantai AddObject', addWan.status === 200 && addTask.name === 'AddObject' && addTask.payload.object_name === 'InternetGatewayDevice.WANDevice.1.WANConnectionDevice.' && addTask.payload.then[0].name === 'AddObject');
+    check('tambah WAN: layanan TR069 ditolak', (await call('/api/devices/SN-0000ABCD/wan/add', { method: 'POST', cookie: op, body: { mode: 'bridge', service: 'TR069', vlan: '10' } })).status === 400);
 
     const wt = (await call('/api/templates', { method: 'POST', cookie: admin, body: { name: 'VLAN bridge', params: [{ path: '{wanlink:bridge}X_CT-COM_WANEponLinkConfig.VLANIDMark', value: '300' }] } })).json();
     await call(`/api/templates/${wt.id}/apply`, { method: 'POST', cookie: op, body: { serials: ['SN-0000ABCD'] } });

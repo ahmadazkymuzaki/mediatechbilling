@@ -972,6 +972,69 @@ const routes = [
         audit(user.username, 'ubah WAN', d.serial_number, (w.name || w.id) + ': ' + changed.join(', '));
         return { queued: true };
     }],
+    ['POST', /^\/api\/devices\/([^/]+)\/wan\/add$/, 'operator', async ({ args, body, user }) => {
+        const d = await findDevice(args[0]);
+        need(isTr098(d), 'Tambah WAN saat ini hanya mendukung modem TR-098.');
+        const mode = String(body.mode || 'pppoe').toLowerCase();
+        need(['pppoe', 'dhcp', 'bridge'].includes(mode), 'Mode WAN harus pppoe, dhcp, atau bridge.');
+        const service = String(body.service || 'INTERNET').toUpperCase();
+        need(['INTERNET', 'OTHER', 'IPTV'].includes(service), 'Layanan WAN harus INTERNET, OTHER, atau IPTV.');
+        const vlan = body.vlan === '' || body.vlan == null ? 0 : Number(body.vlan);
+        need(Number.isInteger(vlan) && vlan >= 0 && vlan <= 4094, 'VLAN harus 0–4094.');
+        const username = String(body.username || '').trim(), password = String(body.password || '');
+        if (mode === 'pppoe') {
+            need(username.length >= 1 && username.length <= 64, 'Username PPPoE 1–64 karakter.');
+            need(password.length <= 64, 'Password PPPoE maksimal 64 karakter.');
+        }
+        const nat = body.nat !== false && body.nat !== 'false';
+        const p = params(d), keys = Object.keys(p);
+        const linkObj = keys.some(k => k.includes('X_CT-COM_WANGponLinkConfig')) ? 'X_CT-COM_WANGponLinkConfig'
+            : keys.some(k => k.includes('X_CT-COM_WANEponLinkConfig')) ? 'X_CT-COM_WANEponLinkConfig'
+            : /GPON/i.test(String(p[IGD + 'DeviceInfo.AccessType'] || '')) ? 'X_CT-COM_WANGponLinkConfig' : 'X_CT-COM_WANEponLinkConfig';
+        const connObj = mode === 'dhcp' ? 'WANIPConnection' : 'WANPPPConnection';
+        const devPrefix = IGD + 'WANDevice.1.WANConnectionDevice.{i}.';
+        const connPrefix = devPrefix + connObj + '.{j}.';
+        const parameters = {}, types = {};
+        const set = (k, v, type) => { parameters[k] = v; if (type) types[k] = type; };
+        if (vlan > 0) {
+            set(devPrefix + linkObj + '.Enable', true, 'xsd:boolean');
+            set(devPrefix + linkObj + '.Mode', '2', 'xsd:unsignedInt');
+            set(devPrefix + linkObj + '.VLANIDMark', String(vlan), 'xsd:unsignedInt');
+        }
+        set(connPrefix + 'Enable', true, 'xsd:boolean');
+        set(connPrefix + 'ConnectionType', mode === 'bridge' ? 'PPPoE_Bridged' : 'IP_Routed', 'xsd:string');
+        set(connPrefix + 'X_CT-COM_ServiceList', service, 'xsd:string');
+        if (mode === 'pppoe') {
+            set(connPrefix + 'Username', username, 'xsd:string');
+            if (password) set(connPrefix + 'Password', password, 'xsd:string');
+            set(connPrefix + 'NATEnabled', nat, 'xsd:boolean');
+        } else if (mode === 'dhcp') {
+            set(connPrefix + 'AddressingType', 'DHCP', 'xsd:string');
+            set(connPrefix + 'NATEnabled', nat, 'xsd:boolean');
+        }
+        try {
+            await task(d.serial_number, 'AddObject', {
+                object_name: IGD + 'WANDevice.1.WANConnectionDevice.',
+                placeholder: '{i}',
+                then: [{
+                    name: 'AddObject',
+                    payload: {
+                        object_name: devPrefix + connObj + '.',
+                        placeholder: '{j}',
+                        then: [
+                            { name: 'SetParameterValues', payload: { parameters, types } },
+                            { name: 'GetParameterValues', payload: { parameter_names: [IGD + 'WANDevice.1.'] } }
+                        ]
+                    }
+                }]
+            });
+        } catch (e) {
+            throw new HttpError(409, 'Tambah WAN gagal (pastikan mesin ACS memakai engine Node).');
+        }
+        const immediate = await kick(d.serial_number);
+        audit(user.username, 'tambah WAN', d.serial_number, `${mode.toUpperCase()} ${service}${vlan ? ' VLAN ' + vlan : ''}${username ? ' user=' + username : ''}`);
+        return { queued: true, immediate };
+    }],
     ['GET', /^\/api\/templates$/, 'viewer', () => templates().map(maskTemplate)],
     ['POST', /^\/api\/templates$/, 'admin', ({ body, user }) => {
         const t = { id: crypto.randomUUID(), ...cleanTemplate(body), updatedAt: new Date().toISOString(), updatedBy: user.username };
