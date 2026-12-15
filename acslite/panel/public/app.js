@@ -428,9 +428,21 @@
         resetBtn.onclick = run(() => doReset([...crState.picked]));
         syncReset();
 
-        const startScan = run(async () => {
-            const r = await api('/cr-check/scan', { method: 'POST', body: {} });
-            toast(`Memeriksa ${r.total} modem online…`);
+        const startScan = autoReset => run(async () => {
+            if (autoReset && !await confirmBox('Cek & Auto-Reset Semua 401',
+                'Pindai semua modem online dan otomatis kosongkan ConnectionRequestUsername/Password pada setiap modem yang menolak 401? Tidak mengubah URL/login ACS.',
+                'Mulai sekarang')) return;
+            const r = await api('/cr-check/scan', { method: 'POST', body: { autoReset } });
+            toast(autoReset ? `Memeriksa & auto-reset ${r.total} modem online…` : `Memeriksa ${r.total} modem online…`);
+            run(route)();
+        });
+        const pending401 = data.devices.filter(d => d.status === 'rejected' && d.canReset && !d.resetAt).length;
+        const resetAll401 = run(async () => {
+            if (!await confirmBox('Reset Semua Modem 401',
+                `Kosongkan ConnectionRequestUsername/Password pada semua ${pending401} modem yang menolak 401? Efek berlaku pada laporan berkala berikutnya.`,
+                'Reset semua')) return;
+            const r = await api('/cr-check/reset-all', { method: 'POST', body: {} });
+            toast(`Reset CR masuk antrean untuk ${r.queued} modem` + (r.failed ? `, gagal: ${r.failed}` : '') + '.');
             run(route)();
         });
 
@@ -484,8 +496,8 @@
             !c.ok && !c.rejected && !c.timeout ? 'Klik "Cek semua modem online" untuk memeriksa modem mana yang menolak 401.' : 'Ubah filter atau kata kunci pencarian.');
 
         const progress = data.running
-            ? h('p', null, badge('warn', `Memeriksa ${data.done} / ${data.total} modem…`))
-            : data.finishedAt ? h('p', { class: 'mut' }, 'Pemeriksaan terakhir: ' + when(data.finishedAt)) : null;
+            ? h('p', null, badge('warn', `Memeriksa ${data.done} / ${data.total} modem…` + (data.autoReset ? ` · auto-reset 401: ${data.autoQueued} antre` : '')))
+            : data.finishedAt ? h('p', { class: 'mut' }, 'Pemeriksaan terakhir: ' + when(data.finishedAt) + (data.autoReset && data.autoQueued ? ` · auto-reset 401: ${data.autoQueued} antre` : '')) : null;
 
         const ivSelect = h('select', { 'aria-label': 'Jeda lapor berkala', onchange: e => { crState.interval = e.target.value; } }, [
             ['60', '1 menit (60 dtk — sementara saat uji/migrasi)'],
@@ -520,7 +532,9 @@
                 h('p', null, 'Cek modem mana yang menolak panggilan Summon (401), lalu reset kredensial Connection Request-nya agar Summon langsung berhasil tanpa menunggu lapor berkala.'),
                 progress,
                 h('div', { class: 'acts' },
-                    btn(data.running ? `Memeriksa (${data.done}/${data.total})…` : 'Cek semua modem online', startScan, { ic: 'activity', disabled: data.running }),
+                    btn(data.running ? `Memeriksa (${data.done}/${data.total})…` : 'Cek & auto-reset 401', startScan(true), { kind: 'primary', ic: 'key', disabled: data.running }),
+                    btn('Cek saja', startScan(false), { ic: 'activity', disabled: data.running }),
+                    pending401 ? btn(`Reset semua 401 (${pending401})`, resetAll401, { ic: 'key' }) : null,
                     selectRejected,
                     resetBtn),
                 tabBar,

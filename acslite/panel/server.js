@@ -766,8 +766,9 @@ const routes = [
     ['POST', /^\/api\/acs-url\/read$/, 'admin', ({ body, user }) => readAcsUrls(user.username, body || {})],
     ['POST', /^\/api\/acs-url\/move$/, 'admin', ({ body, user }) => moveAcsUrls(body && body.serials, user.username, MOVE_PANEL_MAX)],
     ['GET', /^\/api\/cr-check$/, 'admin', () => crOverview()],
-    ['POST', /^\/api\/cr-check\/scan$/, 'admin', ({ user }) => crStartScan(user.username)],
+    ['POST', /^\/api\/cr-check\/scan$/, 'admin', ({ body, user }) => crStartScan(user.username, !!(body && body.autoReset))],
     ['POST', /^\/api\/cr-check\/reset$/, 'admin', ({ body, user }) => crReset(body && body.serials, user.username)],
+    ['POST', /^\/api\/cr-check\/reset-all$/, 'admin', ({ user }) => crResetAll(user.username)],
     ['GET', /^\/api\/inform-interval$/, 'admin', () => intervalOverview()],
     ['POST', /^\/api\/inform-interval$/, 'admin', ({ body, user }) => setAllInformInterval(body && body.seconds, user.username, 60)],
     ['POST', /^\/api\/update$/, 'admin', ({ user }) => {
@@ -1298,7 +1299,13 @@ const billingSaved = () => { try { return JSON.parse(fs.readFileSync(BILLING_FIL
 const summoned = new Map(); // serial -> waktu panggilan terakhir
 const CR_USER = IGD + 'ManagementServer.ConnectionRequestUsername';
 const CR_PASS = IGD + 'ManagementServer.ConnectionRequestPassword';
-const crScan = { running: false, total: 0, done: 0, startedAt: '', finishedAt: '', results: new Map(), resetAt: new Map() };
+const crScan = { running: false, total: 0, done: 0, autoReset: false, autoQueued: 0, startedAt: '', finishedAt: '', results: new Map(), resetAt: new Map() };
+async function queueCrReset(sn, doKick) {
+    await task(sn, 'SetParameterValues', { parameters: { [CR_USER]: '', [CR_PASS]: '' } });
+    await task(sn, 'GetParameterValues', { parameter_names: [CR_USER] }).catch(() => {});
+    if (doKick) await kick(sn);
+    crScan.resetAt.set(sn, new Date().toISOString());
+}
 async function probeSummon(sn, timeoutMs = 15000) {
     const start = Date.now();
     let answered = false, rejected = false;
@@ -1335,28 +1342,32 @@ async function crOverview() {
             status, ms: r ? r.ms : null, at: r ? r.at : '', resetAt, canReset: isTr098(d)
         };
     }).sort((a, b) => (order[a.status] - order[b.status]) || (Number(b.online) - Number(a.online)) || a.sn.localeCompare(b.sn));
-    return { running: crScan.running, total: crScan.total, done: crScan.done, startedAt: crScan.startedAt, finishedAt: crScan.finishedAt, maxBatch: MAX_APPLY, counts, devices };
+    return { running: crScan.running, total: crScan.total, done: crScan.done, autoReset: crScan.autoReset, autoQueued: crScan.autoQueued, startedAt: crScan.startedAt, finishedAt: crScan.finishedAt, maxBatch: MAX_APPLY, counts, devices };
 }
-async function crStartScan(actor) {
+async function crStartScan(actor, autoReset = false) {
     need(!crScan.running, 'Pemeriksaan Connection Request masih berjalan.', 409);
     const list = (await allDevices(true)).filter(d => summary(d, []).online);
     need(list.length, 'Tidak ada modem online untuk diperiksa.', 409);
-    crScan.running = true; crScan.total = list.length; crScan.done = 0; crScan.startedAt = new Date().toISOString(); crScan.finishedAt = '';
-    audit(actor, 'cek Connection Request', '-', list.length + ' modem online');
+    crScan.running = true; crScan.total = list.length; crScan.done = 0; crScan.autoReset = !!autoReset; crScan.autoQueued = 0; crScan.startedAt = new Date().toISOString(); crScan.finishedAt = '';
+    audit(actor, autoReset ? 'cek & auto-reset Connection Request' : 'cek Connection Request', '-', list.length + ' modem online');
     (async () => {
         try {
             for (let i = 0; i < list.length; i += 10) {
                 await Promise.all(list.slice(i, i + 10).map(async d => {
-                    await probeSummon(d.serial_number, 6000);
+                    const r = await probeSummon(d.serial_number, 6000);
+                    if (autoReset && r.rejected && isTr098(d) && !crScan.resetAt.has(d.serial_number)) {
+                        try { await queueCrReset(d.serial_number, false); crScan.autoQueued++; } catch { /* lanjut */ }
+                    }
                     crScan.done++;
                 }));
             }
         } finally {
             crScan.running = false;
             crScan.finishedAt = new Date().toISOString();
+            if (autoReset && crScan.autoQueued) audit(actor, 'auto-reset Connection Request selesai', '-', 'antre ' + crScan.autoQueued);
         }
     })();
-    return { started: true, total: list.length };
+    return { started: true, total: list.length, autoReset: !!autoReset };
 }
 async function crReset(rawSerials, actor) {
     const serials = Array.isArray(rawSerials) ? [...new Set(rawSerials.map(String))] : [];
@@ -1366,15 +1377,24 @@ async function crReset(rawSerials, actor) {
         const d = list.find(x => x.serial_number === sn);
         if (!d || !isTr098(d)) { results.push({ sn, status: 'skipped' }); continue; }
         try {
-            await task(sn, 'SetParameterValues', { parameters: { [CR_USER]: '', [CR_PASS]: '' } });
-            await task(sn, 'GetParameterValues', { parameter_names: [CR_USER] }).catch(() => {});
-            await kick(sn);
-            crScan.resetAt.set(sn, new Date().toISOString());
+            await queueCrReset(sn, true);
             audit(actor, 'reset Connection Request', sn, 'kosongkan username/password CR');
             results.push({ sn, status: 'queued' });
         } catch { results.push({ sn, status: 'failed' }); }
     }
     return { results };
+}
+async function crResetAll(actor) {
+    const all = await allDevices(true);
+    const list = all.filter(d => isTr098(d) && (crScan.results.get(d.serial_number) || {}).status === 'rejected' && !crScan.resetAt.has(d.serial_number));
+    let queued = 0, failed = 0;
+    for (let i = 0; i < list.length; i += 10) {
+        await Promise.all(list.slice(i, i + 10).map(async d => {
+            try { await queueCrReset(d.serial_number, false); queued++; } catch { failed++; }
+        }));
+    }
+    if (queued || failed) audit(actor, 'reset semua Connection Request 401', '-', 'antre ' + queued + ', gagal ' + failed);
+    return { queued, failed, total: list.length };
 }
 async function billingSummon(res, sn) {
     const r = await summonDevice(sn);

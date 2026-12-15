@@ -36,6 +36,7 @@ const mock = http.createServer((req, res) => {
     if (u.pathname === '/mock-github') return res.end(JSON.stringify(mockCommit));
     if (req.headers['x-api-key'] !== 'kunci-uji') { res.writeHead(401); return res.end(); }
     if (u.pathname === '/api/devices') return res.end(JSON.stringify({ data: devices, meta: { total: 2, total_pages: 1 } }));
+    if (u.pathname === '/api/refresh' && u.searchParams.get('sn') === 'SN-0000EF01') { res.writeHead(502); return res.end('401 Unauthorized'); }
     let body = '';
     req.on('data', c => body += c);
     req.on('end', () => {
@@ -456,6 +457,9 @@ function totp(secret, step) {
     const crResetRes = await call('/api/cr-check/reset', { method: 'POST', cookie: admin, body: { serials: [devices[0].serial_number] } });
     const crTask = tasks.slice(beforeCr).find(t => t.name === 'SetParameterValues');
     check('reset CR mengosongkan ConnectionRequestUsername/Password', crResetRes.status === 200 && crTask && crTask.payload.parameters['InternetGatewayDevice.ManagementServer.ConnectionRequestUsername'] === '' && crTask.payload.parameters['InternetGatewayDevice.ManagementServer.ConnectionRequestPassword'] === '');
+    // reset semua 401 sekaligus
+    const crAll = await call('/api/cr-check/reset-all', { method: 'POST', cookie: admin, body: {} });
+    check('reset semua 401 mengantre modem yang ditolak', crAll.status === 200 && crAll.json().queued === 1);
     // ubah Periodic Inform massal dari panel admin
     check('jeda lapor panel hanya untuk admin', (await call('/api/inform-interval', { method: 'POST', cookie: viewer, body: { seconds: 300 } })).status === 403);
     check('jeda lapor panel di bawah 60 dtk ditolak', (await call('/api/inform-interval', { method: 'POST', cookie: admin, body: { seconds: 30 } })).status === 400);
