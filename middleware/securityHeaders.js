@@ -214,11 +214,9 @@ function buildPermissionsPolicy() {
         'magnetometer=()',
         'gyroscope=()',
         'accelerometer=()',
-        'ambient-light-sensor=()',
         'autoplay=()',
         'display-capture=()',
-        'picture-in-picture=()',
-        'browsing-topics=()'
+        'picture-in-picture=()'
     ].join(', ');
 }
 
