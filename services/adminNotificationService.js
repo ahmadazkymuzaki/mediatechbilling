@@ -11,6 +11,17 @@ class AdminNotificationService {
      */
     async addNotification(type, title, message, agentId = null) {
         try {
+            if (type && typeof type === 'object') {
+                const payload = type;
+                type = payload.type || 'system';
+                title = payload.title || '';
+                message = payload.message || payload.body || '';
+                agentId = payload.agentId !== undefined ? payload.agentId : null;
+            }
+            type = String(type || 'system');
+            title = String(title || '').trim() || 'Notifikasi Sistem';
+            message = String(message || '').trim();
+
             const sql = `INSERT INTO admin_notifications (type, title, message, agent_id, status) VALUES (?, ?, ?, ?, 'unread')`;
             const result = await new Promise((resolve, reject) => {
                 db.run(sql, [type, title, message, agentId], function(err) {

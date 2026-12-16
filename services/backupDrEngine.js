@@ -394,7 +394,7 @@ class BackupDrEngine {
      */
     async notifyAdmins({ type, title, message }) {
         try {
-            adminNotificationService.addNotification({ type, title, message });
+            await adminNotificationService.addNotification(type || 'backup', title || 'Backup Sistem', message || '');
         } catch (_) {}
 
         const cfg = this.getConfiguration();
