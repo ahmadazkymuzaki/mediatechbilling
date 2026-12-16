@@ -107,6 +107,8 @@ function buildCspDirectives({ isHttps = false, strictScript = false, nonce = '' 
             'https://fonts.gstatic.com',
             'https://cdn.jsdelivr.net',
             'https://cdnjs.cloudflare.com',
+            'https://cdn.datatables.net',
+            'https://code.jquery.com',
             'https://unpkg.com',
             ...parseExtraSources('CSP_EXTRA_FONT_SRC')
         ],
@@ -147,6 +149,8 @@ function buildCspDirectives({ isHttps = false, strictScript = false, nonce = '' 
             'https://firebaseinstallations.googleapis.com',
             'https://cdn.jsdelivr.net',
             'https://cdnjs.cloudflare.com',
+            'https://cdn.datatables.net',
+            'https://code.jquery.com',
             'https://unpkg.com',
             ...parseExtraSources('CSP_EXTRA_CONNECT_SRC')
         ],
