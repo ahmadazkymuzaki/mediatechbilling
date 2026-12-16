@@ -258,6 +258,46 @@ const BASE_RECONNECT_DELAY_MS = 2000;
 const MAX_RECONNECT_DELAY_MS = 60000;
 const MAX_CONSECUTIVE_405_ATTEMPTS = 5;
 
+// Bounded TTL cache kompatibel dengan antarmuka CacheStore Baileys (untuk msgRetryCounterCache & getMessage)
+function createTtlCacheStore(ttlMs = 10 * 60 * 1000, maxEntries = 2000) {
+    const store = new Map();
+    const prune = () => {
+        const now = Date.now();
+        for (const [k, entry] of store.entries()) {
+            if (entry.exp <= now) store.delete(k);
+        }
+        while (store.size > maxEntries) {
+            const firstKey = store.keys().next().value;
+            store.delete(firstKey);
+        }
+    };
+    return {
+        get(key) {
+            const entry = store.get(key);
+            if (!entry) return undefined;
+            if (entry.exp <= Date.now()) {
+                store.delete(key);
+                return undefined;
+            }
+            return entry.val;
+        },
+        set(key, val) {
+            if (store.size >= maxEntries) prune();
+            store.set(key, { val, exp: Date.now() + ttlMs });
+        },
+        del(key) {
+            store.delete(key);
+        },
+        flushAll() {
+            store.clear();
+        }
+    };
+}
+
+// Persistent across reconnects: cegah retry loop & bantu sinkronisasi ulang sesi Signal Baileys
+const msgRetryCounterCache = createTtlCacheStore(10 * 60 * 1000, 2000);
+const sentMessageStore = createTtlCacheStore(24 * 60 * 60 * 1000, 1000);
+
 // Tambahkan variabel global untuk menyimpan QR code dan status koneksi
 let whatsappStatus = {
     connected: false,
@@ -981,6 +1021,11 @@ async function _connectToWhatsApp(options = {}) {
             defaultQueryTimeoutMs: 60000,
             keepAliveIntervalMs: 30000,
             retryRequestDelayMs: 1000,
+            msgRetryCounterCache,
+            getMessage: async (key) => {
+                if (!key || !key.id) return undefined;
+                return sentMessageStore.get(key.id) || undefined;
+            },
             markOnlineOnConnect: false,
             syncFullHistory: false
         };
@@ -989,13 +1034,16 @@ async function _connectToWhatsApp(options = {}) {
         }
 
         const newSock = makeWASocket(socketConfig);
-        // Catat semua pesan keluar (balasan bot, notifikasi, antrean) ke log permanen
+        // Catat semua pesan keluar (balasan bot, notifikasi, antrean) ke log permanen & simpan ke cache untuk getMessage retry
         try {
             const rawSend = newSock.sendMessage.bind(newSock);
             newSock.sendMessage = async (jid, content, ...rest) => {
                 const evLogger = require('../services/waEventLog');
                 try {
                     const result = await rawSend(jid, content, ...rest);
+                    if (result && result.key && result.key.id && result.message) {
+                        sentMessageStore.set(result.key.id, result.message);
+                    }
                     evLog('out', 'info', evLogger.describeOutgoing(content), jid);
                     return result;
                 } catch (sendErr) {
