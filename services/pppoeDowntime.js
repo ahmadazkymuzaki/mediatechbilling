@@ -134,6 +134,7 @@ async function reconcile(snapshots, now = deps.now()) {
     const state = new Map((await d.dbAll('SELECT username, online, seen_at FROM pppoe_downtime_state')).map((s) => [s.username, s]));
 
     const sum = { opened: 0, closed: 0, missed: 0, skippedRouters: 0 };
+    const newlyDisconnected = [];
     for (const snap of snapshots) {
         if (!snap || !snap.ok) { sum.skippedRouters += 1; continue; }
         const lastPollMs = Number(await meta(`last_poll_${snap.router}`)) || null;
@@ -180,6 +181,7 @@ async function reconcile(snapshots, now = deps.now()) {
                     await insertRow(d, { username: secret.name, customerId: cust.id, disconnectMs: disc, reconnectMs: null, reason: why, routerReason: secret.reason });
                     const fresh = await d.dbGet(`SELECT id, username, disconnect_time FROM downtime_logs WHERE source = 'poll' AND reconnect_time IS NULL AND username = ? ORDER BY id DESC LIMIT 1`, [secret.name]);
                     if (fresh) openRows.set(k, fresh);
+                    if (wasOnline && !isolir) newlyDisconnected.push(secret.name);
                     sum.opened += 1;
                 }
                 await d.dbRun('INSERT INTO pppoe_downtime_state (username, online, seen_at, router) VALUES (?,?,?,?) ON CONFLICT(username) DO UPDATE SET online = 0, router = excluded.router', [k, 0, wib(now), snap.router]);
@@ -187,6 +189,15 @@ async function reconcile(snapshots, now = deps.now()) {
             }
         }
         await setMeta(`last_poll_${snap.router}`, now);
+    }
+    if (newlyDisconnected.length > 0) {
+        const notifier = deps.notifyDisconnect
+            || (!deps.db ? require('./pppoeDisconnectPushService').notifyAssignedTechniciansOnDisconnect : null);
+        if (typeof notifier === 'function') {
+            Promise.resolve(notifier(newlyDisconnected)).catch((e) => {
+                logger.warn(`[PPPOE-DOWNTIME] Gagal kirim push disconnect teknisi: ${e.message}`);
+            });
+        }
     }
     return sum;
 }
