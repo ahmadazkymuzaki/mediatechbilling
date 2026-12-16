@@ -100,13 +100,20 @@ app.set('trust proxy', explicitTrustedProxies.length > 0 ? ['loopback', ...expli
 // bukan req.ip / X-Forwarded-For langsung. Lihat docs/CLIENT_IP_DETECTION_FIX.md
 app.use(require('./utils/ipSecurityUtils').clientIpMiddleware);
 
-// Security HTTP Headers (Helmet)
+// Security HTTP Headers (Helmet + Audited CSP & Permissions-Policy)
+const { securityHeadersMiddleware, createCspReportRouter } = require('./middleware/securityHeaders');
 app.use(helmet({
     contentSecurityPolicy: false,
     crossOriginEmbedderPolicy: false,
+    hsts: {
+        maxAge: 31536000,
+        includeSubDomains: true
+    },
+    noSniff: true,
     frameguard: { action: 'sameorigin' },
     referrerPolicy: { policy: 'strict-origin-when-cross-origin' }
 }));
+app.use(securityHeadersMiddleware);
 
 // Import middleware untuk access control (harus diimport sebelum digunakan)
 const { blockTechnicianAccess } = require('./middleware/technicianAccessControl');
@@ -166,6 +173,9 @@ app.use('/public/pki', require('./routes/publicPki'));
 // Request context tracking (request_id, IP, User-Agent, role correlation)
 const { requestContextMiddleware } = require('./utils/requestContext');
 app.use(requestContextMiddleware);
+
+// CSP Violation Report collector (sebelum CSRF guard karena browser mengirim application/csp-report tanpa CSRF token)
+app.use('/api/security', createCspReportRouter());
 
 // CSRF protection untuk request berbasis cookie
 app.use(csrfOriginGuard);
