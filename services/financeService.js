@@ -1408,7 +1408,7 @@ class FinanceService {
 
         // Fetch Data
         let dataSql = `
-            SELECT i.*, c.name as customer_name, c.username as customer_username, c.status as customer_status,
+            SELECT i.*, c.name as customer_name, c.username as customer_username, c.pppoe_username as pppoe_username, c.status as customer_status,
                    ca.name as coverage_area_name, p.name as package_name,
                    col.name as collector_name,
                    u_admin.username as confirmed_admin_name
