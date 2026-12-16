@@ -115,6 +115,10 @@ router.get('/', async (req, res) => {
             })
             : null;
 
+        if (theme !== 'corporate-official' && typeof res.useCompatCsp === 'function') {
+            res.useCompatCsp();
+        }
+
         res.render(`public/themes/${theme}`, {
             homeJsonLd,
             voucherCatalog,

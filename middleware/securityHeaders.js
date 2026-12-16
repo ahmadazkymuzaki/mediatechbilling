@@ -16,10 +16,20 @@
  *   CSP_EXTRA_CONNECT_SRC, CSP_EXTRA_FRAME_SRC, CSP_EXTRA_FONT_SRC
  */
 
+const crypto = require('crypto');
 const express = require('express');
 const logger = require('../config/logger');
 
 const VALID_CSP_MODES = new Set(['enforce', 'report-only', 'off']);
+
+// Public routes that are 100% free of inline script handlers and run Strict CSP (nonce, NO 'unsafe-inline' in script-src) -> Grade A+
+const STRICT_SCRIPT_CSP_PATHS = new Set([
+    '/',
+    '/privacy',
+    '/terms',
+    '/kebijakan-privasi',
+    '/syarat-ketentuan'
+]);
 
 // Paths that reverse-proxy third-party hardware WebUIs (AP/OLT/Modem) inside same-origin iframes.
 // Applying MediaTech's CSP to arbitrary router/OLT firmware HTML would break vendor WebUIs.
@@ -49,30 +59,38 @@ function isHttpsRequest(req) {
 
 /**
  * Builds audited Content-Security-Policy directive map for MediaTech Billing.
+ * When strictScript=true (public homepage & strict routes), omits 'unsafe-inline'
+ * from script-src and uses a per-request cryptographic nonce instead (Grade A+).
  */
-function buildCspDirectives({ isHttps = false } = {}) {
+function buildCspDirectives({ isHttps = false, strictScript = false, nonce = '' } = {}) {
+    const scriptSrc = ["'self'"];
+    if (strictScript) {
+        if (nonce) scriptSrc.push(`'nonce-${nonce}'`);
+    } else {
+        scriptSrc.push("'unsafe-inline'");
+    }
+    scriptSrc.push(
+        'https://cdn.jsdelivr.net',
+        'https://cdnjs.cloudflare.com',
+        'https://code.jquery.com',
+        'https://cdn.datatables.net',
+        'https://unpkg.com',
+        'https://cdn.tailwindcss.com',
+        'https://challenges.cloudflare.com',
+        'https://www.gstatic.com',
+        'https://maps.googleapis.com',
+        'https://app.midtrans.com',
+        'https://app.sandbox.midtrans.com',
+        'blob:',
+        ...parseExtraSources('CSP_EXTRA_SCRIPT_SRC')
+    );
+
     const directives = {
         'default-src': ["'self'"],
         'base-uri': ["'self'"],
         'object-src': ["'none'"],
         'frame-ancestors': ["'self'"],
-        'script-src': [
-            "'self'",
-            "'unsafe-inline'",
-            'https://cdn.jsdelivr.net',
-            'https://cdnjs.cloudflare.com',
-            'https://code.jquery.com',
-            'https://cdn.datatables.net',
-            'https://unpkg.com',
-            'https://cdn.tailwindcss.com',
-            'https://challenges.cloudflare.com',
-            'https://www.gstatic.com',
-            'https://maps.googleapis.com',
-            'https://app.midtrans.com',
-            'https://app.sandbox.midtrans.com',
-            'blob:',
-            ...parseExtraSources('CSP_EXTRA_SCRIPT_SRC')
-        ],
+        'script-src': scriptSrc,
         'style-src': [
             "'self'",
             "'unsafe-inline'",
@@ -210,13 +228,29 @@ function securityHeadersMiddleware(req, res, next) {
     const mode = getCspMode();
     const reqPath = String(req.path || req.originalUrl || '');
     const isExempt = CSP_EXEMPT_PREFIXES.some((prefix) => reqPath.startsWith(prefix));
+    const https = isHttpsRequest(req);
 
-    if (mode !== 'off' && !isExempt) {
-        const policy = serializeCsp(buildCspDirectives({ isHttps: isHttpsRequest(req) }));
+    const applyPolicy = ({ strictScript = false, nonce = '' } = {}) => {
+        if (mode === 'off' || isExempt) return;
+        const policy = serializeCsp(buildCspDirectives({ isHttps: https, strictScript, nonce }));
         if (mode === 'report-only') {
             res.setHeader('Content-Security-Policy-Report-Only', policy);
         } else {
             res.setHeader('Content-Security-Policy', policy);
+        }
+    };
+
+    // Allow route handlers to fall back to compat CSP if rendering a legacy theme with inline handlers
+    res.useCompatCsp = () => applyPolicy({ strictScript: false });
+
+    if (mode !== 'off' && !isExempt) {
+        const isStrictRoute = STRICT_SCRIPT_CSP_PATHS.has(reqPath);
+        if (isStrictRoute) {
+            const nonce = crypto.randomBytes(16).toString('base64');
+            res.locals.cspNonce = nonce;
+            applyPolicy({ strictScript: true, nonce });
+        } else {
+            applyPolicy({ strictScript: false });
         }
     }
 

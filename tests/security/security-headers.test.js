@@ -25,6 +25,7 @@ function startTestServer() {
     app.use(securityHeadersMiddleware);
     app.use('/api/security', createCspReportRouter());
 
+    app.get('/', (req, res) => res.send(`<html><body data-nonce="${res.locals.cspNonce || ''}">home</body></html>`));
     app.get('/admin/login', (req, res) => res.send('<html><body>login</body></html>'));
     app.get('/admin/network/ap/remote/12', (req, res) => res.send('<html><body>ap-ui</body></html>'));
     app.get('/admin/network/olt/remote/6', (req, res) => res.send('<html><body>olt-ui</body></html>'));
@@ -148,6 +149,31 @@ test('Embedded remote AP/OLT hardware WebUI proxies are exempt from CSP', async 
         assert.equal(apRes.headers['content-security-policy'], undefined);
         assert.equal(oltRes.headers['content-security-policy'], undefined);
         assert.equal(apRes.headers['x-content-type-options'], 'nosniff');
+    } finally {
+        server.close();
+        if (prevMode === undefined) delete process.env.CSP_MODE;
+        else process.env.CSP_MODE = prevMode;
+    }
+});
+
+test('Public homepage / uses Strict CSP with per-request nonce and NO unsafe-inline in script-src (Grade A+)', async () => {
+    const prevMode = process.env.CSP_MODE;
+    process.env.CSP_MODE = 'enforce';
+    const { server, port } = await startTestServer();
+    try {
+        const res1 = await request(port, 'GET', '/', { 'x-forwarded-proto': 'https' });
+        const res2 = await request(port, 'GET', '/', { 'x-forwarded-proto': 'https' });
+        const csp1 = res1.headers['content-security-policy'];
+        const csp2 = res2.headers['content-security-policy'];
+        assert.ok(csp1 && csp2);
+
+        const scriptDirective1 = csp1.split(';').map((s) => s.trim()).find((s) => s.startsWith('script-src '));
+        const scriptDirective2 = csp2.split(';').map((s) => s.trim()).find((s) => s.startsWith('script-src '));
+        assert.ok(scriptDirective1 && scriptDirective2);
+        assert.doesNotMatch(scriptDirective1, /'unsafe-inline'/);
+        assert.doesNotMatch(scriptDirective1, /'unsafe-eval'/);
+        assert.match(scriptDirective1, /'nonce-[A-Za-z0-9+/=]+'/);
+        assert.notEqual(scriptDirective1, scriptDirective2, 'Nonce must be unique per request');
     } finally {
         server.close();
         if (prevMode === undefined) delete process.env.CSP_MODE;

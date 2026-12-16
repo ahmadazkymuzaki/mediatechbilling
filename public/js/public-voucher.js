@@ -196,8 +196,10 @@ function showPaymentMethodsError(message) {
     const container = document.getElementById('payment-methods-container');
     container.innerHTML = `
         <p class="pv-alert is-danger">${escapeHtml(message)}</p>
-        <button class="mt-btn mt-btn--outline mt-btn--sm" type="button" onclick="loadPaymentMethods()">Coba Lagi</button>
+        <button class="mt-btn mt-btn--outline mt-btn--sm" type="button" data-action="retry-payment-methods">Coba Lagi</button>
     `;
+    const retryBtn = container.querySelector('[data-action="retry-payment-methods"]');
+    if (retryBtn) retryBtn.addEventListener('click', loadPaymentMethods);
 }
 
 let isSubmitting = false;
