@@ -315,7 +315,16 @@ class FCMDeviceService {
         );
         const roleCfg = ROLE_TABLE_MAP[normRole] || ROLE_TABLE_MAP.customer;
         const resolvedAppName = sanitizeShortText(appName, 64, roleCfg.defaultApp);
-        const resolvedPkg = sanitizeShortText(packageName, 120, resolvedPlatform === 'android' ? `com.sibango.net.${normRole === 'technician' ? 'teknisi' : normRole}` : 'web.portal');
+        let defaultPkgBase = 'com.mediatechdigital.net';
+        try {
+            const { getSetting } = require('../config/settingsManager');
+            const rawSite = String(process.env.PUBLIC_BASE_URL || getSetting('company_website', '') || '').trim();
+            const host = rawSite ? new URL(/^https?:\/\//i.test(rawSite) ? rawSite : `https://${rawSite}`).hostname.replace(/^www\./i, '') : '';
+            if (host && host.includes('.') && host !== 'localhost') {
+                defaultPkgBase = `com.${host.toLowerCase()}`;
+            }
+        } catch (_) {}
+        const resolvedPkg = sanitizeShortText(packageName, 120, resolvedPlatform === 'android' ? `${defaultPkgBase}.${normRole === 'technician' ? 'teknisi' : normRole}` : 'web.portal');
         const resolvedVersion = sanitizeShortText(appVersion, 32, '1.0');
         const resolvedPerm = sanitizePermissionState(notificationPermission);
         const activeBackendProj = fcmService.getStatus().projectId || null;
