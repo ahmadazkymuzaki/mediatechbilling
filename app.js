@@ -20,6 +20,8 @@ runMigration().catch(err => {
 // Import invoice scheduler
 const invoiceScheduler = require('./config/scheduler');
 const mikrotikBackupService = require('./services/mikrotikBackupService');
+const mikrotikProvisioningQueue = require('./services/mikrotikProvisioningQueue');
+mikrotikProvisioningQueue.startProvisioningWorker();
 const passport = require('./config/passport');
 
 // Import responseFormatter and central errorHandler

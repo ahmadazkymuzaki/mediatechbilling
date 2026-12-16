@@ -8,6 +8,7 @@ const fs = require('fs');
 const path = require('path');
 const cacheManager = require('./cacheManager');
 const axios = require('axios');
+const http = require('http');
 const https = require('https');
 const EventEmitter = require('events');
 const auditService = require('../services/auditService');
@@ -32,6 +33,8 @@ const ALIVE_CHECK_INTERVAL = 30000; // Min interval antar health check (30 detik
  */
 async function isConnectionAlive(conn, routerId = 'default') {
     if (!conn) return false;
+    // Stateless RouterOS v7 REST client (HTTP keep-alive pool) has no zombie TCP socket to probe
+    if (conn.isRestClient) return true;
 
     // Rate-limit health check: jangan probe lebih dari sekali per ALIVE_CHECK_INTERVAL
     const cacheKey = `alive:${routerId}`;
@@ -41,11 +44,11 @@ async function isConnectionAlive(conn, routerId = 'default') {
     }
 
     try {
-        // Gunakan command paling ringan sebagai health probe
+        // Gunakan command paling ringan sebagai health probe (6s timeout for 2000+ user routers)
         await Promise.race([
             conn.write('/system/identity/print'),
             new Promise((_, reject) =>
-                setTimeout(() => reject(new Error('Health check timeout')), 3000)
+                setTimeout(() => reject(new Error('Health check timeout')), 6000)
             )
         ]);
         lastAliveCheck.set(cacheKey, Date.now());
@@ -92,7 +95,8 @@ async function connectToMikrotik(routerConfig = null) {
                 port,
                 user,
                 password,
-                timeout: 5000
+                timeout: 12000,
+                bulkTimeout: 25000
             });
         } else {
             conn = new RouterOSAPI({
@@ -101,7 +105,7 @@ async function connectToMikrotik(routerConfig = null) {
                 user,
                 password,
                 keepalive: true,
-                timeout: 5000 // Reduced timeout to 5s to prevent long hangs when offline
+                timeout: 15000 // 15s timeout for 2000+ user routers
             });
         }
 
@@ -134,7 +138,7 @@ async function connectToMikrotik(routerConfig = null) {
             await Promise.race([
                 conn.connect(),
                 new Promise((_, reject) => {
-                    connectTimer = setTimeout(() => reject(new Error('MikroTik connect timeout (8s)')), 8000);
+                    connectTimer = setTimeout(() => reject(new Error('MikroTik connect timeout (12s)')), 12000);
                 })
             ]);
         } catch (connErr) {
@@ -154,45 +158,38 @@ async function connectToMikrotik(routerConfig = null) {
             message: `Terhubung ke router MikroTik ${routerName || host} (${host}:${port})`
         }).catch(() => {});
 
-        // Queue/Mutex Mechanism to prevent RosException: UNKNOWNREPLY (!empty)
-        // This ensures only one command is sent at a time across the entire app.
-        const originalWrite = conn.write;
-        let commandQueue = Promise.resolve();
-        // Capture routerConfig untuk closure agar invalidasi router yang tepat (Bug #2 Fix)
-        const capturedRouterId = routerConfig ? routerConfig.id : null;
-        
-        conn.write = function (...args) {
-            const commandName = args[0];
+        // Queue/Mutex Mechanism for stateful RouterOSAPI (port 8728) to prevent RosException: UNKNOWNREPLY (!empty).
+        // RouterOS v7 REST API (`isRestClient`) is stateless HTTP keep-alive and supports concurrent requests without blocking!
+        if (!conn.isRestClient) {
+            const originalWrite = conn.write;
+            let commandQueue = Promise.resolve();
+            const capturedRouterId = routerConfig ? routerConfig.id : null;
             
-            // Chain to the queue
-            const result = commandQueue.then(async () => {
-                // Add a small delay between commands to prevent MikroTik API state collisions
-                await new Promise(resolve => setTimeout(resolve, 20));
-                
-                try {
-                    logger.debug(`MikroTik EXEC: ${commandName}`);
-                    const response = await originalWrite.apply(conn, args);
-                    logger.debug(`MikroTik DONE: ${commandName}`);
-                    return response;
-                } catch (err) {
-                    // Bug #2 Fix: Invalidate router yang BENAR (bukan selalu router default)
-                    logger.warn(`MikroTik command "${commandName}" gagal: ${err.message}. Koneksi router '${capturedRouterId || 'default'}' akan di-reset.`);
-                    if (capturedRouterId) {
-                        routerConnections.delete(capturedRouterId);
-                        lastAliveCheck.delete(`alive:${capturedRouterId}`);
-                    } else {
-                        mikrotikConnection = null;
-                        lastAliveCheck.delete('alive:default');
+            conn.write = function (...args) {
+                const commandName = args[0];
+                const result = commandQueue.then(async () => {
+                    await new Promise(resolve => setTimeout(resolve, 15));
+                    try {
+                        logger.debug(`MikroTik EXEC: ${commandName}`);
+                        const response = await originalWrite.apply(conn, args);
+                        logger.debug(`MikroTik DONE: ${commandName}`);
+                        return response;
+                    } catch (err) {
+                        logger.warn(`MikroTik command "${commandName}" gagal: ${err.message}. Koneksi router '${capturedRouterId || 'default'}' akan di-reset.`);
+                        if (capturedRouterId) {
+                            routerConnections.delete(capturedRouterId);
+                            lastAliveCheck.delete(`alive:${capturedRouterId}`);
+                        } else {
+                            mikrotikConnection = null;
+                            lastAliveCheck.delete('alive:default');
+                        }
+                        throw err;
                     }
-                    throw err;
-                }
-            });
-            
-            // Ensure next command in queue waits for this one to finish (or fail)
-            commandQueue = result.catch(() => { }); 
-            
-            return result;
-        };
+                });
+                commandQueue = result.catch(() => { });
+                return result;
+            };
+        }
 
         // Set global connection
         if (!routerConfig) {
@@ -397,19 +394,21 @@ function parseRosArgs(path, args = []) {
 }
 
 class MikrotikRestClient extends EventEmitter {
-    constructor({ host, port, user, password, timeout = 5000 }) {
+    constructor({ host, port, user, password, timeout = 12000, bulkTimeout = 25000 }) {
         super();
+        this.isRestClient = true;
         this.host = host;
         this.port = port || 443;
         this.user = user;
         this.password = password;
         this.timeout = timeout;
+        this.bulkTimeout = bulkTimeout;
         
         // Determine protocol based on port: https only for standard SSL ports, http for others
         const isHttps = this.port === 443 || this.port === 8443 || this.port === 4433;
         this.protocol = isHttps ? 'https' : 'http';
         
-        // Create axios instance with basic auth and SSL bypass (since routers often use self-signed certs)
+        // Persistent HTTP/HTTPS keep-alive pool avoids repeated TCP/TLS handshakes under 2000+ user load
         const auth = Buffer.from(`${this.user}:${this.password}`).toString('base64');
         this.client = axios.create({
             baseURL: `${this.protocol}://${this.host}:${this.port}`,
@@ -418,7 +417,15 @@ class MikrotikRestClient extends EventEmitter {
                 'Authorization': `Basic ${auth}`,
                 'Content-Type': 'application/json'
             },
+            httpAgent: new http.Agent({
+                keepAlive: true,
+                maxSockets: 12,
+                keepAliveMsecs: 30000
+            }),
             httpsAgent: new https.Agent({
+                keepAlive: true,
+                maxSockets: 12,
+                keepAliveMsecs: 30000,
                 rejectUnauthorized: false // Ignore self-signed cert warnings
             })
         });
@@ -434,76 +441,109 @@ class MikrotikRestClient extends EventEmitter {
         }
     }
 
+    _resolveRequestTimeout(path, args = []) {
+        const p = String(path || '').toLowerCase();
+        const hasSpecificFilter = Array.isArray(args) && args.some(a => typeof a === 'string' && a.startsWith('?'));
+        if (p.endsWith('/print') && !hasSpecificFilter && (p.includes('/ppp/') || p.includes('/hotspot/') || p.includes('/queue/') || p.includes('/ip/arp'))) {
+            return this.bulkTimeout;
+        }
+        return this.timeout;
+    }
+
+    _isTransientNetError(err) {
+        if (!err || err.response) return false;
+        const code = String(err.code || '').toUpperCase();
+        const msg = String(err.message || '').toLowerCase();
+        return ['ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET', 'EPIPE', 'EAI_AGAIN'].includes(code)
+            || msg.includes('timeout')
+            || msg.includes('socket hang up');
+    }
+
     async write(path, args = []) {
         const parsed = parseRosArgs(path, args);
-        try {
-            logger.debug(`[MikroTik REST] ${parsed.method} ${parsed.path} | Body: ${JSON.stringify(parsed.body)}`);
-            const response = await this.client.request({
-                method: parsed.method,
-                url: parsed.path,
-                data: parsed.body
-            });
-            
-            let data = response.data;
-            
-            // Format response to match RouterOSAPI format (always array of objects for prints/queries)
-            if (parsed.countOnly) {
-                const len = Array.isArray(data) ? data.length : (data ? 1 : 0);
-                return [{ ret: String(len), count: String(len) }];
-            }
+        const reqTimeout = this._resolveRequestTimeout(path, args);
+        const isReadOnly = String(path || '').toLowerCase().endsWith('/print');
+        const maxAttempts = isReadOnly ? 3 : 1;
 
-            if (!data) {
-                return [];
-            }
-
-            if (Array.isArray(data)) {
-                return data;
-            }
-
-            // If it's a single object (e.g. returned from set or add), wrap it in an array
-            return [data];
-        } catch (err) {
-            // Self-healing fallback: Check if this is an SSL protocol error (EPROTO / packet length too long) and we are using HTTPS
-            const isSslError = err.code === 'EPROTO' || (err.message && (
-                err.message.includes('EPROTO') || 
-                err.message.includes('packet length too long') || 
-                err.message.includes('WRONG_VERSION_NUMBER') ||
-                err.message.includes('SSL routines')
-            ));
-            
-            if (this.protocol === 'https' && isSslError) {
-                logger.warn(`[MikroTik REST] SSL protocol error detected on ${this.host}:${this.port}. Retrying connection using HTTP...`);
-                this.protocol = 'http';
-                this.client.defaults.baseURL = `http://${this.host}:${this.port}`;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            try {
+                logger.debug(`[MikroTik REST] ${parsed.method} ${parsed.path} (timeout=${reqTimeout}ms, try=${attempt}) | Body: ${JSON.stringify(parsed.body)}`);
+                const response = await this.client.request({
+                    method: parsed.method,
+                    url: parsed.path,
+                    data: parsed.body,
+                    timeout: reqTimeout
+                });
                 
-                try {
-                    logger.debug(`[MikroTik REST Retry] ${parsed.method} ${parsed.path} | Body: ${JSON.stringify(parsed.body)}`);
-                    const response = await this.client.request({
-                        method: parsed.method,
-                        url: parsed.path,
-                        data: parsed.body
-                    });
-                    
-                    let data = response.data;
-                    if (parsed.countOnly) {
-                        const len = Array.isArray(data) ? data.length : (data ? 1 : 0);
-                        return [{ ret: String(len), count: String(len) }];
-                    }
-                    if (!data) return [];
-                    if (Array.isArray(data)) return data;
-                    return [data];
-                } catch (retryErr) {
-                    err = retryErr; // If retry also fails, throw retry error
+                let data = response.data;
+                
+                // Format response to match RouterOSAPI format (always array of objects for prints/queries)
+                if (parsed.countOnly) {
+                    const len = Array.isArray(data) ? data.length : (data ? 1 : 0);
+                    return [{ ret: String(len), count: String(len) }];
                 }
-            }
 
-            let errorMsg = err.message;
-            if (err.response && err.response.data) {
-                const detail = typeof err.response.data === 'object' ? JSON.stringify(err.response.data) : err.response.data;
-                errorMsg = `HTTP ${err.response.status}: ${detail}`;
+                if (!data) {
+                    return [];
+                }
+
+                if (Array.isArray(data)) {
+                    return data;
+                }
+
+                // If it's a single object (e.g. returned from set or add), wrap it in an array
+                return [data];
+            } catch (err) {
+                // Self-healing fallback: Check if this is an SSL protocol error (EPROTO / packet length too long) and we are using HTTPS
+                const isSslError = err.code === 'EPROTO' || (err.message && (
+                    err.message.includes('EPROTO') || 
+                    err.message.includes('packet length too long') || 
+                    err.message.includes('WRONG_VERSION_NUMBER') ||
+                    err.message.includes('SSL routines')
+                ));
+                
+                if (this.protocol === 'https' && isSslError) {
+                    logger.warn(`[MikroTik REST] SSL protocol error detected on ${this.host}:${this.port}. Retrying connection using HTTP...`);
+                    this.protocol = 'http';
+                    this.client.defaults.baseURL = `http://${this.host}:${this.port}`;
+                    
+                    try {
+                        logger.debug(`[MikroTik REST Retry] ${parsed.method} ${parsed.path} | Body: ${JSON.stringify(parsed.body)}`);
+                        const response = await this.client.request({
+                            method: parsed.method,
+                            url: parsed.path,
+                            data: parsed.body,
+                            timeout: reqTimeout
+                        });
+                        
+                        let data = response.data;
+                        if (parsed.countOnly) {
+                            const len = Array.isArray(data) ? data.length : (data ? 1 : 0);
+                            return [{ ret: String(len), count: String(len) }];
+                        }
+                        if (!data) return [];
+                        if (Array.isArray(data)) return data;
+                        return [data];
+                    } catch (retryErr) {
+                        err = retryErr; // If retry also fails, throw retry error
+                    }
+                }
+
+                if (attempt < maxAttempts && this._isTransientNetError(err)) {
+                    const backoffMs = attempt * 700;
+                    logger.warn(`[MikroTik REST] Transient error on "${path}" (try ${attempt}/${maxAttempts}): ${err.message}. Retrying in ${backoffMs}ms...`);
+                    await new Promise(r => setTimeout(r, backoffMs));
+                    continue;
+                }
+
+                let errorMsg = err.message;
+                if (err.response && err.response.data) {
+                    const detail = typeof err.response.data === 'object' ? JSON.stringify(err.response.data) : err.response.data;
+                    errorMsg = `HTTP ${err.response.status}: ${detail}`;
+                }
+                logger.error(`[MikroTik REST] Command "${path}" failed: ${errorMsg}`);
+                throw new Error(errorMsg);
             }
-            logger.error(`[MikroTik REST] Command "${path}" failed: ${errorMsg}`);
-            throw new Error(errorMsg);
         }
     }
 }
@@ -1584,9 +1624,12 @@ async function addPPPoESecret(username, password, profile, localAddress = '', co
             return { success: false, message: err.message };
         }
     }
-    // Mode MikroTik API (default)
+    // Mode MikroTik API / REST v7 — Idempotent create (checks existing secret on duplicate error)
     return await withMikrotikRetry(async () => {
-        const conn = await getMikrotikConnection(routerConfig);
+        const writeRouterCfg = (routerConfig && routerConfig.id && (routerConfig.auth_mode || 'mikrotik') !== 'mikrotik_rest')
+            ? { ...routerConfig, id: `write:${routerConfig.id}` }
+            : routerConfig;
+        const conn = await getMikrotikConnection(writeRouterCfg);
         if (!conn) {
             logger.error('No Mikrotik connection available');
             return { success: false, message: 'Koneksi ke Mikrotik gagal' };
@@ -1604,15 +1647,48 @@ async function addPPPoESecret(username, password, profile, localAddress = '', co
         if (comment) {
             params.push('=comment=' + comment);
         }
-        // Tambahkan secret PPPoE
-        await conn.write('/ppp/secret/add', params);
+        // Tambahkan secret PPPoE secara idempotent
+        let alreadyExisted = false;
+        try {
+            await conn.write('/ppp/secret/add', params);
+        } catch (addErr) {
+            const msgLower = String(addErr.message || '').toLowerCase();
+            if (msgLower.includes('already have secret') || msgLower.includes('already exists') || msgLower.includes('duplicate')) {
+                // Secret sudah ada di MikroTik (mis. akibat retry pasca-timeout) — update password/profile agar konsisten
+                const existing = await conn.write('/ppp/secret/print', [
+                    '?name=' + username,
+                    '=.proplist=.id,name,profile'
+                ]);
+                if (Array.isArray(existing) && existing.length > 0 && existing[0]['.id']) {
+                    const setParams = [
+                        '=.id=' + existing[0]['.id'],
+                        '=password=' + password,
+                        '=profile=' + profile
+                    ];
+                    if (localAddress) setParams.push('=local-address=' + localAddress);
+                    if (comment) setParams.push('=comment=' + comment);
+                    await conn.write('/ppp/secret/set', setParams);
+                    alreadyExisted = true;
+                } else {
+                    throw addErr;
+                }
+            } else {
+                throw addErr;
+            }
+        }
         
         // Clear related caches
         cacheManager.del('mikrotik:pppoe:secrets:basic');
         cacheManager.del('mikrotik:pppoe:count:secrets');
         cacheManager.del('mikrotik:pppoe:inactive');
 
-        return { success: true, message: 'Secret PPPoE berhasil ditambahkan' };
+        return {
+            success: true,
+            alreadyExisted,
+            message: alreadyExisted
+                ? 'Secret PPPoE sudah ada di MikroTik dan telah disinkronkan'
+                : 'Secret PPPoE berhasil ditambahkan'
+        };
     }, routerConfig).catch(error => {
         logger.error(`Error adding PPPoE secret: ${error.message}`);
         return { success: false, message: `Gagal menambah secret PPPoE: ${error.message}` };

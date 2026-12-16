@@ -5465,15 +5465,32 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
                 if (targetRouter || !customerData.router_id) {
                     const regDate = new Date().toLocaleDateString('id-ID');
                     const pppoeComment = `Regis: ${regDate} | WA: ${phone}`;
+                    const mikrotikProvisioningQueue = require('../services/mikrotikProvisioningQueue');
 
-                    await addPPPoEUser({
+                    const provRes = await mikrotikProvisioningQueue.enqueueAndExecuteCreatePPPoE({
+                        customerId: newCustomer.id,
+                        routerId: targetRouter ? targetRouter.id : (customerData.router_id || null),
                         username: finalPppoeUsername,
                         password: customerData.pppoe_password || '123456',
                         profile: pkgInfo?.pppoe_profile || 'default',
                         static_ip: static_ip || null,
-                        comment: pppoeComment
-                    }, targetRouter);
-                    regLog(5, 7, `MikroTik: User PPPoE "${finalPppoeUsername}" berhasil dibuat (profile: ${pkgInfo?.pppoe_profile || 'default'})`);
+                        comment: pppoeComment,
+                        triggeredBy: 'admin_registration'
+                    });
+
+                    if (provRes && provRes.success) {
+                        regLog(5, 7, `MikroTik: User PPPoE "${finalPppoeUsername}" berhasil dibuat (profile: ${pkgInfo?.pppoe_profile || 'default'})`);
+                    } else if (provRes && provRes.queued) {
+                        const warnMsg = `MikroTik sedang sibuk/timeout (${provRes.message}). Pembuatan PPPoE "${finalPppoeUsername}" otomatis masuk antrean auto-retry (Job #${provRes.jobId}) dan akan dibuat otomatis saat router merespons.`;
+                        logger.warn(`[REG] ${warnMsg}`);
+                        warnings.push(`⚠️ ${warnMsg}`);
+                        regLog(5, 7, warnMsg, 'warn');
+                    } else {
+                        const warnMsg = `MikroTik gagal menambah user PPPoE "${finalPppoeUsername}": ${(provRes && provRes.message) || 'Unknown Error'}`;
+                        logger.error(`[REG] ${warnMsg}`);
+                        warnings.push(`⚠️ ${warnMsg}`);
+                        regLog(5, 7, warnMsg, 'error');
+                    }
                 }
             } catch (mikrotikError) {
                 const warnMsg = `MikroTik gagal menambah user PPPoE "${finalPppoeUsername}": ${mikrotikError.message}`;
@@ -6089,20 +6106,27 @@ router.post('/customers', uploadCustomerPhotos.fields([
                 }
             }
 
-            // 3. MIKROTIK PPPOE CREATION
+            // 3. MIKROTIK PPPOE CREATION (via persistent auto-retry provisioning queue)
             const shouldCreatePPPoE = create_pppoe_user === 1 || create_pppoe_user === '1' || create_pppoe_user === true || create_pppoe_user === 'true';
             if (shouldCreatePPPoE && pppoe_username) {
+                const mikrotikProvisioningQueue = require('../services/mikrotikProvisioningQueue');
                 const passwordToUse = pppoe_password || Math.random().toString(36).slice(-8);
-                const addRes = await mikrotikConfig.addPPPoEUser({
+                const addRes = await mikrotikProvisioningQueue.enqueueAndExecuteCreatePPPoE({
+                    customerId: result.id,
+                    routerId: customerData.router_id || null,
                     username: pppoe_username,
                     password: passwordToUse,
-                    profile: profileToUse
-                }, customerData.router_id ? await dbGet('SELECT * FROM routers WHERE id = ?', [customerData.router_id]) : null);
+                    profile: profileToUse,
+                    triggeredBy: 'admin_customer_create'
+                });
 
-                if (!addRes || !addRes.success) {
+                if (addRes && addRes.success) {
+                    provisioningLog.push("✅ Berhasil membuat user PPPoE di Mikrotik");
+                } else if (addRes && addRes.queued) {
+                    provisioningLog.push(`⚠️ MikroTik timeout — PPPoE "${pppoe_username}" masuk antrean auto-retry (Job #${addRes.jobId})`);
+                } else {
                     throw new Error(`Gagal membuat user PPPoE di Mikrotik: ${addRes?.message || 'Unknown Error'}`);
                 }
-                provisioningLog.push("✅ Berhasil membuat user PPPoE di Mikrotik");
             }
 
             // 4. GENERATE FIRST INVOICE
@@ -10633,6 +10657,49 @@ router.get('/export/monthly-summary.xlsx', adminAuth, async (req, res) => {
     } catch (error) {
         logger.error('Error exporting monthly summary:', error);
         res.status(500).json({ success: false, message: 'Gagal export: ' + error.message });
+    }
+});
+
+// =========================================================================
+// MIKROTIK PROVISIONING QUEUE (AUTO-RETRY MONITOR & MANUAL RETRY)
+// =========================================================================
+router.get('/api/mikrotik/provisioning-jobs', adminAuth, async (req, res) => {
+    try {
+        const queue = require('../services/mikrotikProvisioningQueue');
+        const status = String(req.query.status || 'all').toLowerCase();
+        const limit = parseInt(req.query.limit, 10) || 50;
+        const [summary, jobs] = await Promise.all([
+            queue.getQueueSummary(),
+            queue.listJobs({ status, limit })
+        ]);
+        res.json({ success: true, summary, jobs });
+    } catch (error) {
+        logger.error('[MT-QUEUE] API list error:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/api/mikrotik/provisioning-jobs/:id/retry', adminAuth, async (req, res) => {
+    try {
+        const queue = require('../services/mikrotikProvisioningQueue');
+        const id = parseInt(req.params.id, 10);
+        if (!id) return res.status(400).json({ success: false, message: 'ID job tidak valid' });
+        const result = await queue.retryJobNow(id);
+        res.json({ success: Boolean(result && result.success), ...result });
+    } catch (error) {
+        logger.error('[MT-QUEUE] API retry error:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/api/mikrotik/provisioning-jobs/retry-all', adminAuth, async (req, res) => {
+    try {
+        const queue = require('../services/mikrotikProvisioningQueue');
+        const result = await queue.retryAllPendingJobs();
+        res.json({ success: true, ...result });
+    } catch (error) {
+        logger.error('[MT-QUEUE] API retry-all error:', error);
+        res.status(500).json({ success: false, message: error.message });
     }
 });
 
