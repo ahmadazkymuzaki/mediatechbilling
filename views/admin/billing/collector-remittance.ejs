@@ -920,6 +920,36 @@
             new bootstrap.Modal(document.getElementById('proofViewerModal')).show();
         }
 
+        // Silent in-place refresh (tanpa reload halaman, posisi halaman & filter tetap terjaga)
+        async function refreshRemittanceDataSilently() {
+            try {
+                const resp = await fetch(window.location.href, {
+                    method: 'GET',
+                    credentials: 'same-origin',
+                    cache: 'no-store',
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                if (!resp.ok) throw new Error('HTTP ' + resp.status);
+                const html = await resp.text();
+                const doc = new DOMParser().parseFromString(html, 'text/html');
+
+                const swap = (selector) => {
+                    const cur = document.querySelector(selector);
+                    const fresh = doc.querySelector(selector);
+                    if (cur && fresh) cur.innerHTML = fresh.innerHTML;
+                };
+                swap('.col-kpi-strip');
+                swap('#collectorBalanceTable tbody');
+                swap('#remittanceTable tbody');
+
+                if (colPagerCtrl && typeof colPagerCtrl.render === 'function') colPagerCtrl.render();
+                if (remPagerCtrl && typeof remPagerCtrl.render === 'function') remPagerCtrl.render();
+            } catch (err) {
+                console.warn('[Remittance] Silent refresh fallback:', err.message);
+                window.location.reload();
+            }
+        }
+
         async function verifyRemittance(id, action) {
             const label = action === 'approve' ? 'menyetujui' : 'menolak/menghapus';
             if (!confirm(`Apakah Anda yakin ingin ${label} setoran ini?`)) return;
@@ -932,7 +962,7 @@
                 const result = await res.json();
                 if (result.success) {
                     showToast('success', 'Berhasil', result.message);
-                    setTimeout(() => window.location.reload(), 900);
+                    await refreshRemittanceDataSilently();
                 } else {
                     showToast('error', 'Gagal', result.message);
                 }
@@ -959,15 +989,15 @@
                 const result = await res.json();
                 if (result.success) {
                     remittanceModalInstance.hide();
-                    showToast('success', 'Berhasil', 'Setoran berhasil disimpan dalam sistem.');
-                    setTimeout(() => window.location.reload(), 1000);
+                    resetRemittanceForm();
+                    showToast('success', 'Berhasil', result.message || 'Setoran berhasil disimpan dalam sistem.');
+                    await refreshRemittanceDataSilently();
                 } else {
                     showToast('error', 'Gagal Menyimpan', result.message || 'Terjadi kesalahan sistem.');
-                    btn.disabled = false;
-                    btn.innerHTML = originalText;
                 }
             } catch (err) {
                 showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+            } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalText;
             }
@@ -1006,14 +1036,13 @@
                 if (result.success) {
                     editModalInstance.hide();
                     showToast('success', 'Berhasil', 'Data setoran berhasil diperbarui.');
-                    setTimeout(() => window.location.reload(), 1000);
+                    await refreshRemittanceDataSilently();
                 } else {
                     showToast('error', 'Gagal', result.message || 'Terjadi kesalahan sistem saat update.');
-                    btn.disabled = false;
-                    btn.innerHTML = originalText;
                 }
             } catch (err) {
                 showToast('error', 'Koneksi Error', 'Gagal terhubung ke server.');
+            } finally {
                 btn.disabled = false;
                 btn.innerHTML = originalText;
             }
@@ -1029,7 +1058,7 @@
                 const result = await res.json();
                 if (result.success) {
                     showToast('success', 'Berhasil', 'Data setoran berhasil dihapus.');
-                    setTimeout(() => window.location.reload(), 1000);
+                    await refreshRemittanceDataSilently();
                 } else {
                     showToast('error', 'Gagal', result.message || 'Terjadi kesalahan sistem saat menghapus.');
                 }
