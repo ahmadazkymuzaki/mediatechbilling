@@ -142,16 +142,20 @@ router.get('/dashboard', collectorAuth, async (req, res) => {
             });
         });
 
-        // Get total yang SUDAH DISETOR ke Admin (Semua Waktu)
+        // Get total yang SUDAH DISETOR ke Admin & Potongan Fee Transfer Langsung (Semua Waktu + Bulan Ini)
         const remittedStats = await new Promise((resolve, reject) => {
             db.get(`
-                SELECT COALESCE(SUM(amount), 0) as total_remitted
+                SELECT
+                    COALESCE(SUM(amount), 0) as total_remitted,
+                    COALESCE(SUM(CASE WHEN LOWER(COALESCE(payment_method, '')) = 'fee_deduction' AND COALESCE(status, 'verified') = 'verified' THEN amount ELSE 0 END), 0) as fee_deduction_all,
+                    COALESCE(SUM(CASE WHEN LOWER(COALESCE(payment_method, '')) != 'fee_deduction' THEN amount ELSE 0 END), 0) as cash_transfer_remitted,
+                    COALESCE(SUM(CASE WHEN LOWER(COALESCE(payment_method, '')) = 'fee_deduction' AND COALESCE(status, 'verified') = 'verified' AND received_at >= ? AND received_at <= ? THEN amount ELSE 0 END), 0) as fee_deduction_month
                 FROM collector_remittances
                 WHERE collector_id = ?
-            `, [collectorId], (err, row) => {
+            `, [startOfMonth, endOfMonth, collectorId], (err, row) => {
                 // Jangan error jika tabel belum ada, anggap saja 0
-                if (err) resolve({ total_remitted: 0 }); 
-                else resolve(row || { total_remitted: 0 });
+                if (err) resolve({ total_remitted: 0, fee_deduction_all: 0, cash_transfer_remitted: 0, fee_deduction_month: 0 });
+                else resolve(row || { total_remitted: 0, fee_deduction_all: 0, cash_transfer_remitted: 0, fee_deduction_month: 0 });
             });
         });
 
@@ -173,7 +177,14 @@ router.get('/dashboard', collectorAuth, async (req, res) => {
 
         const appSettings = await getAppSettings();
 
-        // Hitung Setoran All Time (Uang - Komisi - Sudah Disetor)
+        // Hitung Setoran All Time:
+        // fee_deduction sudah termasuk dalam remittedStats.total_remitted, sehingga tidak dipotong dua kali.
+        // Di sisi tampilan, fee_deduction digabungkan ke Hak Komisi / Fee Kolektor, sedangkan totalRemitted menampilkan setoran tunai/transfer.
+        const feeDeductionMonth = Number(remittedStats.fee_deduction_month || 0);
+        const feeDeductionAllTime = Number(remittedStats.fee_deduction_all || 0);
+        const totalCommissionMonth = Number(monthStats.total_commission || 0) + feeDeductionMonth;
+        const totalCommissionAllTime = Number(allTimeStats.total_komisi || 0) + feeDeductionAllTime;
+        const cashTransferRemitted = Number(remittedStats.cash_transfer_remitted || 0);
         const wajibSetorTotal = Math.max(0, allTimeStats.total_tagihan - allTimeStats.total_komisi - remittedStats.total_remitted);
 
         res.render('collector/dashboard', {
@@ -187,13 +198,15 @@ router.get('/dashboard', collectorAuth, async (req, res) => {
                 
                 // Stats Bulan Ini
                 totalAmount: monthStats.total_payment,
-                totalCommission: monthStats.total_commission,
+                totalCommission: totalCommissionMonth,
+                feeDeductionMonth: feeDeductionMonth,
                 
                 // Stats All Time (Baru)
                 allTimePaymentAmount: allTimeStats.total_tagihan,
-                allTimeCommission: allTimeStats.total_komisi,
+                allTimeCommission: totalCommissionAllTime,
+                feeDeductionAllTime: feeDeductionAllTime,
                 allTimeTransaksi: allTimeStats.total_transaksi,
-                totalRemitted: remittedStats.total_remitted || 0,
+                totalRemitted: cashTransferRemitted,
                 totalSetoran: wajibSetorTotal, // Kirim nilai wajib setor yg udah fix ke EJS
                 
                 // Jumlah transaksi

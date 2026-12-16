@@ -1429,6 +1429,82 @@ router.get('/collector-remittance', getAppSettings, async (req, res) => {
     }
 });
 
+// Helper: Sinkronisasi otomatis Potongan Fee (Transfer Langsung) ke tabel Pengeluaran Admin (expenses)
+async function syncFeeDeductionExpense(db, { remittanceId, collectorId, amount, paymentMethod, notes, receivedAt, proofImage, existingExpenseId }) {
+    const isFeeDeduction = String(paymentMethod || '').trim().toLowerCase() === 'fee_deduction';
+
+    // Pastikan kolom expense_id ada di collector_remittances (aman untuk DB lama)
+    await new Promise((resolve) => {
+        db.run(`ALTER TABLE collector_remittances ADD COLUMN expense_id INTEGER`, () => resolve());
+    });
+
+    if (!isFeeDeduction) {
+        if (existingExpenseId) {
+            await new Promise((resolve) => {
+                db.run(`DELETE FROM expenses WHERE id = ?`, [existingExpenseId], () => resolve());
+            });
+            await new Promise((resolve) => {
+                db.run(`UPDATE collector_remittances SET expense_id = NULL WHERE id = ?`, [remittanceId], () => resolve());
+            });
+        }
+        return null;
+    }
+
+    // Ambil nama kolektor untuk deskripsi pengeluaran
+    const collectorRow = await new Promise((resolve) => {
+        db.get(`SELECT name FROM collectors WHERE id = ?`, [collectorId], (err, row) => resolve(row || null));
+    });
+    const collectorName = (collectorRow && collectorRow.name) ? collectorRow.name : `Kolektor #${collectorId}`;
+    const parsedDate = receivedAt ? new Date(receivedAt) : new Date();
+    const validDate = Number.isNaN(parsedDate.getTime()) ? new Date() : parsedDate;
+    const expenseDate = new Date(validDate.getTime() + (7 * 60 * 60 * 1000)).toISOString().slice(0, 10);
+    const description = `Fee Transfer Langsung - ${collectorName}`;
+    const expenseNotes = (notes && String(notes).trim())
+        ? `${String(notes).trim()} (Potongan Setoran #${remittanceId})`
+        : `Potongan fee transfer langsung wilayah tugas ${collectorName} (Setoran #${remittanceId})`;
+    const numAmount = parseFloat(amount) || 0;
+
+    if (existingExpenseId) {
+        await new Promise((resolve, reject) => {
+            db.run(
+                `UPDATE expenses
+                 SET description = ?, amount = ?, expense_date = ?, notes = ?, updated_at = datetime('now', '+7 hours')
+                 WHERE id = ?`,
+                [description, numAmount, expenseDate, expenseNotes, existingExpenseId],
+                (err) => (err ? reject(err) : resolve())
+            );
+        });
+        return existingExpenseId;
+    }
+
+    // Insert baru ke tabel expenses (dukung DB dengan/tanpa kolom purchase_source & proof_of_purchase)
+    const expenseId = await new Promise((resolve, reject) => {
+        db.run(
+            `INSERT INTO expenses (description, amount, category, expense_date, payment_method, notes, purchase_source, proof_of_purchase)
+             VALUES (?, ?, 'Operasional', ?, 'Potongan Setoran', ?, 'Potongan Fee Kolektor', ?)`,
+            [description, numAmount, expenseDate, expenseNotes, proofImage || null],
+            function (err) {
+                if (!err) return resolve(this.lastID);
+                // Fallback jika skema expenses lama belum punya kolom purchase_source / proof_of_purchase
+                db.run(
+                    `INSERT INTO expenses (description, amount, category, expense_date, payment_method, notes)
+                     VALUES (?, ?, 'Operasional', ?, 'Potongan Setoran', ?)`,
+                    [description, numAmount, expenseDate, expenseNotes],
+                    function (err2) {
+                        if (err2) reject(err2);
+                        else resolve(this.lastID);
+                    }
+                );
+            }
+        );
+    });
+
+    await new Promise((resolve) => {
+        db.run(`UPDATE collector_remittances SET expense_id = ? WHERE id = ?`, [expenseId, remittanceId], () => resolve());
+    });
+    return expenseId;
+}
+
 // API: Record Collector Remittance
 router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single('proof'), async (req, res) => {
     try {
@@ -1456,7 +1532,8 @@ router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single
                     notes TEXT,
                     received_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                     proof_image TEXT,
-                    status TEXT DEFAULT 'verified'
+                    status TEXT DEFAULT 'verified',
+                    expense_id INTEGER
                 )
             `, (err) => {
                 if (err) reject(err);
@@ -1464,7 +1541,9 @@ router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single
                     // Coba tambah kolom jika belum ada (untuk DB lama)
                     db.run(`ALTER TABLE collector_remittances ADD COLUMN proof_image TEXT`, () => {
                         db.run(`ALTER TABLE collector_remittances ADD COLUMN admin_name TEXT`, () => {
-                            db.run(`ALTER TABLE collector_remittances ADD COLUMN status TEXT DEFAULT 'verified'`, () => resolve());
+                            db.run(`ALTER TABLE collector_remittances ADD COLUMN status TEXT DEFAULT 'verified'`, () => {
+                                db.run(`ALTER TABLE collector_remittances ADD COLUMN expense_id INTEGER`, () => resolve());
+                            });
                         });
                     });
                 }
@@ -1472,6 +1551,7 @@ router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single
         });
 
         const adminName = req.session.adminUser || 'Admin System';
+        const effectiveDate = remittance_date || new Date().toISOString();
 
         // 2. Simpan Setoran ke dalam tabel yang benar
         const result = await new Promise((resolve, reject) => {
@@ -1484,7 +1564,7 @@ router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single
                 parseFloat(remittance_amount),
                 payment_method,
                 notes || '',
-                remittance_date || new Date().toISOString(),
+                effectiveDate,
                 proof_image
             ], function (err) {
                 if (err) reject(err);
@@ -1492,10 +1572,27 @@ router.post('/api/collector-remittance', adminAuth, uploadRemittanceProof.single
             });
         });
 
+        // 3. Jika metode adalah Potongan Fee (Transfer Langsung), otomatis catat ke Pengeluaran Admin
+        let syncedExpenseId = null;
+        if (String(payment_method).trim().toLowerCase() === 'fee_deduction') {
+            syncedExpenseId = await syncFeeDeductionExpense(db, {
+                remittanceId: result.id,
+                collectorId: collector_id,
+                amount: parseFloat(remittance_amount),
+                paymentMethod: payment_method,
+                notes: notes || '',
+                receivedAt: effectiveDate,
+                proofImage: proof_image,
+                existingExpenseId: null
+            });
+        }
+
         res.json({
             success: true,
-            message: 'Setoran berhasil diterima',
-            data: result
+            message: syncedExpenseId
+                ? 'Potongan Fee berhasil dicatat, masuk ke Fee Kolektor & Pengeluaran Admin'
+                : 'Setoran berhasil diterima',
+            data: { ...result, expense_id: syncedExpenseId }
         });
 
     } catch (error) {
@@ -1522,6 +1619,16 @@ router.put('/api/collector-remittance/:id', adminAuth, async (req, res) => {
 
         const db = require('../config/billing').db;
 
+        // Pastikan kolom expense_id tersedia & baca data lama untuk sinkronisasi pengeluaran
+        await new Promise((resolve) => {
+            db.run(`ALTER TABLE collector_remittances ADD COLUMN expense_id INTEGER`, () => resolve());
+        });
+        const existingRow = await new Promise((resolve) => {
+            db.get(`SELECT collector_id, proof_image, expense_id FROM collector_remittances WHERE id = ?`, [id], (err, row) => resolve(row || null));
+        });
+
+        const effectiveDate = remittance_date || new Date().toISOString();
+
         // Update data di tabel collector_remittances
         await new Promise((resolve, reject) => {
             db.run(`
@@ -1532,13 +1639,27 @@ router.put('/api/collector-remittance/:id', adminAuth, async (req, res) => {
                 parseFloat(remittance_amount),
                 payment_method,
                 notes || '',
-                remittance_date || new Date().toISOString(),
+                effectiveDate,
                 id
             ], function (err) {
                 if (err) reject(err);
                 else resolve();
             });
         });
+
+        // Sinkronisasi ke Pengeluaran Admin jika metode fee_deduction (atau hapus jika diubah keluar dari fee_deduction)
+        if (existingRow) {
+            await syncFeeDeductionExpense(db, {
+                remittanceId: id,
+                collectorId: existingRow.collector_id,
+                amount: parseFloat(remittance_amount),
+                paymentMethod: payment_method,
+                notes: notes || '',
+                receivedAt: effectiveDate,
+                proofImage: existingRow.proof_image || null,
+                existingExpenseId: existingRow.expense_id || null
+            });
+        }
 
         res.json({
             success: true,
@@ -1579,7 +1700,15 @@ router.post('/api/collector-remittance/:id/verify', adminAuth, async (req, res) 
                 });
             });
         } else {
-            // Jika reject, kita bisa hapus atau set status rejected
+            // Jika reject, hapus juga pengeluaran terkait bila ada
+            const existingRow = await new Promise((resolve) => {
+                db.get(`SELECT expense_id FROM collector_remittances WHERE id = ?`, [id], (err, row) => resolve(row || null));
+            });
+            if (existingRow && existingRow.expense_id) {
+                await new Promise((resolve) => {
+                    db.run(`DELETE FROM expenses WHERE id = ?`, [existingRow.expense_id], () => resolve());
+                });
+            }
             await new Promise((resolve, reject) => {
                 db.run(`DELETE FROM collector_remittances WHERE id = ?`, [id], function (err) {
                     if (err) reject(err);
@@ -1607,6 +1736,16 @@ router.delete('/api/collector-remittance/:id', adminAuth, async (req, res) => {
     try {
         const { id } = req.params;
         const db = require('../config/billing').db;
+
+        // Jika setoran ini adalah Potongan Fee yang terhubung ke Pengeluaran Admin, hapus juga entri pengeluarannya
+        const existingRow = await new Promise((resolve) => {
+            db.get(`SELECT expense_id FROM collector_remittances WHERE id = ?`, [id], (err, row) => resolve(row || null));
+        });
+        if (existingRow && existingRow.expense_id) {
+            await new Promise((resolve) => {
+                db.run(`DELETE FROM expenses WHERE id = ?`, [existingRow.expense_id], () => resolve());
+            });
+        }
 
         // Hapus data dari tabel collector_remittances
         await new Promise((resolve, reject) => {

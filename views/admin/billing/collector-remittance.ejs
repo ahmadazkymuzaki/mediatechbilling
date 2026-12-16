@@ -373,14 +373,17 @@
                                     const rDate = new Date(r.received_at);
                                     const tglStr = rDate.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
                                     const jamStr = rDate.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-                                    const isTransfer = String(r.payment_method || '').toLowerCase().includes('transfer');
+                                    const pmLower = String(r.payment_method || '').toLowerCase();
+                                    const isTransfer = pmLower.includes('transfer');
+                                    const isFeeDeduction = pmLower === 'fee_deduction';
+                                    const pmLabel = isFeeDeduction ? 'Potongan Fee' : (r.payment_method || 'cash');
                                 %>
                                     <tr class="payment-row"
-                                        data-search="<%= String((r.collector_name || '') + ' ' + (r.admin_name || '') + ' ' + (r.notes || '') + ' ' + (r.payment_method || '') + ' ' + (r.status || '') + ' ' + tglStr).toLowerCase() %>"
+                                        data-search="<%= String((r.collector_name || '') + ' ' + (r.admin_name || '') + ' ' + (r.notes || '') + ' ' + pmLabel + ' ' + (r.payment_method || '') + ' ' + (r.status || '') + ' ' + tglStr).toLowerCase() %>"
                                         data-tgl="<%= tglStr %>"
                                         data-jam="<%= jamStr %>"
                                         data-kolektor="<%= r.collector_name || 'NN' %>"
-                                        data-metode="<%= r.payment_method || '-' %>"
+                                        data-metode="<%= pmLabel %>"
                                         data-status="<%= r.status === 'pending' ? 'Pending' : 'Verified' %>"
                                         data-kasir="<%= r.admin_name || '-' %>"
                                         data-catatan="<%= r.notes || '-' %>"
@@ -392,7 +395,7 @@
                                         </td>
                                         <td class="fw-semibold"><%= r.collector_name || 'NN' %></td>
                                         <td>
-                                            <span class="col-badge <%= isTransfer ? 'col-badge-blue' : 'col-badge-muted' %>"><%= r.payment_method || 'cash' %></span>
+                                            <span class="col-badge <%= isFeeDeduction ? 'col-badge-amber' : (isTransfer ? 'col-badge-blue' : 'col-badge-muted') %>"><%= pmLabel %></span>
                                         </td>
                                         <td>
                                             <% if (r.status === 'pending') { %>
@@ -508,10 +511,14 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-secondary fw-semibold small">Metode Serah Terima</label>
-                                <select class="form-select" name="payment_method" required>
+                                <select class="form-select" id="addPaymentMethod" name="payment_method" required onchange="document.getElementById('feeDeductionHint').classList.toggle('d-none', this.value !== 'fee_deduction')">
                                     <option value="cash" selected>Tunai Langsung (Cash)</option>
                                     <option value="transfer">Transfer Bank Kolektor</option>
+                                    <option value="fee_deduction">Potongan Fee (Transfer Langsung)</option>
                                 </select>
+                                <div id="feeDeductionHint" class="small text-warning-emphasis mt-1 d-none" style="font-size: 0.76rem;">
+                                    <i class="bi bi-info-circle me-1"></i>Otomatis memotong kewajiban setor, menambah <strong>Fee di Dashboard Kolektor</strong>, dan tercatat di <strong>Pengeluaran Admin</strong>.
+                                </div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label text-secondary fw-semibold small">Catatan (Opsional)</label>
@@ -580,6 +587,7 @@
                             <select class="form-select" id="editPaymentMethod" name="payment_method" required>
                                 <option value="cash">Tunai (Cash)</option>
                                 <option value="transfer">Transfer Bank</option>
+                                <option value="fee_deduction">Potongan Fee (Transfer Langsung)</option>
                             </select>
                         </div>
                         <div class="mb-3">
