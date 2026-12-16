@@ -1120,6 +1120,92 @@ app.use('/collector', noCache, collectorDashboardRouter);
 const versionCheckRouter = require('./routes/versionCheck');
 app.use('/api/version', versionCheckRouter);
 
+// Helper penentuan beranda sesuai portal yang diakses
+function resolveErrorHome(reqPath) {
+    const p = String(reqPath || '');
+    if (p.startsWith('/admin')) return { homeUrl: '/admin/dashboard', homeLabel: 'Ke Dashboard Admin' };
+    if (p.startsWith('/customer')) return { homeUrl: '/customer/dashboard', homeLabel: 'Ke Portal Pelanggan' };
+    if (p.startsWith('/technician') || p.startsWith('/teknisi')) return { homeUrl: '/technician/dashboard', homeLabel: 'Ke Portal Teknisi' };
+    if (p.startsWith('/collector')) return { homeUrl: '/collector/dashboard', homeLabel: 'Ke Portal Kolektor' };
+    if (p.startsWith('/agent')) return { homeUrl: '/agent/dashboard', homeLabel: 'Ke Portal Agent' };
+    if (p.startsWith('/cashier')) return { homeUrl: '/cashier/dashboard', homeLabel: 'Ke Portal Kasir' };
+    return { homeUrl: '/', homeLabel: 'Ke Halaman Utama' };
+}
+
+function isJsonLikeRequest(req) {
+    const p = String(req.path || '');
+    const accept = String(req.headers.accept || '');
+    return Boolean(
+        req.xhr
+        || p.startsWith('/api/')
+        || (accept.includes('application/json') && !accept.includes('text/html'))
+    );
+}
+
+// 404 Not Found Handler — ganti default "Cannot GET /..." Express dengan halaman error profesional
+app.use((req, res) => {
+    if (isJsonLikeRequest(req)) {
+        return res.status(404).json({
+            success: false,
+            code: 'NOT_FOUND',
+            message: 'Endpoint atau halaman tidak ditemukan.'
+        });
+    }
+    const { homeUrl, homeLabel } = resolveErrorHome(req.path);
+    const companyName = getSetting('company_header', 'MediaTech Digital');
+    return res.status(404).render('http-error', {
+        statusCode: 404,
+        statusLabel: 'Not Found',
+        title: 'Halaman Tidak Ditemukan',
+        description: 'Halaman yang Anda cari tidak tersedia, telah dipindahkan, atau alamat URL yang dimasukkan salah.',
+        requestPath: String(req.path || '/').slice(0, 140),
+        companyName,
+        homeUrl,
+        homeLabel,
+        requestId: req.requestId || ''
+    });
+});
+
+// Global Express Error Handler — cegah kebocoran stack trace ke browser
+app.use((err, req, res, next) => {
+    if (res.headersSent) return next(err);
+    const statusCode = Number(err && (err.status || err.statusCode)) || 500;
+    const safeStatus = (statusCode >= 400 && statusCode < 600) ? statusCode : 500;
+    logger.error(`[HTTP-${safeStatus}] ${req.method} ${req.originalUrl}: ${err && err.message ? err.message : err}`);
+
+    if (isJsonLikeRequest(req)) {
+        return res.status(safeStatus).json({
+            success: false,
+            code: safeStatus === 403 ? 'FORBIDDEN' : (safeStatus === 400 ? 'BAD_REQUEST' : 'INTERNAL_ERROR'),
+            message: safeStatus < 500 && err && err.message
+                ? err.message
+                : 'Terjadi gangguan pada server. Silakan coba beberapa saat lagi.'
+        });
+    }
+
+    const { homeUrl, homeLabel } = resolveErrorHome(req.path);
+    const companyName = getSetting('company_header', 'MediaTech Digital');
+    const isForbidden = safeStatus === 403;
+    const isBadReq = safeStatus === 400;
+    return res.status(safeStatus).render('http-error', {
+        statusCode: safeStatus,
+        statusLabel: isForbidden ? 'Forbidden' : (isBadReq ? 'Bad Request' : 'Server Error'),
+        title: isForbidden
+            ? 'Akses Ditolak'
+            : (isBadReq ? 'Permintaan Tidak Valid' : 'Terjadi Gangguan Sistem'),
+        description: isForbidden
+            ? 'Anda tidak memiliki izin untuk mengakses halaman ini.'
+            : (isBadReq
+                ? 'Permintaan tidak dapat diproses. Periksa kembali data atau tautan yang Anda buka.'
+                : 'Maaf, terjadi kendala sementara pada server kami. Silakan muat ulang halaman atau coba beberapa saat lagi.'),
+        requestPath: String(req.path || '/').slice(0, 140),
+        companyName,
+        homeUrl,
+        homeLabel,
+        requestId: req.requestId || ''
+    });
+});
+
 // Inisialisasi scheduled tasks
 const scheduledTasks = require('./config/scheduledTasks');
 
