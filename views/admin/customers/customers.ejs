@@ -1413,7 +1413,7 @@
                             return `<input type="checkbox" class="form-check-input customer-checkbox" style="transform: scale(1.1); cursor: pointer;"
                                         value="${row.phone}" 
                                         data-id="${row.id}" 
-                                        data-name="${escapeHtml(row.name)}" 
+                                        data-name="${escapeHtml(String(row.name || '').toUpperCase())}" 
                                         data-pppoe="${row.pppoe_username || '-'}" 
                                         data-billing="${row.billing_day || '-'}" ${isChecked}>`;
                         }
@@ -1421,8 +1421,9 @@
                     {
                         data: 'name',
                         render: function(data, type, row) {
+                            const upperName = escapeHtml(String(row.name || '').toUpperCase());
                             return `
-                                <div class="fw-bold text-main ex-name" style="font-size: 1.05rem; text-shadow: var(--text-shadow);">${escapeHtml(row.name)}</div>
+                                <div class="fw-bold text-main text-uppercase ex-name" style="font-size: 0.96rem; letter-spacing: 0.01em;">${upperName}</div>
                                 <small class="text-muted fw-medium font-monospace">@${row.username || '-'}</small>
                             `;
                         }
@@ -1498,21 +1499,29 @@
                         className: 'text-end pe-md-4',
                         orderable: false,
                         render: function(data, type, row) {
-                            const escapedName = escapeHtml(row.name).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            const upperRawName = String(row.name || '').toUpperCase();
+                            const escapedName = escapeHtml(upperRawName).replace(/'/g, "\\'").replace(/"/g, '&quot;');
+                            const waMenuItem = row.payment_status === 'paid'
+                                ? `<button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2 wa-notif-btn" data-id="${row.id}" data-type="confirmation" onclick="sendWhatsAppNotification('${row.id}', 'confirmation', this)"><i class="bi bi-whatsapp text-success"></i><span>Kirim Konfirmasi WA</span></button>`
+                                : ((row.payment_status === 'unpaid' || row.payment_status === 'overdue' || row.status === 'suspended')
+                                    ? `<button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2 wa-notif-btn" data-id="${row.id}" data-type="reminder" onclick="sendWhatsAppNotification('${row.id}', 'reminder', this)"><i class="bi bi-whatsapp text-warning"></i><span>Kirim Pengingat WA</span></button>`
+                                    : `<button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2 text-muted" disabled><i class="bi bi-whatsapp"></i><span>Tidak Ada Tagihan WA</span></button>`);
                             return `
-                                <div class="d-flex gap-1 flex-nowrap justify-content-start justify-content-md-end">
-                                    <a href="/admin/billing/customers/${row.id}" class="btn btn-sm btn-light border rounded shadow-sm text-primary py-1 px-2" title="Detail"><i class="bi bi-eye"></i></a>
-                                    <a href="/admin/billing/customers/${row.id}/registration-form.pdf" class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2" title="Download Formulir Pendaftaran (PDF)"><i class="bi bi-file-earmark-pdf"></i></a>
-                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-success py-1 px-2" onclick="showQrCode('${row.id}', '${escapedName}', '${row.pppoe_username || '-'}', '${row.billing_day || '-'}')" title="Cetak QR Modem"><i class="bi bi-qr-code"></i></button>
-                                    ${row.payment_status === 'paid' ? 
-                                        `<button class="btn btn-sm btn-light border rounded shadow-sm text-success py-1 px-2 wa-notif-btn" data-id="${row.id}" data-type="confirmation" onclick="sendWhatsAppNotification('${row.id}', 'confirmation', this)" title="Kirim Konfirmasi Pembayaran"><i class="bi bi-whatsapp"></i></button>` :
-                                        (row.payment_status === 'unpaid' || row.payment_status === 'overdue' || row.status === 'suspended' ?
-                                            `<button class="btn btn-sm btn-light border rounded shadow-sm text-warning py-1 px-2 wa-notif-btn" data-id="${row.id}" data-type="reminder" onclick="sendWhatsAppNotification('${row.id}', 'reminder', this)" title="Kirim Pengingat Tagihan"><i class="bi bi-whatsapp"></i></button>` :
-                                            `<button class="btn btn-sm btn-light border rounded shadow-sm text-secondary py-1 px-2" disabled title="Tidak ada tagihan"><i class="bi bi-whatsapp"></i></button>`
-                                        )
-                                    }
-                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-info py-1 px-2" onclick="editCustomer('${row.id}')" title="Edit"><i class="bi bi-pencil-square"></i></button>
-                                    <button class="btn btn-sm btn-light border rounded shadow-sm text-danger py-1 px-2" onclick="deleteCustomer('${row.id}')" title="Hapus"><i class="bi bi-trash"></i></button>
+                                <div class="dropdown d-inline-block">
+                                    <button class="btn btn-sm btn-light border rounded-2 px-2 py-1 fw-semibold d-inline-flex align-items-center gap-1 dropdown-toggle"
+                                            type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" title="Menu Aksi">
+                                        <i class="bi bi-three-dots-vertical"></i>
+                                        <span class="d-none d-xl-inline">Aksi</span>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end shadow-sm border py-1" style="min-width: 210px; font-size: 0.84rem; border-radius: 8px; z-index: 1060;">
+                                        <li><a class="dropdown-item py-2 d-flex align-items-center gap-2" href="/admin/billing/customers/${row.id}"><i class="bi bi-eye text-primary"></i><span>Lihat Detail</span></a></li>
+                                        <li><button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" onclick="editCustomer('${row.id}')"><i class="bi bi-pencil-square text-info"></i><span>Edit Pelanggan</span></button></li>
+                                        <li><a class="dropdown-item py-2 d-flex align-items-center gap-2" href="/admin/billing/customers/${row.id}/registration-form.pdf"><i class="bi bi-file-earmark-pdf text-danger"></i><span>Formulir Registrasi (PDF)</span></a></li>
+                                        <li><button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2" onclick="showQrCode('${row.id}', '${escapedName}', '${row.pppoe_username || '-'}', '${row.billing_day || '-'}')"><i class="bi bi-qr-code text-success"></i><span>Cetak QR Modem</span></button></li>
+                                        <li>${waMenuItem}</li>
+                                        <li><hr class="dropdown-divider my-1"></li>
+                                        <li><button type="button" class="dropdown-item py-2 d-flex align-items-center gap-2 text-danger fw-semibold" onclick="deleteCustomer('${row.id}')"><i class="bi bi-trash"></i><span>Hapus Pelanggan</span></button></li>
+                                    </ul>
                                 </div>
                             `;
                         }
