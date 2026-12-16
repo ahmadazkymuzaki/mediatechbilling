@@ -3156,6 +3156,78 @@ function getRealMessage(m) {
     return msg;
 }
 
+// Cache sementara pemetaan @lid -> nomor HP asli (terisi otomatis saat remoteJidAlt/participantAlt hadir)
+const resolvedLidPhoneCache = new Map();
+const MAX_LID_CACHE_SIZE = 2000;
+
+function stripJidToDigits(jid) {
+    if (!jid) return '';
+    return String(jid).split('@')[0].split(':')[0].replace(/\D/g, '');
+}
+
+async function resolveJidPhone(sock, jid, altJid) {
+    const rawJid = String(jid || '').trim();
+    const rawAlt = String(altJid || '').trim();
+
+    // Priority 1: Alt JID langsung dari WhatsApp (remoteJidAlt / participantAlt)
+    if (rawAlt && !rawAlt.includes('@lid')) {
+        const digits = stripJidToDigits(rawAlt);
+        if (digits) {
+            if (rawJid.includes('@lid')) {
+                if (resolvedLidPhoneCache.size >= MAX_LID_CACHE_SIZE) resolvedLidPhoneCache.clear();
+                resolvedLidPhoneCache.set(rawJid, digits);
+            }
+            return digits;
+        }
+    }
+
+    // Jika bukan @lid, langsung ekstrak nomor dari JID
+    if (!rawJid.includes('@lid')) {
+        return stripJidToDigits(rawJid);
+    }
+
+    // Priority 2: Cache in-memory dari pesan sebelumnya
+    const cached = resolvedLidPhoneCache.get(rawJid);
+    if (cached) return cached;
+
+    // Priority 3: Baileys internal LID -> PN mapping (signalRepository.lidMapping)
+    try {
+        const lidMapping = sock && sock.signalRepository && sock.signalRepository.lidMapping;
+        if (lidMapping && typeof lidMapping.getPNForLID === 'function') {
+            const pn = await lidMapping.getPNForLID(rawJid);
+            const digits = stripJidToDigits(pn);
+            if (digits) {
+                if (resolvedLidPhoneCache.size >= MAX_LID_CACHE_SIZE) resolvedLidPhoneCache.clear();
+                resolvedLidPhoneCache.set(rawJid, digits);
+                return digits;
+            }
+        }
+    } catch (lidMapErr) {
+        logger.debug(`lidMapping.getPNForLID failed for ${rawJid}: ${lidMapErr.message}`);
+    }
+
+    // Priority 4: Lookup pelanggan di database berdasarkan whatsapp_lid
+    try {
+        const billingManager = require('./billing');
+        let customer = await billingManager.getCustomerByWhatsAppLid(rawJid);
+        if (!customer) {
+            customer = await billingManager.getCustomerByWhatsAppLid(rawJid.split('@')[0]);
+        }
+        if (customer && customer.phone) {
+            const norm = normalizePhone(customer.phone);
+            if (norm) {
+                if (resolvedLidPhoneCache.size >= MAX_LID_CACHE_SIZE) resolvedLidPhoneCache.clear();
+                resolvedLidPhoneCache.set(rawJid, norm);
+                return norm;
+            }
+        }
+    } catch (dbErr) {
+        logger.warn(`⚠️ Could not resolve LID ${rawJid} from DB:`, dbErr.message);
+    }
+
+    return stripJidToDigits(rawJid);
+}
+
 // Fungsi untuk menangani pesan masuk dengan penanganan error dan logging yang lebih baik
 async function handleIncomingMessage(sock, message) {
     // Super admin welcome message disabled (silent startup)
@@ -3179,15 +3251,21 @@ async function handleIncomingMessage(sock, message) {
             return;
         }
 
-        // Skip jika pesan dari grup dan bukan dari admin
-        if (remoteJid.includes('@g.us')) {
+        const isGroupChat = remoteJid.includes('@g.us');
+        let groupSenderNumber = null;
+
+        // Skip jika pesan dari grup dan bukan dari admin (dukung participantAlt & @lid mapping)
+        if (isGroupChat) {
             logger.debug('Message from group received', { groupJid: remoteJid });
             const participant = message.key.participant;
-            if (!participant || !isAdminNumber(participant.split('@')[0])) {
-                logger.debug('Group message not from admin, ignoring', { participant });
+            const participantAlt = message.key.participantAlt;
+            groupSenderNumber = await resolveJidPhone(sock, participant, participantAlt);
+            if (!groupSenderNumber || !isAdminNumber(groupSenderNumber)) {
+                logger.debug('Group message not from admin, ignoring', { participant, participantAlt, resolved: groupSenderNumber });
+                evLog('skip', 'info', `Pesan grup diabaikan (bukan admin / LID belum terpetakan: ${participant || '-'})`, remoteJid);
                 return;
             }
-            logger.info('Group message from admin, processing', { participant });
+            logger.info('Group message from admin, processing', { participant, resolved: groupSenderNumber });
         }
 
         // Cek tipe pesan dan ekstrak teks (Menggunakan unwrapper untuk akurasi)
@@ -3216,10 +3294,28 @@ async function handleIncomingMessage(sock, message) {
             return;
         }
 
-        // Ekstrak nomor pengirim dengan penanganan error
-        let senderNumber;
+        // Ekstrak nomor pengirim (di grup pakai nomor participant admin, di chat pribadi resolve @lid)
+        let senderLid = null;
+        let senderNumber = '';
         try {
-            senderNumber = remoteJid.split('@')[0];
+            if (isGroupChat) {
+                senderNumber = groupSenderNumber;
+                if (message.key.participant && message.key.participant.includes('@lid')) {
+                    senderLid = message.key.participant;
+                }
+            } else {
+                if (remoteJid.includes('@lid')) {
+                    senderLid = remoteJid;
+                    logger.debug(`WhatsApp LID detected`, { lid: senderLid });
+                }
+                senderNumber = await resolveJidPhone(sock, remoteJid, message.key?.remoteJidAlt);
+                if (senderLid && senderNumber && senderNumber !== stripJidToDigits(senderLid)) {
+                    logger.info(`✅ Resolved LID ${senderLid} to phone: ${senderNumber}`);
+                } else if (senderLid) {
+                    logger.warn(`⚠️ LID ${senderLid} belum terpetakan ke nomor HP asli (no remoteJidAlt/lidMapping/DB match)`);
+                    evLog('warn', 'warn', `LID ${senderLid} belum terpetakan ke nomor HP`, remoteJid);
+                }
+            }
         } catch (error) {
             logger.error('Error extracting sender number', { remoteJid, error: error.message });
             return;
@@ -3227,36 +3323,6 @@ async function handleIncomingMessage(sock, message) {
 
         logger.info(`Message received`, { sender: senderNumber, messageLength: messageText.length });
         logger.debug(`Message content`, { sender: senderNumber, message: messageText });
-
-        // Extract WhatsApp LID if present (for @lid format)
-        let senderLid = null;
-        if (remoteJid.includes('@lid')) {
-            senderLid = remoteJid; // Format: 85280887435270@lid
-            logger.debug(`WhatsApp LID detected`, { lid: senderLid });
-
-            // PRIORITY 1: Try to get real number from remoteJidAlt (fastest, most reliable)
-            if (message.key?.remoteJidAlt) {
-                const actualJid = message.key.remoteJidAlt;
-                senderNumber = actualJid.replace('@s.whatsapp.net', '');
-                logger.info(`✅ Got real number from remoteJidAlt: ${senderNumber}`);
-            } else {
-                // FALLBACK: Try to resolve from database
-                try {
-                    const billingManager = require('./billing');
-                    const customer = await billingManager.getCustomerByWhatsAppLid(senderLid);
-                    if (customer) {
-                        senderNumber = customer.phone;
-                        // Normalize
-                        senderNumber = normalizePhone(senderNumber);
-                        logger.info(`✅ Resolved LID ${senderLid} from database to phone: ${senderNumber}`);
-                    } else {
-                        logger.warn(`⚠️ LID ${senderLid} not found in database and no remoteJidAlt available`);
-                    }
-                } catch (err) {
-                    logger.warn(`⚠️ Could not resolve LID ${senderLid}:`, err.message);
-                }
-            }
-        }
 
         // Cek apakah pengirim adalah admin atau teknisi
         const isAdmin = isAdminNumber(senderNumber);

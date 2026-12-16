@@ -10,12 +10,20 @@ const logger = require('../config/logger');
 
 const DEFAULT_MODELS = {
     claude: ['claude-sonnet-5-5', 'claude-haiku-5-5'],
-    gemini: ['gemini-flash-latest', 'gemini-2.5-flash'],
+    gemini: ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash'],
     openai: ['gpt-4o-mini']
 };
 const ORDER = ['claude', 'gemini', 'openai'];
-const TIMEOUT_MS = 15000;
-const BREAKER = { failures: 2, pauseMs: 2 * 60 * 1000 };
+const TIMEOUT_MS = 30000;
+const BREAKER = { failures: 2, pauseMs: 60 * 1000 };
+const TRANSIENT_RETRY_DELAY_MS = 1200;
+
+function isTransientAiError(error) {
+    const status = Number(error?.response?.status || error?.status || 0);
+    if (status === 429 || status === 503) return true;
+    const msg = String(error?.message || '').toLowerCase();
+    return msg === 'timeout' || msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('503');
+}
 
 const keyOf = {
     claude: () => getSetting('bot_ai.claude_key') || process.env.ANTHROPIC_API_KEY || '',
@@ -102,15 +110,25 @@ async function complete({ system, messages, maxTokens = 1024 }) {
     const errors = [];
     for (const { provider, model } of queue) {
         const id = `${provider}:${model}`;
-        try {
-            const text = await callers[provider]({ model, system, messages, maxTokens });
-            record(id, true);
-            if (errors.length) logger.warn(`[AI] ${id} dipakai setelah gagal: ${errors.join('; ')}`);
-            return { text, provider, model };
-        } catch (error) {
-            record(id, false);
-            errors.push(`${id} (${brief(error)})`);
+        let lastErr = null;
+        for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+                const text = await callers[provider]({ model, system, messages, maxTokens });
+                record(id, true);
+                if (errors.length) logger.warn(`[AI] ${id} dipakai setelah gagal: ${errors.join('; ')}`);
+                return { text, provider, model };
+            } catch (error) {
+                lastErr = error;
+                if (attempt === 0 && isTransientAiError(error)) {
+                    logger.warn(`[AI] ${id} transient error (${brief(error)}), retry 1x dalam ${TRANSIENT_RETRY_DELAY_MS}ms...`);
+                    await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_DELAY_MS));
+                    continue;
+                }
+                break;
+            }
         }
+        record(id, false);
+        errors.push(`${id} (${brief(lastErr)})`);
     }
     logger.error(`[AI] semua model gagal: ${errors.join('; ')}`);
     throw new Error('Semua model AI gagal dihubungi.');

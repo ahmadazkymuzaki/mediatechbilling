@@ -46,19 +46,34 @@ class AgentWhatsAppIntegration {
             const settings = await billingManager.getWebSettings();
             console.log(`📱 [AGENT] Received message from ${from}: ${text}`);
             
-            // Check if this is an admin command first
+            // Check if this is an admin command first (gunakan resolvedPhoneNumber bila @lid sudah terpetakan)
             const { getSetting } = require('./settingsManager');
+            const normPhone = (val) => {
+                const digits = String(val || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+                if (!digits) return '';
+                if (digits.startsWith('0')) return '62' + digits.slice(1);
+                if (digits.startsWith('8')) return '62' + digits;
+                return digits;
+            };
             const adminNumbers = [];
+            const adminsArr = getSetting('admins', []);
+            if (Array.isArray(adminsArr)) {
+                adminsArr.forEach((a) => {
+                    const n = normPhone(a);
+                    if (n) adminNumbers.push(n);
+                });
+            }
             let i = 0;
             while (true) {
                 const adminNum = getSetting(`admins.${i}`);
                 if (!adminNum) break;
-                adminNumbers.push(adminNum);
+                const n = normPhone(adminNum);
+                if (n && !adminNumbers.includes(n)) adminNumbers.push(n);
                 i++;
             }
-            
-            const senderNumber = from.replace('@s.whatsapp.net', '');
-            const isAdmin = adminNumbers.includes(senderNumber);
+
+            const senderNumber = normPhone(resolvedPhoneNumber || from);
+            const isAdmin = Boolean(senderNumber && adminNumbers.includes(senderNumber));
             
             console.log(`📱 [AGENT] DEBUG: senderNumber=${senderNumber}, isAdmin=${isAdmin}, adminNumbers=${JSON.stringify(adminNumbers)}, text=${text}`);
             
