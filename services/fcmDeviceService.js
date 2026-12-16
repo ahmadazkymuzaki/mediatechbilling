@@ -1032,6 +1032,40 @@ class FCMDeviceService {
         }
     }
 
+    async _mirrorToInAppNotifications(devices, { title, body, data = {} }) {
+        try {
+            // Skip if caller already created an in-app notification row
+            if (data && (data.in_app_notification_id || data.admin_notification_id)) return;
+            if (!Array.isArray(devices) || devices.length === 0 || !title) return;
+
+            const roleLabelMap = {
+                technician: 'Teknisi',
+                customer: 'Customer',
+                collector: 'Collector',
+                agent: 'Agent'
+            };
+
+            const seen = new Set();
+            for (const dev of devices) {
+                const normRole = normalizeRole(dev.role);
+                const userRoleLabel = roleLabelMap[normRole];
+                const uid = Number(dev.user_id);
+                if (!userRoleLabel || !uid) continue;
+
+                const key = `${userRoleLabel}:${uid}`;
+                if (seen.has(key)) continue;
+                seen.add(key);
+
+                await dbRun(
+                    `INSERT INTO user_notifications (user_id, user_role, title, message, status) VALUES (?, ?, ?, ?, 'unread')`,
+                    [uid, userRoleLabel, String(title).slice(0, 180), String(body || '').slice(0, 1000)]
+                ).catch(() => {});
+            }
+        } catch (err) {
+            logger.warn(`[FCM-MIRROR] Non-fatal in-app history mirror error: ${err.message}`);
+        }
+    }
+
     /**
      * Dispatch notification to ALL active devices registered to a single user + role.
      */
@@ -1045,6 +1079,8 @@ class FCMDeviceService {
             `SELECT * FROM fcm_devices WHERE role = ? AND user_id = ? AND token_status = 'active' ORDER BY updated_at DESC`,
             [normRole, uid]
         );
+
+        await this._mirrorToInAppNotifications(devices, { title, body, data });
 
         return this._dispatchToDeviceRows(devices, {
             notificationType,
@@ -1068,6 +1104,8 @@ class FCMDeviceService {
             [normRole]
         );
 
+        await this._mirrorToInAppNotifications(devices, { title, body, data });
+
         return this._dispatchToDeviceRows(devices, {
             notificationType,
             targetRole: normRole,
@@ -1090,6 +1128,9 @@ class FCMDeviceService {
             err.statusCode = 404;
             throw err;
         }
+
+        await this._mirrorToInAppNotifications([dev], { title, body, data });
+
         return this._dispatchToDeviceRows([dev], {
             notificationType,
             targetRole: dev.role,
