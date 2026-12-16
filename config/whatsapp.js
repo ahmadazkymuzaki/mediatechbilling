@@ -1412,6 +1412,11 @@ async function _connectToWhatsApp(options = {}) {
             if (type === 'notify') {
                 try { monitorInboundHealth(messages); } catch (e) { console.error('[WHATSAPP] Pemantau pesan masuk gagal:', e.message); }
                 for (const message of messages) {
+                    const jid = String(message && message.key && message.key.remoteJid || '');
+                    // Abaikan Status WhatsApp (Story), Broadcast, dan Channel/Newsletter agar tidak diproses bot/bukti bayar
+                    if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) {
+                        continue;
+                    }
                     if (!message.key.fromMe && message.message) {
                         try {
                             evLog('in', 'info', require('../services/waEventLog').describeContent(message), message.key.remoteJid);
@@ -3299,6 +3304,11 @@ async function handleIncomingMessage(sock, message) {
             return;
         }
 
+        // Abaikan Status WhatsApp (status@broadcast), daftar broadcast, dan newsletter/channel
+        if (remoteJid === 'status@broadcast' || remoteJid.endsWith('@broadcast') || remoteJid.endsWith('@newsletter')) {
+            return;
+        }
+
         const isGroupChat = remoteJid.includes('@g.us');
         let groupSenderNumber = null;
 
@@ -3426,8 +3436,8 @@ async function handleIncomingMessage(sock, message) {
                 }
             }
 
-            // 1a. Bukti pembayaran (gambar) dari pelanggan: dibalas dengan templat tetap, tanpa bergantung AI
-            if (!isAdmin && !isTechnician) {
+            // 1a. Bukti pembayaran (gambar) dari pelanggan: dibalas dengan templat tetap, tanpa bergantung AI (hanya chat pribadi)
+            if (!isGroupChat && !isAdmin && !isTechnician) {
                 try {
                     const proofService = require('../services/paymentProof');
                     const realForProof = getRealMessage(message);
