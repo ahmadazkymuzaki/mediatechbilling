@@ -1844,6 +1844,16 @@ async function monitorPPPoEConnections() {
                     logger.info('PPPoE LOGIN:', loginUsers);
                 }
                 if (logoutUsers.length > 0) {
+                    // Push Firebase (FCM) + In-App notifikasi khusus ke teknisi sesuai wilayah penugasan masing-masing
+                    try {
+                        const { notifyAssignedTechniciansOnDisconnect } = require('../services/pppoeDisconnectPushService');
+                        notifyAssignedTechniciansOnDisconnect(logoutUsers).catch((fcmErr) => {
+                            logger.warn(`[PPPoE-FCM] Non-fatal error: ${fcmErr.message}`);
+                        });
+                    } catch (e) {
+                        logger.warn(`[PPPoE-FCM] Module load warning: ${e.message}`);
+                    }
+
                     // Ambil detail user logout dari lastActivePPPoE (karena sudah tidak ada di connections.data)
                     let logoutDetail = logoutUsers.map(name => ({ name }));
                     // Ambil daftar user offline terbaru

@@ -584,6 +584,14 @@ async function sendLogoutNotification(connection) {
             console.log('[PPPoE-NOTIFICATION] Notifikasi logout dinonaktifkan, melewatkan pengiriman');
             return { success: false, message: 'Notifikasi logout dinonaktifkan' };
         }
+
+        // Kirim Firebase (FCM) push khusus ke teknisi yang ditugaskan pada wilayah pelanggan tersebut
+        if (connection && connection.name) {
+            try {
+                const { notifyAssignedTechniciansOnDisconnect } = require('../services/pppoeDisconnectPushService');
+                notifyAssignedTechniciansOnDisconnect([connection.name]).catch(() => {});
+            } catch (_) {}
+        }
         
         // Grup teknisi sudah menerima ringkasan login/logout PPPoE: jangan lagi mengirim ke nomor pribadi
         if (usesTechnicianGroup()) {
