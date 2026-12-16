@@ -335,6 +335,9 @@
                             <button type="button" onclick="filterHistory('pending')" id="tab-pending" class="rm-tab history-tab">
                                 Menunggu (<%= historyList.filter(h => h.status === 'pending').length %>)
                             </button>
+                            <button type="button" onclick="filterHistory('fee_deduction')" id="tab-fee_deduction" class="rm-tab history-tab">
+                                Potongan Fee (<%= historyList.filter(h => String(h.payment_method || '').toLowerCase() === 'fee_deduction').length %>)
+                            </button>
                         </div>
                     </div>
 
@@ -373,9 +376,12 @@
                                         const badgeCls = isVerified ? 'col-badge-success' : (isPending ? 'col-badge-warning' : 'col-badge-danger');
                                         const badgeTxt = isVerified ? 'Disetujui' : (isPending ? 'Menunggu' : 'Ditolak');
                                         const formattedAmount = Number(item.amount || 0).toLocaleString('id-ID');
-                                        const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + item.payment_method).toLowerCase();
+                                        const pmLower = String(item.payment_method || '').toLowerCase();
+                                        const isFeeDed = pmLower === 'fee_deduction';
+                                        const pmLabel = isFeeDed ? 'Potongan Fee' : (pmLower === 'transfer' ? 'Transfer' : 'Tunai');
+                                        const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + pmLabel + ' ' + item.payment_method).toLowerCase();
                                     %>
-                                        <tr class="history-item" data-status="<%= item.status %>" data-search="<%= searchStr %>">
+                                        <tr class="history-item" data-status="<%= item.status %>" data-method="<%= pmLower %>" data-search="<%= searchStr %>">
                                             <td style="white-space:nowrap;">
                                                 <div style="font-weight:600;color:var(--col-ink);">
                                                     <%= item.received_at ? new Date(item.received_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
@@ -391,7 +397,7 @@
                                                 <% } %>
                                             </td>
                                             <td style="white-space:nowrap;">
-                                                <span class="col-badge col-badge-neutral"><%= item.payment_method === 'transfer' ? 'Transfer' : 'Tunai' %></span>
+                                                <span class="col-badge <%= isFeeDed ? 'col-badge-warning' : 'col-badge-neutral' %>" <% if (isFeeDed) { %>style="background:#fef3c7;color:#b45309;border:1px solid #fde68a;"<% } %>><%= pmLabel %></span>
                                             </td>
                                             <td style="white-space:nowrap;font-size:12.5px;color:var(--col-ink-secondary);">
                                                 <%= item.admin_name || (isVerified ? 'Admin Kas' : '-') %>
@@ -434,16 +440,19 @@
                                 const badgeCls = isVerified ? 'col-badge-success' : (isPending ? 'col-badge-warning' : 'col-badge-danger');
                                 const badgeTxt = isVerified ? 'Disetujui' : (isPending ? 'Menunggu' : 'Ditolak');
                                 const formattedAmount = Number(item.amount || 0).toLocaleString('id-ID');
-                                const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + item.payment_method).toLowerCase();
+                                const pmLowerMob = String(item.payment_method || '').toLowerCase();
+                                const isFeeDedMob = pmLowerMob === 'fee_deduction';
+                                const pmLabelMob = isFeeDedMob ? 'Potongan Fee' : (pmLowerMob === 'transfer' ? 'Transfer' : 'Tunai');
+                                const searchStr = ((item.notes || '') + ' ' + (item.admin_name || '') + ' ' + item.amount + ' ' + pmLabelMob + ' ' + item.payment_method).toLowerCase();
                             %>
-                                <div class="rm-mob-item history-item-mob" data-status="<%= item.status %>" data-search="<%= searchStr %>">
+                                <div class="rm-mob-item history-item-mob" data-status="<%= item.status %>" data-method="<%= pmLowerMob %>" data-search="<%= searchStr %>">
                                     <div style="min-width:0;flex:1;">
                                         <div class="tabular-nums" style="font-size:14.5px;font-weight:700;color:var(--col-ink);">
                                             Rp <%= formattedAmount %>
                                         </div>
                                         <div style="font-size:12px;color:var(--col-muted);margin-top:2px;">
                                             <%= item.received_at ? new Date(item.received_at).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-' %>
-                                            · <%= item.payment_method === 'transfer' ? 'Transfer' : 'Tunai' %>
+                                            · <% if (isFeeDedMob) { %><span style="color:#b45309;font-weight:600;">Potongan Fee</span><% } else { %><%= pmLabelMob %><% } %>
                                         </div>
                                         <% if (item.notes) { %>
                                             <div style="font-size:11.5px;color:var(--col-muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><%= item.notes %></div>
@@ -582,7 +591,10 @@
         function applyHistoryFilters() {
             const query = (document.getElementById('searchRemittanceInput')?.value || '').trim().toLowerCase();
             document.querySelectorAll('.history-item, .history-item-mob').forEach(el => {
-                const stMatch = currentStatusTab === 'all' || el.dataset.status === currentStatusTab;
+                const stMatch = currentStatusTab === 'all'
+                    || (currentStatusTab === 'fee_deduction'
+                        ? (el.dataset.method === 'fee_deduction')
+                        : (el.dataset.status === currentStatusTab));
                 const hay = ((el.dataset.search || '') + ' ' + el.textContent).toLowerCase();
                 const qMatch = !query || hay.includes(query);
                 el.style.display = (stMatch && qMatch) ? '' : 'none';

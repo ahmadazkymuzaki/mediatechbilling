@@ -159,6 +159,34 @@ router.get('/dashboard', collectorAuth, async (req, res) => {
             });
         });
 
+        // Rekap Fee / Komisi per Bulan (gabungan komisi penagihan + potongan fee transfer langsung)
+        const monthlyPaymentRows = await new Promise((resolve) => {
+            db.all(`
+                SELECT
+                    substr(collected_at, 1, 7) as ym,
+                    COUNT(id) as trx_count,
+                    COALESCE(SUM(payment_amount), 0) as total_payment,
+                    COALESCE(SUM(commission_amount), 0) as total_commission
+                FROM collector_payments
+                WHERE collector_id = ? AND status = 'completed' AND collected_at IS NOT NULL
+                GROUP BY substr(collected_at, 1, 7)
+            `, [collectorId], (err, rows) => resolve(err ? [] : (rows || [])));
+        });
+
+        const monthlyFeeRows = await new Promise((resolve) => {
+            db.all(`
+                SELECT
+                    substr(received_at, 1, 7) as ym,
+                    COALESCE(SUM(amount), 0) as fee_deduction
+                FROM collector_remittances
+                WHERE collector_id = ?
+                  AND LOWER(COALESCE(payment_method, '')) = 'fee_deduction'
+                  AND COALESCE(status, 'verified') = 'verified'
+                  AND received_at IS NOT NULL
+                GROUP BY substr(received_at, 1, 7)
+            `, [collectorId], (err, rows) => resolve(err ? [] : (rows || [])));
+        });
+
         // Get recent payments
         const recentPayments = await new Promise((resolve, reject) => {
             db.all(`
@@ -187,10 +215,41 @@ router.get('/dashboard', collectorAuth, async (req, res) => {
         const cashTransferRemitted = Number(remittedStats.cash_transfer_remitted || 0);
         const wajibSetorTotal = Math.max(0, allTimeStats.total_tagihan - allTimeStats.total_komisi - remittedStats.total_remitted);
 
+        const currentMonthKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+        const monthMap = new Map();
+        const ensureMonthEntry = (ym) => {
+            if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return null;
+            if (!monthMap.has(ym)) {
+                const [y, m] = ym.split('-').map(Number);
+                const dObj = new Date(y, m - 1, 1);
+                const label = dObj.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
+                monthMap.set(ym, { ym, label, trxCount: 0, paymentTotal: 0, collectionCommission: 0, feeDeduction: 0, totalFee: 0 });
+            }
+            return monthMap.get(ym);
+        };
+        ensureMonthEntry(currentMonthKey);
+        for (const r of monthlyPaymentRows) {
+            const entry = ensureMonthEntry(r.ym);
+            if (!entry) continue;
+            entry.trxCount = Number(r.trx_count || 0);
+            entry.paymentTotal = Number(r.total_payment || 0);
+            entry.collectionCommission = Number(r.total_commission || 0);
+        }
+        for (const r of monthlyFeeRows) {
+            const entry = ensureMonthEntry(r.ym);
+            if (!entry) continue;
+            entry.feeDeduction = Number(r.fee_deduction || 0);
+        }
+        const monthlyFeeHistory = Array.from(monthMap.values())
+            .map((e) => ({ ...e, totalFee: e.collectionCommission + e.feeDeduction }))
+            .sort((a, b) => b.ym.localeCompare(a.ym));
+
         res.render('collector/dashboard', {
             title: 'Dashboard Tukang Tagih',
             appSettings: appSettings,
             collector: validCollector,
+            monthlyFeeHistory: monthlyFeeHistory,
+            currentMonthKey: currentMonthKey,
             statistics: {
                 // Stats Hari ini
                 todayPayments: todayStats.total,
@@ -1185,18 +1244,20 @@ router.get('/remittance', collectorAuth, async (req, res) => {
             });
         });
 
-        // Get total setoran berdasarkan status (verified, pending, total)
+        // Get total setoran berdasarkan status (pisahkan tunai/transfer vs potongan fee agar selaras dengan dashboard)
         const remittedStats = await new Promise((resolve, reject) => {
             db.get(`
                 SELECT 
-                    COALESCE(SUM(CASE WHEN status = 'verified' THEN amount ELSE 0 END), 0) as total_verified,
+                    COALESCE(SUM(CASE WHEN COALESCE(status, 'verified') = 'verified' THEN amount ELSE 0 END), 0) as total_verified,
+                    COALESCE(SUM(CASE WHEN COALESCE(status, 'verified') = 'verified' AND LOWER(COALESCE(payment_method, '')) != 'fee_deduction' THEN amount ELSE 0 END), 0) as verified_cash_transfer,
+                    COALESCE(SUM(CASE WHEN COALESCE(status, 'verified') = 'verified' AND LOWER(COALESCE(payment_method, '')) = 'fee_deduction' THEN amount ELSE 0 END), 0) as verified_fee_deduction,
                     COALESCE(SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END), 0) as total_pending,
                     COALESCE(SUM(amount), 0) as total_all
                 FROM collector_remittances
                 WHERE collector_id = ?
             `, [collectorId], (err, row) => {
-                if (err) resolve({ total_verified: 0, total_pending: 0, total_all: 0 });
-                else resolve(row || { total_verified: 0, total_pending: 0, total_all: 0 });
+                if (err) resolve({ total_verified: 0, verified_cash_transfer: 0, verified_fee_deduction: 0, total_pending: 0, total_all: 0 });
+                else resolve(row || { total_verified: 0, verified_cash_transfer: 0, verified_fee_deduction: 0, total_pending: 0, total_all: 0 });
             });
         });
 
@@ -1214,14 +1275,17 @@ router.get('/remittance', collectorAuth, async (req, res) => {
 
         db.close();
 
+        const feeDeductionVerified = Number(remittedStats.verified_fee_deduction || 0);
+        const cashTransferVerified = Number(remittedStats.verified_cash_transfer || 0);
         const wajibSetor = Math.max(0, stats.total_tagihan - stats.total_komisi - remittedStats.total_verified);
         const appSettings = await getAppSettings();
 
         const remittanceStats = {
-            totalVerified: remittedStats.total_verified,
+            totalVerified: cashTransferVerified,
+            totalFeeDeduction: feeDeductionVerified,
             totalPending: remittedStats.total_pending,
             totalAll: remittedStats.total_all,
-            totalCollectedNet: Math.max(0, stats.total_tagihan - stats.total_komisi),
+            totalCollectedNet: Math.max(0, stats.total_tagihan - stats.total_komisi - feeDeductionVerified),
             wajibSetor: wajibSetor
         };
 

@@ -557,11 +557,13 @@
                         <div class="db-ledger-val">Rp <%= Math.round(allTimePayments).toLocaleString('id-ID') %></div>
                     </div>
                     <div class="db-ledger-cell">
-                        <div class="db-ledger-key">Hak Komisi / Fee Kolektor</div>
-                        <div class="db-ledger-val" style="color:var(--col-primary);">Rp <%= Math.round(allTimeCommission).toLocaleString('id-ID') %></div>
-                        <% if (parseFloat(statistics.feeDeductionAllTime || 0) > 0) { %>
-                            <div style="font-size:0.72rem; color:var(--col-text-muted); margin-top:2px;">Termasuk Fee TF Langsung Rp <%= Math.round(parseFloat(statistics.feeDeductionAllTime)).toLocaleString('id-ID') %></div>
-                        <% } %>
+                        <div class="db-ledger-key">
+                            <div>Hak Komisi / Fee Kolektor</div>
+                            <% if (parseFloat(statistics.feeDeductionAllTime || 0) > 0) { %>
+                                <div style="font-size:0.72rem; color:var(--col-muted); font-weight:400; margin-top:2px;">Termasuk Fee TF Langsung Rp <%= Math.round(parseFloat(statistics.feeDeductionAllTime)).toLocaleString('id-ID') %></div>
+                            <% } %>
+                        </div>
+                        <div class="db-ledger-val" style="color:var(--col-primary); white-space:nowrap;">Rp <%= Math.round(allTimeCommission).toLocaleString('id-ID') %></div>
                     </div>
                     <div class="db-ledger-cell">
                         <div class="db-ledger-key">Total Sudah Disetorkan</div>
@@ -617,6 +619,66 @@
                     <div class="db-metric-sub">Seluruh riwayat selesai</div>
                 </div>
             </section>
+
+            <!-- C. REKAP TOTAL FEE PER BULAN (FILTER BULANAN) -->
+            <% const _mfList = (typeof monthlyFeeHistory !== 'undefined' && Array.isArray(monthlyFeeHistory)) ? monthlyFeeHistory : []; %>
+            <% if (_mfList.length > 0) { const _curMf = _mfList[0]; %>
+            <section class="col-card" style="margin-bottom:16px;" aria-label="Rekap Fee Per Bulan">
+                <div class="col-card-header" style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px;">
+                    <div>
+                        <h2 class="col-card-title" style="margin:0;">Rekap Total Fee Bulanan</h2>
+                        <div class="col-card-subtitle">Pilih bulan untuk melihat rincian komisi penagihan &amp; fee transfer langsung</div>
+                    </div>
+                    <select id="monthlyFeeSelect" class="col-input" style="width:auto; min-width:170px; height:36px; font-size:13px; font-weight:600; padding:0 12px;">
+                        <% _mfList.forEach(function(m) { %>
+                            <option value="<%= m.ym %>" <%= (typeof currentMonthKey !== 'undefined' && m.ym === currentMonthKey) ? 'selected' : '' %>><%= m.label %></option>
+                        <% }) %>
+                    </select>
+                </div>
+                <div class="db-metrics-strip" style="margin:0; border:none; border-radius:0 0 12px 12px; box-shadow:none;">
+                    <div class="db-metric-cell">
+                        <div class="db-metric-label"><span>Total Fee Bulan Dipilih</span><i class="ph ph-wallet" style="color:var(--col-primary);"></i></div>
+                        <div class="db-metric-val" id="mfTotalFee" style="color:var(--col-primary);">Rp <%= Math.round(_curMf.totalFee).toLocaleString('id-ID') %></div>
+                        <div class="db-metric-sub" id="mfLabelSub"><%= _curMf.label %></div>
+                    </div>
+                    <div class="db-metric-cell">
+                        <div class="db-metric-label"><span>Komisi Penagihan</span><i class="ph ph-coins" style="color:var(--col-success);"></i></div>
+                        <div class="db-metric-val" id="mfCollComm" style="color:var(--col-success);">Rp <%= Math.round(_curMf.collectionCommission).toLocaleString('id-ID') %></div>
+                        <div class="db-metric-sub" id="mfTrxSub"><%= _curMf.trxCount %> transaksi tunai</div>
+                    </div>
+                    <div class="db-metric-cell">
+                        <div class="db-metric-label"><span>Fee Transfer Langsung</span><i class="ph ph-arrows-left-right" style="color:#d97706;"></i></div>
+                        <div class="db-metric-val" id="mfFeeDed" style="color:#d97706;">Rp <%= Math.round(_curMf.feeDeduction).toLocaleString('id-ID') %></div>
+                        <div class="db-metric-sub">Potongan setoran terverifikasi</div>
+                    </div>
+                    <div class="db-metric-cell">
+                        <div class="db-metric-label"><span>Total Tagihan Ditagih</span><i class="ph ph-chart-bar"></i></div>
+                        <div class="db-metric-val" id="mfPayTotal">Rp <%= Math.round(_curMf.paymentTotal).toLocaleString('id-ID') %></div>
+                        <div class="db-metric-sub">Uang masuk dari pelanggan</div>
+                    </div>
+                </div>
+            </section>
+            <script>
+                (function() {
+                    var data = <%- JSON.stringify(_mfList).replace(/</g, '\\u003c') %>;
+                    var sel = document.getElementById('monthlyFeeSelect');
+                    if (!sel) return;
+                    var fmt = function(n) { return 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID'); };
+                    var update = function() {
+                        var item = data.find(function(x) { return x.ym === sel.value; }) || data[0];
+                        if (!item) return;
+                        document.getElementById('mfTotalFee').textContent = fmt(item.totalFee);
+                        document.getElementById('mfLabelSub').textContent = item.label;
+                        document.getElementById('mfCollComm').textContent = fmt(item.collectionCommission);
+                        document.getElementById('mfTrxSub').textContent = (item.trxCount || 0) + ' transaksi tunai';
+                        document.getElementById('mfFeeDed').textContent = fmt(item.feeDeduction);
+                        document.getElementById('mfPayTotal').textContent = fmt(item.paymentTotal);
+                    };
+                    sel.addEventListener('change', update);
+                    update();
+                })();
+            </script>
+            <% } %>
 
             <!-- D & E. MENU UTAMA & TRANSAKSI TERBARU -->
             <div class="db-grid">
