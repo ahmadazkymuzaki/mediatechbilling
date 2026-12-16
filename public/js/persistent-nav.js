@@ -464,24 +464,24 @@
                     await loadExternalScript(src);
                     loadedSrcs.add(norm);
                 } else {
+                    const typeAttr = String(scriptEl.getAttribute('type') || '').trim().toLowerCase();
+                    if (typeAttr && typeAttr !== 'text/javascript' && typeAttr !== 'application/javascript' && typeAttr !== 'module') {
+                        continue; // Skip JSON/LD+JSON/template script tags
+                    }
                     const code = (scriptEl.textContent || '').trim();
                     if (!code) continue;
-                    // Execute inline script in global scope so onclick="..." handlers work.
-                    // If revisiting a page causes top-level const/let redeclaration SyntaxError,
-                    // retry with top-level const/let safely converted to var!
+                    // Execute inline script via DOM <script> injection (no eval() / 'unsafe-eval' needed under CSP).
+                    // Convert top-level const/let to var so revisiting a page via PJAX never throws redeclaration SyntaxError.
                     try {
-                        (0, eval)(code);
+                        const safeCode = code.replace(/^([ \t]*)(const|let)(\s+[A-Za-z_$][\w$]*)/gm, '$1var$3');
+                        const el = document.createElement('script');
+                        if (typeAttr === 'module') el.type = 'module';
+                        el.setAttribute('data-pjax-inline', '1');
+                        el.textContent = safeCode;
+                        document.head.appendChild(el);
+                        el.remove();
                     } catch (err) {
-                        if (err instanceof SyntaxError && /already been declared/i.test(err.message)) {
-                            try {
-                                const safeCode = code.replace(/^(\s*)(const|let)(\s+[A-Za-z_$][\w$]*)/gm, '$1var$3');
-                                (0, eval)(safeCode);
-                            } catch (retryErr) {
-                                console.warn('[PJAX] Inline script retry warning:', retryErr.message);
-                            }
-                        } else {
-                            console.warn('[PJAX] Inline script execution warning:', err.message);
-                        }
+                        console.warn('[PJAX] Inline script execution warning:', err.message);
                     }
                 }
             }
