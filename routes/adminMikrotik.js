@@ -470,25 +470,40 @@ router.post('/mikrotik/disconnect-session', adminAuth, async (req, res) => {
 // GET: Get PPPoE user statistics
 router.get('/mikrotik/user-stats', adminAuth, async (req, res) => {
   try {
-    let { router_id } = req.query;
-    
-    // If no router_id, try to get the first active one
-    if (!router_id) {
-        const routers = await getRouters();
-        if (routers && routers.length > 0) {
-            router_id = routers[0].id;
-        }
-    }
+    let rawId = String(req.query.router_id || '').trim();
+    const routers = await getRouters();
 
-    if (!router_id) {
-        return res.json({ 
-            success: false, 
-            message: 'router_id is required',
-            totalUsers: 0, activeUsers: 0, offlineUsers: 0 
+    if (!routers || routers.length === 0) {
+        return res.json({
+            success: true,
+            totalUsers: 0,
+            activeUsers: 0,
+            offlineUsers: 0,
+            message: 'Belum ada router terdaftar'
         });
     }
 
-    const routerConfig = await getRouterConfig(router_id);
+    // Aggregate across all routers when router_id=all
+    if (rawId.toLowerCase() === 'all') {
+        const results = await Promise.all(
+            routers.map((r) => getMikrotikPPPoEStats(r).catch(() => ({ success: false, total: 0, active: 0, offline: 0 })))
+        );
+        const totalUsers = results.reduce((s, x) => s + Number(x?.total || 0), 0);
+        const activeUsers = results.reduce((s, x) => s + Number(x?.active || 0), 0);
+        const offlineUsers = results.reduce((s, x) => s + Number(x?.offline || 0), 0);
+        return res.json({ success: true, totalUsers, activeUsers, offlineUsers });
+    }
+
+    // Resolve requested router, or fall back cleanly to first active router if missing/stale/invalid
+    const parsedId = /^\d+$/.test(rawId) ? parseInt(rawId, 10) : null;
+    let routerConfig = parsedId ? routers.find((r) => Number(r.id) === parsedId) : null;
+    if (!routerConfig && parsedId) {
+        routerConfig = await dbGet('SELECT * FROM routers WHERE id = ?', [parsedId]);
+    }
+    if (!routerConfig) {
+        routerConfig = routers[0];
+    }
+
     const stats = await getMikrotikPPPoEStats(routerConfig);
     if (stats.success) {
       res.json({ 
