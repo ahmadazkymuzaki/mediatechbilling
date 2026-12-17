@@ -246,6 +246,10 @@
                             <i class="bi bi-tag-fill"></i><span>Nama Pelanggan: <strong id="lblCustNamesState">ON</strong></span>
                         </button>
 
+                        <button type="button" class="pin-toolbar-pill" id="btnToggleDragLock" title="Kunci pin agar tidak tergeser tidak sengaja. Aktifkan hanya saat ingin menggeser pin.">
+                            <i class="bi bi-lock-fill" id="iconDragLock"></i><span>Geser Pin: <strong id="lblDragLockState">TERKUNCI</strong></span>
+                        </button>
+
                         <div class="ms-auto d-flex gap-2">
                             <button type="button" class="btn btn-sm btn-outline-secondary" id="btnCenterOffice" title="Kembali ke Wilayah Kantor">
                                 <i class="bi bi-building me-1"></i>Kantor
@@ -338,6 +342,7 @@
             let basemapMode = 'sat'; // 'sat' | 'road'
             let showMapLabels = false; // Google POI/road labels
             let showCustNames = true;  // Permanent customer name labels above markers
+            let allowDragPin = false;  // Default TERKUNCI agar tidak tergeser tidak sengaja
             let selectedCustomerId = null;
 
             const cleanPoiStyle = '&apistyle=' + encodeURIComponent('s.t:2|p.v:off,s.t:4|p.v:off');
@@ -370,6 +375,9 @@
             const $lblLabels = document.getElementById('lblMapLabelsState');
             const $btnCustNames = document.getElementById('btnToggleCustNames');
             const $lblCustNames = document.getElementById('lblCustNamesState');
+            const $btnDragLock = document.getElementById('btnToggleDragLock');
+            const $iconDragLock = document.getElementById('iconDragLock');
+            const $lblDragLock = document.getElementById('lblDragLockState');
             const $banner = document.getElementById('pinModeBanner');
             const $bannerText = document.getElementById('pinModeText');
 
@@ -395,6 +403,14 @@
                 showCustNames = !showCustNames;
                 $btnCustNames.classList.toggle('active', showCustNames);
                 $lblCustNames.textContent = showCustNames ? 'ON' : 'OFF';
+                renderMarkers(false);
+            });
+            $btnDragLock.addEventListener('click', () => {
+                allowDragPin = !allowDragPin;
+                $btnDragLock.classList.toggle('active', allowDragPin);
+                $iconDragLock.className = allowDragPin ? 'bi bi-unlock-fill' : 'bi bi-lock-fill';
+                $lblDragLock.textContent = allowDragPin ? 'AKTIF' : 'TERKUNCI';
+                showToast('info', allowDragPin ? 'Mode Geser Pin AKTIF — pin rumah bisa diseret.' : 'Pin rumah dikunci kembali (aman dari geser tak sengaja).');
                 renderMarkers(false);
             });
 
@@ -573,7 +589,7 @@
                     if (!hasRealGps(c)) return;
                     const lat = Number(c.latitude), lng = Number(c.longitude);
                     const isSel = String(c.id) === selectedCustomerId;
-                    const m = L.marker([lat, lng], { icon: makePinIcon(isSel), draggable: true });
+                    const m = L.marker([lat, lng], { icon: makePinIcon(isSel), draggable: allowDragPin });
 
                     if (showCustNames) {
                         m.bindTooltip(esc(c.name), { permanent: true, direction: 'top', offset: [0, -14], className: 'cust-name-label' });
@@ -585,13 +601,17 @@
                         <div class="fw-bold text-dark mb-1">${esc(c.name)}</div>
                         <div class="small text-muted mb-1">${esc(c.phone || '-')}${c.coverage_area_name ? ' • ' + esc(c.coverage_area_name) : ''}</div>
                         <div class="small text-secondary mb-2">${esc(c.address || '-')}</div>
-                        <div class="small text-primary"><i class="bi bi-arrows-move me-1"></i>Geser pin langsung untuk update lokasi</div>
+                        <div class="small ${allowDragPin ? 'text-primary' : 'text-muted'}">
+                            <i class="bi ${allowDragPin ? 'bi-arrows-move' : 'bi-lock-fill'} me-1"></i>${allowDragPin ? 'Seret pin ini untuk memindahkan titik' : 'Pin terkunci — aktifkan "Geser Pin" di toolbar untuk memindahkan'}
+                        </div>
                     `);
 
-                    m.on('dragend', async (ev) => {
-                        const pos = ev.target.getLatLng();
-                        await saveCustomerLocation(c.id, pos.lat, pos.lng);
-                    });
+                    if (allowDragPin) {
+                        m.on('dragend', async (ev) => {
+                            const pos = ev.target.getLatLng();
+                            await saveCustomerLocation(c.id, pos.lat, pos.lng);
+                        });
+                    }
 
                     markerLayer.addLayer(m);
                     markerById.set(String(c.id), m);
