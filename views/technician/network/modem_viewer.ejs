@@ -357,13 +357,15 @@
                         body: JSON.stringify({ ip, port, customerName: selectedCustomerName, protocol: 'auto' })
                     });
                     const data = await res.json();
-                    if (!res.ok || !data.success || !data.sessionId) {
+                    const sess = data && data.session ? data.session : data;
+                    const sid = sess && sess.sessionId ? sess.sessionId : null;
+                    if (!res.ok || !data.success || !sid) {
                         showAlert(data.message || 'Gagal terhubung ke modem.');
                         setStatus(false, 'Gagal terhubung');
                         return;
                     }
-                    activeSessionId = data.sessionId;
-                    const entryUrl = data.entryUrl || `/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}/`;
+                    activeSessionId = sid;
+                    const entryUrl = sess.proxyUrl || sess.entryUrl || `/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}/`;
                     emptyBox.style.display = 'none';
                     iframe.style.display = 'block';
                     iframe.src = entryUrl;
@@ -371,7 +373,7 @@
                     fullscreenBtn.classList.remove('d-none');
                     newTabLink.href = entryUrl;
                     newTabLink.classList.remove('d-none');
-                    setStatus(true, `Terhubung ke ${data.ip || ip}:${data.port || port}${selectedCustomerName ? ' (' + selectedCustomerName + ')' : ''}`);
+                    setStatus(true, `Terhubung ke ${sess.ip || ip}:${sess.port || port}${selectedCustomerName ? ' (' + selectedCustomerName + ')' : ''}`);
                 } catch (err) {
                     showAlert('Koneksi gagal: ' + (err.message || 'server tidak merespons'));
                     setStatus(false, 'Error koneksi');
