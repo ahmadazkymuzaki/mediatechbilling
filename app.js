@@ -485,6 +485,12 @@ app.use('/admin', noCache, adminAuthRouter);
 // Halaman khusus Administrasi -> Akun & Permission NOC (terpisah dari User Management)
 app.use('/admin/noc-accounts', noCache, blockTechnicianAccess, adminAuth, adminNocAccountsRouter);
 
+// Import dan gunakan route Modem Proxy Viewer SEBELUM app.use('/admin', blockTechnicianAccess, ...)
+// agar Teknisi terautentikasi dapat membuka Modem Viewer tanpa di-redirect oleh blockTechnicianAccess.
+// Autentikasi Admin/Teknisi ditangani langsung oleh adminOrTechnicianAuth di routes/adminModemProxy.js.
+const adminModemProxyRouter = require('./routes/adminModemProxy');
+app.use('/admin/modem-proxy', adminModemProxyRouter);
+
 // Import dan gunakan route adminDashboard
 const adminDashboardRouter = require('./routes/adminDashboard');
 app.use('/admin', noCache, blockTechnicianAccess, adminDashboardRouter);
@@ -718,9 +724,7 @@ app.use('/admin/monitoring-center/fcm', noCache, blockTechnicianAccess, adminFcm
 const adminMonitoringCenterRouter = require('./routes/adminMonitoringCenter');
 app.use('/admin/monitoring-center', noCache, blockTechnicianAccess, adminAuth, adminMonitoringCenterRouter);
 
-// Import dan gunakan route Modem Proxy Viewer (auth admin atau teknisi ditangani langsung di adminModemProxyRouter)
-const adminModemProxyRouter = require('./routes/adminModemProxy');
-app.use('/admin/modem-proxy', adminModemProxyRouter);
+// (adminModemProxyRouter sudah didaftarkan di atas sebelum blockTechnicianAccess pada /admin)
 
 // Import dan gunakan route adminNotifications
 const adminNotificationsRouter = require('./routes/adminNotifications');
