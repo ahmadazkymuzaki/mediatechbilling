@@ -227,6 +227,57 @@
                 </div>
             </div>
 
+            <!-- Search & Filter Bar -->
+            <div class="card border shadow-none rounded-4 mb-3 animate-fade" style="background: var(--card-bg); border-color: var(--card-border) !important; animation-delay: 0.25s;">
+                <div class="card-body py-3 px-3 px-md-4">
+                    <div class="row g-2 g-md-3 align-items-center">
+                        <div class="col-12 col-md-4">
+                            <div class="input-group">
+                                <span class="input-group-text bg-transparent border-end-0 text-secondary" style="border-radius: 12px 0 0 12px; border-color: var(--card-border);">
+                                    <i class="bi bi-search"></i>
+                                </span>
+                                <input type="text" id="odpSearchInput" class="form-control border-start-0 ps-1" placeholder="Cari nama ODP/ODC, kode, alamat, area..." style="border-radius: 0 12px 12px 0;">
+                            </div>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <select id="odpTypeFilter" class="form-select">
+                                <option value="">Semua Tipe</option>
+                                <option value="ODP">ODP</option>
+                                <option value="ODC">ODC</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-3">
+                            <select id="odpAreaFilter" class="form-select">
+                                <option value="">Semua Coverage Area</option>
+                                <option value="__none__">Belum Diatur Area</option>
+                                <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                                    <% coverageAreas.forEach(area => { %>
+                                        <option value="<%= area.id %>"><%= area.name %><%= area.code ? ' (' + area.code + ')' : '' %></option>
+                                    <% }); %>
+                                <% } %>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-2">
+                            <select id="odpStatusFilter" class="form-select">
+                                <option value="">Semua Status</option>
+                                <option value="active">Active</option>
+                                <option value="maintenance">Maintenance</option>
+                                <option value="inactive">Inactive</option>
+                            </select>
+                        </div>
+                        <div class="col-6 col-md-1 d-grid">
+                            <button type="button" id="btnResetOdpFilter" class="btn btn-outline-secondary rounded-3 fw-semibold" title="Reset Filter">
+                                <i class="bi bi-arrow-counterclockwise"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top small text-secondary" style="border-color: var(--card-border) !important;">
+                        <span id="odpFilterCount">Menampilkan <strong><%= typeof odps !== 'undefined' ? odps.length : 0 %></strong> dari <strong><%= typeof odps !== 'undefined' ? odps.length : 0 %></strong> perangkat</span>
+                        <span id="odpActiveFilterTag" class="badge bg-primary-subtle text-primary rounded-pill d-none">Filter aktif</span>
+                    </div>
+                </div>
+            </div>
+
             <!-- ODP Data Table (Clean & Professional) -->
             <div class="card border shadow-none rounded-4 overflow-hidden animate-fade" style="background: var(--card-bg); border-color: var(--card-border) !important; animation-delay: 0.3s;">
                 <div class="table-responsive">
@@ -235,6 +286,7 @@
                             <tr>
                                 <th>Kode</th>
                                 <th>Nama ODP / ODC</th>
+                                <th>Coverage Area</th>
                                 <th>Alamat &amp; Hierarki</th>
                                 <th>Kapasitas Port</th>
                                 <th>Klien / Aktif</th>
@@ -242,17 +294,33 @@
                                 <th class="text-end">Aksi</th>
                             </tr>
                         </thead>
-                        <tbody>
+                        <tbody id="odpTableBody">
                             <% if (typeof odps !== 'undefined' && odps.length > 0) { %>
                                 <% odps.forEach(odp => {
                                     const utilization = Math.min(100, Math.round(((odp.used_ports || 0) / (odp.capacity || 1)) * 100));
                                     const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
+                                    const deviceType = (odp.type || 'ODP').toUpperCase();
+                                    const searchBlob = [odp.code, odp.name, deviceType, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
                                 %>
-                                    <tr class="odp-card" data-odp-id="<%= odp.id %>">
+                                    <tr class="odp-card odp-row"
+                                        data-odp-id="<%= odp.id %>"
+                                        data-type="<%= deviceType %>"
+                                        data-area-id="<%= odp.coverage_area_id || '' %>"
+                                        data-status="<%= (odp.status || 'active').toLowerCase() %>"
+                                        data-search="<%= searchBlob %>">
                                         <td class="font-monospace fw-bold text-primary" data-field="code"><%= odp.code %></td>
                                         <td>
                                             <div class="fw-bold text-main" data-field="name"><%= odp.name %></div>
-                                            <small class="text-secondary"><%= odp.type || 'ODP' %></small>
+                                            <span class="badge <%= deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-secondary border' %>" style="font-size: 0.7rem;"><%= deviceType %></span>
+                                        </td>
+                                        <td>
+                                            <% if (odp.coverage_area_name) { %>
+                                                <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1 fw-semibold" style="font-size: 0.75rem;">
+                                                    <i class="bi bi-geo-alt-fill me-1"></i><%= odp.coverage_area_name %>
+                                                </span>
+                                            <% } else { %>
+                                                <span class="text-muted small fst-italic">Belum diatur</span>
+                                            <% } %>
                                         </td>
                                         <td class="small">
                                             <div class="text-secondary" data-field="address"><%= odp.address || 'Alamat tidak tersedia' %></div>
@@ -280,6 +348,7 @@
                                             <span data-field="latitude" style="display: none;"><%= odp.latitude %></span>
                                             <span data-field="longitude" style="display: none;"><%= odp.longitude %></span>
                                             <span data-field="parent_odp_id" style="display: none;"><%= odp.parent_odp_id || '' %></span>
+                                            <span data-field="coverage_area_id" style="display: none;"><%= odp.coverage_area_id || '' %></span>
                                             <span data-field="notes" style="display: none;"><%= odp.notes || '' %></span>
                                             <span data-field="uplink_source" style="display: none;"><%= odp.uplink_source || '' %></span>
                                             <span data-field="core_in" style="display: none;"><%= odp.core_in || '' %></span>
@@ -298,8 +367,14 @@
                                         </td>
                                     </tr>
                                 <% }); %>
+                                <tr id="odpEmptyFilterRow" class="d-none">
+                                    <td colspan="8" class="text-center text-secondary py-5">
+                                        <i class="bi bi-search fs-3 d-block mb-2 opacity-50"></i>
+                                        Tidak ada ODP / ODC yang cocok dengan pencarian atau filter.
+                                    </td>
+                                </tr>
                             <% } else { %>
-                                <tr><td colspan="7" class="text-center text-secondary py-5">Belum ada ODP terdaftar.</td></tr>
+                                <tr><td colspan="8" class="text-center text-secondary py-5">Belum ada ODP terdaftar.</td></tr>
                             <% } %>
                         </tbody>
                     </table>
@@ -345,6 +420,17 @@
                                     <option value="active" class="text-success">Active</option>
                                     <option value="maintenance" class="text-warning">Maintenance</option>
                                     <option value="inactive" class="text-secondary">Inactive</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary small fw-bold">COVERAGE AREA</label>
+                                <select class="form-select fw-bold shadow-sm" name="coverage_area_id" id="addODPCoverageArea">
+                                    <option value="">-- Pilih Coverage Area --</option>
+                                    <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                                        <% coverageAreas.forEach(area => { %>
+                                            <option value="<%= area.id %>"><%= area.name %><%= area.code ? ' (' + area.code + ')' : '' %></option>
+                                        <% }); %>
+                                    <% } %>
                                 </select>
                             </div>
 
@@ -589,6 +675,17 @@
                                     <option value="active" class="text-success">Active</option>
                                     <option value="maintenance" class="text-warning">Maintenance</option>
                                     <option value="inactive" class="text-secondary">Inactive</option>
+                                </select>
+                            </div>
+                            <div class="col-md-6">
+                                <label class="form-label text-secondary small fw-bold">COVERAGE AREA</label>
+                                <select class="form-select fw-bold shadow-sm" id="editODPCoverageArea" name="coverage_area_id">
+                                    <option value="">-- Pilih Coverage Area --</option>
+                                    <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                                        <% coverageAreas.forEach(area => { %>
+                                            <option value="<%= area.id %>"><%= area.name %><%= area.code ? ' (' + area.code + ')' : '' %></option>
+                                        <% }); %>
+                                    <% } %>
                                 </select>
                             </div>
 
@@ -1383,6 +1480,7 @@
             safeVal('editODPLatitude', row.querySelector('[data-field="latitude"]')?.textContent.trim());
             safeVal('editODPLongitude', row.querySelector('[data-field="longitude"]')?.textContent.trim());
             safeVal('editODPParentId', row.querySelector('[data-field="parent_odp_id"]')?.textContent.trim());
+            safeVal('editODPCoverageArea', row.querySelector('[data-field="coverage_area_id"]')?.textContent.trim());
             safeVal('editODPNotes', row.querySelector('[data-field="notes"]')?.textContent.trim());
             
             // New FTTH fields
@@ -1667,6 +1765,68 @@
                 btn.disabled = false;
             }
         });
+        // Live Search & Filter (Nama/Kode/Alamat/Area + Tipe ODP/ODC + Coverage Area + Status)
+        (function initOdpSearchAndFilter() {
+            const searchInput = document.getElementById('odpSearchInput');
+            const typeSelect = document.getElementById('odpTypeFilter');
+            const areaSelect = document.getElementById('odpAreaFilter');
+            const statusSelect = document.getElementById('odpStatusFilter');
+            const resetBtn = document.getElementById('btnResetOdpFilter');
+            const countEl = document.getElementById('odpFilterCount');
+            const activeTag = document.getElementById('odpActiveFilterTag');
+            const emptyRow = document.getElementById('odpEmptyFilterRow');
+
+            function applyFilters() {
+                const rows = Array.from(document.querySelectorAll('#odpTableBody tr.odp-row'));
+                const q = (searchInput?.value || '').trim().toLowerCase();
+                const typeVal = (typeSelect?.value || '').trim().toUpperCase();
+                const areaVal = (areaSelect?.value || '').trim();
+                const statusVal = (statusSelect?.value || '').trim().toLowerCase();
+
+                let visible = 0;
+                rows.forEach((row) => {
+                    const hay = row.getAttribute('data-search') || '';
+                    const rowType = (row.getAttribute('data-type') || 'ODP').toUpperCase();
+                    const rowArea = row.getAttribute('data-area-id') || '';
+                    const rowStatus = (row.getAttribute('data-status') || '').toLowerCase();
+
+                    const matchSearch = !q || hay.includes(q);
+                    const matchType = !typeVal || rowType === typeVal;
+                    const matchArea = !areaVal
+                        || (areaVal === '__none__' ? !rowArea : rowArea === areaVal);
+                    const matchStatus = !statusVal || rowStatus === statusVal;
+
+                    const show = matchSearch && matchType && matchArea && matchStatus;
+                    row.style.display = show ? '' : 'none';
+                    if (show) visible += 1;
+                });
+
+                if (emptyRow) {
+                    emptyRow.classList.toggle('d-none', visible > 0 || rows.length === 0);
+                }
+                if (countEl) {
+                    countEl.innerHTML = `Menampilkan <strong>${visible}</strong> dari <strong>${rows.length}</strong> perangkat`;
+                }
+                const hasFilter = Boolean(q || typeVal || areaVal || statusVal);
+                if (activeTag) {
+                    activeTag.classList.toggle('d-none', !hasFilter);
+                }
+            }
+
+            if (searchInput) searchInput.addEventListener('input', applyFilters);
+            if (typeSelect) typeSelect.addEventListener('change', applyFilters);
+            if (areaSelect) areaSelect.addEventListener('change', applyFilters);
+            if (statusSelect) statusSelect.addEventListener('change', applyFilters);
+            if (resetBtn) {
+                resetBtn.addEventListener('click', () => {
+                    if (searchInput) searchInput.value = '';
+                    if (typeSelect) typeSelect.value = '';
+                    if (areaSelect) areaSelect.value = '';
+                    if (statusSelect) statusSelect.value = '';
+                    applyFilters();
+                });
+            }
+        })();
     </script>
     <script src="/js/admin-main.js"></script>
 </body>
