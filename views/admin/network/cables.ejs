@@ -1215,8 +1215,13 @@
                 mapContainer.innerHTML = '';
             }
 
+            const OFFICE_CENTER = [<%= (typeof mapCenter !== 'undefined' && mapCenter && mapCenter.lat) ? mapCenter.lat : -7.547679 %>, <%= (typeof mapCenter !== 'undefined' && mapCenter && mapCenter.lng) ? mapCenter.lng : 109.224926 %>];
             const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             const toNum = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+            const isPlaceholderJakarta = (lat, lng) => (
+                (Math.abs(lat - (-6.2088)) < 0.002 && Math.abs(lng - 106.8456) < 0.002)
+                || (Math.abs(lat - (-6.1753924)) < 0.002 && Math.abs(lng - 106.8271528) < 0.002)
+            );
             const isValidCoord = (lat, lng) => lat !== null && lng !== null
                 && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)
                 && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
@@ -1342,7 +1347,7 @@
             const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '&copy; OpenStreetMap' });
             const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, attribution: '&copy; Esri' });
 
-            const cableMap = L.map('cableInteractiveMap', { center: [-7.55, 109.1], zoom: 14, minZoom: 5, layers: [streetLayer] });
+            const cableMap = L.map('cableInteractiveMap', { center: OFFICE_CENTER, zoom: 15, minZoom: 5, layers: [streetLayer] });
             const layers = {
                 lines: L.layerGroup().addTo(cableMap),
                 odps: L.layerGroup().addTo(cableMap),
@@ -1563,16 +1568,21 @@
                     });
                 }
 
-                if (shouldFitBounds && bounds.length) {
-                    const indoBounds = bounds.filter(([la, lo]) => isIndoCoord(la, lo));
-                    const pool = indoBounds.length ? indoBounds : bounds;
-                    const lats = pool.map((p) => p[0]).sort((a, b) => a - b);
-                    const lngs = pool.map((p) => p[1]).sort((a, b) => a - b);
-                    const medLat = lats[Math.floor(lats.length / 2)];
-                    const medLng = lngs[Math.floor(lngs.length / 2)];
-                    const clustered = pool.filter(([la, lo]) => Math.abs(la - medLat) <= 1.0 && Math.abs(lo - medLng) <= 1.0);
-                    const targetBounds = clustered.length ? clustered : pool;
-                    cableMap.fitBounds(targetBounds, { padding: [35, 35], maxZoom: 17 });
+                if (shouldFitBounds) {
+                    const realBounds = bounds.filter(([la, lo]) => isIndoCoord(la, lo) && !isPlaceholderJakarta(la, lo));
+                    const nearOffice = realBounds.filter(([la, lo]) => Math.abs(la - OFFICE_CENTER[0]) <= 0.8 && Math.abs(lo - OFFICE_CENTER[1]) <= 0.8);
+                    if (nearOffice.length) {
+                        cableMap.fitBounds(nearOffice, { padding: [35, 35], maxZoom: 17 });
+                    } else if (realBounds.length) {
+                        const lats = realBounds.map((p) => p[0]).sort((a, b) => a - b);
+                        const lngs = realBounds.map((p) => p[1]).sort((a, b) => a - b);
+                        const medLat = lats[Math.floor(lats.length / 2)];
+                        const medLng = lngs[Math.floor(lngs.length / 2)];
+                        const clustered = realBounds.filter(([la, lo]) => Math.abs(la - medLat) <= 0.8 && Math.abs(lo - medLng) <= 0.8);
+                        cableMap.fitBounds(clustered.length ? clustered : realBounds, { padding: [35, 35], maxZoom: 17 });
+                    } else {
+                        cableMap.setView(OFFICE_CENTER, 15);
+                    }
                 }
             }
 

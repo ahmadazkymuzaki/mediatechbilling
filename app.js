@@ -267,6 +267,12 @@ app.use(async (req, res, next) => {
     } catch (_) {
         res.locals.securityTurnstile = { configured: false, active: false, siteKey: '', threshold: 3 };
     }
+    try {
+        const mapCenterService = require('./services/mapCenterService');
+        res.locals.mapCenter = await mapCenterService.resolveMapCenter();
+    } catch (_) {
+        res.locals.mapCenter = { lat: -7.547679, lng: 109.224926 };
+    }
 
     if (req.path.startsWith('/admin') && req.session && (req.session.isAdmin || req.session.adminUser)) {
         try {
