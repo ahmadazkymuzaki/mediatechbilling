@@ -27,17 +27,100 @@ function parsePackageMbps(text) {
     return Number.isFinite(v) && v > 0 ? v : null;
 }
 
-/** Status sesi PPPoE + traffic live di MikroTik (read-only print & monitor-traffic once). */
+/** Status sesi PPPoE atau Static IP (Simple Queue + Ping/ARP) + traffic live di MikroTik (read-only). */
 async function pppoeStatus(customer) {
     const username = String(customer.pppoe_username || '').trim();
-    if (!username) return { tersedia: false, alasan: 'pelanggan tidak memakai akun PPPoE (mis. IP statis)' };
-    if (getSetting('user_auth_mode', 'mikrotik') === 'radius') return { tersedia: false, alasan: 'autentikasi memakai RADIUS' };
+    const staticIp = String(customer.static_ip || customer.assigned_ip || '').trim().split('/')[0].trim();
+    const isStaticOnly = !username && /^\d{1,3}(?:\.\d{1,3}){3}$/.test(staticIp);
+
+    if (!username && !isStaticOnly) {
+        return { tersedia: false, alasan: 'pelanggan belum memiliki username PPPoE maupun IP statis' };
+    }
+    if (!isStaticOnly && getSetting('user_auth_mode', 'mikrotik') === 'radius') {
+        return { tersedia: false, alasan: 'autentikasi memakai RADIUS' };
+    }
+
     const { dbAll } = require('./dbService');
     const { getMikrotikConnection } = require('../config/mikrotik');
     const routers = customer.router_id
         ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [customer.router_id])
         : await dbAll('SELECT * FROM routers WHERE is_active = 1');
     let reached = 0;
+
+    // Jalur Static IP: cek Simple Queue (rate upload/download) + Ping/ARP status online
+    if (isStaticOnly) {
+        for (const router of routers) {
+            try {
+                const conn = await getMikrotikConnection(router);
+                if (!conn) continue;
+                reached += 1;
+
+                let queueRow = null;
+                try {
+                    const qExact = await withTimeout(
+                        conn.write('/queue/simple/print', [`?target=${staticIp}/32`, '=.proplist=name,target,rate,max-limit,disabled']),
+                        2500
+                    );
+                    queueRow = (qExact && qExact[0]) || null;
+                } catch (_) {}
+
+                let isOnline = false;
+                let latency = '';
+                try {
+                    const pingRes = await withTimeout(
+                        conn.write('/ping', [`=address=${staticIp}`, '=count=2']),
+                        3000
+                    );
+                    if (Array.isArray(pingRes)) {
+                        const replied = pingRes.find((p) => Number(p.received || 0) > 0 || (p.time && !p.status));
+                        if (replied) {
+                            isOnline = true;
+                            latency = replied.time || replied['avg-rtt'] || '';
+                        }
+                    }
+                } catch (_) {
+                    // Fallback cek ARP bila /ping tidak didukung
+                    try {
+                        const arpRes = await withTimeout(conn.write('/ip/arp/print', [`?address=${staticIp}`]), 2000);
+                        if (arpRes && arpRes[0] && arpRes[0].complete === 'true') isOnline = true;
+                    } catch (_) {}
+                }
+
+                let traffic = null;
+                if (queueRow && queueRow.rate) {
+                    const [ulBps, dlBps] = String(queueRow.rate).split('/').map((n) => parseInt(n, 10) || 0);
+                    traffic = {
+                        interface: queueRow.name || `queue:${staticIp}`,
+                        download: formatBps(dlBps),
+                        upload: formatBps(ulBps),
+                        download_mbps: Math.round((dlBps / 1000000) * 100) / 100,
+                        upload_mbps: Math.round((ulBps / 1000000) * 100) / 100
+                    };
+                    if (ulBps > 0 || dlBps > 0) isOnline = true;
+                }
+
+                if (queueRow || isOnline) {
+                    return {
+                        tersedia: true,
+                        tipe: 'static_ip',
+                        online: isOnline,
+                        ip: staticIp,
+                        uptime: latency ? `ping ${latency}` : '',
+                        router: router.name,
+                        profil: (queueRow && queueRow['max-limit']) || customer.package_name || '',
+                        nonaktif: Boolean(queueRow && queueRow.disabled === 'true'),
+                        traffic
+                    };
+                }
+            } catch (error) {
+                logger.warn(`[AI-DIAG] static_ip router ${router.name}: ${error.message}`);
+            }
+        }
+        return reached
+            ? { tersedia: true, tipe: 'static_ip', online: false, ip: staticIp, router: null, profil: customer.package_name || '', nonaktif: false, traffic: null }
+            : { tersedia: false, alasan: 'router tidak dapat dihubungi' };
+    }
+
     for (const router of routers) {
         try {
             const conn = await getMikrotikConnection(router);
