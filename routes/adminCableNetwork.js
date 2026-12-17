@@ -607,6 +607,23 @@ router.post('/odp', adminAuth, async (req, res) => {
             }
         }
         
+        // Ambil data lengkap ODP baru (dengan parent_name & coverage_area_name) untuk update UI tanpa reload
+        const createdODP = await new Promise((resolve) => {
+            db.get(`
+                SELECT o.*,
+                       p.name as parent_name,
+                       p.code as parent_code,
+                       ca.name as coverage_area_name,
+                       ca.code as coverage_area_code,
+                       0 as connected_customers,
+                       0 as active_connections
+                FROM odps o
+                LEFT JOIN odps p ON o.parent_odp_id = p.id
+                LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                WHERE o.id = ?
+            `, [newODPId], (err, row) => resolve(err ? null : row));
+        });
+
         // Save splicing plan if provided
         if (req.body.splicing && Array.isArray(req.body.splicing)) {
             const splicingData = req.body.splicing;
@@ -624,6 +641,7 @@ router.post('/odp', adminAuth, async (req, res) => {
                 stmt.finalize();
                 splicingDb.close();
             });
+            db.close();
         } else {
             db.close();
         }
@@ -632,7 +650,7 @@ router.post('/odp', adminAuth, async (req, res) => {
         res.json({
             success: true,
             message: 'ODP berhasil ditambahkan' + (enable_connection ? ' dengan koneksi kabel' : ''),
-            data: { id: newODPId }
+            data: createdODP || { id: newODPId }
         });
         
     } catch (error) {
@@ -704,9 +722,23 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
         
         console.log('Update result:', result);
         
-        // Verifikasi data setelah update
+        // Verifikasi data setelah update (lengkap dengan join parent, coverage area, & hitungan klien)
         const updatedODP = await new Promise((resolve, reject) => {
-            db.get('SELECT * FROM odps WHERE id = ?', [id], (err, row) => {
+            db.get(`
+                SELECT o.*,
+                       p.name as parent_name,
+                       p.code as parent_code,
+                       ca.name as coverage_area_name,
+                       ca.code as coverage_area_code,
+                       COUNT(CASE WHEN cr.customer_id IS NOT NULL THEN cr.id END) as connected_customers,
+                       COUNT(CASE WHEN cr.status = 'connected' AND cr.customer_id IS NOT NULL THEN 1 END) as active_connections
+                FROM odps o
+                LEFT JOIN odps p ON o.parent_odp_id = p.id
+                LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                LEFT JOIN cable_routes cr ON o.id = cr.odp_id
+                WHERE o.id = ?
+                GROUP BY o.id
+            `, [id], (err, row) => {
                 if (err) reject(err);
                 else resolve(row);
             });

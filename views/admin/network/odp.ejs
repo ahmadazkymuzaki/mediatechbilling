@@ -194,7 +194,7 @@
                         <div class="icon-square bg-indigo-subtle text-primary" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"><i class="bi bi-box-seam-fill"></i></div>
                         <div class="stat-content w-100">
                             <div class="stat-label">Total ODP</div>
-                            <div class="stat-value text-main"><%= typeof odps !== 'undefined' ? odps.length : 0 %></div>
+                            <div class="stat-value text-main" id="statTotalOdp"><%= typeof odps !== 'undefined' ? odps.length : 0 %></div>
                         </div>
                     </div>
                 </div>
@@ -203,7 +203,7 @@
                         <div class="icon-square bg-emerald-subtle text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.5);"><i class="bi bi-check-circle-fill"></i></div>
                         <div class="stat-content w-100">
                             <div class="stat-label">Aktif</div>
-                            <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= typeof odps !== 'undefined' ? odps.filter(o => o.status === 'active').length : 0 %></div>
+                            <div class="stat-value text-success" id="statActiveOdp" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= typeof odps !== 'undefined' ? odps.filter(o => o.status === 'active').length : 0 %></div>
                         </div>
                     </div>
                 </div>
@@ -212,7 +212,7 @@
                         <div class="icon-square bg-warning-subtle text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.5);"><i class="bi bi-tools"></i></div>
                         <div class="stat-content w-100">
                             <div class="stat-label">Maintenance</div>
-                            <div class="stat-value text-warning" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);"><%= typeof odps !== 'undefined' ? odps.filter(o => o.status === 'maintenance').length : 0 %></div>
+                            <div class="stat-value text-warning" id="statMaintOdp" style="text-shadow: 0 0 10px rgba(245,158,11,0.3);"><%= typeof odps !== 'undefined' ? odps.filter(o => o.status === 'maintenance').length : 0 %></div>
                         </div>
                     </div>
                 </div>
@@ -221,7 +221,7 @@
                         <div class="icon-square bg-info-subtle text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.5);"><i class="bi bi-plug-fill"></i></div>
                         <div class="stat-content w-100">
                             <div class="stat-label">Port Terpakai</div>
-                            <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);"><%= typeof odps !== 'undefined' ? odps.reduce((sum, o) => sum + (o.used_ports || 0), 0) : 0 %></div>
+                            <div class="stat-value text-info" id="statUsedPorts" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);"><%= typeof odps !== 'undefined' ? odps.reduce((sum, o) => sum + (o.used_ports || 0), 0) : 0 %></div>
                         </div>
                     </div>
                 </div>
@@ -307,6 +307,7 @@
                                         data-type="<%= deviceType %>"
                                         data-area-id="<%= odp.coverage_area_id || '' %>"
                                         data-status="<%= (odp.status || 'active').toLowerCase() %>"
+                                        data-used-ports="<%= odp.used_ports || 0 %>"
                                         data-search="<%= searchBlob %>">
                                         <td class="font-monospace fw-bold text-primary" data-field="code"><%= odp.code %></td>
                                         <td>
@@ -1257,8 +1258,13 @@
 
                 if (result.success) {
                     showToast('success', result.message);
-                    bootstrap.Modal.getInstance(document.getElementById('addODPModal')).hide();
-                    setTimeout(() => location.reload(), 1000);
+                    bootstrap.Modal.getInstance(document.getElementById('addODPModal'))?.hide();
+                    if (result.data && result.data.id && typeof window.upsertOdpRowInTable === 'function') {
+                        window.upsertOdpRowInTable(result.data, true);
+                        this.reset();
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('error', result.message);
                 }
@@ -1294,8 +1300,12 @@
 
                 if (result.success) {
                     showToast('success', result.message);
-                    bootstrap.Modal.getInstance(document.getElementById('editODPModal')).hide();
-                    setTimeout(() => location.reload(), 1000);
+                    bootstrap.Modal.getInstance(document.getElementById('editODPModal'))?.hide();
+                    if (result.data && result.data.id && typeof window.upsertOdpRowInTable === 'function') {
+                        window.upsertOdpRowInTable(result.data, false);
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('error', result.message);
                 }
@@ -1729,7 +1739,11 @@
                 const result = await response.json();
                 if (result.success) {
                     showToast('success', result.message);
-                    setTimeout(() => location.reload(), 1000);
+                    if (typeof window.removeOdpRowFromTable === 'function') {
+                        window.removeOdpRowFromTable(id);
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else showToast('error', result.message);
             } catch (error) {
                 showToast('error', 'Error koneksi jaringan saat menghapus ODP');
@@ -1826,6 +1840,128 @@
                     applyFilters();
                 });
             }
+
+            window.applyOdpFilters = applyFilters;
+
+            function escHtml(val) {
+                return String(val ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            }
+
+            function recalcOdpStats() {
+                const rows = Array.from(document.querySelectorAll('#odpTableBody tr.odp-row'));
+                let active = 0, maint = 0, usedPorts = 0;
+                rows.forEach((r) => {
+                    const st = (r.getAttribute('data-status') || '').toLowerCase();
+                    if (st === 'active') active += 1;
+                    else if (st === 'maintenance') maint += 1;
+                    usedPorts += parseInt(r.getAttribute('data-used-ports') || '0', 10) || 0;
+                });
+                const setTxt = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+                setTxt('statTotalOdp', rows.length);
+                setTxt('statActiveOdp', active);
+                setTxt('statMaintOdp', maint);
+                setTxt('statUsedPorts', usedPorts);
+            }
+
+            function buildOdpRowElement(odp) {
+                const used = Number(odp.used_ports || 0);
+                const cap = Number(odp.capacity || 0);
+                const utilization = Math.min(100, Math.round((used / (cap || 1)) * 100));
+                const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
+                const deviceType = String(odp.type || 'ODP').toUpperCase();
+                const statusLower = String(odp.status || 'active').toLowerCase();
+                const statusBadgeCls = statusLower === 'active' ? 'bg-success' : statusLower === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary';
+                const statusLabel = statusLower === 'active' ? 'Active' : statusLower === 'maintenance' ? 'Maintenance' : 'Inactive';
+                const searchBlob = [odp.code, odp.name, deviceType, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
+
+                const tr = document.createElement('tr');
+                tr.className = 'odp-card odp-row';
+                tr.setAttribute('data-odp-id', odp.id);
+                tr.setAttribute('data-type', deviceType);
+                tr.setAttribute('data-area-id', odp.coverage_area_id || '');
+                tr.setAttribute('data-status', statusLower);
+                tr.setAttribute('data-used-ports', String(used));
+                tr.setAttribute('data-search', searchBlob);
+
+                const areaHtml = odp.coverage_area_name
+                    ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1 fw-semibold" style="font-size: 0.75rem;"><i class="bi bi-geo-alt-fill me-1"></i>${escHtml(odp.coverage_area_name)}</span>`
+                    : '<span class="text-muted small fst-italic">Belum diatur</span>';
+
+                tr.innerHTML = `
+                    <td class="font-monospace fw-bold text-primary" data-field="code">${escHtml(odp.code)}</td>
+                    <td>
+                        <div class="fw-bold text-main" data-field="name">${escHtml(odp.name)}</div>
+                        <span class="badge ${deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-secondary border'}" style="font-size: 0.7rem;">${escHtml(deviceType)}</span>
+                    </td>
+                    <td>${areaHtml}</td>
+                    <td class="small">
+                        <div class="text-secondary" data-field="address">${escHtml(odp.address || 'Alamat tidak tersedia')}</div>
+                        <div class="fw-semibold ${odp.parent_name ? 'text-info' : 'text-success'}">
+                            ${odp.parent_name ? ('Sub: ' + escHtml(odp.parent_name)) : 'Pusat / Utama'}
+                        </div>
+                    </td>
+                    <td style="min-width: 150px;">
+                        <div class="d-flex justify-content-between small fw-semibold mb-1">
+                            <span>${used} / <span data-field="capacity">${cap}</span></span>
+                            <span class="text-secondary">${utilization}%</span>
+                        </div>
+                        <div class="progress" style="height: 6px;">
+                            <div class="progress-bar capacity-bar ${barClass}" style="width: ${utilization}%;"></div>
+                        </div>
+                    </td>
+                    <td class="small">
+                        <span class="fw-bold text-main">${Number(odp.connected_customers || 0)}</span> klien •
+                        <span class="fw-bold text-success">${Number(odp.active_connections || 0)}</span> aktif
+                    </td>
+                    <td>
+                        <span class="badge ${statusBadgeCls} status-badge" data-field="status">${statusLabel}</span>
+                        <span data-field="latitude" style="display: none;">${escHtml(odp.latitude ?? '')}</span>
+                        <span data-field="longitude" style="display: none;">${escHtml(odp.longitude ?? '')}</span>
+                        <span data-field="parent_odp_id" style="display: none;">${escHtml(odp.parent_odp_id ?? '')}</span>
+                        <span data-field="coverage_area_id" style="display: none;">${escHtml(odp.coverage_area_id ?? '')}</span>
+                        <span data-field="notes" style="display: none;">${escHtml(odp.notes ?? '')}</span>
+                        <span data-field="uplink_source" style="display: none;">${escHtml(odp.uplink_source ?? '')}</span>
+                        <span data-field="core_in" style="display: none;">${escHtml(odp.core_in ?? '')}</span>
+                        <span data-field="tube_in" style="display: none;">${escHtml(odp.tube_in ?? '')}</span>
+                        <span data-field="splitter_type" style="display: none;">${escHtml(odp.splitter_type ?? '')}</span>
+                        <span data-field="splitter_ratio" style="display: none;">${escHtml(odp.splitter_ratio ?? '')}</span>
+                        <span data-field="input_attenuation" style="display: none;">${escHtml(odp.input_attenuation ?? '')}</span>
+                        <span data-field="type" style="display: none;">${escHtml(odp.type || 'ODP')}</span>
+                    </td>
+                    <td class="text-end text-nowrap">
+                        <div class="d-inline-flex align-items-center gap-1">
+                            <button class="btn btn-sm btn-outline-info" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="view-odp-details" data-odp-id="${escHtml(odp.id)}" title="Detail"><i class="bi bi-eye"></i></button>
+                            <button class="btn btn-sm btn-outline-primary" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="edit-odp" data-odp-id="${escHtml(odp.id)}" title="Edit"><i class="bi bi-pencil"></i></button>
+                            <button class="btn btn-sm btn-outline-danger" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="delete-odp" data-odp-id="${escHtml(odp.id)}" ${used > 0 ? 'disabled' : ''} title="Hapus"><i class="bi bi-trash"></i></button>
+                        </div>
+                    </td>
+                `;
+                return tr;
+            }
+
+            window.upsertOdpRowInTable = function(odp, isNew) {
+                const tbody = document.getElementById('odpTableBody');
+                if (!tbody) return;
+                const newRow = buildOdpRowElement(odp);
+                const existing = tbody.querySelector(`tr.odp-row[data-odp-id="${odp.id}"]`);
+                if (existing) {
+                    existing.replaceWith(newRow);
+                } else {
+                    const noDataRow = tbody.querySelector('tr:not(.odp-row):not(#odpEmptyFilterRow)');
+                    if (noDataRow) noDataRow.remove();
+                    if (isNew && tbody.firstChild) tbody.insertBefore(newRow, tbody.firstChild);
+                    else tbody.appendChild(newRow);
+                }
+                recalcOdpStats();
+                applyFilters();
+            };
+
+            window.removeOdpRowFromTable = function(id) {
+                const existing = document.querySelector(`#odpTableBody tr.odp-row[data-odp-id="${id}"]`);
+                if (existing) existing.remove();
+                recalcOdpStats();
+                applyFilters();
+            };
         })();
     </script>
     <script src="/js/admin-main.js"></script>
