@@ -1390,6 +1390,7 @@ function startServer(portToUse) {
         require('./services/isolirPortal').startRedirect().catch((error) => logger.error(`[ISOLIR] ${error.message}`));
         require('./services/isolirStage').start();
         require('./services/upstreamAlert').start();
+        require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);

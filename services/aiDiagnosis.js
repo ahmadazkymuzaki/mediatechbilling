@@ -376,6 +376,23 @@ async function checkUpstreamStatus(customer = null) {
     const manual = upstreamNotice();
     if (manual.aktif) return manual;
 
+    try {
+        const mm = require('./metroMonitor').getState();
+        if (mm && mm.checkedAt && (Date.now() - mm.checkedAt < 60 * 1000)) {
+            if (mm.state === 'backup' || mm.state === 'down') {
+                return {
+                    aktif: true,
+                    jenis: mm.state,
+                    sumber: 'metro_monitor',
+                    router: mm.router || '',
+                    jalur_utama: mm.jalur_utama || '',
+                    gateway_aktif: mm.gateway_aktif || ''
+                };
+            }
+            return { aktif: false };
+        }
+    } catch (_) {}
+
     let alertCfg = {};
     try {
         const ua = require('./upstreamAlert');
