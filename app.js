@@ -718,9 +718,9 @@ app.use('/admin/monitoring-center/fcm', noCache, blockTechnicianAccess, adminFcm
 const adminMonitoringCenterRouter = require('./routes/adminMonitoringCenter');
 app.use('/admin/monitoring-center', noCache, blockTechnicianAccess, adminAuth, adminMonitoringCenterRouter);
 
-// Import dan gunakan route Modem Proxy Viewer
+// Import dan gunakan route Modem Proxy Viewer (auth admin atau teknisi ditangani langsung di adminModemProxyRouter)
 const adminModemProxyRouter = require('./routes/adminModemProxy');
-app.use('/admin/modem-proxy', blockTechnicianAccess, adminAuth, adminModemProxyRouter);
+app.use('/admin/modem-proxy', adminModemProxyRouter);
 
 // Import dan gunakan route adminNotifications
 const adminNotificationsRouter = require('./routes/adminNotifications');

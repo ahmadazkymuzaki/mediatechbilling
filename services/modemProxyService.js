@@ -209,14 +209,34 @@ function validateModemTarget(rawIp, rawPort = 80, opts = {}) {
 }
 
 /**
- * Resolves the authenticated Admin identity from req.session.
- * Strictly rejects unauthenticated users, NOC-only sessions, Technicians, Customers, etc.
+ * Resolves the authenticated Admin or Technician identity from req/req.session.
+ * Strictly rejects unauthenticated users, NOC-only sessions, Customers, Collectors, Agents, etc.
+ * Technicians receive an isolated ownerKey (`tech:<id>`) so they can never access another user's modem session.
  */
 function resolveAdminActor(req) {
     const sess = req && req.session;
+    const reqTech = req && req.technician;
+    const role = String((sess && sess.adminRole) || '').toLowerCase();
+
+    if (role === 'noc' || (sess && sess.isNoc)) return null;
+
+    // 1. Authenticated Technician (via technicianAuth middleware or active technician session)
+    const techId = (reqTech && reqTech.id) || (sess && sess.isTechnician && sess.technicianId) || null;
+    if (techId && !(sess && sess.isAdmin)) {
+        const techName = (reqTech && (reqTech.name || reqTech.phone))
+            || (sess && (sess.technicianName || sess.technicianPhone))
+            || `teknisi-${techId}`;
+        return {
+            ownerKey: `tech:${String(techId)}`,
+            adminId: `tech:${String(techId)}`,
+            adminUser: `Teknisi:${String(techName)}`,
+            adminRole: 'technician',
+            isTechnician: true
+        };
+    }
+
+    // 2. Authenticated Admin
     if (!sess) return null;
-    const role = String(sess.adminRole || '').toLowerCase();
-    if (role === 'noc' || sess.isNoc || sess.isTechnician) return null;
     if (!sess.isAdmin && !sess.adminUser) return null;
 
     const adminId = sess.adminId ? String(sess.adminId) : null;
@@ -226,7 +246,8 @@ function resolveAdminActor(req) {
         ownerKey,
         adminId,
         adminUser,
-        adminRole: sess.adminRole || 'admin'
+        adminRole: sess.adminRole || 'admin',
+        isTechnician: false
     };
 }
 

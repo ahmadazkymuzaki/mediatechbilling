@@ -12,6 +12,24 @@ const net = require('net');
 const tls = require('tls');
 const zlib = require('zlib');
 const { adminAuth } = require('./adminAuth');
+const { technicianAuth } = require('./technicianAuth');
+
+// Izinkan Admin maupun Teknisi terautentikasi mengakses Modem Viewer (dengan isolasi sesi per user)
+function adminOrTechnicianAuth(req, res, next) {
+    const sess = req && req.session;
+    if (sess && (sess.isAdmin || sess.adminUser) && !sess.isTechnician) {
+        return adminAuth(req, res, next);
+    }
+    return technicianAuth(req, res, () => {
+        req.isTechnicianModemViewer = true;
+        if (req.session && req.technician && req.technician.id) {
+            req.session.isTechnician = true;
+            req.session.technicianId = req.technician.id;
+            req.session.technicianName = req.technician.name || req.technician.phone || '';
+        }
+        return next();
+    });
+}
 const { createRateLimiter } = require('../middleware/security');
 const { verifyPortalJwt } = require('../utils/securityConfig');
 const auditService = require('../services/auditService');
@@ -482,19 +500,21 @@ function decodeTextBuffer(buffer, contentType = '') {
    1. VIEWER SHELL & SESSION / DIAGNOSTIC API ENDPOINTS
    ============================================================================ */
 
-router.get('/', adminAuth, (req, res) => {
+router.get('/', adminOrTechnicianAuth, (req, res) => {
     const { ip, port, name } = req.query;
     res.render('admin/tools/modem-viewer', {
         title: 'Modem Viewer',
         page: 'modem_viewer',
         prefillIp: ip || '',
         prefillPort: port || '80',
-        prefillName: name || ''
+        prefillName: name || '',
+        isTechnicianPortal: Boolean(req.isTechnicianModemViewer),
+        technician: req.technician || null
     });
 });
 
 // POST /admin/modem-proxy/connect — Validate target, probe modem from server, create isolated session
-router.post('/connect', adminAuth, connectRateLimit, async (req, res) => {
+router.post('/connect', adminOrTechnicianAuth, connectRateLimit, async (req, res) => {
     const { ip, port = 80, customerName = '', protocol = 'auto' } = req.body || {};
     const targetCheck = validateModemTarget(ip, port);
 
@@ -600,7 +620,7 @@ router.post('/connect', adminAuth, connectRateLimit, async (req, res) => {
 });
 
 // POST /admin/modem-proxy/ping — Server-side ICMP + TCP + HTTP reachability diagnostic
-router.post('/ping', adminAuth, pingRateLimit, async (req, res) => {
+router.post('/ping', adminOrTechnicianAuth, pingRateLimit, async (req, res) => {
     const { ip, port = 80 } = req.body || {};
     const targetCheck = validateModemTarget(ip, port);
     if (!targetCheck.valid) {
@@ -621,7 +641,7 @@ router.post('/ping', adminAuth, pingRateLimit, async (req, res) => {
 });
 
 // GET /admin/modem-proxy/pppoe-lookup?q= — Cari sesi PPPoE aktif (username / IP) untuk mengisi IP modem otomatis
-router.get('/pppoe-lookup', adminAuth, pingRateLimit, async (req, res) => {
+router.get('/pppoe-lookup', adminOrTechnicianAuth, pingRateLimit, async (req, res) => {
     try {
         const q = String(req.query.q || '').trim().toLowerCase().slice(0, 64);
         if (q.length < 2) return sendRawJson(res, 200, { success: true, data: [] });
@@ -648,7 +668,7 @@ router.get('/pppoe-lookup', adminAuth, pingRateLimit, async (req, res) => {
 });
 
 // GET /admin/modem-proxy/session/:sessionId/info — Check session status & remaining TTL
-router.get('/session/:sessionId/info', adminAuth, (req, res) => {
+router.get('/session/:sessionId/info', adminOrTechnicianAuth, (req, res) => {
     const check = getAuthorizedSession(req.params.sessionId, req, { touch: false });
     if (check.error) {
         return sendRawJson(res, check.status, {
@@ -680,11 +700,11 @@ async function handleSessionLogout(req, res) {
     });
 }
 
-router.post('/session/:sessionId/logout', adminAuth, handleSessionLogout);
-router.delete('/session/:sessionId', adminAuth, handleSessionLogout);
+router.post('/session/:sessionId/logout', adminOrTechnicianAuth, handleSessionLogout);
+router.delete('/session/:sessionId', adminOrTechnicianAuth, handleSessionLogout);
 
 // Backward-compatible DELETE /session?sessionId=...&ip=...
-router.delete('/session', adminAuth, async (req, res) => {
+router.delete('/session', adminOrTechnicianAuth, async (req, res) => {
     const { sessionId, ip } = req.query || {};
     if (sessionId) {
         req.params.sessionId = sessionId;
@@ -702,7 +722,7 @@ router.delete('/session', adminAuth, async (req, res) => {
 });
 
 // POST /admin/modem-proxy/session/:sessionId/__modem_basic_auth — Inline Basic Auth Bridge
-router.post('/session/:sessionId/__modem_basic_auth', adminAuth, async (req, res) => {
+router.post('/session/:sessionId/__modem_basic_auth', adminOrTechnicianAuth, async (req, res) => {
     const check = getAuthorizedSession(req.params.sessionId, req);
     if (check.error) {
         res.status(check.status).setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -736,7 +756,7 @@ router.post('/session/:sessionId/__modem_basic_auth', adminAuth, async (req, res
 /* ============================================================================
    2. MAIN REVERSE PROXY STREAMER — /admin/modem-proxy/session/:sessionId/*
    ============================================================================ */
-router.use('/session/:sessionId', adminAuth, async (req, res) => {
+router.use('/session/:sessionId', adminOrTechnicianAuth, async (req, res) => {
     const { sessionId } = req.params;
     const check = getAuthorizedSession(sessionId, req);
 
