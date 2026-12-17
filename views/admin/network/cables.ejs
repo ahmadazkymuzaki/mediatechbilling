@@ -706,6 +706,7 @@
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     
     <script>
+    (function() {
 
 
         // Custom Toast Helper Modern
@@ -833,6 +834,7 @@
             document.getElementById('searchInput').value = '';
             filterCables();
         }
+        window.clearFilters = clearFilters;
 
         // Add Cable Form Handler
         document.getElementById('addCableForm').addEventListener('submit', async function (e) {
@@ -1157,17 +1159,61 @@
             selectedCustomerBadge.classList.add('d-none');
             customerSearchInput.classList.remove('d-none');
             customerSearchInput.focus();
-        }
+        };
 
         // =====================================================================
-        // INTERACTIVE MAP-FIRST CABLE ROUTE WORKFLOW (ZERO-RELOAD)
+        // INTERACTIVE MAP-FIRST CABLE ROUTE WORKFLOW (ZERO-RELOAD & PJAX-SAFE)
         // =====================================================================
         (function initInteractiveCableMap() {
             const STATE = {
-                cables: <%- JSON.stringify(cableRoutes || []) %>,
-                odps: <%- JSON.stringify(odps || []) %>,
-                unconnected: <%- JSON.stringify(customersWithoutCable || []) %>
+                cables: <%- JSON.stringify(cableRoutes || []).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %>,
+                odps: <%- JSON.stringify(odps || []).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %>,
+                unconnected: <%- JSON.stringify(customersWithoutCable || []).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %>
             };
+
+            function ensureLeafletLoaded(cb) {
+                if (!document.querySelector('link[href*="leaflet"]')) {
+                    const link = document.createElement('link');
+                    link.rel = 'stylesheet';
+                    link.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                    document.head.appendChild(link);
+                }
+                if (typeof window.L !== 'undefined' && typeof window.L.map === 'function') {
+                    cb();
+                    return;
+                }
+                let done = false;
+                const finish = () => {
+                    if (done) return;
+                    if (typeof window.L !== 'undefined' && typeof window.L.map === 'function') {
+                        done = true;
+                        cb();
+                    }
+                };
+                const loadScript = (url, onFail) => {
+                    const s = document.createElement('script');
+                    s.src = url;
+                    s.onload = finish;
+                    s.onerror = onFail || function() {};
+                    document.head.appendChild(s);
+                };
+                loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => {
+                    loadScript('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js');
+                });
+                const poll = setInterval(() => {
+                    if (done) { clearInterval(poll); return; }
+                    finish();
+                }, 120);
+                setTimeout(() => clearInterval(poll), 10000);
+            }
+
+            ensureLeafletLoaded(function bootCableMap() {
+            const mapContainer = document.getElementById('cableInteractiveMap');
+            if (!mapContainer) return;
+            if (mapContainer._leaflet_id) {
+                mapContainer._leaflet_id = null;
+                mapContainer.innerHTML = '';
+            }
 
             const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             const toNum = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
@@ -1692,7 +1738,10 @@
             };
 
             renderMapLayers(true);
+            setTimeout(() => { try { cableMap.invalidateSize(); } catch (_) {} }, 250);
+            });
         })();
+    })();
     </script>
     <script src="/js/admin-main.js"></script>
 </body>
