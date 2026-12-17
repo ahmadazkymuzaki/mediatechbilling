@@ -2669,7 +2669,7 @@ router.get('/metro-monitor/config', async (req, res) => {
     try {
         const metroMonitor = require('../services/metroMonitor');
         const { dbAll } = require('../services/dbService');
-        const routers = await dbAll('SELECT id, name, host, port FROM routers WHERE is_active = 1 ORDER BY id ASC');
+        const routers = await dbAll('SELECT id, name, ip_address AS host, api_port AS port FROM routers WHERE is_active = 1 ORDER BY id ASC');
         return res.json({
             success: true,
             config: metroMonitor.config(),
