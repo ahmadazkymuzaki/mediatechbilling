@@ -931,12 +931,11 @@ router.post('/create-payment', async (req, res) => {
 
         logger.info(`Customer ${username} created payment for invoice ${invoice_id} using ${gateway}${method && method !== 'all' ? ' - ' + method : ''}`);
 
-        // Untuk Tripay yang memiliki QRIS / VA / Kode Bayar, arahkan ke halaman checkout internal portal customer (tanpa redirect ke tripay.co.id)
+        // Semua metode Tripay (QRIS, VA, Minimarket, OVO, DANA, ShopeePay) tetap di halaman checkout internal Portal Customer
         const pd = result && result.payment_data ? result.payment_data : null;
         const canRenderOnSite = Boolean(
             String(gateway || '').toLowerCase() === 'tripay'
             && pd
-            && (pd.qr_url || pd.qr_string || pd.qr_data || pd.pay_code)
             && (result.token || result.order_id)
         );
         const responseData = {
@@ -1020,7 +1019,7 @@ router.get('/checkout/:ref', ensureCustomerSession, getAppSettings, async (req, 
             }
         }
 
-        if (!paymentData || !(paymentData.qr_url || paymentData.qr_string || paymentData.qr_data || paymentData.pay_code)) {
+        if (!paymentData) {
             if (tx.payment_url) return res.redirect(tx.payment_url);
             return res.redirect(`/customer/billing/invoices/${invoice.id}`);
         }
