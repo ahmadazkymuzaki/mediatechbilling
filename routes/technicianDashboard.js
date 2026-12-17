@@ -333,6 +333,17 @@ router.get('/api/customer-stats', technicianAuth, async (req, res) => {
     }
 });
 
+async function getCoverageAreaNameMap() {
+    const map = new Map();
+    try {
+        const rows = await new Promise((resolve) => {
+            billingManager.db.all(`SELECT id, name FROM coverage_areas`, [], (err, r) => resolve(err ? [] : (r || [])));
+        });
+        rows.forEach((r) => map.set(Number(r.id), r.name || ''));
+    } catch (_) {}
+    return map;
+}
+
 /**
  * API: Fetch Active PPPoE Connections (Filtered by Area)
  */
@@ -340,8 +351,9 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
     try {
         const { getActivePPPoEConnections } = require('../config/mikrotik');
         
-        // 1. Get Technician's Area IDs
+        // 1. Get Technician's Area IDs & Area Names
         const assignedAreaIds = req.technician.area_ids || [];
+        const areaMap = await getCoverageAreaNameMap();
         
         // 2. Get Customers in those areas
         const allCustomers = await billingManager.getCustomers();
@@ -368,6 +380,8 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
             const combinedData = myCustomers.map(customer => {
                 const pppoeUser = customer.pppoe_username ? customer.pppoe_username.toLowerCase() : null;
                 const dbUser = customer.username ? customer.username.toLowerCase() : null;
+                const areaId = customer.coverage_area_id ? Number(customer.coverage_area_id) : null;
+                const areaName = customer.coverage_area_name || customer.area_name || (areaId ? (areaMap.get(areaId) || '') : '');
                 
                 // Find match in mikrotikMap
                 const conn = (pppoeUser && mikrotikMap.get(pppoeUser)) || (dbUser && mikrotikMap.get(dbUser));
@@ -379,6 +393,8 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
                         customer_id: customer.id,
                         customer_name: customer.name,
                         customer_address: customer.alamat || customer.address,
+                        coverage_area_id: areaId,
+                        area_name: areaName,
                         status: 'online'
                     };
                 } else {
@@ -387,6 +403,8 @@ router.get('/api/monitoring/pppoe-active', technicianAuth, async (req, res) => {
                         customer_id: customer.id,
                         customer_name: customer.name,
                         customer_address: customer.alamat || customer.address,
+                        coverage_area_id: areaId,
+                        area_name: areaName,
                         name: customer.pppoe_username || customer.username || '-',
                         address: '-',
                         uptime: '-',
@@ -2601,21 +2619,38 @@ router.get('/api/monitoring-data', technicianAuth, async (req, res) => {
         const acsSummary = await acsLite.summary();
         if (acsSummary && acsSummary.total > 0) {
             const areaIds = req.technician.area_ids || [];
-            const devices = (await acsLite.listForAreas(areaIds)).map((row) => ({
-                _id: row.sn,
-                id: row.sn,
-                serialNumber: row.sn,
-                model: [row.vendor, row.model].filter(Boolean).join(' ') || 'N/A',
-                status: row.online ? 'Online' : 'Offline',
-                isOnline: !!row.online,
-                lastInform: row.last_inform,
-                pppoeUsername: row.pppoe || row.pppoe_username || '-',
-                rxPower: row.rx ?? 'N/A',
-                ssid: row.ssid || '-',
-                userConnected: row.clients ?? 0,
-                customerName: row.customer_name,
-                customerAddress: row.customer_address || ''
-            }));
+            const areaMap = await getCoverageAreaNameMap();
+            const allCustomers = await billingManager.getCustomers().catch(() => []);
+            const custById = new Map();
+            const custByPppoe = new Map();
+            allCustomers.forEach((c) => {
+                custById.set(Number(c.id), c);
+                if (c.pppoe_username) custByPppoe.set(String(c.pppoe_username).toLowerCase(), c);
+                if (c.username) custByPppoe.set(String(c.username).toLowerCase(), c);
+            });
+            const devices = (await acsLite.listForAreas(areaIds)).map((row) => {
+                const pppKey = String(row.pppoe || row.pppoe_username || '').toLowerCase();
+                const matchedCust = (row.customer_id && custById.get(Number(row.customer_id))) || (pppKey && custByPppoe.get(pppKey)) || null;
+                const areaId = row.coverage_area_id || (matchedCust && matchedCust.coverage_area_id) || null;
+                const areaName = row.area_name || row.coverage_area_name || (matchedCust && (matchedCust.coverage_area_name || matchedCust.area_name)) || (areaId ? (areaMap.get(Number(areaId)) || '') : '');
+                return {
+                    _id: row.sn,
+                    id: row.sn,
+                    serialNumber: row.sn,
+                    model: [row.vendor, row.model].filter(Boolean).join(' ') || 'N/A',
+                    status: row.online ? 'Online' : 'Offline',
+                    isOnline: !!row.online,
+                    lastInform: row.last_inform,
+                    pppoeUsername: row.pppoe || row.pppoe_username || '-',
+                    rxPower: row.rx ?? 'N/A',
+                    ssid: row.ssid || '-',
+                    userConnected: row.clients ?? 0,
+                    customerName: row.customer_name,
+                    customerAddress: row.customer_address || '',
+                    coverage_area_id: areaId ? Number(areaId) : null,
+                    area_name: areaName
+                };
+            });
             const online = devices.filter((d) => d.isOnline).length;
             return res.json({
                 success: true,
@@ -2710,9 +2745,21 @@ router.get('/api/monitoring-data', technicianAuth, async (req, res) => {
             return diffMinutes <= 60 ? 'Online' : 'Offline';
         }
 
-        // Process devices data dengan parameter lengkap
+        // Process devices data dengan parameter lengkap + pemetaan coverage area
+        const areaMapFallback = await getCoverageAreaNameMap();
+        const allCustomersFallback = await billingManager.getCustomers().catch(() => []);
+        const custByPppoeFallback = new Map();
+        allCustomersFallback.forEach((c) => {
+            if (c.pppoe_username) custByPppoeFallback.set(String(c.pppoe_username).toLowerCase(), c);
+            if (c.username) custByPppoeFallback.set(String(c.username).toLowerCase(), c);
+        });
+
         const devices = devicesRaw.map(device => {
             const status = getDeviceStatus(device._lastInform);
+            const pppoeUser = getParameterWithPaths(device, parameterPaths.pppUsername);
+            const matchedCust = pppoeUser && pppoeUser !== 'N/A' ? custByPppoeFallback.get(String(pppoeUser).toLowerCase()) : null;
+            const areaId = matchedCust && matchedCust.coverage_area_id ? Number(matchedCust.coverage_area_id) : null;
+            const areaName = (matchedCust && (matchedCust.coverage_area_name || matchedCust.area_name)) || (areaId ? (areaMapFallback.get(areaId) || '') : '');
 
             return {
                 _id: device._id,
@@ -2723,13 +2770,15 @@ router.get('/api/monitoring-data', technicianAuth, async (req, res) => {
                 isOnline: status === 'Online',
                 lastInform: device._lastInform,
                 lastInformFormatted: device._lastInform ? new Date(device._lastInform).toLocaleString('id-ID') : 'N/A',
-                username: getParameterWithPaths(device, parameterPaths.pppUsername),
-                pppoeUsername: getParameterWithPaths(device, parameterPaths.pppUsername),
+                username: pppoeUser,
+                pppoeUsername: pppoeUser,
                 rxPower: getParameterWithPaths(device, parameterPaths.rxPower),
                 ssid: getParameterWithPaths(device, parameterPaths.ssid),
                 password: getParameterWithPaths(device, parameterPaths.password),
                 userConnected: getParameterWithPaths(device, parameterPaths.userConnected),
-                tag: getParameterWithPaths(device, parameterPaths.deviceTags)
+                tag: getParameterWithPaths(device, parameterPaths.deviceTags),
+                coverage_area_id: areaId,
+                area_name: areaName
             };
         });
 
@@ -2783,12 +2832,18 @@ router.get('/api/customer-data', technicianAuth, async (req, res) => {
     try {
         let customers = await billingManager.getCustomers();
         const assignedAreaIds = req.technician.area_ids || [];
+        const areaMap = await getCoverageAreaNameMap();
 
         // Apply area filtering
         if (assignedAreaIds.length === 0) {
             customers = [];
         } else {
-            customers = customers.filter(c => assignedAreaIds.includes(c.coverage_area_id));
+            customers = customers
+                .filter(c => assignedAreaIds.includes(c.coverage_area_id))
+                .map(c => ({
+                    ...c,
+                    area_name: c.coverage_area_name || c.area_name || (c.coverage_area_id ? (areaMap.get(Number(c.coverage_area_id)) || '') : '')
+                }));
         }
 
         // Calculate statistics

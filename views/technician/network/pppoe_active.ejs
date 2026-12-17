@@ -228,7 +228,15 @@
                         <input type="text" class="form-control ps-5" id="searchInput" placeholder="Cari pelanggan...">
                     </div>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-6 col-md-3">
+                    <div class="input-group">
+                        <span class="input-group-text bg-white border-end-0 text-muted small"><i class="bi bi-geo-alt"></i></span>
+                        <select class="form-select border-start-0 ps-0" id="areaFilter">
+                            <option value="">Semua Area</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="col-6 col-md-2">
                     <div class="input-group">
                         <span class="input-group-text bg-white border-end-0 text-muted small"><i class="bi bi-funnel"></i></span>
                         <select class="form-select border-start-0 ps-0" id="statusFilter">
@@ -238,7 +246,7 @@
                         </select>
                     </div>
                 </div>
-                <div class="col-12 col-md-4">
+                <div class="col-12 col-md-3">
                     <button class="btn btn-primary w-100 rounded-3 h-100" onclick="loadPppoeData()">
                         <i class="bi bi-arrow-clockwise me-1"></i> Refresh Data
                     </button>
@@ -296,6 +304,11 @@
             $('#statusFilter').on('change', function() {
                 pppoeTable.column(1).search(this.value).draw();
             });
+
+            // Set up coverage area filter
+            $('#areaFilter').on('change', function() {
+                applyPppoeAreaFilter();
+            });
             
             // Start auto refresh every 45 seconds
             autoRefreshInterval = setInterval(loadPppoeData, 45000);
@@ -327,10 +340,9 @@
                 const result = await response.json();
                 
                 if (result.success) {
-                    updateTable(result.data);
-                    document.getElementById('statOnlineCount').textContent = result.onlineCount || 0;
-                    document.getElementById('statOfflineCount').textContent = result.offlineCount || 0;
-                    document.getElementById('statTotalClients').textContent = `${result.count || 0} Total`;
+                    window._allPppoeData = result.data || [];
+                    populatePppoeAreaOptions(window._allPppoeData);
+                    applyPppoeAreaFilter();
                     document.getElementById('statLastUpdate').textContent = new Date().toLocaleTimeString('id-ID');
                     if (result.noArea) {
                         showNotice('Akun Anda belum punya area penugasan, jadi belum ada pelanggan yang ditampilkan. Minta admin menambahkan area ke akun teknisi ini.');
@@ -347,6 +359,40 @@
             } finally {
                 hideLoading();
             }
+        }
+
+        function populatePppoeAreaOptions(rows) {
+            const sel = document.getElementById('areaFilter');
+            if (!sel) return;
+            const prev = sel.value;
+            const areas = Array.from(new Set(rows.map(r => String(r.area_name || '').trim()).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'id'));
+            sel.innerHTML = '<option value="">Semua Area (' + areas.length + ')</option>';
+            areas.forEach(a => {
+                const opt = document.createElement('option');
+                opt.value = a;
+                opt.textContent = a;
+                sel.appendChild(opt);
+            });
+            if (prev && areas.includes(prev)) sel.value = prev;
+        }
+
+        function applyPppoeAreaFilter() {
+            const all = window._allPppoeData || [];
+            const selectedArea = (document.getElementById('areaFilter')?.value || '').trim();
+            const filtered = selectedArea
+                ? all.filter(r => String(r.area_name || '').trim() === selectedArea)
+                : all;
+            const onlineCount = filtered.filter(r => r.status === 'online').length;
+            const offlineCount = filtered.length - onlineCount;
+            document.getElementById('statOnlineCount').textContent = onlineCount;
+            document.getElementById('statOfflineCount').textContent = offlineCount;
+            document.getElementById('statTotalClients').textContent = `${filtered.length} Total`;
+            updateTable(filtered);
+            const st = $('#statusFilter').val();
+            if (st) pppoeTable.column(1).search(st).draw();
+            const q = $('#searchInput').val();
+            if (q) pppoeTable.search(q).draw();
         }
         
         function showNotice(message) {

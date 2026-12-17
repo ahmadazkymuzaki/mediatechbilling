@@ -335,14 +335,19 @@
         <!-- Filter Section -->
         <div class="card border-0 mb-4 p-3 shadow-sm">
             <div class="row g-2 align-items-center">
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-2">
                     <select class="form-select" id="statusFilter">
                         <option value="">Semua Status</option>
                         <option value="Online">Online</option>
                         <option value="Offline">Offline</option>
                     </select>
                 </div>
-                <div class="col-6 col-md-5">
+                <div class="col-6 col-md-3">
+                    <select class="form-select" id="areaFilter">
+                        <option value="">Semua Area</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-3">
                     <div class="position-relative">
                         <i class="bi bi-search position-absolute text-muted" style="left: 14px; top: 50%; transform: translateY(-50%);"></i>
                         <input type="text" class="form-control ps-5" id="searchInput" placeholder="Cari device...">
@@ -462,10 +467,14 @@
             $('#statusFilter').on('change', function() {
                 const status = $(this).val();
                 if (status === '') {
-                    deviceTable.search('').draw();
+                    deviceTable.column(3).search('').draw();
                 } else {
                     deviceTable.column(3).search(status, true, false).draw();
                 }
+            });
+
+            $('#areaFilter').on('change', function() {
+                applyDeviceAreaFilter();
             });
             
             $('#searchInput').on('keyup', function() {
@@ -488,9 +497,9 @@
                 const data = await response.json();
                 
                 if (data.success) {
-                    updateStatistics(data.statistics);
-                    window.currentDevices = data.devices; 
-                    updateDeviceTable(data.devices);
+                    window.currentDevices = data.devices || [];
+                    populateDeviceAreaOptions(window.currentDevices);
+                    applyDeviceAreaFilter();
                     updateLastUpdateTime();
                     const notice = document.getElementById('acsNotice');
                     notice.textContent = data.noArea
@@ -505,6 +514,37 @@
             } finally {
                 hideLoading();
             }
+        }
+
+        function populateDeviceAreaOptions(devices) {
+            const sel = document.getElementById('areaFilter');
+            if (!sel) return;
+            const prev = sel.value;
+            const areas = Array.from(new Set(devices.map(d => String(d.area_name || '').trim()).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'id'));
+            sel.innerHTML = '<option value="">Semua Area (' + areas.length + ')</option>';
+            areas.forEach(a => {
+                const opt = document.createElement('option');
+                opt.value = a;
+                opt.textContent = a;
+                sel.appendChild(opt);
+            });
+            if (prev && areas.includes(prev)) sel.value = prev;
+        }
+
+        function applyDeviceAreaFilter() {
+            const all = window.currentDevices || [];
+            const selectedArea = (document.getElementById('areaFilter')?.value || '').trim();
+            const filtered = selectedArea
+                ? all.filter(d => String(d.area_name || '').trim() === selectedArea)
+                : all;
+            const online = filtered.filter(d => d.isOnline).length;
+            updateStatistics({ total: filtered.length, online, offline: filtered.length - online });
+            updateDeviceTable(filtered);
+            const st = $('#statusFilter').val();
+            if (st) deviceTable.column(3).search(st, true, false).draw();
+            const q = $('#searchInput').val();
+            if (q) deviceTable.search(q).draw();
         }
         
         function updateStatistics(stats) {

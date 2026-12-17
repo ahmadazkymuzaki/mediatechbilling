@@ -424,7 +424,7 @@
         <!-- Filter Section -->
         <div class="filter-section">
             <div class="row g-2 align-items-end">
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-2">
                     <label for="statusFilter" class="form-label">Status</label>
                     <select class="form-select" id="statusFilter">
                         <option value="">Semua Status</option>
@@ -433,11 +433,17 @@
                         <option value="pending">Pending</option>
                     </select>
                 </div>
-                <div class="col-6 col-md-4">
+                <div class="col-6 col-md-3">
+                    <label for="areaFilter" class="form-label">Coverage Area</label>
+                    <select class="form-select" id="areaFilter">
+                        <option value="">Semua Area</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-3">
                     <label for="searchInput" class="form-label">Cari Klien</label>
                     <input type="text" class="form-control" id="searchInput" placeholder="Ketik nama...">
                 </div>
-                <div class="col-6 col-md-3">
+                <div class="col-6 col-md-2">
                     <button class="btn btn-primary w-100" onclick="loadCustomerData()">
                         <i class="bi bi-arrow-clockwise me-1"></i> Refresh
                     </button>
@@ -671,10 +677,14 @@
             $('#statusFilter').on('change', function() {
                 const status = $(this).val();
                 if (status === '') {
-                    customerTable.search('').draw();
+                    customerTable.column(4).search('').draw();
                 } else {
                     customerTable.column(4).search(status, true, false).draw();
                 }
+            });
+
+            $('#areaFilter').on('change', function() {
+                applyCustomerAreaFilter();
             });
             
             $('#searchInput').on('keyup', function() {
@@ -705,10 +715,10 @@
                 const data = await response.json();
                 
                 if (data.success) {
-                    updateStatistics(data.statistics);
-                    updateCustomerTable(data.customers);
+                    window.currentCustomers = data.customers || [];
+                    populateCustomerAreaOptions(window.currentCustomers);
+                    applyCustomerAreaFilter();
                     updateLastUpdateTime();
-                    window.currentCustomers = data.customers; 
                 } else {
                     showError('Failed to load customer data');
                 }
@@ -718,6 +728,40 @@
             } finally {
                 hideLoading();
             }
+        }
+
+        function populateCustomerAreaOptions(customers) {
+            const sel = document.getElementById('areaFilter');
+            if (!sel) return;
+            const prev = sel.value;
+            const areas = Array.from(new Set(customers.map(c => String(c.area_name || c.coverage_area_name || '').trim()).filter(Boolean)))
+                .sort((a, b) => a.localeCompare(b, 'id'));
+            sel.innerHTML = '<option value="">Semua Area (' + areas.length + ')</option>';
+            areas.forEach(a => {
+                const opt = document.createElement('option');
+                opt.value = a;
+                opt.textContent = a;
+                sel.appendChild(opt);
+            });
+            if (prev && areas.includes(prev)) sel.value = prev;
+        }
+
+        function applyCustomerAreaFilter() {
+            const all = window.currentCustomers || [];
+            const selectedArea = (document.getElementById('areaFilter')?.value || '').trim();
+            const filtered = selectedArea
+                ? all.filter(c => String(c.area_name || c.coverage_area_name || '').trim() === selectedArea)
+                : all;
+            updateStatistics({
+                total: filtered.length,
+                active: filtered.filter(c => c.status === 'active').length,
+                suspended: filtered.filter(c => c.status === 'suspended' || c.status === 'isolated').length
+            });
+            updateCustomerTable(filtered);
+            const st = $('#statusFilter').val();
+            if (st) customerTable.column(4).search(st, true, false).draw();
+            const q = $('#searchInput').val();
+            if (q) customerTable.search(q).draw();
         }
         
         function updateStatistics(stats) {
