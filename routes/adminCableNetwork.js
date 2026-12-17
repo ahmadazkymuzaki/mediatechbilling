@@ -2462,4 +2462,46 @@ router.put('/api/customers/:id/location', adminAuth, async (req, res) => {
     }
 });
 
+router.put('/api/odp/:id/location', adminAuth, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const lat = parseFloat(req.body.latitude);
+        const lng = parseFloat(req.body.longitude);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ success: false, message: 'ID ODP tidak valid.' });
+        }
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return res.status(400).json({ success: false, message: 'Koordinat latitude/longitude tidak valid.' });
+        }
+
+        const db = getDatabase();
+        const changes = await new Promise((resolve, reject) => {
+            db.run(
+                'UPDATE odps SET latitude = ?, longitude = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [lat, lng, id],
+                function (err) {
+                    if (err) reject(err);
+                    else resolve(this.changes);
+                }
+            );
+        });
+        db.close();
+
+        if (!changes) {
+            return res.status(404).json({ success: false, message: 'ODP/ODC tidak ditemukan.' });
+        }
+
+        invalidateMapCache();
+        return res.json({
+            success: true,
+            message: 'Titik lokasi ODP/ODC berhasil diperbarui.',
+            data: { id, latitude: lat, longitude: lng }
+        });
+    } catch (error) {
+        logger.error('Error updating ODP location:', error);
+        return res.status(500).json({ success: false, message: 'Gagal memperbarui lokasi ODP/ODC.' });
+    }
+});
+
 module.exports = router;
