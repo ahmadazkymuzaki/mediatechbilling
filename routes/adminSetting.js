@@ -128,7 +128,7 @@ router.get('/', (req, res) => {
     const runtimeSettings = getSettingsWithCache();
     let activeSection = req.query.section || 'umum';
     // Validate section name to match tab IDs (simplified)
-    const validSections = ['umum', 'whatsapp', 'notifikasi', 'otomasi', 'trouble', 'telegram', 'pembayaran', 'database', 'sidebar'];
+    const validSections = ['umum', 'whatsapp', 'notifikasi', 'otomasi', 'metro', 'trouble', 'telegram', 'pembayaran', 'database', 'sidebar'];
     if (!validSections.includes(activeSection)) activeSection = 'umum';
 
     // Seed default sidebar visibility if it does not exist
@@ -2656,6 +2656,110 @@ router.get('/database/info', async (req, res) => {
                 invoicesCount,
                 latestBackup
             }
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// ============================================================================
+// METRO & BACKUP MONITOR SETTINGS (MikroTik Interface Selector + Alert Admin/AI)
+// ============================================================================
+router.get('/metro-monitor/config', async (req, res) => {
+    try {
+        const metroMonitor = require('../services/metroMonitor');
+        const { dbAll } = require('../services/dbService');
+        const routers = await dbAll('SELECT id, name, host, port FROM routers WHERE is_active = 1 ORDER BY id ASC');
+        return res.json({
+            success: true,
+            config: metroMonitor.config(),
+            runtime: metroMonitor.getState(),
+            routers: routers || []
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.get('/metro-monitor/interfaces', async (req, res) => {
+    try {
+        const { dbGet, dbAll } = require('../services/dbService');
+        const { getMikrotikConnection } = require('../config/mikrotik');
+        const routerId = String(req.query.router_id || '').trim();
+        let routerRow = routerId
+            ? await dbGet('SELECT * FROM routers WHERE id = ? AND is_active = 1', [routerId])
+            : (await dbAll('SELECT * FROM routers WHERE is_active = 1 ORDER BY id ASC LIMIT 1'))[0];
+        if (!routerRow) {
+            return res.status(404).json({ success: false, message: 'Router MikroTik aktif tidak ditemukan.' });
+        }
+        const conn = await getMikrotikConnection(routerRow);
+        if (!conn) {
+            return res.status(502).json({ success: false, message: `Tidak dapat terhubung ke router ${routerRow.name}.` });
+        }
+        const rawIfaces = await conn.write('/interface/print');
+        const interfaces = (Array.isArray(rawIfaces) ? rawIfaces : [])
+            .filter((i) => i && i.name && !String(i.name).startsWith('<pppoe-'))
+            .map((i) => ({
+                name: String(i.name),
+                type: String(i.type || ''),
+                running: i.running === 'true',
+                disabled: i.disabled === 'true',
+                comment: String(i.comment || '')
+            }))
+            .sort((a, b) => a.name.localeCompare(b.name));
+
+        let activeMainRoutes = [];
+        try {
+            const rawRoutes = await conn.write('/ip/route/print');
+            activeMainRoutes = (Array.isArray(rawRoutes) ? rawRoutes : [])
+                .filter((r) => r['dst-address'] === '0.0.0.0/0' && (r['routing-table'] || 'main') === 'main' && r.disabled !== 'true')
+                .map((r) => ({
+                    gateway: String(r['immediate-gw'] || r.gateway || ''),
+                    distance: String(r.distance || '1'),
+                    active: r.active === 'true',
+                    comment: String(r.comment || '')
+                }));
+        } catch (_) {}
+
+        return res.json({
+            success: true,
+            router: { id: routerRow.id, name: routerRow.name },
+            interfaces,
+            activeMainRoutes
+        });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/metro-monitor/save', async (req, res) => {
+    try {
+        const metroMonitor = require('../services/metroMonitor');
+        const saved = metroMonitor.saveConfig(req.body || {});
+        let probe = null;
+        if (saved.enabled) {
+            try { probe = await metroMonitor.probeOnce(); } catch (_) {}
+        }
+        return res.json({
+            success: true,
+            message: 'Pengaturan Monitoring Metro & Backup berhasil disimpan.',
+            config: saved,
+            runtime: metroMonitor.getState(),
+            probe
+        });
+    } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/metro-monitor/check-now', async (req, res) => {
+    try {
+        const metroMonitor = require('../services/metroMonitor');
+        const probe = await metroMonitor.probeOnce();
+        return res.json({
+            success: true,
+            probe,
+            runtime: metroMonitor.getState()
         });
     } catch (error) {
         return res.status(500).json({ success: false, message: error.message });

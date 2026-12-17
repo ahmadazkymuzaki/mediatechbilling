@@ -67,3 +67,23 @@ test('metroMonitor: histeresis 2x gagal -> lapor admin WA sekali, tidak spam, la
     assert.match(sent[1], /Durasi Gangguan/);
     assert.equal(metroMonitor.getState().state, 'normal');
 });
+
+test('analyzeMainDefaultRoutes: pencocokan interface Metro & Backup eksplisit dari pengaturan', () => {
+    const routesMetroUp = [
+        { 'dst-address': '0.0.0.0/0', gateway: '1.0.0.1', 'immediate-gw': '223.25.110.133%ether1_IFORTE', distance: '1', 'routing-table': 'main', active: 'true', disabled: 'false' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether4_MINI', distance: '2', 'routing-table': 'main', active: 'false', disabled: 'false' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether6_INDIBIZ', distance: '2', 'routing-table': 'main', active: 'false', disabled: 'false' }
+    ];
+    const routesMetroDown = [
+        { 'dst-address': '0.0.0.0/0', gateway: '1.0.0.1', 'immediate-gw': '223.25.110.133%ether1_IFORTE', distance: '1', 'routing-table': 'main', active: 'false', disabled: 'false' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether4_MINI', 'immediate-gw': '192.168.1.1%ether4_MINI', distance: '2', 'routing-table': 'main', active: 'true', disabled: 'false' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether6_INDIBIZ', 'immediate-gw': '192.168.1.1%ether6_INDIBIZ', distance: '2', 'routing-table': 'main', active: 'true', disabled: 'false' }
+    ];
+    const opts = { metroInterface: 'ether1_IFORTE', backupInterfaces: ['ether4_MINI', 'ether6_INDIBIZ'] };
+    assert.equal(diag.analyzeMainDefaultRoutes(routesMetroUp, '', opts).aktif, false);
+    const down = diag.analyzeMainDefaultRoutes(routesMetroDown, '', opts);
+    assert.equal(down.aktif, true);
+    assert.equal(down.jenis, 'backup');
+    assert.equal(down.jalur_utama, 'ether1_IFORTE');
+    assert.equal(down.gateway_aktif, 'ether4_MINI, ether6_INDIBIZ');
+});

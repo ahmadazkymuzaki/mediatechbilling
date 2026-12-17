@@ -324,15 +324,60 @@ function upstreamNotice() {
 /**
  * Analisis daftar route MikroTik (tabel main, dst 0.0.0.0/0, tidak disabled) untuk mendeteksi
  * apakah jalur utama (mis. Metro iForte) sedang down dan trafik dialihkan ke jalur backup.
+ * Mendukung pencocokan interface eksplisit (`options.metroInterface`, `options.backupInterfaces`),
+ * `primaryGateway`, maupun auto-detect berdasarkan distance.
  */
-function analyzeMainDefaultRoutes(routes, primaryGateway = '') {
+function analyzeMainDefaultRoutes(routes, primaryGateway = '', options = {}) {
     const mainDefaults = (Array.isArray(routes) ? routes : []).filter(
         (r) => r['dst-address'] === '0.0.0.0/0' && (r['routing-table'] || 'main') === 'main' && r.disabled !== 'true'
     );
     const activeRoutes = mainDefaults.filter((r) => r.active === 'true');
     const gwOf = (r) => String(r['immediate-gw'] || r.gateway || '');
-    const primaryGw = String(primaryGateway || '').trim().split('%')[0];
+    const ifaceOf = (r) => {
+        for (const raw of [r['immediate-gw'], r.gateway]) {
+            const s = String(raw || '').trim();
+            if (!s) continue;
+            if (s.includes('%')) return s.split('%').slice(1).join('%').trim();
+            if (!/^\d{1,3}(?:\.\d{1,3}){3}$/.test(s)) return s;
+        }
+        return '';
+    };
+    const matchIface = (r, name) => {
+        const target = String(name || '').trim().toLowerCase();
+        if (!target) return false;
+        const iface = ifaceOf(r).toLowerCase();
+        if (iface && iface === target) return true;
+        return gwOf(r).toLowerCase().includes(`%${target}`) || String(r.gateway || '').toLowerCase() === target;
+    };
 
+    const metroIface = String(options.metroInterface || '').trim();
+    const backupIfaces = Array.isArray(options.backupInterfaces)
+        ? options.backupInterfaces.map((s) => String(s || '').trim()).filter(Boolean)
+        : [];
+
+    if (metroIface) {
+        if (!activeRoutes.length) {
+            return { aktif: true, jenis: 'down', sumber: 'mikrotik_route', jalur_utama: metroIface, gateway_aktif: '' };
+        }
+        const metroActive = activeRoutes.some((r) => matchIface(r, metroIface));
+        if (metroActive) return { aktif: false };
+        const matchedBackups = backupIfaces.length
+            ? activeRoutes.filter((r) => backupIfaces.some((b) => matchIface(r, b)))
+            : [];
+        const activeLabel = (matchedBackups.length ? matchedBackups : activeRoutes)
+            .map((r) => ifaceOf(r) || gwOf(r))
+            .filter(Boolean)
+            .join(', ');
+        return {
+            aktif: true,
+            jenis: 'backup',
+            sumber: 'mikrotik_route',
+            jalur_utama: metroIface,
+            gateway_aktif: activeLabel || activeRoutes.map(gwOf).join(', ')
+        };
+    }
+
+    const primaryGw = String(primaryGateway || '').trim().split('%')[0];
     if (primaryGw) {
         if (!activeRoutes.length) {
             return { aktif: true, jenis: 'down', sumber: 'mikrotik_route', gateway_aktif: '' };
@@ -376,8 +421,14 @@ async function checkUpstreamStatus(customer = null) {
     const manual = upstreamNotice();
     if (manual.aktif) return manual;
 
+    let metroCfg = null;
     try {
-        const mm = require('./metroMonitor').getState();
+        const metroMod = require('./metroMonitor');
+        metroCfg = metroMod.config();
+        if (!metroCfg.enabled || !metroCfg.notify_ai_cs) {
+            return { aktif: false };
+        }
+        const mm = metroMod.getState();
         if (mm && mm.checkedAt && (Date.now() - mm.checkedAt < 60 * 1000)) {
             if (mm.state === 'backup' || mm.state === 'down') {
                 return {
@@ -411,7 +462,7 @@ async function checkUpstreamStatus(customer = null) {
     try {
         const { dbAll } = require('./dbService');
         const { getMikrotikConnection } = require('../config/mikrotik');
-        const targetRouterId = alertCfg.routerId || customer?.router_id || null;
+        const targetRouterId = metroCfg?.router_id || alertCfg.routerId || customer?.router_id || null;
         let routers = targetRouterId
             ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [targetRouterId])
             : await dbAll('SELECT * FROM routers WHERE is_active = 1');
@@ -425,7 +476,10 @@ async function checkUpstreamStatus(customer = null) {
                 const conn = await getMikrotikConnection(router);
                 if (!conn) continue;
                 const routes = await withTimeout(conn.write('/ip/route/print'), 3000);
-                const checked = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '');
+                const checked = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '', {
+                    metroInterface: metroCfg?.metro_interface || '',
+                    backupInterfaces: metroCfg?.backup_interfaces || []
+                });
                 if (checked.aktif) {
                     result = { ...checked, router: router.name };
                     break;

@@ -22,6 +22,7 @@
         whatsapp: 'WhatsApp Gateway',
         notifikasi: 'Notifikasi & Firebase FCM',
         otomasi: 'Otomasi & Scheduler',
+        metro: 'Metro & Backup Monitor',
         trouble: 'Trouble Report',
         telegram: 'Telegram Bot',
         database: 'Database Backup & Recovery',
@@ -53,7 +54,7 @@
                         <input type="text" id="globalSettingsSearch" class="form-control" placeholder="Cari pengaturan (mis. MikroTik, Firebase, OTP)..." autocomplete="off">
                         <div id="globalSettingsSearchResults" class="settings-search-results d-none"></div>
                     </div>
-                    <% if (sec !== 'database') { %>
+                    <% if (sec !== 'database' && sec !== 'metro') { %>
                         <span id="saveStateBadge" class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 fw-semibold">
                             <i class="bi bi-check-circle-fill me-1"></i>Semua Tersimpan
                         </span>
@@ -69,6 +70,7 @@
                     <option value="whatsapp" <%= sec === 'whatsapp' ? 'selected' : '' %>>WhatsApp Gateway</option>
                     <option value="notifikasi" <%= sec === 'notifikasi' ? 'selected' : '' %>>Notifikasi &amp; Firebase</option>
                     <option value="otomasi" <%= sec === 'otomasi' ? 'selected' : '' %>>Otomasi &amp; Scheduler</option>
+                    <option value="metro" <%= sec === 'metro' ? 'selected' : '' %>>Metro &amp; Backup</option>
                     <option value="trouble" <%= sec === 'trouble' ? 'selected' : '' %>>Trouble Report</option>
                     <option value="telegram" <%= sec === 'telegram' ? 'selected' : '' %>>Telegram Bot</option>
                     <option value="database" <%= sec === 'database' ? 'selected' : '' %>>Database</option>
@@ -87,6 +89,7 @@
                         <a class="settings-nav-item <%= sec === 'whatsapp' ? 'active' : '' %>" href="/admin/settings?section=whatsapp"><i class="bi bi-whatsapp"></i><span>WhatsApp</span></a>
                         <a class="settings-nav-item <%= sec === 'notifikasi' ? 'active' : '' %>" href="/admin/settings?section=notifikasi"><i class="bi bi-bell"></i><span>Notifikasi</span></a>
                         <a class="settings-nav-item <%= sec === 'otomasi' ? 'active' : '' %>" href="/admin/settings?section=otomasi"><i class="bi bi-robot"></i><span>Otomasi</span></a>
+                        <a class="settings-nav-item <%= sec === 'metro' ? 'active' : '' %>" href="/admin/settings?section=metro"><i class="bi bi-hdd-network"></i><span>Metro &amp; Backup</span></a>
                         <a class="settings-nav-item <%= sec === 'trouble' ? 'active' : '' %>" href="/admin/settings?section=trouble"><i class="bi bi-exclamation-triangle"></i><span>Trouble Report</span></a>
                         <a class="settings-nav-item <%= sec === 'telegram' ? 'active' : '' %>" href="/admin/settings?section=telegram"><i class="bi bi-telegram"></i><span>Telegram</span></a>
                         <a class="settings-nav-item <%= sec === 'database' ? 'active' : '' %>" href="/admin/settings?section=database"><i class="bi bi-database"></i><span>Database</span></a>
@@ -510,6 +513,111 @@
                         <% } %>
 
                         <!-- ==================================================
+                             5B. METRO & BACKUP MONITOR
+                             ================================================== -->
+                        <% if (sec === 'metro') { %>
+                            <div class="saas-card">
+                                <div class="saas-card-header">
+                                    <div>
+                                        <h5 class="saas-card-title"><i class="bi bi-hdd-network"></i>Monitoring Jalur Metro &amp; Failover Backup</h5>
+                                        <p class="saas-card-desc">Pilih interface jalur utama (Metro) dan interface backup dari MikroTik. Sistem memantau otomatis secara read-only setiap 30 detik.</p>
+                                    </div>
+                                    <span id="metroLiveBadge" class="badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2 fw-semibold">
+                                        <i class="bi bi-hourglass-split me-1"></i>Memuat status...
+                                    </span>
+                                </div>
+                                <div class="saas-card-body">
+                                    <!-- Toggle Aktivasi -->
+                                    <div class="row g-3 mb-4">
+                                        <div class="col-md-4">
+                                            <div class="p-3 rounded-3 border bg-light-subtle h-100 d-flex flex-column justify-content-between">
+                                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                                    <label class="fw-semibold mb-0" for="metroEnabledSwitch">Aktifkan Monitoring</label>
+                                                    <div class="form-check form-switch m-0">
+                                                        <input class="form-check-input" type="checkbox" role="switch" id="metroEnabledSwitch" style="width:2.6rem;height:1.35rem;cursor:pointer;">
+                                                    </div>
+                                                </div>
+                                                <small class="text-muted">Nyalakan / matikan pemantauan jalur Metro &amp; backup.</small>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <div class="p-3 rounded-3 border bg-light-subtle h-100 d-flex flex-column justify-content-between">
+                                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                                    <label class="fw-semibold mb-0" for="metroNotifyAdminSwitch">Lapor WA Admin</label>
+                                                    <div class="form-check form-switch m-0">
+                                                        <input class="form-check-input" type="checkbox" role="switch" id="metroNotifyAdminSwitch" style="width:2.6rem;height:1.35rem;cursor:pointer;">
+                                                    </div>
+                                                </div>
+                                                <small class="text-muted">Kirim WhatsApp ke nomor admin saat Metro down &amp; pulih.</small>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <div class="p-3 rounded-3 border bg-light-subtle h-100 d-flex flex-column justify-content-between">
+                                                <div class="d-flex align-items-center justify-content-between mb-1">
+                                                    <label class="fw-semibold mb-0" for="metroNotifyAiSwitch">Info Otomatis AI CS</label>
+                                                    <div class="form-check form-switch m-0">
+                                                        <input class="form-check-input" type="checkbox" role="switch" id="metroNotifyAiSwitch" style="width:2.6rem;height:1.35rem;cursor:pointer;">
+                                                    </div>
+                                                </div>
+                                                <small class="text-muted">AI CS otomatis beri tahu gangguan pusat Metro &amp; mode backup.</small>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Pilih Router -->
+                                    <div class="row g-3 align-items-end mb-4">
+                                        <div class="col-md-7">
+                                            <label class="saas-field-label" for="metroRouterSelect">Router MikroTik Utama</label>
+                                            <select id="metroRouterSelect" class="form-select">
+                                                <option value="">Otomatis (Semua Router Aktif)</option>
+                                            </select>
+                                            <div class="saas-field-help">Pilih router yang memegang jalur WAN Metro &amp; Backup.</div>
+                                        </div>
+                                        <div class="col-md-5 d-flex gap-2">
+                                            <button type="button" id="btnLoadMetroIfaces" class="btn btn-outline-primary rounded-pill px-3 fw-semibold flex-grow-1">
+                                                <i class="bi bi-arrow-clockwise me-1"></i>Muat Interface dari MikroTik
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    <!-- Pilih Interface Metro & Backup -->
+                                    <div class="row g-4 mb-4">
+                                        <div class="col-md-6">
+                                            <label class="saas-field-label" for="metroPrimaryIfaceSelect">Interface Jalur Utama (Metro)</label>
+                                            <select id="metroPrimaryIfaceSelect" class="form-select">
+                                                <option value="">Otomatis (Deteksi dari Distance Route Terkecil)</option>
+                                            </select>
+                                            <div class="saas-field-help">Pilih interface Metro (mis. <code>ether1_IFORTE</code>). Jika kosong, sistem deteksi otomatis dari route <code>distance=1</code>.</div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="saas-field-label">Interface Jalur Backup (Bisa Pilih Lebih dari Satu)</label>
+                                            <div id="metroBackupIfaceBox" class="border rounded-3 p-3 bg-light-subtle" style="max-height:210px;overflow-y:auto;">
+                                                <div class="text-muted small">Klik <strong>Muat Interface dari MikroTik</strong> untuk memilih interface backup (mis. Starlink &amp; Indibiz).</div>
+                                            </div>
+                                            <div class="saas-field-help">Centang semua interface yang menjadi jalur cadangan saat Metro down.</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Preview Route Aktif -->
+                                    <div id="metroActiveRoutesWrap" class="mb-4 d-none">
+                                        <div class="small fw-semibold text-muted mb-2"><i class="bi bi-signpost-split me-1"></i>Rute Default (<code>0.0.0.0/0</code>) Tabel <code>main</code> di MikroTik saat ini:</div>
+                                        <div id="metroActiveRoutesList" class="d-flex flex-wrap gap-2"></div>
+                                    </div>
+
+                                    <!-- Action Buttons -->
+                                    <div class="d-flex flex-wrap gap-2 justify-content-between align-items-center pt-3 border-top">
+                                        <button type="button" id="btnCheckMetroNow" class="btn btn-outline-secondary btn-sm rounded-pill px-3 fw-semibold">
+                                            <i class="bi bi-activity me-1"></i>Cek Status Sekarang
+                                        </button>
+                                        <button type="button" id="btnSaveMetroConfig" class="btn btn-primary rounded-pill px-4 fw-semibold shadow-sm">
+                                            <i class="bi bi-save me-1"></i>Simpan Pengaturan Metro
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        <% } %>
+
+                        <!-- ==================================================
                              6. TROUBLE REPORT
                              ================================================== -->
                         <% if (sec === 'trouble') { %>
@@ -697,8 +805,8 @@
 
         </div>
 
-        <!-- Global Sticky Save Bar (Hidden on pure operational sections like Database) -->
-        <% if (sec !== 'database') { %>
+        <!-- Global Sticky Save Bar (Hidden on pure operational sections like Database & Metro) -->
+        <% if (sec !== 'database' && sec !== 'metro') { %>
             <div class="settings-sticky-bar">
                 <div class="small text-muted">
                     <i class="bi bi-info-circle me-1"></i>Perubahan konfigurasi baru diterapkan setelah klik <strong>Simpan Perubahan</strong>.
@@ -723,5 +831,208 @@
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
     <script src="/js/admin-settings-saas.js"></script>
+    <% if (sec === 'metro') { %>
+    <script>
+    (function() {
+        const $enabled = document.getElementById('metroEnabledSwitch');
+        const $notifyAdmin = document.getElementById('metroNotifyAdminSwitch');
+        const $notifyAi = document.getElementById('metroNotifyAiSwitch');
+        const $router = document.getElementById('metroRouterSelect');
+        const $primary = document.getElementById('metroPrimaryIfaceSelect');
+        const $backupBox = document.getElementById('metroBackupIfaceBox');
+        const $badge = document.getElementById('metroLiveBadge');
+        const $routesWrap = document.getElementById('metroActiveRoutesWrap');
+        const $routesList = document.getElementById('metroActiveRoutesList');
+        const $btnLoad = document.getElementById('btnLoadMetroIfaces');
+        const $btnCheck = document.getElementById('btnCheckMetroNow');
+        const $btnSave = document.getElementById('btnSaveMetroConfig');
+
+        let savedConfig = { enabled: true, notify_admin_wa: true, notify_ai_cs: true, router_id: '', metro_interface: '', backup_interfaces: [] };
+        let loadedIfaces = [];
+
+        function esc(s) {
+            return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+
+        function renderBadge(runtime, enabled) {
+            if (!enabled) {
+                $badge.className = 'badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2 fw-semibold';
+                $badge.innerHTML = '<i class="bi bi-pause-circle-fill me-1"></i>Monitoring Nonaktif';
+                return;
+            }
+            const st = runtime && runtime.state ? runtime.state : 'normal';
+            if (st === 'backup') {
+                $badge.className = 'badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-2 fw-semibold';
+                $badge.innerHTML = '<i class="bi bi-exclamation-triangle-fill me-1"></i>Mode Backup (Metro Down)';
+            } else if (st === 'down') {
+                $badge.className = 'badge bg-danger-subtle text-danger border border-danger-subtle rounded-pill px-3 py-2 fw-semibold';
+                $badge.innerHTML = '<i class="bi bi-x-octagon-fill me-1"></i>Semua Jalur Down';
+            } else {
+                $badge.className = 'badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 fw-semibold';
+                $badge.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Normal (Metro Aktif)';
+            }
+        }
+
+        function renderInterfaces(ifaces, selectedMetro, selectedBackups) {
+            const backupsSet = new Set((selectedBackups || []).map(String));
+            const names = new Set((ifaces || []).map((i) => i.name));
+
+            let optHtml = '<option value="">Otomatis (Deteksi dari Distance Route Terkecil)</option>';
+            if (selectedMetro && !names.has(selectedMetro)) {
+                optHtml += `<option value="${esc(selectedMetro)}" selected>${esc(selectedMetro)} (tersimpan)</option>`;
+            }
+            (ifaces || []).forEach((iface) => {
+                const statusTxt = iface.disabled ? 'Disabled' : (iface.running ? 'Running' : 'Down');
+                const cmt = iface.comment ? ` — ${iface.comment}` : '';
+                const sel = iface.name === selectedMetro ? ' selected' : '';
+                optHtml += `<option value="${esc(iface.name)}"${sel}>${esc(iface.name)} (${esc(iface.type)} • ${statusTxt})${esc(cmt)}</option>`;
+            });
+            $primary.innerHTML = optHtml;
+
+            const allBackupItems = [...(ifaces || [])];
+            (selectedBackups || []).forEach((b) => {
+                if (b && !names.has(b)) allBackupItems.unshift({ name: b, type: 'tersimpan', running: false, disabled: false, comment: '' });
+            });
+
+            if (!allBackupItems.length) {
+                $backupBox.innerHTML = '<div class="text-muted small">Belum ada daftar interface. Klik <strong>Muat Interface dari MikroTik</strong>.</div>';
+                return;
+            }
+            $backupBox.innerHTML = allBackupItems.map((iface, idx) => {
+                const checked = backupsSet.has(iface.name) ? ' checked' : '';
+                const dot = iface.disabled ? 'text-secondary' : (iface.running ? 'text-success' : 'text-danger');
+                const cmt = iface.comment ? ` <span class="text-muted">(${esc(iface.comment)})</span>` : '';
+                return `<div class="form-check mb-1">
+                    <input class="form-check-input metro-backup-cb" type="checkbox" value="${esc(iface.name)}" id="metroBackupCb_${idx}"${checked}>
+                    <label class="form-check-label small" for="metroBackupCb_${idx}">
+                        <i class="bi bi-circle-fill ${dot} me-1" style="font-size:0.55rem;"></i>
+                        <strong>${esc(iface.name)}</strong> <span class="text-muted">[${esc(iface.type)}]</span>${cmt}
+                    </label>
+                </div>`;
+            }).join('');
+        }
+
+        function getSelectedBackups() {
+            return Array.from(document.querySelectorAll('.metro-backup-cb:checked')).map((el) => el.value);
+        }
+
+        async function loadInterfaces(silent = false) {
+            const prevText = $btnLoad.innerHTML;
+            $btnLoad.disabled = true;
+            $btnLoad.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Memuat...';
+            try {
+                const rid = encodeURIComponent($router.value || '');
+                const res = await fetch(`/admin/settings/metro-monitor/interfaces?router_id=${rid}`);
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || 'Gagal memuat interface');
+                loadedIfaces = data.interfaces || [];
+                const currentMetro = $primary.value || savedConfig.metro_interface || '';
+                const currentBackups = document.querySelectorAll('.metro-backup-cb').length ? getSelectedBackups() : (savedConfig.backup_interfaces || []);
+                renderInterfaces(loadedIfaces, currentMetro, currentBackups);
+
+                const routes = data.activeMainRoutes || [];
+                if (routes.length) {
+                    $routesWrap.classList.remove('d-none');
+                    $routesList.innerHTML = routes.map((r) => {
+                        const cls = r.active ? 'bg-success-subtle text-success border-success-subtle' : 'bg-light text-muted border';
+                        const tag = r.active ? 'AKTIF' : 'STANDBY';
+                        const cmt = r.comment ? ` (${esc(r.comment)})` : '';
+                        return `<span class="badge ${cls} border px-2 py-1 fw-normal"><strong>${tag}</strong> D=${esc(r.distance)} → <code>${esc(r.gateway)}</code>${cmt}</span>`;
+                    }).join('');
+                } else {
+                    $routesWrap.classList.add('d-none');
+                }
+            } catch (err) {
+                if (!silent) Swal.fire({ icon: 'error', title: 'Gagal Memuat Interface', text: err.message });
+            } finally {
+                $btnLoad.disabled = false;
+                $btnLoad.innerHTML = prevText;
+            }
+        }
+
+        async function loadConfig() {
+            try {
+                const res = await fetch('/admin/settings/metro-monitor/config');
+                const data = await res.json();
+                if (!data.success) return;
+                savedConfig = data.config || savedConfig;
+                $enabled.checked = !!savedConfig.enabled;
+                $notifyAdmin.checked = !!savedConfig.notify_admin_wa;
+                $notifyAi.checked = !!savedConfig.notify_ai_cs;
+
+                const routers = data.routers || [];
+                let rHtml = '<option value="">Otomatis (Semua Router Aktif)</option>';
+                routers.forEach((r) => {
+                    const sel = String(r.id) === String(savedConfig.router_id) ? ' selected' : '';
+                    rHtml += `<option value="${esc(r.id)}"${sel}>${esc(r.name)} (${esc(r.host)})</option>`;
+                });
+                $router.innerHTML = rHtml;
+
+                renderBadge(data.runtime, savedConfig.enabled);
+                renderInterfaces([], savedConfig.metro_interface, savedConfig.backup_interfaces);
+                if (routers.length) loadInterfaces(true);
+            } catch (_) {}
+        }
+
+        $btnLoad.addEventListener('click', () => loadInterfaces(false));
+        $router.addEventListener('change', () => loadInterfaces(true));
+
+        $btnCheck.addEventListener('click', async () => {
+            const prev = $btnCheck.innerHTML;
+            $btnCheck.disabled = true;
+            $btnCheck.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Mengecek...';
+            try {
+                const res = await fetch('/admin/settings/metro-monitor/check-now', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || 'Gagal cek status');
+                const p = data.probe || {};
+                renderBadge({ state: p.state || 'normal' }, $enabled.checked);
+                const label = !p.reachable ? 'Router tidak terjangkau'
+                    : (p.state === 'normal' ? 'NORMAL — Jalur utama Metro aktif'
+                    : (p.state === 'backup' ? `MODE BACKUP — Metro down, aktif: ${p.gateway_aktif || '-'}` : 'SEMUA JALUR DOWN'));
+                Swal.fire({ icon: p.state === 'normal' && p.reachable ? 'success' : 'warning', title: 'Hasil Cek Realtime', text: label, timer: 4000 });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Gagal Cek Status', text: err.message });
+            } finally {
+                $btnCheck.disabled = false;
+                $btnCheck.innerHTML = prev;
+            }
+        });
+
+        $btnSave.addEventListener('click', async () => {
+            const prev = $btnSave.innerHTML;
+            $btnSave.disabled = true;
+            $btnSave.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menyimpan...';
+            try {
+                const payload = {
+                    enabled: $enabled.checked,
+                    notify_admin_wa: $notifyAdmin.checked,
+                    notify_ai_cs: $notifyAi.checked,
+                    router_id: $router.value,
+                    metro_interface: $primary.value,
+                    backup_interfaces: getSelectedBackups()
+                };
+                const res = await fetch('/admin/settings/metro-monitor/save', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                const data = await res.json();
+                if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+                savedConfig = data.config;
+                renderBadge(data.probe && data.probe.reachable ? { state: data.probe.state } : data.runtime, savedConfig.enabled);
+                Swal.fire({ icon: 'success', title: 'Tersimpan!', text: data.message, timer: 2500, showConfirmButton: false });
+            } catch (err) {
+                Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message });
+            } finally {
+                $btnSave.disabled = false;
+                $btnSave.innerHTML = prev;
+            }
+        });
+
+        loadConfig();
+    })();
+    </script>
+    <% } %>
 </body>
 </html>

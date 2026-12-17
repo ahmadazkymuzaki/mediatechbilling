@@ -1,22 +1,73 @@
 /**
  * Pemantau jalur utama (Metro) vs jalur backup di MikroTik (read-only).
- * - Berjalan periodik setiap 30 detik.
+ * - Pengaturan disimpan di settings.json di bawah key `metro_monitor` (dapat diatur dari Admin Settings).
+ * - Berjalan periodik setiap 30 detik bila `enabled: true`.
  * - Menggunakan histeresis (2 cek berturut-turut) agar tidak false-alarm saat ping sesaat.
  * - Mengirim notifikasi WhatsApp ke nomor admin saat Metro DOWN (pindah backup / down total)
- *   dan saat Metro PULIH kembali normal.
- * - Menyediakan state realtime untuk AI CS agar langsung tahu tanpa query ulang ke MikroTik.
+ *   dan saat Metro PULIH kembali normal (bila `notify_admin_wa: true`).
+ * - Menyediakan state realtime untuk AI CS (bila `notify_ai_cs: true`).
  */
 const logger = require('../config/logger');
+const settingsManager = require('../config/settingsManager');
 const { analyzeMainDefaultRoutes } = require('./aiDiagnosis');
 
+const SETTING_KEY = 'metro_monitor';
 const POLL_INTERVAL_MS = 30 * 1000;
 const FAIL_THRESHOLD = 2;
 const RECOVER_THRESHOLD = 2;
+
+const DEFAULTS = {
+    enabled: true,
+    notify_admin_wa: true,
+    notify_ai_cs: true,
+    router_id: '',
+    metro_interface: '',
+    backup_interfaces: []
+};
 
 const withTimeout = (promise, ms) => Promise.race([
     promise,
     new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
 ]);
+
+function config() {
+    const saved = settingsManager.getSetting(SETTING_KEY, null);
+    const merged = { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
+    merged.enabled = Boolean(merged.enabled);
+    merged.notify_admin_wa = Boolean(merged.notify_admin_wa);
+    merged.notify_ai_cs = Boolean(merged.notify_ai_cs);
+    merged.router_id = String(merged.router_id || '').trim();
+    merged.metro_interface = String(merged.metro_interface || '').trim();
+    merged.backup_interfaces = Array.isArray(merged.backup_interfaces)
+        ? merged.backup_interfaces.map((s) => String(s || '').trim()).filter(Boolean)
+        : [];
+    return merged;
+}
+
+function saveConfig(input = {}) {
+    const current = config();
+    const backups = Array.isArray(input.backup_interfaces)
+        ? input.backup_interfaces
+        : (typeof input.backup_interfaces === 'string' && input.backup_interfaces.trim()
+            ? input.backup_interfaces.split(',')
+            : current.backup_interfaces);
+    const next = {
+        enabled: input.enabled !== undefined ? (input.enabled === true || input.enabled === 'true' || input.enabled === 1 || input.enabled === '1') : current.enabled,
+        notify_admin_wa: input.notify_admin_wa !== undefined ? (input.notify_admin_wa === true || input.notify_admin_wa === 'true' || input.notify_admin_wa === 1 || input.notify_admin_wa === '1') : current.notify_admin_wa,
+        notify_ai_cs: input.notify_ai_cs !== undefined ? (input.notify_ai_cs === true || input.notify_ai_cs === 'true' || input.notify_ai_cs === 1 || input.notify_ai_cs === '1') : current.notify_ai_cs,
+        router_id: input.router_id !== undefined ? String(input.router_id || '').trim().slice(0, 32) : current.router_id,
+        metro_interface: input.metro_interface !== undefined ? String(input.metro_interface || '').trim().slice(0, 64) : current.metro_interface,
+        backup_interfaces: Array.from(new Set(backups.map((s) => String(s || '').trim().slice(0, 64)).filter(Boolean)))
+    };
+    settingsManager.setSetting(SETTING_KEY, next);
+    if (!next.enabled) {
+        resetRuntime();
+    } else {
+        runtime.failStreak = 0;
+        runtime.okStreak = 0;
+    }
+    return next;
+}
 
 function formatWib(date = new Date()) {
     return new Intl.DateTimeFormat('id-ID', {
@@ -77,18 +128,20 @@ async function defaultSendAdminMessage(text) {
     return sent;
 }
 
-async function defaultProbeRoutes() {
+async function defaultProbeRoutes(overrideCfg = null) {
     const { dbAll } = require('./dbService');
     const { getMikrotikConnection } = require('../config/mikrotik');
+    const cfg = overrideCfg || config();
     let alertCfg = {};
     try {
         alertCfg = require('./upstreamAlert').config() || {};
     } catch (_) {}
 
-    let routers = alertCfg.routerId
-        ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [alertCfg.routerId])
+    const targetRouterId = cfg.router_id || alertCfg.routerId || '';
+    let routers = targetRouterId
+        ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [targetRouterId])
         : await dbAll('SELECT * FROM routers WHERE is_active = 1');
-    if (!routers.length && alertCfg.routerId) {
+    if (!routers.length && targetRouterId) {
         routers = await dbAll('SELECT * FROM routers WHERE is_active = 1');
     }
 
@@ -100,16 +153,31 @@ async function defaultProbeRoutes() {
             if (!conn) continue;
             reachable = true;
             const routes = await withTimeout(conn.write('/ip/route/print'), 3000);
-            const res = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '');
+            const res = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '', {
+                metroInterface: cfg.metro_interface,
+                backupInterfaces: cfg.backup_interfaces
+            });
             if (res.aktif) {
-                return { reachable: true, state: res.jenis, router: router.name, jalur_utama: res.jalur_utama || '', gateway_aktif: res.gateway_aktif || '' };
+                return {
+                    reachable: true,
+                    state: res.jenis,
+                    router: router.name,
+                    jalur_utama: res.jalur_utama || cfg.metro_interface || '',
+                    gateway_aktif: res.gateway_aktif || ''
+                };
             }
             if (!lastNormalRouter) lastNormalRouter = router.name;
         } catch (error) {
             logger.warn(`[METRO-MONITOR] Gagal cek route router ${router.name}: ${error.message}`);
         }
     }
-    return { reachable, state: 'normal', router: lastNormalRouter, jalur_utama: '', gateway_aktif: '' };
+    return {
+        reachable,
+        state: 'normal',
+        router: lastNormalRouter,
+        jalur_utama: cfg.metro_interface || '',
+        gateway_aktif: cfg.metro_interface || ''
+    };
 }
 
 const deps = {
@@ -170,10 +238,12 @@ function buildRecoverMessage(info, downSince, now) {
 }
 
 async function tick(now = new Date()) {
+    const cfg = config();
+    if (!cfg.enabled) return runtime;
     if (busy) return runtime;
     busy = true;
     try {
-        const probe = await deps.probeRoutes();
+        const probe = await deps.probeRoutes(cfg);
         if (!probe || !probe.reachable) {
             return runtime;
         }
@@ -189,10 +259,12 @@ async function tick(now = new Date()) {
                 const prevDownSince = runtime.downSince;
                 runtime.state = 'normal';
                 runtime.downSince = null;
-                runtime.jalur_utama = '';
+                runtime.jalur_utama = cfg.metro_interface || '';
                 runtime.gateway_aktif = '';
                 logger.info(`[METRO-MONITOR] Jalur utama Metro PULIH (${runtime.router || 'router'})`);
-                await deps.sendAdminMessage(buildRecoverMessage(runtime, prevDownSince, now));
+                if (cfg.notify_admin_wa) {
+                    await deps.sendAdminMessage(buildRecoverMessage(runtime, prevDownSince, now));
+                }
             }
         } else {
             runtime.failStreak += 1;
@@ -202,15 +274,19 @@ async function tick(now = new Date()) {
             if (runtime.state === 'normal' && runtime.failStreak >= FAIL_THRESHOLD) {
                 runtime.state = probe.state;
                 runtime.downSince = now.getTime();
-                runtime.jalur_utama = probe.jalur_utama || '';
+                runtime.jalur_utama = probe.jalur_utama || cfg.metro_interface || '';
                 runtime.gateway_aktif = probe.gateway_aktif || '';
                 logger.warn(`[METRO-MONITOR] Jalur utama Metro DOWN -> status ${probe.state} (${runtime.gateway_aktif || 'no gw'})`);
-                await deps.sendAdminMessage(buildDownMessage(probe, now));
+                if (cfg.notify_admin_wa) {
+                    await deps.sendAdminMessage(buildDownMessage(probe, now));
+                }
             } else if (runtime.state === 'backup' && probe.state === 'down' && runtime.failStreak >= FAIL_THRESHOLD) {
                 runtime.state = 'down';
                 runtime.gateway_aktif = '';
                 logger.error('[METRO-MONITOR] Eskalasi: backup ikut DOWN (semua jalur mati)');
-                await deps.sendAdminMessage(buildDownMessage(probe, now));
+                if (cfg.notify_admin_wa) {
+                    await deps.sendAdminMessage(buildDownMessage(probe, now));
+                }
             } else if (runtime.state !== 'normal') {
                 runtime.jalur_utama = probe.jalur_utama || runtime.jalur_utama;
                 runtime.gateway_aktif = probe.gateway_aktif || runtime.gateway_aktif;
@@ -224,8 +300,18 @@ async function tick(now = new Date()) {
     return runtime;
 }
 
+async function probeOnce() {
+    const cfg = config();
+    const probe = await deps.probeRoutes(cfg);
+    if (probe && probe.reachable) {
+        runtime.checkedAt = Date.now();
+        if (probe.router) runtime.router = probe.router;
+    }
+    return probe;
+}
+
 function getState() {
-    return { ...runtime };
+    return { ...runtime, enabled: config().enabled };
 }
 
 function resetRuntime() {
@@ -246,7 +332,7 @@ function start() {
     setTimeout(() => { tick().catch(() => {}); }, 15 * 1000).unref();
     timer = setInterval(() => { tick().catch(() => {}); }, POLL_INTERVAL_MS);
     timer.unref();
-    logger.info('[METRO-MONITOR] Pemantau otomatis jalur Metro -> Admin WA diaktifkan (interval 30 detik).');
+    logger.info('[METRO-MONITOR] Pemantau otomatis jalur Metro -> Admin WA siap (interval 30 detik).');
 }
 
 function stop() {
@@ -257,9 +343,14 @@ function stop() {
 }
 
 module.exports = {
+    SETTING_KEY,
+    DEFAULTS,
+    config,
+    saveConfig,
     deps,
     runtime,
     tick,
+    probeOnce,
     start,
     stop,
     getState,
