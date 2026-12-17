@@ -62,12 +62,15 @@ test('AI membaca nominal: hanya untuk admin, dengan peringatan cek manual', asyn
     assert.doesNotMatch(out.reply, /165\.000, tanggal/);
 });
 
-test('AI menilai bukan bukti bayar: status tagihan tidak diubah', async () => {
-    const calls = setup({ invoices: one, ai: { plan: () => [{}], complete: async () => ({ text: '{"bukti_pembayaran":false}' }) } });
+test('AI menilai bukan bukti bayar: status tagihan tidak diubah, tidak jawab terima kasih, dan tidak diteruskan ke finance', async () => {
+    const calls = setup({ invoices: one, ai: { plan: () => [{}], complete: async () => ({ text: '{"bukti_pembayaran":false,"jenis":"modem_lampu","ringkasan":"foto modem dengan lampu LOS merah"}' }) } });
     const out = await run();
     assert.equal(out.state, 'not_proof');
     assert.equal(calls.updates.length, 0);
+    assert.equal(out.notice, null);
+    assert.doesNotMatch(out.reply, /terima kasih/i);
     assert.doesNotMatch(out.reply, /sedang diverifikasi/);
+    assert.match(out.reply, /modem/i);
 });
 
 test('lebih dari satu tagihan: status tidak diubah, admin mencocokkan', async () => {

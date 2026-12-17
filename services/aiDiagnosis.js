@@ -7,7 +7,7 @@ const logger = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 
 const deps = {};
-const NETWORK_INTENT = /(internet|inet|wifi|wi-fi|lambat|lemot|lelet|mati|putus|down|offline|los\b|merah|gangguan|error|ngelag|lag|ping|buffering|loading|tidak bisa|ga bisa|gak bisa|nggak bisa|koneksi|sinyal|modem|router|onu|buka)/i;
+const NETWORK_INTENT = /(internet|inet|wifi|wi-fi|lambat|lemot|lelet|mati|putus|down|offline|los\b|merah|gangguan|error|ngelag|lag|ping|buffering|loading|tidak bisa|ga bisa|gak bisa|nggak bisa|koneksi|sinyal|modem|router|onu|buka|redaman|indikator|kedip|perangkat|device|ssid)/i;
 
 const needsNetworkCheck = (text) => NETWORK_INTENT.test(String(text || ''));
 
@@ -113,6 +113,34 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
     if (mikrotik?.tersedia && mikrotik.online && modem?.redaman_dbm !== null && modem?.redaman_dbm !== undefined && modem.redaman_dbm <= -25) {
         kesimpulan.push(`Redaman optik agak tinggi (${modem.redaman_dbm} dBm): bisa membuat koneksi tidak stabil.`);
         langkah.push('Jika masalah berulang, katakan akan kami catat untuk pengecekan fiber oleh tim.');
+    }
+    // Fallback diagnosis langsung dari ACS Lite apabila MikroTik tidak tersedia atau ada anomali perangkat di ACS Lite
+    if (modem) {
+        if (!mikrotik?.tersedia) {
+            if (modem.online === false) {
+                kesimpulan.push(`Status modem di ACS Lite: OFFLINE${modem.terakhir_online_acs ? ` (terakhir aktif: ${modem.terakhir_online_acs})` : ''}.`);
+                if (modem.redaman_dbm !== null && modem.redaman_dbm !== undefined && modem.redaman_dbm <= -27) {
+                    kesimpulan.push(`Redaman optik sangat tinggi (${modem.redaman_dbm} dBm): indikasi kabel fiber atau konektor bermasalah.`);
+                    langkah.push('Minta pelanggan memeriksa kabel fiber (tidak tertekuk/putus) dan lampu LOS pada modem, lalu restart modem. Bila tetap offline, akhiri balasan dengan penanda [[TIKET]].');
+                } else {
+                    langkah.push('Minta pelanggan menyebut LABEL lampu modem yang menyala (Power, PON/LINK, LOS, Internet), lalu cabut adaptor 10 detik dan pasang kembali. Bila tetap offline, akhiri balasan dengan penanda [[TIKET]].');
+                }
+            } else if (modem.online === true) {
+                kesimpulan.push(`Modem terdeteksi ONLINE di ACS Lite${modem.redaman_dbm !== null && modem.redaman_dbm !== undefined ? ` (redaman ${modem.redaman_dbm} dBm)` : ''}${modem.perangkat_terhubung !== null && modem.perangkat_terhubung !== undefined ? `, ${modem.perangkat_terhubung} perangkat terhubung` : ''}.`);
+                if (modem.redaman_dbm !== null && modem.redaman_dbm !== undefined && modem.redaman_dbm <= -25) {
+                    kesimpulan.push(`Redaman optik agak tinggi (${modem.redaman_dbm} dBm): bisa membuat koneksi tidak stabil.`);
+                }
+                langkah.push('Kemungkinan masalah di WiFi atau perangkat pelanggan: minta restart modem (cabut adaptor 10 detik) dan cek apakah semua perangkat atau hanya satu yang terkendala.');
+            }
+        }
+        if (typeof modem.perangkat_terhubung === 'number' && modem.perangkat_terhubung >= 12) {
+            kesimpulan.push(`Tercatat ${modem.perangkat_terhubung} perangkat sedang terhubung ke WiFi modem (bisa menyebabkan bandwidth terbagi/terasa lambat).`);
+            langkah.push('Informasikan jumlah perangkat yang terhubung ke WiFi dan sarankan cek atau ganti password WiFi lewat portal pelanggan bila ada perangkat tak dikenal.');
+        }
+        if (typeof modem.suhu_c === 'number' && modem.suhu_c >= 70) {
+            kesimpulan.push(`Suhu modem cukup tinggi (${modem.suhu_c}°C).`);
+            langkah.push('Sarankan meletakkan modem di tempat terbuka berventilasi baik dan matikan sejenak 1-2 menit agar dingin.');
+        }
     }
     if (!kesimpulan.length) {
         kesimpulan.push('Tidak ada data diagnosis otomatis untuk pelanggan ini.');
