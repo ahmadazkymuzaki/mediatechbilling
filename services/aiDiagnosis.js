@@ -227,11 +227,17 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
         return { kesimpulan, langkah };
     }
     if (upstream?.aktif) {
-        kesimpulan.push(upstream.jenis === 'down'
-            ? 'Sedang ada GANGGUAN JARINGAN PENYEDIA: internet belum dapat digunakan. Tim sedang menangani.'
-            : 'Sedang ada GANGGUAN pada jaringan utama penyedia; internet berjalan lewat jalur cadangan sehingga bisa lebih lambat.');
-        langkah.push('Sampaikan bahwa ini gangguan massal dan sedang ditangani; tidak perlu restart modem atau membuat laporan baru.');
-        return { kesimpulan, langkah };
+        if (upstream.jenis === 'down') {
+            kesimpulan.push('Sedang ada GANGGUAN DARI PUSAT (jaringan utama Metro dan jalur cadangan sedang down): internet belum dapat digunakan. Tim sedang menangani.');
+            langkah.push('Sampaikan dengan sopan bahwa saat ini sedang ada gangguan dari pusat sehingga internet belum dapat digunakan dan tim sedang menangani; tidak perlu restart modem atau membuat laporan baru.');
+            return { kesimpulan, langkah };
+        }
+        const customerOffline = mikrotik?.tersedia && !mikrotik.online && !mikrotik.nonaktif;
+        kesimpulan.push('Sedang ada GANGGUAN DARI PUSAT pada jaringan utama Metro; saat ini layanan otomatis dialihkan ke jalur cadangan (backup) sehingga kecepatan internet melambat dari biasanya karena kapasitas jalur backup terbatas.');
+        if (!customerOffline) {
+            langkah.push('Sampaikan dengan sopan dan jelas bahwa saat ini sedang ada gangguan dari pusat (jaringan utama Metro) dan koneksi sedang menggunakan jalur cadangan/backup sehingga kecepatan sementara melambat. Mohon maaf atas ketidaknyamanannya, tim sedang memantau pemulihan dari pusat, dan tidak perlu restart modem atau membuat laporan baru.');
+            return { kesimpulan, langkah };
+        }
     }
     if (mikrotik?.tersedia) {
         if (mikrotik.nonaktif) {
@@ -309,8 +315,112 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
 function upstreamNotice() {
     try {
         const alert = require('./upstreamAlert').config();
-        return alert.active ? { aktif: true, jenis: alert.reason === 'down' ? 'down' : 'backup', sejak: alert.since } : { aktif: false };
+        return alert.active ? { aktif: true, jenis: alert.reason === 'down' ? 'down' : 'backup', sejak: alert.since, sumber: 'upstream_alert' } : { aktif: false };
     } catch (_) {
+        return { aktif: false };
+    }
+}
+
+/**
+ * Analisis daftar route MikroTik (tabel main, dst 0.0.0.0/0, tidak disabled) untuk mendeteksi
+ * apakah jalur utama (mis. Metro iForte) sedang down dan trafik dialihkan ke jalur backup.
+ */
+function analyzeMainDefaultRoutes(routes, primaryGateway = '') {
+    const mainDefaults = (Array.isArray(routes) ? routes : []).filter(
+        (r) => r['dst-address'] === '0.0.0.0/0' && (r['routing-table'] || 'main') === 'main' && r.disabled !== 'true'
+    );
+    const activeRoutes = mainDefaults.filter((r) => r.active === 'true');
+    const gwOf = (r) => String(r['immediate-gw'] || r.gateway || '');
+    const primaryGw = String(primaryGateway || '').trim().split('%')[0];
+
+    if (primaryGw) {
+        if (!activeRoutes.length) {
+            return { aktif: true, jenis: 'down', sumber: 'mikrotik_route', gateway_aktif: '' };
+        }
+        const primaryUp = activeRoutes.some(
+            (r) => gwOf(r).split('%')[0] === primaryGw || String(r.gateway || '').split('%')[0] === primaryGw
+        );
+        return primaryUp
+            ? { aktif: false }
+            : { aktif: true, jenis: 'backup', sumber: 'mikrotik_route', gateway_aktif: activeRoutes.map(gwOf).join(', ') };
+    }
+
+    if (!mainDefaults.length) return { aktif: false };
+    const distances = mainDefaults.map((r) => {
+        const d = Number(r.distance);
+        return Number.isFinite(d) ? d : 1;
+    });
+    const minDistance = Math.min(...distances);
+    const primaryCandidates = mainDefaults.filter((r) => (Number.isFinite(Number(r.distance)) ? Number(r.distance) : 1) === minDistance);
+    const backupCandidates = mainDefaults.filter((r) => (Number.isFinite(Number(r.distance)) ? Number(r.distance) : 1) > minDistance);
+    const hasPrimaryMarker = primaryCandidates.some((r) => /metro|iforte|utama|primary|recursive/i.test(String(r.comment || '')));
+
+    if (!backupCandidates.length && !hasPrimaryMarker) return { aktif: false };
+
+    const primaryLabel = primaryCandidates.map((r) => String(r.comment || '').trim() || gwOf(r)).filter(Boolean).join(', ');
+    if (!activeRoutes.length) {
+        return { aktif: true, jenis: 'down', sumber: 'mikrotik_route', jalur_utama: primaryLabel, gateway_aktif: '' };
+    }
+    const primaryActive = primaryCandidates.some((r) => r.active === 'true');
+    if (!primaryActive) {
+        return { aktif: true, jenis: 'backup', sumber: 'mikrotik_route', jalur_utama: primaryLabel, gateway_aktif: activeRoutes.map(gwOf).join(', ') };
+    }
+    return { aktif: false };
+}
+
+const UPSTREAM_CACHE_TTL_MS = 30 * 1000;
+let upstreamCache = { checkedAt: 0, value: null };
+
+/** Pantau status jalur utama (Metro) vs backup langsung dari MikroTik (read-only, cache 30 detik). */
+async function checkUpstreamStatus(customer = null) {
+    const manual = upstreamNotice();
+    if (manual.aktif) return manual;
+
+    let alertCfg = {};
+    try {
+        const ua = require('./upstreamAlert');
+        alertCfg = ua.config() || {};
+        if (alertCfg.mode === 'auto' && ua.runtime?.checkedAt && (Date.now() - ua.runtime.checkedAt < 90 * 1000)) {
+            if (ua.runtime.state === 'backup' || ua.runtime.state === 'down') {
+                return { aktif: true, jenis: ua.runtime.state, sumber: 'upstream_alert_runtime', gateway_aktif: ua.runtime.gateway || '' };
+            }
+        }
+    } catch (_) {}
+
+    if (upstreamCache.value && (Date.now() - upstreamCache.checkedAt < UPSTREAM_CACHE_TTL_MS)) {
+        return upstreamCache.value;
+    }
+
+    try {
+        const { dbAll } = require('./dbService');
+        const { getMikrotikConnection } = require('../config/mikrotik');
+        const targetRouterId = alertCfg.routerId || customer?.router_id || null;
+        let routers = targetRouterId
+            ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [targetRouterId])
+            : await dbAll('SELECT * FROM routers WHERE is_active = 1');
+        if (!routers.length && targetRouterId) {
+            routers = await dbAll('SELECT * FROM routers WHERE is_active = 1');
+        }
+
+        let result = { aktif: false };
+        for (const router of routers) {
+            try {
+                const conn = await getMikrotikConnection(router);
+                if (!conn) continue;
+                const routes = await withTimeout(conn.write('/ip/route/print'), 3000);
+                const checked = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '');
+                if (checked.aktif) {
+                    result = { ...checked, router: router.name };
+                    break;
+                }
+            } catch (error) {
+                logger.warn(`[AI-DIAG] upstream route check ${router.name}: ${error.message}`);
+            }
+        }
+        upstreamCache = { checkedAt: Date.now(), value: result };
+        return result;
+    } catch (error) {
+        logger.warn(`[AI-DIAG] upstream check error: ${error.message}`);
         return { aktif: false };
     }
 }
@@ -323,12 +433,13 @@ async function diagnose(customer, text, history = []) {
     const unpaid = (customer.recent_invoices || []).filter((i) => ['unpaid', 'overdue'].includes(String(i.status).toLowerCase()));
     // lanjutan percakapan keluhan (mis. "ada 3 titik") tetap dicek langsung bila pesan sebelumnya soal koneksi
     const live = needsNetworkCheck(text) || (history || []).some((h) => h.role === 'user' && needsNetworkCheck(h.content));
-    const [mikrotik, modem] = live
+    const [mikrotik, modem, liveUpstream] = live
         ? await Promise.all([
             withTimeout((deps.pppoeStatus || pppoeStatus)(customer), 6000).catch((e) => ({ tersedia: false, alasan: `pengecekan gagal (${e.message})` })),
-            withTimeout((deps.modemData || modemData)(customer), 4000).catch(() => null)])
-        : [null, null];
-    const upstream = upstreamNotice();
+            withTimeout((deps.modemData || modemData)(customer), 4000).catch(() => null),
+            withTimeout((deps.checkUpstreamStatus || checkUpstreamStatus)(customer), 3500).catch(() => upstreamNotice())])
+        : [null, null, upstreamNotice()];
+    const upstream = liveUpstream || { aktif: false };
     const verdict = (live || upstream.aktif || String(customer.status).toLowerCase() !== 'active')
         ? conclude({ customer, tagihanBelumLunas: unpaid, mikrotik, modem, upstream }) : null;
     return { dicek_langsung: live, mikrotik, modem, gangguan_jaringan: upstream, ...(verdict || {}) };
@@ -374,4 +485,4 @@ function createLimiter({ max = 8, windowMs = 10 * 60 * 1000 } = {}) {
     };
 }
 
-module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, pppoeStatus };
+module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, analyzeMainDefaultRoutes, checkUpstreamStatus, pppoeStatus };

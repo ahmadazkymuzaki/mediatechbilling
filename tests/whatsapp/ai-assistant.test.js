@@ -78,6 +78,7 @@ test('diagnosis: MikroTik/ACS hanya dicek bila pesan soal koneksi, dan gagal cek
     let live = 0;
     diag.deps.pppoeStatus = async () => { live += 1; return { tersedia: true, online: true, uptime: '1h' }; };
     diag.deps.modemData = async () => ({ redaman_dbm: -20 });
+    diag.deps.checkUpstreamStatus = async () => ({ aktif: false });
     const customer = { id: 1, status: 'active', recent_invoices: [] };
     const idle = await diag.diagnose(customer, 'berapa tagihan saya bulan ini?');
     assert.equal(live, 0);
@@ -135,4 +136,40 @@ test('prompt CS: diagnosis ikut, pesan dibungkus, tag palsu dibuang, riwayat dit
     reset();
     chain.callers.claude = chain.callers.gemini = chain.callers.openai = async () => { throw new Error('mati'); };
     assert.equal(await ai.generateCsResponse({}, 'hai'), null, 'semua model gagal: tidak ada teks balasan');
+});
+
+test('deteksi otomatis Metro iForte down & failover backup ECMP (Starlink + Indibiz)', () => {
+    const baseRoutes = (metroUp, backupUp) => ([
+        { 'dst-address': '0.0.0.0/0', gateway: '223.25.110.133', distance: '1', 'routing-table': 'main', active: 'false', disabled: 'true', comment: 'METRO IFORTE' },
+        { 'dst-address': '0.0.0.0/0', gateway: '1.0.0.1', 'immediate-gw': '223.25.110.133%ether1', distance: '1', 'routing-table': 'main', active: metroUp ? 'true' : 'false', disabled: 'false', comment: 'IFORTE-RECURSIVE' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether4_MINI', distance: '2', 'routing-table': 'main', active: backupUp ? 'true' : 'false', disabled: 'false', comment: 'STARLINK' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether6_INDIBIZ', distance: '2', 'routing-table': 'main', active: backupUp ? 'true' : 'false', disabled: 'false', comment: 'BACKUP-INDIBIZ-MAIN' },
+        { 'dst-address': '0.0.0.0/0', gateway: '192.168.1.1%ether6_INDIBIZ', distance: '2', 'routing-table': 'INDIBIZ', active: 'true', disabled: 'false', comment: 'INDIBIZ' }
+    ]);
+
+    // Normal: Metro iForte UP
+    assert.equal(diag.analyzeMainDefaultRoutes(baseRoutes(true, false)).aktif, false);
+
+    // Metro iForte DOWN -> pindah ke Starlink + Indibiz (ECMP)
+    const onBackup = diag.analyzeMainDefaultRoutes(baseRoutes(false, true));
+    assert.equal(onBackup.aktif, true);
+    assert.equal(onBackup.jenis, 'backup');
+    assert.match(onBackup.gateway_aktif, /ether4_MINI/);
+    assert.match(onBackup.gateway_aktif, /ether6_INDIBIZ/);
+
+    // Semua jalur main DOWN
+    const allDown = diag.analyzeMainDefaultRoutes(baseRoutes(false, false));
+    assert.equal(allDown.aktif, true);
+    assert.equal(allDown.jenis, 'down');
+
+    // Kesimpulan saat backup & pelanggan online
+    const resOnline = diag.conclude({ customer: { status: 'active' }, upstream: onBackup, mikrotik: { tersedia: true, online: true } });
+    assert.match(resOnline.kesimpulan[0], /GANGGUAN DARI PUSAT.*Metro.*jalur cadangan \(backup\)/i);
+    assert.match(resOnline.langkah[0], /tidak perlu restart/i);
+
+    // Saat backup tapi modem pelanggan sendiri OFFLINE (kabel putus), tetap diagnosis offline-nya
+    const resOffline = diag.conclude({ customer: { status: 'active' }, upstream: onBackup, mikrotik: { tersedia: true, online: false }, modem: { redaman_dbm: -30 } });
+    assert.match(resOffline.kesimpulan.join(' '), /GANGGUAN DARI PUSAT/);
+    assert.match(resOffline.kesimpulan.join(' '), /OFFLINE/);
+    assert.match(resOffline.kesimpulan.join(' '), /Redaman optik sangat tinggi/);
 });
