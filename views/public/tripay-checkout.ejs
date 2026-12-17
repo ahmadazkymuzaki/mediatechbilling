@@ -322,12 +322,25 @@
                     </div>
                 <% } else if (paymentData.pay_code) { %>
                     <!-- VA / Retail Section -->
+                    <% const _isRetailMethod = /alfamart|alfamidi|indomaret/i.test(String(paymentData.payment_method || paymentData.payment_name || '')); %>
                     <div class="va-section">
-                        <div class="text-muted small fw-bold uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">Kode Pembayaran / VA</div>
+                        <div class="text-muted small fw-bold uppercase" style="font-size: 0.65rem; letter-spacing: 0.5px;">
+                            <%= _isRetailMethod ? 'Kode Pembayaran Kasir' : 'Nomor Virtual Account' %>
+                        </div>
+                        <% if (_isRetailMethod) { %>
+                            <div class="my-2 p-2 bg-white rounded-3 border d-inline-block" style="max-width: 100%;">
+                                <svg id="retailBarcode" style="max-width: 100%; height: auto;"></svg>
+                            </div>
+                        <% } %>
                         <div class="va-number" id="payCode"><%= paymentData.pay_code %></div>
                         <button class="copy-btn" onclick="copyPayCode()">
                             <i class="bi bi-copy"></i> Salin Kode
                         </button>
+                        <% if (_isRetailMethod) { %>
+                            <p class="small text-muted mt-2 mb-0" style="font-size: 0.76rem;">
+                                Tunjukkan barcode atau sebutkan kode bayar di atas kepada kasir.
+                            </p>
+                        <% } %>
                     </div>
                 <% } else { %>
                     <!-- E-Wallet Direct / Push Payment Section (OVO, DANA, ShopeePay, dll.) -->
@@ -434,6 +447,24 @@
                 width: 220,
                 height: 220
             });
+        </script>
+    <% } %>
+
+    <% const _isRetailBarcode = Boolean(paymentData.pay_code && /alfamart|alfamidi|indomaret/i.test(String(paymentData.payment_method || paymentData.payment_name || ''))); %>
+    <% if (_isRetailBarcode) { %>
+        <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+        <script>
+            try {
+                JsBarcode("#retailBarcode", <%- JSON.stringify(String(paymentData.pay_code)) %>, {
+                    format: "CODE128",
+                    width: 2,
+                    height: 64,
+                    displayValue: false,
+                    margin: 6,
+                    background: "#ffffff",
+                    lineColor: "#0f172a"
+                });
+            } catch (_) {}
         </script>
     <% } %>
 
