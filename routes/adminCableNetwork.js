@@ -2373,4 +2373,93 @@ router.post('/api/splicing-plan/:segment_id', adminAuth, async (req, res) => {
     }
 });
 
+// ============================================================================
+// PIN LOKASI PELANGGAN (Peta Khusus Update Titik Rumah Pelanggan Tanpa Reload)
+// ============================================================================
+router.get('/customer-locations', adminAuth, getAppSettings, async (req, res) => {
+    try {
+        const db = getDatabase();
+        const customers = await new Promise((resolve, reject) => {
+            db.all(`
+                SELECT c.id, c.name, c.phone, c.pppoe_username, c.address, c.status,
+                       c.latitude, c.longitude, c.coverage_area_id,
+                       ca.name as coverage_area_name
+                FROM customers c
+                LEFT JOIN coverage_areas ca ON c.coverage_area_id = ca.id
+                ORDER BY c.name ASC
+            `, [], (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+            });
+        });
+
+        const coverageAreas = await new Promise((resolve) => {
+            db.all('SELECT id, name, code FROM coverage_areas ORDER BY name ASC', [], (err, rows) => {
+                resolve(err ? [] : (rows || []));
+            });
+        });
+
+        db.close();
+
+        res.render('admin/network/customer-locations', {
+            title: 'Pin Lokasi Pelanggan',
+            page: 'customer-locations',
+            appSettings: req.appSettings,
+            customers,
+            coverageAreas,
+            versionInfo: getVersionInfo(),
+            versionBadge: getVersionBadge()
+        });
+    } catch (error) {
+        logger.error('Error loading customer locations page:', error);
+        res.status(500).render('error', {
+            message: 'Gagal memuat halaman Pin Lokasi Pelanggan',
+            error: error.message,
+            appSettings: req.appSettings
+        });
+    }
+});
+
+router.put('/api/customers/:id/location', adminAuth, async (req, res) => {
+    try {
+        const id = Number(req.params.id);
+        const lat = parseFloat(req.body.latitude);
+        const lng = parseFloat(req.body.longitude);
+
+        if (!Number.isInteger(id) || id <= 0) {
+            return res.status(400).json({ success: false, message: 'ID pelanggan tidak valid.' });
+        }
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return res.status(400).json({ success: false, message: 'Koordinat latitude/longitude tidak valid.' });
+        }
+
+        const db = getDatabase();
+        const changes = await new Promise((resolve, reject) => {
+            db.run(
+                'UPDATE customers SET latitude = ?, longitude = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
+                [lat, lng, id],
+                function (err) {
+                    if (err) reject(err);
+                    else resolve(this.changes);
+                }
+            );
+        });
+        db.close();
+
+        if (!changes) {
+            return res.status(404).json({ success: false, message: 'Pelanggan tidak ditemukan.' });
+        }
+
+        invalidateMapCache();
+        return res.json({
+            success: true,
+            message: 'Titik lokasi pelanggan berhasil diperbarui.',
+            data: { id, latitude: lat, longitude: lng }
+        });
+    } catch (error) {
+        logger.error('Error updating customer location:', error);
+        return res.status(500).json({ success: false, message: 'Gagal memperbarui lokasi pelanggan.' });
+    }
+});
+
 module.exports = router;

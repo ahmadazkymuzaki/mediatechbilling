@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pin Lokasi Pelanggan - Admin Portal</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link href="/css/admin-style.css" rel="stylesheet">
+
+    <style>
+        .pin-workspace {
+            display: grid;
+            grid-template-columns: 350px 1fr;
+            gap: 1rem;
+            align-items: stretch;
+        }
+        @media (max-width: 991.98px) {
+            .pin-workspace { grid-template-columns: 1fr; }
+        }
+        .pin-sidebar-card, .pin-map-card {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .pin-sidebar-head {
+            padding: 0.9rem 1rem;
+            border-bottom: 1px solid var(--card-border);
+            display: flex;
+            flex-direction: column;
+            gap: 0.55rem;
+        }
+        .pin-cust-list {
+            flex: 1 1 auto;
+            max-height: 64vh;
+            overflow-y: auto;
+            padding: 0.45rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+        .pin-cust-item {
+            padding: 0.65rem 0.8rem;
+            border-radius: 12px;
+            border: 1px solid transparent;
+            background: transparent;
+            cursor: pointer;
+            transition: all .14s ease;
+            text-align: left;
+            width: 100%;
+        }
+        .pin-cust-item:hover { background: rgba(99, 102, 241, 0.06); border-color: rgba(99, 102, 241, 0.2); }
+        .pin-cust-item.active { background: #eef2ff; border-color: #6366f1; }
+        .pin-cust-name { font-weight: 700; font-size: 0.86rem; color: var(--text-main); line-height: 1.25; }
+        .pin-cust-meta { font-size: 0.74rem; color: var(--text-muted); margin-top: 2px; }
+        .pin-map-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--card-border);
+            background: var(--card-bg);
+        }
+        .pin-map-wrap {
+            position: relative;
+            flex: 1 1 auto;
+        }
+        #customerPinMap {
+            width: 100%;
+            height: 70vh;
+            min-height: 520px;
+            z-index: 1;
+        }
+        .pin-mode-banner {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 900;
+            background: #1e1b4b;
+            color: #ffffff;
+            padding: 0.5rem 1rem;
+            border-radius: 999px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.35);
+            display: none;
+            align-items: center;
+            gap: 0.7rem;
+            font-size: 0.82rem;
+            font-weight: 600;
+            max-width: 92%;
+        }
+        .pin-mode-banner.active { display: inline-flex; }
+        .cust-pin-icon {
+            width: 26px;
+            height: 26px;
+            border-radius: 50%;
+            background: #10b981;
+            border: 2px solid #ffffff;
+            color: #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px;
+            box-shadow: 0 3px 8px rgba(15, 23, 42, 0.35);
+        }
+        .cust-pin-icon.selected {
+            background: #4f46e5;
+            transform: scale(1.2);
+            box-shadow: 0 0 0 4px rgba(79, 70, 229, 0.35);
+        }
+        .cust-name-label {
+            background: rgba(15, 23, 42, 0.82);
+            color: #ffffff;
+            border: none;
+            border-radius: 6px;
+            padding: 2px 6px;
+            font-size: 11px;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        }
+        .cust-name-label::before { display: none; }
+        .map-click-picker { min-width: 250px; }
+        .map-click-results {
+            max-height: 170px;
+            overflow-y: auto;
+            border: 1px solid #e2e8f0;
+            border-radius: 8px;
+            margin-top: 6px;
+        }
+        .map-click-item {
+            padding: 6px 9px;
+            font-size: 0.78rem;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 6px;
+        }
+        .map-click-item:hover { background: #eef2ff; }
+        .pin-toolbar-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.32rem 0.7rem;
+            border-radius: 999px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            user-select: none;
+            transition: all .14s ease;
+        }
+        .pin-toolbar-pill.active {
+            background: #eef2ff;
+            border-color: #6366f1;
+            color: #4f46e5;
+        }
+    </style>
+</head>
+<body>
+    <% const safeSettings = typeof appSettings !== 'undefined' ? appSettings : {}; %>
+    <%- include('../partials/sidebar') %>
+
+    <main class="main-content">
+        <div class="container-fluid py-3">
+            <!-- Header -->
+            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center mb-3 gap-2">
+                <div>
+                    <h4 class="fw-bold text-main mb-0" style="letter-spacing:-0.4px;"><i class="bi bi-geo-alt-fill text-primary me-2"></i>Pin Lokasi Pelanggan</h4>
+                    <p class="text-secondary small mb-0">Klik langsung atap rumah di peta lalu pilih pelanggan, atau pilih pelanggan di kiri lalu klik peta, atau geser pin (drag &amp; drop) — semua tersimpan otomatis tanpa refresh.</p>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-3 py-2 fw-semibold">
+                        Sudah GPS: <strong id="statHasGps">0</strong>
+                    </span>
+                    <span class="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle rounded-pill px-3 py-2 fw-semibold">
+                        Perlu Pin: <strong id="statNeedGps">0</strong>
+                    </span>
+                    <a href="/admin/cable-network/cables" class="btn btn-sm btn-outline-primary rounded-pill px-3 fw-semibold d-flex align-items-center">
+                        <i class="bi bi-bezier2 me-1"></i>Ke Jalur Kabel
+                    </a>
+                </div>
+            </div>
+
+            <div class="pin-workspace">
+                <!-- LEFT: Customer Picker List -->
+                <div class="pin-sidebar-card">
+                    <div class="pin-sidebar-head">
+                        <div class="input-group input-group-sm">
+                            <span class="input-group-text bg-transparent"><i class="bi bi-search text-muted"></i></span>
+                            <input type="text" id="pinCustSearch" class="form-control" placeholder="Cari nama, HP, PPPoE, alamat..." autocomplete="off">
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-6">
+                                <select id="pinAreaFilter" class="form-select form-select-sm">
+                                    <option value="">Semua Area</option>
+                                    <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                                        <% coverageAreas.forEach(area => { %>
+                                            <option value="<%= area.id %>"><%= area.name %></option>
+                                        <% }); %>
+                                    <% } %>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <select id="pinGpsFilter" class="form-select form-select-sm">
+                                    <option value="all">Semua GPS</option>
+                                    <option value="need">Perlu Pin</option>
+                                    <option value="ok">Sudah Ada GPS</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="d-flex justify-content-between align-items-center small text-muted">
+                            <span id="pinListCount">0 pelanggan</span>
+                            <button type="button" id="btnClearSelectedCust" class="btn btn-link btn-sm p-0 text-decoration-none d-none">Lepas pilihan</button>
+                        </div>
+                    </div>
+                    <div id="pinCustomerList" class="pin-cust-list"></div>
+                </div>
+
+                <!-- RIGHT: Interactive Satellite/Road Map -->
+                <div class="pin-map-card">
+                    <div class="pin-map-toolbar">
+                        <div class="btn-group btn-group-sm" role="group" aria-label="Basemap">
+                            <button type="button" class="btn btn-primary fw-semibold" id="btnBaseSat"><i class="bi bi-globe-asia-australia me-1"></i>Satelit</button>
+                            <button type="button" class="btn btn-outline-secondary fw-semibold" id="btnBaseRoad"><i class="bi bi-map me-1"></i>Jalan Biasa</button>
+                        </div>
+
+                        <button type="button" class="pin-toolbar-pill" id="btnToggleMapLabels" title="Tampilkan atau sembunyikan nama jalan/tempat di peta">
+                            <i class="bi bi-signpost-2"></i><span>Label Peta: <strong id="lblMapLabelsState">OFF</strong></span>
+                        </button>
+
+                        <button type="button" class="pin-toolbar-pill active" id="btnToggleCustNames" title="Tampilkan atau sembunyikan nama pelanggan di atas pin">
+                            <i class="bi bi-tag-fill"></i><span>Nama Pelanggan: <strong id="lblCustNamesState">ON</strong></span>
+                        </button>
+
+                        <div class="ms-auto d-flex gap-2">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" id="btnCenterOffice" title="Kembali ke Wilayah Kantor">
+                                <i class="bi bi-building me-1"></i>Kantor
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-primary" id="btnFitAllPins" title="Fit Semua Pin">
+                                <i class="bi bi-fullscreen-exit"></i>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="pin-map-wrap">
+                        <div id="pinModeBanner" class="pin-mode-banner">
+                            <i class="bi bi-crosshair text-warning"></i>
+                            <span id="pinModeText">Klik atap rumah di peta...</span>
+                            <button type="button" class="btn btn-sm btn-light rounded-pill py-0 px-2 fw-bold" id="btnCancelPinMode">Batal</button>
+                        </div>
+                        <div id="customerPinMap"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <div id="toastContainer" class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1200;"></div>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+    (function() {
+        const CUSTOMERS = <%- JSON.stringify(customers || []).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %>;
+        const OFFICE_CENTER = [<%= (typeof mapCenter !== 'undefined' && mapCenter && mapCenter.lat) ? mapCenter.lat : -7.547679 %>, <%= (typeof mapCenter !== 'undefined' && mapCenter && mapCenter.lng) ? mapCenter.lng : 109.224926 %>];
+
+        const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const toNum = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+        const isPlaceholderJakarta = (lat, lng) => (
+            (Math.abs(lat - (-6.2088)) < 0.002 && Math.abs(lng - 106.8456) < 0.002)
+            || (Math.abs(lat - (-6.1753924)) < 0.002 && Math.abs(lng - 106.8271528) < 0.002)
+        );
+        const hasRealGps = (c) => {
+            const lat = toNum(c.latitude), lng = toNum(c.longitude);
+            if (lat === null || lng === null) return false;
+            if (Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001) return false;
+            if (lat < -12 || lat > 7 || lng < 94 || lng > 142) return false;
+            if (isPlaceholderJakarta(lat, lng)) return false;
+            return true;
+        };
+
+        function showToast(type, message) {
+            const id = 't-' + Date.now();
+            const bg = type === 'success' ? '#10b981' : (type === 'danger' ? '#ef4444' : '#4f46e5');
+            const html = `<div id="${id}" class="toast align-items-center text-white border-0 shadow mb-2" role="alert" style="background:${bg};border-radius:12px;">
+                <div class="d-flex"><div class="toast-body fw-semibold small">${esc(message)}</div>
+                <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button></div></div>`;
+            document.getElementById('toastContainer').insertAdjacentHTML('beforeend', html);
+            const el = document.getElementById(id);
+            new bootstrap.Toast(el, { delay: 3000 }).show();
+            el.addEventListener('hidden.bs.toast', () => el.remove());
+        }
+
+        function ensureLeafletLoaded(cb) {
+            if (!document.querySelector('link[href*="leaflet"]')) {
+                const l = document.createElement('link');
+                l.rel = 'stylesheet';
+                l.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                document.head.appendChild(l);
+            }
+            if (typeof window.L !== 'undefined' && typeof window.L.map === 'function') { cb(); return; }
+            let done = false;
+            const finish = () => {
+                if (!done && typeof window.L !== 'undefined' && typeof window.L.map === 'function') { done = true; cb(); }
+            };
+            const load = (url, onFail) => {
+                const s = document.createElement('script');
+                s.src = url;
+                s.onload = finish;
+                s.onerror = onFail || function() {};
+                document.head.appendChild(s);
+            };
+            load('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js', () => load('https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'));
+            const poll = setInterval(() => { if (done) clearInterval(poll); else finish(); }, 100);
+            setTimeout(() => clearInterval(poll), 10000);
+        }
+
+        ensureLeafletLoaded(function bootPinMap() {
+            const mapEl = document.getElementById('customerPinMap');
+            if (!mapEl) return;
+            if (mapEl._leaflet_id) { mapEl._leaflet_id = null; mapEl.innerHTML = ''; }
+
+            let basemapMode = 'sat'; // 'sat' | 'road'
+            let showMapLabels = false; // Google POI/road labels
+            let showCustNames = true;  // Permanent customer name labels above markers
+            let selectedCustomerId = null;
+
+            const cleanPoiStyle = '&apistyle=' + encodeURIComponent('s.t:2|p.v:off,s.t:4|p.v:off');
+            function makeTileLayer() {
+                if (basemapMode === 'sat') {
+                    // lyrs=s (pure satellite no labels) vs lyrs=y (hybrid with road/place names)
+                    const url = showMapLabels
+                        ? 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+                        : 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+                    return L.tileLayer(url, { subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], maxZoom: 21, attribution: '&copy; Google' });
+                } else {
+                    const url = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + (showMapLabels ? '' : cleanPoiStyle);
+                    return L.tileLayer(url, { subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], maxZoom: 21, attribution: '&copy; Google' });
+                }
+            }
+
+            const map = L.map('customerPinMap', { center: OFFICE_CENTER, zoom: 16, minZoom: 5, preferCanvas: true });
+            let activeTile = makeTileLayer().addTo(map);
+            const markerLayer = L.layerGroup().addTo(map);
+            const markerById = new Map();
+
+            function refreshBasemap() {
+                if (activeTile) map.removeLayer(activeTile);
+                activeTile = makeTileLayer().addTo(map);
+            }
+
+            const $btnSat = document.getElementById('btnBaseSat');
+            const $btnRoad = document.getElementById('btnBaseRoad');
+            const $btnLabels = document.getElementById('btnToggleMapLabels');
+            const $lblLabels = document.getElementById('lblMapLabelsState');
+            const $btnCustNames = document.getElementById('btnToggleCustNames');
+            const $lblCustNames = document.getElementById('lblCustNamesState');
+            const $banner = document.getElementById('pinModeBanner');
+            const $bannerText = document.getElementById('pinModeText');
+
+            $btnSat.addEventListener('click', () => {
+                basemapMode = 'sat';
+                $btnSat.className = 'btn btn-primary fw-semibold';
+                $btnRoad.className = 'btn btn-outline-secondary fw-semibold';
+                refreshBasemap();
+            });
+            $btnRoad.addEventListener('click', () => {
+                basemapMode = 'road';
+                $btnRoad.className = 'btn btn-primary fw-semibold';
+                $btnSat.className = 'btn btn-outline-secondary fw-semibold';
+                refreshBasemap();
+            });
+            $btnLabels.addEventListener('click', () => {
+                showMapLabels = !showMapLabels;
+                $btnLabels.classList.toggle('active', showMapLabels);
+                $lblLabels.textContent = showMapLabels ? 'ON' : 'OFF';
+                refreshBasemap();
+            });
+            $btnCustNames.addEventListener('click', () => {
+                showCustNames = !showCustNames;
+                $btnCustNames.classList.toggle('active', showCustNames);
+                $lblCustNames.textContent = showCustNames ? 'ON' : 'OFF';
+                renderMarkers(false);
+            });
+
+            function makePinIcon(isSelected) {
+                return L.divIcon({
+                    className: '',
+                    html: `<div class="cust-pin-icon${isSelected ? ' selected' : ''}"><i class="bi bi-house-fill"></i></div>`,
+                    iconSize: [26, 26],
+                    iconAnchor: [13, 13],
+                    popupAnchor: [0, -14]
+                });
+            }
+
+            async function saveCustomerLocation(customerId, lat, lng) {
+                const cust = CUSTOMERS.find((c) => String(c.id) === String(customerId));
+                if (!cust) return false;
+                try {
+                    const res = await fetch(`/admin/cable-network/api/customers/${cust.id}/location`, {
+                        method: 'PUT',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ latitude: Number(lat.toFixed(7)), longitude: Number(lng.toFixed(7)) })
+                    });
+                    const data = await res.json();
+                    if (!data.success) throw new Error(data.message || 'Gagal menyimpan');
+                    cust.latitude = Number(lat.toFixed(7));
+                    cust.longitude = Number(lng.toFixed(7));
+                    showToast('success', `Titik rumah ${cust.name} tersimpan!`);
+                    updateStats();
+                    renderList();
+                    renderMarkers(false);
+                    return true;
+                } catch (err) {
+                    showToast('danger', err.message || 'Gagal menyimpan lokasi');
+                    return false;
+                }
+            }
+
+            function selectCustomerForPin(custId, flyToPin = true) {
+                selectedCustomerId = custId ? String(custId) : null;
+                const cust = CUSTOMERS.find((c) => String(c.id) === selectedCustomerId);
+                document.getElementById('btnClearSelectedCust').classList.toggle('d-none', !cust);
+                if (cust) {
+                    $bannerText.textContent = `Mode Pin: Klik posisi rumah ${cust.name} di peta`;
+                    $banner.classList.add('active');
+                    mapEl.style.cursor = 'crosshair';
+                    if (flyToPin && hasRealGps(cust)) {
+                        map.flyTo([Number(cust.latitude), Number(cust.longitude)], 18, { duration: 0.5 });
+                    }
+                } else {
+                    $banner.classList.remove('active');
+                    mapEl.style.cursor = '';
+                }
+                renderList();
+                renderMarkers(false);
+            }
+
+            document.getElementById('btnCancelPinMode').addEventListener('click', () => selectCustomerForPin(null, false));
+            document.getElementById('btnClearSelectedCust').addEventListener('click', () => selectCustomerForPin(null, false));
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && selectedCustomerId) selectCustomerForPin(null, false); });
+
+            // Click on Map -> either immediately save for selected customer OR open quick customer picker popup!
+            map.on('click', async (e) => {
+                const { lat, lng } = e.latlng;
+                if (selectedCustomerId) {
+                    const ok = await saveCustomerLocation(selectedCustomerId, lat, lng);
+                    if (ok) selectCustomerForPin(null, false);
+                    return;
+                }
+
+                const popupEl = document.createElement('div');
+                popupEl.className = 'map-click-picker';
+                popupEl.innerHTML = `
+                    <div class="fw-bold text-primary small mb-1"><i class="bi bi-geo-alt-fill me-1"></i>Update Titik ke Pelanggan</div>
+                    <div class="text-muted font-monospace mb-2" style="font-size:0.72rem;">${lat.toFixed(6)}, ${lng.toFixed(6)}</div>
+                    <input type="text" class="form-control form-control-sm" id="popupCustSearch" placeholder="Ketik nama / HP pelanggan..." autocomplete="off">
+                    <div class="map-click-results" id="popupCustResults"></div>
+                `;
+                const popup = L.popup({ maxWidth: 300 }).setLatLng([lat, lng]).setContent(popupEl).openOn(map);
+
+                const $q = popupEl.querySelector('#popupCustSearch');
+                const $res = popupEl.querySelector('#popupCustResults');
+                const renderPopupList = () => {
+                    const term = ($q.value || '').trim().toLowerCase();
+                    const areaId = document.getElementById('pinAreaFilter').value;
+                    const matches = CUSTOMERS.filter((c) => {
+                        if (areaId && String(c.coverage_area_id || '') !== areaId) return false;
+                        if (!term) return true;
+                        return `${c.name} ${c.phone || ''} ${c.pppoe_username || ''} ${c.address || ''}`.toLowerCase().includes(term);
+                    }).slice(0, 20);
+                    if (!matches.length) {
+                        $res.innerHTML = '<div class="p-2 text-center text-muted small">Tidak ditemukan</div>';
+                        return;
+                    }
+                    $res.innerHTML = matches.map((c) => `
+                        <div class="map-click-item" data-pick-id="${c.id}">
+                            <div>
+                                <div class="fw-bold text-dark">${esc(c.name)}</div>
+                                <div class="text-muted" style="font-size:0.7rem;">${esc(c.phone || c.pppoe_username || '-')}${c.coverage_area_name ? ' • ' + esc(c.coverage_area_name) : ''}</div>
+                            </div>
+                            <span class="badge ${hasRealGps(c) ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis'}">${hasRealGps(c) ? 'Update' : 'Set Pin'}</span>
+                        </div>
+                    `).join('');
+                };
+                renderPopupList();
+                setTimeout(() => $q.focus(), 60);
+                $q.addEventListener('input', renderPopupList);
+                $res.addEventListener('click', async (ev) => {
+                    const row = ev.target.closest('[data-pick-id]');
+                    if (!row) return;
+                    const cid = row.getAttribute('data-pick-id');
+                    map.closePopup(popup);
+                    await saveCustomerLocation(cid, lat, lng);
+                });
+            });
+
+            function getFilteredCustomers() {
+                const q = (document.getElementById('pinCustSearch').value || '').trim().toLowerCase();
+                const areaId = document.getElementById('pinAreaFilter').value;
+                const gpsMode = document.getElementById('pinGpsFilter').value;
+                return CUSTOMERS.filter((c) => {
+                    if (areaId && String(c.coverage_area_id || '') !== areaId) return false;
+                    const okGps = hasRealGps(c);
+                    if (gpsMode === 'need' && okGps) return false;
+                    if (gpsMode === 'ok' && !okGps) return false;
+                    if (q) {
+                        const hay = `${c.name} ${c.phone || ''} ${c.pppoe_username || ''} ${c.address || ''} ${c.coverage_area_name || ''}`.toLowerCase();
+                        if (!hay.includes(q)) return false;
+                    }
+                    return true;
+                });
+            }
+
+            function updateStats() {
+                let ok = 0, need = 0;
+                CUSTOMERS.forEach((c) => { if (hasRealGps(c)) ok += 1; else need += 1; });
+                document.getElementById('statHasGps').textContent = ok;
+                document.getElementById('statNeedGps').textContent = need;
+            }
+
+            function renderList() {
+                const listEl = document.getElementById('pinCustomerList');
+                const items = getFilteredCustomers();
+                document.getElementById('pinListCount').textContent = `${items.length} pelanggan`;
+                const sliced = items.slice(0, 120);
+                if (!sliced.length) {
+                    listEl.innerHTML = '<div class="text-center text-muted small py-4">Tidak ada pelanggan sesuai filter.</div>';
+                    return;
+                }
+                listEl.innerHTML = sliced.map((c) => {
+                    const ok = hasRealGps(c);
+                    const isSel = String(c.id) === selectedCustomerId;
+                    return `<button type="button" class="pin-cust-item${isSel ? ' active' : ''}" data-cust-id="${c.id}">
+                        <div class="d-flex justify-content-between align-items-start gap-2">
+                            <div class="pin-cust-name">${esc(c.name)}</div>
+                            <span class="badge ${ok ? 'bg-success-subtle text-success' : 'bg-warning-subtle text-warning-emphasis'} rounded-pill" style="font-size:0.68rem;">${ok ? 'GPS OK' : 'Perlu Pin'}</span>
+                        </div>
+                        <div class="pin-cust-meta">${esc(c.phone || '-')} ${c.coverage_area_name ? '• ' + esc(c.coverage_area_name) : ''}</div>
+                    </button>`;
+                }).join('') + (items.length > 120 ? `<div class="text-center text-muted small py-2">Menampilkan 120 dari ${items.length} — gunakan kolom cari untuk mempersempit.</div>` : '');
+            }
+
+            document.getElementById('pinCustomerList').addEventListener('click', (e) => {
+                const btn = e.target.closest('[data-cust-id]');
+                if (!btn) return;
+                const cid = btn.getAttribute('data-cust-id');
+                selectCustomerForPin(cid === selectedCustomerId ? null : cid, true);
+            });
+
+            function renderMarkers(shouldFit = false) {
+                markerLayer.clearLayers();
+                markerById.clear();
+                const items = getFilteredCustomers();
+                const bounds = [];
+
+                items.forEach((c) => {
+                    if (!hasRealGps(c)) return;
+                    const lat = Number(c.latitude), lng = Number(c.longitude);
+                    const isSel = String(c.id) === selectedCustomerId;
+                    const m = L.marker([lat, lng], { icon: makePinIcon(isSel), draggable: true });
+
+                    if (showCustNames) {
+                        m.bindTooltip(esc(c.name), { permanent: true, direction: 'top', offset: [0, -14], className: 'cust-name-label' });
+                    } else {
+                        m.bindTooltip(esc(c.name), { direction: 'top', offset: [0, -14] });
+                    }
+
+                    m.bindPopup(`
+                        <div class="fw-bold text-dark mb-1">${esc(c.name)}</div>
+                        <div class="small text-muted mb-1">${esc(c.phone || '-')}${c.coverage_area_name ? ' • ' + esc(c.coverage_area_name) : ''}</div>
+                        <div class="small text-secondary mb-2">${esc(c.address || '-')}</div>
+                        <div class="small text-primary"><i class="bi bi-arrows-move me-1"></i>Geser pin langsung untuk update lokasi</div>
+                    `);
+
+                    m.on('dragend', async (ev) => {
+                        const pos = ev.target.getLatLng();
+                        await saveCustomerLocation(c.id, pos.lat, pos.lng);
+                    });
+
+                    markerLayer.addLayer(m);
+                    markerById.set(String(c.id), m);
+                    bounds.push([lat, lng]);
+                });
+
+                if (shouldFit) {
+                    const nearOffice = bounds.filter(([la, lo]) => Math.abs(la - OFFICE_CENTER[0]) <= 0.8 && Math.abs(lo - OFFICE_CENTER[1]) <= 0.8);
+                    if (nearOffice.length) map.fitBounds(nearOffice, { padding: [35, 35], maxZoom: 17 });
+                    else map.setView(OFFICE_CENTER, 16);
+                }
+            }
+
+            document.getElementById('pinCustSearch').addEventListener('input', () => { renderList(); renderMarkers(false); });
+            document.getElementById('pinAreaFilter').addEventListener('change', () => { renderList(); renderMarkers(true); });
+            document.getElementById('pinGpsFilter').addEventListener('change', () => { renderList(); renderMarkers(false); });
+            document.getElementById('btnCenterOffice').addEventListener('click', () => map.flyTo(OFFICE_CENTER, 16, { duration: 0.5 }));
+            document.getElementById('btnFitAllPins').addEventListener('click', () => renderMarkers(true));
+
+            updateStats();
+            renderList();
+            renderMarkers(true);
+            setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 250);
+        });
+    })();
+    </script>
+    <script src="/js/admin-main.js"></script>
+</body>
+</html>
