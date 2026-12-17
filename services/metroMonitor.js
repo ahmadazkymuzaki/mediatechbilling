@@ -19,6 +19,7 @@ const RECOVER_THRESHOLD = 2;
 const DEFAULTS = {
     enabled: true,
     notify_admin_wa: true,
+    notify_fcm_admin_tech: true,
     notify_ai_cs: true,
     router_id: '',
     metro_interface: '',
@@ -35,6 +36,7 @@ function config() {
     const merged = { ...DEFAULTS, ...(saved && typeof saved === 'object' ? saved : {}) };
     merged.enabled = Boolean(merged.enabled);
     merged.notify_admin_wa = Boolean(merged.notify_admin_wa);
+    merged.notify_fcm_admin_tech = Boolean(merged.notify_fcm_admin_tech);
     merged.notify_ai_cs = Boolean(merged.notify_ai_cs);
     merged.router_id = String(merged.router_id || '').trim();
     merged.metro_interface = String(merged.metro_interface || '').trim();
@@ -54,6 +56,7 @@ function saveConfig(input = {}) {
     const next = {
         enabled: input.enabled !== undefined ? (input.enabled === true || input.enabled === 'true' || input.enabled === 1 || input.enabled === '1') : current.enabled,
         notify_admin_wa: input.notify_admin_wa !== undefined ? (input.notify_admin_wa === true || input.notify_admin_wa === 'true' || input.notify_admin_wa === 1 || input.notify_admin_wa === '1') : current.notify_admin_wa,
+        notify_fcm_admin_tech: input.notify_fcm_admin_tech !== undefined ? (input.notify_fcm_admin_tech === true || input.notify_fcm_admin_tech === 'true' || input.notify_fcm_admin_tech === 1 || input.notify_fcm_admin_tech === '1') : current.notify_fcm_admin_tech,
         notify_ai_cs: input.notify_ai_cs !== undefined ? (input.notify_ai_cs === true || input.notify_ai_cs === 'true' || input.notify_ai_cs === 1 || input.notify_ai_cs === '1') : current.notify_ai_cs,
         router_id: input.router_id !== undefined ? String(input.router_id || '').trim().slice(0, 32) : current.router_id,
         metro_interface: input.metro_interface !== undefined ? String(input.metro_interface || '').trim().slice(0, 64) : current.metro_interface,
@@ -180,9 +183,41 @@ async function defaultProbeRoutes(overrideCfg = null) {
     };
 }
 
+async function defaultSendFcmAlert({ title, body, data = {} }) {
+    try {
+        const fcmDeviceService = require('./fcmDeviceService');
+        const results = await Promise.allSettled([
+            fcmDeviceService.dispatchToRole('admin', {
+                title,
+                body,
+                notificationType: 'metro_alert',
+                data: { type: 'metro_alert', click_action: '/admin/settings?section=metro', ...data },
+                triggeredBy: 'metro_monitor'
+            }),
+            fcmDeviceService.dispatchToRole('technician', {
+                title,
+                body,
+                notificationType: 'metro_alert',
+                data: { type: 'metro_alert', click_action: '/technician/monitoring', ...data },
+                triggeredBy: 'metro_monitor'
+            })
+        ]);
+        for (const r of results) {
+            if (r.status === 'rejected') {
+                logger.warn(`[METRO-MONITOR] FCM dispatch gagal: ${r.reason?.message || r.reason}`);
+            }
+        }
+        return results.filter((r) => r.status === 'fulfilled').length;
+    } catch (error) {
+        logger.warn(`[METRO-MONITOR] FCM alert error: ${error.message}`);
+        return 0;
+    }
+}
+
 const deps = {
     probeRoutes: defaultProbeRoutes,
-    sendAdminMessage: defaultSendAdminMessage
+    sendAdminMessage: defaultSendAdminMessage,
+    sendFcmAlert: defaultSendFcmAlert
 };
 
 const runtime = {
@@ -237,6 +272,39 @@ function buildRecoverMessage(info, downSince, now) {
     return lines.join('\n');
 }
 
+function buildFcmDownPayload(info, now) {
+    const isTotalDown = info.state === 'down';
+    const title = isTotalDown
+        ? '🚨 Semua Jalur Internet Down'
+        : '⚠️ Metro Down (Mode Backup)';
+    const body = isTotalDown
+        ? `Jalur utama Metro & backup di ${info.router || 'MikroTik'} terdeteksi DOWN (${formatWib(now)}).`
+        : `Jalur Metro${info.jalur_utama ? ` (${info.jalur_utama})` : ''} DOWN. Traffic dialihkan ke backup${info.gateway_aktif ? `: ${info.gateway_aktif}` : ''} (${formatWib(now)}).`;
+    return {
+        title,
+        body,
+        data: {
+            event: isTotalDown ? 'metro_all_down' : 'metro_backup',
+            router: String(info.router || ''),
+            jalur_utama: String(info.jalur_utama || ''),
+            gateway_aktif: String(info.gateway_aktif || '')
+        }
+    };
+}
+
+function buildFcmRecoverPayload(info, downSince, now) {
+    const duration = downSince ? formatDuration(now.getTime() - downSince) : '-';
+    return {
+        title: '✅ Metro Pulih (Normal Kembali)',
+        body: `Jalur utama Metro di ${info.router || 'MikroTik'} kembali normal. Durasi gangguan: ${duration} (${formatWib(now)}).`,
+        data: {
+            event: 'metro_recovered',
+            router: String(info.router || ''),
+            duration
+        }
+    };
+}
+
 async function tick(now = new Date()) {
     const cfg = config();
     if (!cfg.enabled) return runtime;
@@ -265,6 +333,9 @@ async function tick(now = new Date()) {
                 if (cfg.notify_admin_wa) {
                     await deps.sendAdminMessage(buildRecoverMessage(runtime, prevDownSince, now));
                 }
+                if (cfg.notify_fcm_admin_tech) {
+                    await deps.sendFcmAlert(buildFcmRecoverPayload(runtime, prevDownSince, now));
+                }
             }
         } else {
             runtime.failStreak += 1;
@@ -280,12 +351,18 @@ async function tick(now = new Date()) {
                 if (cfg.notify_admin_wa) {
                     await deps.sendAdminMessage(buildDownMessage(probe, now));
                 }
+                if (cfg.notify_fcm_admin_tech) {
+                    await deps.sendFcmAlert(buildFcmDownPayload(probe, now));
+                }
             } else if (runtime.state === 'backup' && probe.state === 'down' && runtime.failStreak >= FAIL_THRESHOLD) {
                 runtime.state = 'down';
                 runtime.gateway_aktif = '';
                 logger.error('[METRO-MONITOR] Eskalasi: backup ikut DOWN (semua jalur mati)');
                 if (cfg.notify_admin_wa) {
                     await deps.sendAdminMessage(buildDownMessage(probe, now));
+                }
+                if (cfg.notify_fcm_admin_tech) {
+                    await deps.sendFcmAlert(buildFcmDownPayload(probe, now));
                 }
             } else if (runtime.state !== 'normal') {
                 runtime.jalur_utama = probe.jalur_utama || runtime.jalur_utama;
