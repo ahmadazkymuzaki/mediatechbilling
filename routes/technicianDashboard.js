@@ -291,6 +291,27 @@ router.get('/monitoring', technicianAuth, async (req, res) => {
 });
 
 /**
+ * Modem Viewer khusus Portal Teknisi (halaman simpel & mobile-friendly, memakai engine proxy yang sama)
+ */
+router.get('/modem-viewer', technicianAuth, async (req, res) => {
+    try {
+        const { ip, port, name } = req.query || {};
+        res.render('technician/network/modem_viewer', {
+            title: 'Modem Viewer - Portal Teknisi',
+            page: 'modem_viewer',
+            technician: req.technician,
+            prefillIp: ip || '',
+            prefillPort: port || '80',
+            prefillName: name || '',
+            unreadNotifCount: await userNotificationService.countUnread(req.technician.id, 'Technician')
+        });
+    } catch (error) {
+        logger.error('Error rendering technician modem viewer:', error);
+        res.redirect('/technician/dashboard');
+    }
+});
+
+/**
  * Monitoring PPPoE Active - Halaman monitoring realtime dari MikroTik
  */
 router.get('/monitoring/pppoe', technicianAuth, async (req, res) => {

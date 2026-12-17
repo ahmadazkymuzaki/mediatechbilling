@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title><%= title || 'Modem Viewer - Portal Teknisi' %></title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link rel="stylesheet" href="/css/technician-portal.css">
+    <style>
+        .tmv-wrap {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 12px 12px 84px;
+        }
+        .tmv-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 14px;
+            overflow: hidden;
+            box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+        }
+        .tmv-controls {
+            padding: 12px;
+            background: #f8fafc;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .tmv-ip-wrap {
+            position: relative;
+        }
+        .tmv-suggest {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            z-index: 1050;
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            margin-top: 4px;
+            max-height: 240px;
+            overflow-y: auto;
+            box-shadow: 0 10px 24px rgba(15, 23, 42, 0.12);
+            display: none;
+        }
+        .tmv-suggest.show { display: block; }
+        .tmv-suggest-item {
+            padding: 9px 12px;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.85rem;
+        }
+        .tmv-suggest-item:last-child { border-bottom: none; }
+        .tmv-suggest-item:hover { background: #eff6ff; }
+        .tmv-port-chip {
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #475569;
+            border-radius: 6px;
+            padding: 2px 8px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        .tmv-port-chip.active, .tmv-port-chip:hover {
+            border-color: #2563eb;
+            background: #eff6ff;
+            color: #1d4ed8;
+        }
+        .tmv-stage {
+            position: relative;
+            width: 100%;
+            height: calc(100vh - 275px);
+            min-height: 440px;
+            background: #f1f5f9;
+        }
+        .tmv-stage.is-fullscreen {
+            position: fixed;
+            inset: 0;
+            height: 100vh !important;
+            z-index: 2050;
+            background: #0f172a;
+        }
+        .tmv-fs-exit {
+            display: none;
+            position: fixed;
+            top: 10px;
+            right: 12px;
+            z-index: 2060;
+        }
+        .tmv-stage.is-fullscreen .tmv-fs-exit { display: inline-flex; }
+        .tmv-iframe {
+            width: 100%;
+            height: 100%;
+            border: 0;
+            background: #ffffff;
+            display: none;
+        }
+        .tmv-empty {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+            color: #64748b;
+        }
+        .tmv-empty-icon {
+            width: 56px;
+            height: 56px;
+            border-radius: 14px;
+            background: #eff6ff;
+            color: #2563eb;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.6rem;
+            margin-bottom: 12px;
+        }
+        .tmv-statusbar {
+            padding: 8px 12px;
+            background: #ffffff;
+            border-top: 1px solid #e2e8f0;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-size: 0.78rem;
+            color: #64748b;
+        }
+    </style>
+</head>
+<body class="tp-body">
+    <%- include('../partials/sidebar_offcanvas', { activePage: 'modem_viewer' }) %>
+    <%- include('../partials/topbar', { pageTitle: 'Modem Viewer' }) %>
+
+    <main class="tmv-wrap">
+        <div class="tmv-card">
+            <div class="tmv-controls">
+                <form id="tmvForm" class="row g-2 align-items-end" autocomplete="off">
+                    <div class="col-12 col-md-6">
+                        <label for="tmvIpInput" class="form-label small fw-semibold text-secondary mb-1">IP Modem atau Cari Username PPPoE</label>
+                        <div class="tmv-ip-wrap">
+                            <input
+                                type="text"
+                                id="tmvIpInput"
+                                class="form-control"
+                                value="<%= prefillIp || '' %>"
+                                placeholder="Contoh: 10.x.x.x atau ketik nama / PPPoE..."
+                                required
+                            >
+                            <div id="tmvSuggest" class="tmv-suggest"></div>
+                        </div>
+                    </div>
+
+                    <div class="col-5 col-md-2">
+                        <label for="tmvPortInput" class="form-label small fw-semibold text-secondary mb-1">Port</label>
+                        <input type="number" id="tmvPortInput" class="form-control" value="<%= prefillPort || '80' %>" min="1" max="65535" required>
+                    </div>
+
+                    <div class="col-7 col-md-4 d-flex gap-2">
+                        <button type="submit" id="tmvConnectBtn" class="btn btn-primary flex-grow-1 fw-semibold">
+                            <i class="bi bi-plug-fill me-1"></i> Connect
+                        </button>
+                        <button type="button" id="tmvDisconnectBtn" class="btn btn-outline-danger d-none" title="Putuskan sesi modem">
+                            <i class="bi bi-box-arrow-right"></i>
+                        </button>
+                        <button type="button" id="tmvFullscreenBtn" class="btn btn-outline-secondary d-none" title="Layar penuh">
+                            <i class="bi bi-arrows-fullscreen"></i>
+                        </button>
+                    </div>
+                </form>
+
+                <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-2">
+                    <div class="d-flex flex-wrap align-items-center gap-1">
+                        <span class="small text-muted me-1">Port cepat:</span>
+                        <button type="button" class="tmv-port-chip" data-port="80">80</button>
+                        <button type="button" class="tmv-port-chip" data-port="8080">8080</button>
+                        <button type="button" class="tmv-port-chip" data-port="443">443</button>
+                        <button type="button" class="tmv-port-chip" data-port="8443">8443</button>
+                    </div>
+                    <a href="#" id="tmvNewTabLink" target="_blank" rel="noopener noreferrer" class="small fw-semibold text-decoration-none d-none">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>Buka di Tab Baru
+                    </a>
+                </div>
+
+                <div id="tmvAlert" class="alert alert-danger py-2 px-3 small mt-2 mb-0 d-none"></div>
+            </div>
+
+            <div class="tmv-stage" id="tmvStage">
+                <button type="button" id="tmvExitFsBtn" class="btn btn-dark btn-sm tmv-fs-exit shadow">
+                    <i class="bi bi-fullscreen-exit me-1"></i> Keluar Layar Penuh
+                </button>
+                <div class="tmv-empty" id="tmvEmpty">
+                    <div class="tmv-empty-icon"><i class="bi bi-router"></i></div>
+                    <h6 class="fw-bold text-dark mb-1">Akses WebUI Modem Jarak Jauh</h6>
+                    <p class="small mb-0" style="max-width: 360px;">
+                        Masukkan IP modem atau cari username PPPoE pelanggan di atas lalu tekan <strong>Connect</strong>. Bisa diakses langsung lewat data seluler.
+                    </p>
+                </div>
+                <iframe id="tmvIframe" class="tmv-iframe" src="about:blank" title="Modem WebUI"></iframe>
+            </div>
+
+            <div class="tmv-statusbar">
+                <span id="tmvStatusText"><i class="bi bi-circle-fill text-secondary me-1" style="font-size: 8px;"></i>Belum terhubung</span>
+                <span class="text-muted">Proxy aman via server billing</span>
+            </div>
+        </div>
+    </main>
+
+    <%- include('../partials/bottom_nav', { activePage: 'monitoring' }) %>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        (function() {
+            const ipInput = document.getElementById('tmvIpInput');
+            const portInput = document.getElementById('tmvPortInput');
+            const suggestBox = document.getElementById('tmvSuggest');
+            const form = document.getElementById('tmvForm');
+            const connectBtn = document.getElementById('tmvConnectBtn');
+            const disconnectBtn = document.getElementById('tmvDisconnectBtn');
+            const fullscreenBtn = document.getElementById('tmvFullscreenBtn');
+            const exitFsBtn = document.getElementById('tmvExitFsBtn');
+            const newTabLink = document.getElementById('tmvNewTabLink');
+            const alertBox = document.getElementById('tmvAlert');
+            const stage = document.getElementById('tmvStage');
+            const emptyBox = document.getElementById('tmvEmpty');
+            const iframe = document.getElementById('tmvIframe');
+            const statusText = document.getElementById('tmvStatusText');
+
+            let activeSessionId = null;
+            let selectedCustomerName = <%- JSON.stringify(prefillName || '') %>;
+            let lookupTimer = null;
+
+            function showAlert(msg) {
+                if (!msg) {
+                    alertBox.classList.add('d-none');
+                    alertBox.textContent = '';
+                    return;
+                }
+                alertBox.textContent = msg;
+                alertBox.classList.remove('d-none');
+            }
+
+            function setStatus(connected, text) {
+                const dot = connected ? 'text-success' : 'text-secondary';
+                statusText.innerHTML = `<i class="bi bi-circle-fill ${dot} me-1" style="font-size: 8px;"></i>${text}`;
+            }
+
+            document.querySelectorAll('.tmv-port-chip').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    portInput.value = btn.dataset.port;
+                    document.querySelectorAll('.tmv-port-chip').forEach(b => b.classList.remove('active'));
+                    btn.classList.add('active');
+                });
+            });
+
+            // Live lookup PPPoE / IP
+            ipInput.addEventListener('input', () => {
+                clearTimeout(lookupTimer);
+                const q = ipInput.value.trim();
+                if (q.length < 2 || /^\d{1,3}(\.\d{1,3}){3}$/.test(q)) {
+                    suggestBox.classList.remove('show');
+                    return;
+                }
+                lookupTimer = setTimeout(async () => {
+                    try {
+                        const res = await fetch('/admin/modem-proxy/pppoe-lookup?q=' + encodeURIComponent(q), { credentials: 'same-origin' });
+                        const data = await res.json();
+                        const items = Array.isArray(data.items) ? data.items : (Array.isArray(data.results) ? data.results : []);
+                        if (!items.length) {
+                            suggestBox.classList.remove('show');
+                            return;
+                        }
+                        suggestBox.innerHTML = items.slice(0, 10).map(item => {
+                            const ip = item.ip || item.address || '';
+                            const name = item.customerName || item.customer_name || item.name || item.username || '-';
+                            const user = item.username || item.pppoe || item.name || '';
+                            return `<div class="tmv-suggest-item" data-ip="${String(ip).replace(/"/g, '&quot;')}" data-name="${String(name).replace(/"/g, '&quot;')}">
+                                <div>
+                                    <div class="fw-semibold text-dark">${name}</div>
+                                    <div class="small text-muted">${user}</div>
+                                </div>
+                                <span class="badge bg-primary-subtle text-primary font-monospace">${ip}</span>
+                            </div>`;
+                        }).join('');
+                        suggestBox.querySelectorAll('.tmv-suggest-item').forEach(el => {
+                            el.addEventListener('click', () => {
+                                ipInput.value = el.dataset.ip || '';
+                                selectedCustomerName = el.dataset.name || '';
+                                suggestBox.classList.remove('show');
+                            });
+                        });
+                        suggestBox.classList.add('show');
+                    } catch (_) {
+                        suggestBox.classList.remove('show');
+                    }
+                }, 260);
+            });
+
+            document.addEventListener('click', (e) => {
+                if (!e.target.closest('.tmv-ip-wrap')) suggestBox.classList.remove('show');
+            });
+
+            async function disconnectCurrent() {
+                if (!activeSessionId) return;
+                const sid = activeSessionId;
+                activeSessionId = null;
+                iframe.src = 'about:blank';
+                iframe.style.display = 'none';
+                emptyBox.style.display = 'flex';
+                disconnectBtn.classList.add('d-none');
+                fullscreenBtn.classList.add('d-none');
+                newTabLink.classList.add('d-none');
+                stage.classList.remove('is-fullscreen');
+                setStatus(false, 'Sesi diputus');
+                try {
+                    await fetch(`/admin/modem-proxy/session/${encodeURIComponent(sid)}/logout`, {
+                        method: 'POST',
+                        credentials: 'same-origin'
+                    });
+                } catch (_) {}
+            }
+
+            disconnectBtn.addEventListener('click', disconnectCurrent);
+            fullscreenBtn.addEventListener('click', () => stage.classList.toggle('is-fullscreen'));
+            exitFsBtn.addEventListener('click', () => stage.classList.remove('is-fullscreen'));
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape') stage.classList.remove('is-fullscreen');
+            });
+
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                showAlert('');
+                const ip = ipInput.value.trim();
+                const port = parseInt(portInput.value, 10) || 80;
+                if (!ip) return;
+
+                if (activeSessionId) await disconnectCurrent();
+
+                const origHtml = connectBtn.innerHTML;
+                connectBtn.disabled = true;
+                connectBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Menghubungkan...';
+                setStatus(false, `Menghubungi ${ip}:${port}...`);
+
+                try {
+                    const res = await fetch('/admin/modem-proxy/connect', {
+                        method: 'POST',
+                        credentials: 'same-origin',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ ip, port, customerName: selectedCustomerName, protocol: 'auto' })
+                    });
+                    const data = await res.json();
+                    if (!res.ok || !data.success || !data.sessionId) {
+                        showAlert(data.message || 'Gagal terhubung ke modem.');
+                        setStatus(false, 'Gagal terhubung');
+                        return;
+                    }
+                    activeSessionId = data.sessionId;
+                    const entryUrl = data.entryUrl || `/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}/`;
+                    emptyBox.style.display = 'none';
+                    iframe.style.display = 'block';
+                    iframe.src = entryUrl;
+                    disconnectBtn.classList.remove('d-none');
+                    fullscreenBtn.classList.remove('d-none');
+                    newTabLink.href = entryUrl;
+                    newTabLink.classList.remove('d-none');
+                    setStatus(true, `Terhubung ke ${data.ip || ip}:${data.port || port}${selectedCustomerName ? ' (' + selectedCustomerName + ')' : ''}`);
+                } catch (err) {
+                    showAlert('Koneksi gagal: ' + (err.message || 'server tidak merespons'));
+                    setStatus(false, 'Error koneksi');
+                } finally {
+                    connectBtn.disabled = false;
+                    connectBtn.innerHTML = origHtml;
+                }
+            });
+
+            window.addEventListener('beforeunload', () => {
+                if (activeSessionId && navigator.sendBeacon) {
+                    navigator.sendBeacon(`/admin/modem-proxy/session/${encodeURIComponent(activeSessionId)}/logout`);
+                }
+            });
+
+            if (ipInput.value.trim()) {
+                form.dispatchEvent(new Event('submit'));
+            }
+        })();
+    </script>
+</body>
+</html>

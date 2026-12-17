@@ -502,14 +502,19 @@ function decodeTextBuffer(buffer, contentType = '') {
 
 router.get('/', adminOrTechnicianAuth, (req, res) => {
     const { ip, port, name } = req.query;
+    if (req.isTechnicianModemViewer) {
+        const qs = new URLSearchParams();
+        if (ip) qs.set('ip', ip);
+        if (port) qs.set('port', port);
+        if (name) qs.set('name', name);
+        return res.redirect('/technician/modem-viewer' + (qs.toString() ? `?${qs.toString()}` : ''));
+    }
     res.render('admin/tools/modem-viewer', {
         title: 'Modem Viewer',
         page: 'modem_viewer',
         prefillIp: ip || '',
         prefillPort: port || '80',
-        prefillName: name || '',
-        isTechnicianPortal: Boolean(req.isTechnicianModemViewer),
-        technician: req.technician || null
+        prefillName: name || ''
     });
 });
 
