@@ -13,7 +13,21 @@ const needsNetworkCheck = (text) => NETWORK_INTENT.test(String(text || ''));
 
 const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))]);
 
-/** Status sesi PPPoE di MikroTik (print saja). */
+function formatBps(bps) {
+    const n = Number(bps) || 0;
+    if (n >= 1000000) return `${(n / 1000000).toFixed(2)} Mbps`;
+    if (n >= 1000) return `${Math.round(n / 1000)} Kbps`;
+    return `${Math.round(n)} bps`;
+}
+
+function parsePackageMbps(text) {
+    const m = String(text || '').match(/(\d+(?:[.,]\d+)?)\s*m(?:bps|b)?\b/i);
+    if (!m) return null;
+    const v = Number(m[1].replace(',', '.'));
+    return Number.isFinite(v) && v > 0 ? v : null;
+}
+
+/** Status sesi PPPoE + traffic live di MikroTik (read-only print & monitor-traffic once). */
 async function pppoeStatus(customer) {
     const username = String(customer.pppoe_username || '').trim();
     if (!username) return { tersedia: false, alasan: 'pelanggan tidak memakai akun PPPoE (mis. IP statis)' };
@@ -31,8 +45,41 @@ async function pppoeStatus(customer) {
             reached += 1;
             const active = (await conn.write('/ppp/active/print', [`?name=${username}`]))[0];
             const secret = (await conn.write('/ppp/secret/print', [`?name=${username}`]))[0];
-            if (active) return { tersedia: true, online: true, ip: active.address || '', uptime: active.uptime || '', router: router.name, profil: secret?.profile || '', nonaktif: secret?.disabled === 'true' };
-            if (secret) return { tersedia: true, online: false, router: router.name, profil: secret.profile || '', nonaktif: secret.disabled === 'true' };
+            if (active) {
+                let traffic = null;
+                try {
+                    const ifaceName = active.interface || `<pppoe-${username}>`;
+                    const tRes = await withTimeout(
+                        conn.write('/interface/monitor-traffic', [`=interface=${ifaceName}`, '=once=']),
+                        2500
+                    );
+                    if (tRes && tRes[0]) {
+                        // Pada interface <pppoe-user>, TX router = Download pelanggan, RX router = Upload pelanggan
+                        const dlBps = parseInt(tRes[0]['tx-bits-per-second'] || 0, 10) || 0;
+                        const ulBps = parseInt(tRes[0]['rx-bits-per-second'] || 0, 10) || 0;
+                        traffic = {
+                            interface: ifaceName,
+                            download: formatBps(dlBps),
+                            upload: formatBps(ulBps),
+                            download_mbps: Math.round((dlBps / 1000000) * 100) / 100,
+                            upload_mbps: Math.round((ulBps / 1000000) * 100) / 100
+                        };
+                    }
+                } catch (_) {
+                    // Gagal baca traffic tidak boleh menggagalkan cek status PPPoE
+                }
+                return {
+                    tersedia: true,
+                    online: true,
+                    ip: active.address || '',
+                    uptime: active.uptime || '',
+                    router: router.name,
+                    profil: secret?.profile || '',
+                    nonaktif: secret?.disabled === 'true',
+                    traffic
+                };
+            }
+            if (secret) return { tersedia: true, online: false, router: router.name, profil: secret.profile || '', nonaktif: secret.disabled === 'true', traffic: null };
         } catch (error) {
             logger.warn(`[AI-DIAG] router ${router.name}: ${error.message}`);
         }
@@ -89,7 +136,15 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
             kesimpulan.push('Akun PPPoE pelanggan dinonaktifkan di router.');
             langkah.push('Sampaikan bahwa akun sedang dinonaktifkan dan akan kami teruskan ke tim untuk dicek, dikabari di chat ini. Jangan menyuruh pelanggan menghubungi admin.');
         } else if (mikrotik.online) {
-            kesimpulan.push(`Koneksi PPPoE pelanggan AKTIF (online${mikrotik.uptime ? `, sudah tersambung ${mikrotik.uptime}` : ''}). Jalur dari sisi kami normal.`);
+            const tInfo = mikrotik.traffic
+                ? ` | Traffic saat ini: Download ${mikrotik.traffic.download}, Upload ${mikrotik.traffic.upload}`
+                : '';
+            kesimpulan.push(`Koneksi PPPoE pelanggan AKTIF (online${mikrotik.uptime ? `, sudah tersambung ${mikrotik.uptime}` : ''}${tInfo}). Jalur dari sisi kami normal.`);
+            const pkgMbps = parsePackageMbps(customer.package_name || customer.package || mikrotik.profil);
+            if (mikrotik.traffic && pkgMbps && mikrotik.traffic.download_mbps >= pkgMbps * 0.75) {
+                kesimpulan.push(`Pemakaian bandwidth saat ini tinggi (${mikrotik.traffic.download} dari kapasitas paket ~${pkgMbps} Mbps), sehingga wajar jika terasa lambat saat dipakai bersamaan.`);
+                langkah.push('Informasikan bahwa bandwidth sedang terpakai penuh/tinggi (kemungkinan ada perangkat yang sedang download/streaming/update). Sarankan cek perangkat yang terhubung ke WiFi atau kurangi pemakaian berat bersamaan.');
+            }
             langkah.push('Kemungkinan masalah di WiFi atau perangkat pelanggan: minta restart modem (cabut adaptor 10 detik), cek apakah semua perangkat atau hanya satu, dan dekatkan perangkat ke modem.');
             langkah.push('Bila hanya situs/aplikasi tertentu yang lambat, minta sebutkan situs/aplikasinya.');
         } else {
