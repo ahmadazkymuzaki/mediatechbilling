@@ -984,10 +984,12 @@ router.get('/cables', adminAuth, getAppSettings, async (req, res) => {
         const cableRoutes = await new Promise((resolve, reject) => {
             db.all(`
                 SELECT cr.*, 
-                       c.name as customer_name, c.phone as customer_phone,
+                       c.name as customer_name, c.phone as customer_phone, c.address as customer_address,
                        c.latitude as customer_latitude, c.longitude as customer_longitude,
-                       o.name as odp_name, o.code as odp_code,
-                       o.latitude as odp_latitude, o.longitude as odp_longitude
+                       c.coverage_area_id as customer_area_id,
+                       o.name as odp_name, o.code as odp_code, o.type as odp_type,
+                       o.latitude as odp_latitude, o.longitude as odp_longitude,
+                       o.coverage_area_id as odp_area_id
                 FROM cable_routes cr
                 JOIN customers c ON cr.customer_id = c.id
                 JOIN odps o ON cr.odp_id = o.id
@@ -998,24 +1000,39 @@ router.get('/cables', adminAuth, getAppSettings, async (req, res) => {
             });
         });
         
-        // Ambil data ODP untuk dropdown
+        // Ambil data ODP/ODC aktif beserta coverage area
         const odps = await new Promise((resolve, reject) => {
-            db.all('SELECT * FROM odps WHERE status = "active" ORDER BY name', [], (err, rows) => {
+            db.all(`
+                SELECT o.*, ca.name as coverage_area_name
+                FROM odps o
+                LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                WHERE o.status = 'active'
+                ORDER BY o.name
+            `, [], (err, rows) => {
                 if (err) reject(err);
                 else resolve(rows);
             });
         });
         
-        // Ambil data customers tanpa cable route
+        // Ambil data customers tanpa cable route (beserta nama coverage area)
         const customersWithoutCable = await new Promise((resolve, reject) => {
             db.all(`
-                SELECT c.* FROM customers c
+                SELECT c.id, c.name, c.phone, c.address, c.latitude, c.longitude, c.coverage_area_id,
+                       ca.name as coverage_area_name
+                FROM customers c
                 LEFT JOIN cable_routes cr ON c.id = cr.customer_id
+                LEFT JOIN coverage_areas ca ON c.coverage_area_id = ca.id
                 WHERE cr.id IS NULL AND c.latitude IS NOT NULL AND c.longitude IS NOT NULL
                 ORDER BY c.name
             `, [], (err, rows) => {
                 if (err) reject(err);
                 else resolve(rows);
+            });
+        });
+
+        const coverageAreas = await new Promise((resolve) => {
+            db.all('SELECT id, name, code FROM coverage_areas ORDER BY name ASC', [], (err, rows) => {
+                resolve(err ? [] : (rows || []));
             });
         });
         
@@ -1028,6 +1045,7 @@ router.get('/cables', adminAuth, getAppSettings, async (req, res) => {
             cableRoutes: cableRoutes,
             odps: odps,
             customersWithoutCable: customersWithoutCable,
+            coverageAreas: coverageAreas,
             versionInfo: getVersionInfo(),
             versionBadge: getVersionBadge()
         });
@@ -1128,6 +1146,23 @@ router.post('/cables', adminAuth, async (req, res) => {
                 else resolve();
             });
         });
+
+        // Ambil baris lengkap cable route untuk update peta & tabel tanpa reload
+        const createdRoute = await new Promise((resolve) => {
+            db.get(`
+                SELECT cr.*,
+                       c.name as customer_name, c.phone as customer_phone, c.address as customer_address,
+                       c.latitude as customer_latitude, c.longitude as customer_longitude,
+                       c.coverage_area_id as customer_area_id,
+                       o.name as odp_name, o.code as odp_code, o.type as odp_type,
+                       o.latitude as odp_latitude, o.longitude as odp_longitude,
+                       o.coverage_area_id as odp_area_id
+                FROM cable_routes cr
+                JOIN customers c ON cr.customer_id = c.id
+                JOIN odps o ON cr.odp_id = o.id
+                WHERE cr.id = ?
+            `, [cableId], (err, row) => resolve(err ? null : row));
+        });
         
         db.close();
         
@@ -1135,7 +1170,7 @@ router.post('/cables', adminAuth, async (req, res) => {
         res.json({
             success: true,
             message: 'Jalur kabel berhasil ditambahkan dan disinkronkan ke pelanggan',
-            data: { 
+            data: createdRoute || { 
                 id: cableId,
                 cable_length: calculatedLength
             }
@@ -1253,9 +1288,21 @@ router.put('/cables/:id', adminAuth, async (req, res) => {
             });
         });
 
-        // Verifikasi data setelah update
+        // Verifikasi data setelah update (lengkap untuk update peta & tabel tanpa reload)
         const updatedCable = await new Promise((resolve, reject) => {
-            db.get('SELECT * FROM cable_routes WHERE id = ?', [id], (err, row) => {
+            db.get(`
+                SELECT cr.*,
+                       c.name as customer_name, c.phone as customer_phone, c.address as customer_address,
+                       c.latitude as customer_latitude, c.longitude as customer_longitude,
+                       c.coverage_area_id as customer_area_id,
+                       o.name as odp_name, o.code as odp_code, o.type as odp_type,
+                       o.latitude as odp_latitude, o.longitude as odp_longitude,
+                       o.coverage_area_id as odp_area_id
+                FROM cable_routes cr
+                JOIN customers c ON cr.customer_id = c.id
+                JOIN odps o ON cr.odp_id = o.id
+                WHERE cr.id = ?
+            `, [id], (err, row) => {
                 if (err) reject(err);
                 else resolve(row);
             });

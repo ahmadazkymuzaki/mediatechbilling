@@ -14,11 +14,156 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/boxicons@2.1.4/css/boxicons.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
 
     <!-- Custom Styles (Anti-Gravity Theme) -->
     
     <link href="/css/admin-style.css" rel="stylesheet">
     <style>
+        .cable-map-shell {
+            background: var(--card-bg);
+            border: 1px solid var(--card-border);
+            border-radius: 18px;
+            overflow: hidden;
+            position: relative;
+        }
+        .cable-map-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.6rem;
+            align-items: center;
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--card-border);
+            background: var(--card-bg);
+        }
+        #cableInteractiveMap {
+            width: 100%;
+            height: 66vh;
+            min-height: 500px;
+            z-index: 1;
+        }
+        .draw-mode-banner {
+            position: absolute;
+            top: 72px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 900;
+            background: #1e1b4b;
+            color: #ffffff;
+            padding: 0.55rem 1rem;
+            border-radius: 999px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.35);
+            display: none;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 0.83rem;
+            font-weight: 600;
+            max-width: 92%;
+        }
+        .draw-mode-banner.active { display: inline-flex; }
+        .map-legend-floating {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.85rem;
+            padding: 0.6rem 1rem;
+            border-top: 1px solid var(--card-border);
+            font-size: 0.78rem;
+            color: var(--text-muted);
+            background: var(--card-bg);
+        }
+        .map-legend-dot {
+            display: inline-block;
+            width: 11px;
+            height: 11px;
+            border-radius: 50%;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+        .map-marker-pin {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #ffffff;
+            font-size: 13px;
+            border: 2px solid #ffffff;
+            box-shadow: 0 3px 8px rgba(15, 23, 42, 0.35);
+            transition: transform .15s ease;
+        }
+        .map-marker-pin:hover { transform: scale(1.15); }
+        .pin-house-unconnected { width: 28px; height: 28px; border-radius: 50%; background: #f59e0b; }
+        .pin-house-connected { width: 26px; height: 26px; border-radius: 50%; background: #10b981; }
+        .pin-odp { width: 30px; height: 30px; border-radius: 8px; background: #4f46e5; }
+        .pin-odc { width: 32px; height: 32px; border-radius: 8px; background: #9333ea; }
+        .leaflet-popup-content { margin: 12px 14px; min-width: 250px; }
+        .popup-nearest-btn {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            width: 100%;
+            text-align: left;
+            padding: 6px 9px;
+            border-radius: 8px;
+            border: 1px solid #e2e8f0;
+            background: #f8fafc;
+            margin-bottom: 5px;
+            cursor: pointer;
+            transition: all .15s ease;
+            font-size: 0.78rem;
+        }
+        .popup-nearest-btn:hover {
+            background: #eef2ff;
+            border-color: #6366f1;
+        }
+        .port-picker-grid {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 8px;
+        }
+        .port-pill {
+            min-width: 36px;
+            height: 32px;
+            padding: 0 8px;
+            border-radius: 8px;
+            border: 1px solid #cbd5e1;
+            background: #ffffff;
+            color: #0f172a;
+            font-size: 0.78rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all .12s ease;
+        }
+        .port-pill:hover:not(:disabled) { border-color: #4f46e5; background: #eef2ff; color: #4f46e5; }
+        .port-pill.selected { background: #4f46e5; border-color: #4f46e5; color: #ffffff; }
+        .port-pill.used { background: #f1f5f9; border-color: #e2e8f0; color: #94a3b8; text-decoration: line-through; cursor: not-allowed; }
+        .view-mode-pills .btn { border-radius: 999px; font-weight: 700; font-size: 0.84rem; padding: 0.45rem 1rem; }
+        .map-search-box { position: relative; min-width: 230px; flex: 1 1 240px; }
+        .map-search-dropdown {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            border-radius: 10px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.18);
+            z-index: 1050;
+            max-height: 240px;
+            overflow-y: auto;
+            margin-top: 4px;
+            display: none;
+        }
+        .map-search-item {
+            padding: 8px 12px;
+            font-size: 0.8rem;
+            cursor: pointer;
+            border-bottom: 1px solid #f1f5f9;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .map-search-item:hover { background: #eef2ff; }
         .search-results-wrapper { position: relative; }
         .search-results-container {
             position: absolute;
@@ -79,19 +224,19 @@
                 <h3 class="fw-extrabold text-white mb-1" style="letter-spacing: -0.5px; text-shadow: var(--text-shadow);">Cable Routes</h3>
                 <p class="text-secondary mb-0" style="font-size: 0.95rem;">Kelola jalur kabel dari ODP ke pelanggan (Distribusi & Akses)</p>
             </div>
-            <div class="mt-3 mt-md-0 d-flex gap-2 align-items-center">
-                 <button type="button" class="theme-toggle-btn d-none d-md-flex me-2" onclick="toggleTheme()" title="Toggle Theme">
-                    <i class="bi bi-moon-stars-fill theme-icon text-primary"></i>
-                </button>
-                <a href="/admin/cable-network/cables/export" class="btn btn-outline-success px-4 shadow-sm fw-bold d-flex align-items-center h-100">
-                    <i class="bx bx-file me-2 fs-5"></i> Export
+            <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2 align-items-center">
+                <div class="btn-group view-mode-pills bg-light p-1 rounded-pill border" role="group">
+                    <button type="button" class="btn btn-primary" id="btnViewMap"><i class="bi bi-map-fill me-1"></i>Peta Interaktif</button>
+                    <button type="button" class="btn btn-light text-secondary" id="btnViewTable"><i class="bi bi-table me-1"></i>Tabel</button>
+                </div>
+                <a href="/admin/cable-network/cables/export" class="btn btn-outline-success px-3 shadow-sm fw-bold d-flex align-items-center">
+                    <i class="bx bx-file me-1 fs-5"></i> Export
                 </a>
-                <button class="btn btn-outline-primary px-4 shadow-sm fw-bold d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#importCablesModal">
-                    <i class="bx bx-upload me-2 fs-5"></i> Import
+                <button class="btn btn-outline-primary px-3 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#importCablesModal">
+                    <i class="bx bx-upload me-1 fs-5"></i> Import
                 </button>
-                <a href="/admin/billing/mapping-new?layers=odp,cables" class="btn btn-outline-primary shadow-sm fw-bold px-3 d-flex align-items-center h-100" title="Buka peta terpusat dengan layer terkait"><i class="bi bi-map me-2"></i> Lihat di Peta Terpusat</a>
-                <button class="btn btn-primary px-4 shadow-sm fw-bold d-flex align-items-center h-100" data-bs-toggle="modal" data-bs-target="#addCableModal">
-                    <i class="bx bx-plus me-2 fs-5"></i> Tambah Jalur Kabel
+                <button class="btn btn-primary px-3 shadow-sm fw-bold d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#addCableModal">
+                    <i class="bx bx-plus me-1 fs-5"></i> Tambah Manual
                 </button>
             </div>
         </div>
@@ -105,7 +250,7 @@
                     </div>
                     <div class="w-100">
                         <div class="stat-label">Total Cables</div>
-                        <div class="stat-value text-white" style="text-shadow: var(--text-shadow);"><%= cableRoutes.length %></div>
+                        <div class="stat-value text-white" id="statTotalCables" style="text-shadow: var(--text-shadow);"><%= cableRoutes.length %></div>
                     </div>
                 </div>
             </div>
@@ -116,7 +261,7 @@
                     </div>
                     <div class="w-100">
                         <div class="stat-label">Connected</div>
-                        <div class="stat-value text-success" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= cableRoutes.filter(c=> c.status === 'connected').length %></div>
+                        <div class="stat-value text-success" id="statConnectedCables" style="text-shadow: 0 0 10px rgba(16,185,129,0.3);"><%= cableRoutes.filter(c=> c.status === 'connected').length %></div>
                     </div>
                 </div>
             </div>
@@ -127,7 +272,7 @@
                     </div>
                     <div class="w-100">
                         <div class="stat-label">Disconnected</div>
-                        <div class="stat-value text-danger" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);"><%= cableRoutes.filter(c=> c.status === 'disconnected').length %></div>
+                        <div class="stat-value text-danger" id="statDisconnectedCables" style="text-shadow: 0 0 10px rgba(244,63,94,0.3);"><%= cableRoutes.filter(c=> c.status === 'disconnected').length %></div>
                     </div>
                 </div>
             </div>
@@ -138,7 +283,7 @@
                     </div>
                     <div class="w-100">
                         <div class="stat-label">Total Length</div>
-                        <div class="stat-value text-info" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);">
+                        <div class="stat-value text-info" id="statTotalLength" style="text-shadow: 0 0 10px rgba(6,182,212,0.3);">
                             <%= (cableRoutes.reduce((sum, c)=> sum + (parseFloat(c.cable_length) || 0), 0) / 1000).toFixed(1) %> <span style="font-size:1rem; font-weight: 600;">km</span>
                         </div>
                     </div>
@@ -146,6 +291,52 @@
             </div>
         </div>
 
+        <!-- INTERACTIVE MAP VIEW (DEFAULT) -->
+        <div id="cableMapSection" class="cable-map-shell mb-4 animate-fade" style="animation-delay: 0.25s;">
+            <div class="cable-map-toolbar">
+                <div class="map-search-box">
+                    <input type="text" id="mapSearchInput" class="form-control form-control-sm" placeholder="Cari rumah pelanggan atau ODP/ODC di peta..." autocomplete="off">
+                    <div id="mapSearchDropdown" class="map-search-dropdown"></div>
+                </div>
+                <select id="mapAreaFilter" class="form-select form-select-sm" style="width:auto;min-width:170px;">
+                    <option value="">Semua Coverage Area</option>
+                    <% if (typeof coverageAreas !== 'undefined' && coverageAreas.length > 0) { %>
+                        <% coverageAreas.forEach(area => { %>
+                            <option value="<%= area.id %>"><%= area.name %></option>
+                        <% }); %>
+                    <% } %>
+                </select>
+                <select id="mapModeFilter" class="form-select form-select-sm" style="width:auto;min-width:165px;">
+                    <option value="all">Semua Rumah &amp; Jalur</option>
+                    <option value="unconnected">Belum Ada Kabel (<%= customersWithoutCable.length %>)</option>
+                    <option value="connected">Sudah Ada Kabel (<%= cableRoutes.length %>)</option>
+                </select>
+                <div class="btn-group btn-group-sm" role="group">
+                    <button type="button" class="btn btn-outline-secondary active" id="btnBasemapStreet">Peta</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btnBasemapSat">Satelit</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary" id="btnFitMap" title="Pusatkan Peta"><i class="bi bi-fullscreen-exit"></i></button>
+            </div>
+
+            <div id="drawModeBanner" class="draw-mode-banner">
+                <i class="bi bi-bezier2 text-warning"></i>
+                <span id="drawModeText">Klik ODP / ODC tujuan di peta...</span>
+                <button type="button" class="btn btn-sm btn-light rounded-pill py-0 px-2 fw-bold" id="btnCancelDrawMode">Batal</button>
+            </div>
+
+            <div id="cableInteractiveMap"></div>
+
+            <div class="map-legend-floating">
+                <span><span class="map-legend-dot" style="background:#f59e0b;"></span>Rumah Belum Ada Kabel (<strong id="legendUnconnected"><%= customersWithoutCable.length %></strong>)</span>
+                <span><span class="map-legend-dot" style="background:#10b981;"></span>Rumah Terhubung (<strong id="legendConnected"><%= cableRoutes.length %></strong>)</span>
+                <span><span class="map-legend-dot" style="background:#4f46e5;border-radius:3px;"></span>ODP</span>
+                <span><span class="map-legend-dot" style="background:#9333ea;border-radius:3px;"></span>ODC</span>
+                <span class="ms-auto text-primary fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>Klik rumah pelanggan untuk tarik kabel ke ODP/ODC terdekat</span>
+            </div>
+        </div>
+
+        <!-- TABLE VIEW WRAPPER (HIDDEN BY DEFAULT, TOGGLEABLE) -->
+        <div id="cableTableSection" class="d-none">
         <!-- Filter and Search -->
         <div class="row mb-4 animate-fade" style="animation-delay: 0.3s;">
             <div class="col-12">
@@ -256,6 +447,7 @@
                 </table>
             </div>
         </div>
+        </div>
     </main>
 
     <!-- Add Cable Modal -->
@@ -317,6 +509,7 @@
                         <div class="col-md-6">
                             <label class="form-label fw-bold">Nomor Port ODP *</label>
                             <input type="number" class="form-control fw-bold border-primary border-opacity-25" name="port_number" id="addCablePortNumber" min="1" placeholder="Contoh: 1" required>
+                            <div id="addPortPicker" class="port-picker-grid"></div>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Tanggal Instalasi</label>
@@ -510,6 +703,7 @@
     <!-- Scripts -->
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     
     <script>
 
@@ -626,7 +820,7 @@
                 const searchMatch = !searchTerm || customer.includes(searchTerm);
 
                 if (statusMatch && odpMatch && searchMatch) {
-                    cable.style.display = 'block';
+                    cable.style.display = '';
                 } else {
                     cable.style.display = 'none';
                 }
@@ -663,8 +857,14 @@
 
                 if (result.success) {
                     showToast('success', 'Berhasil', result.message);
-                    bootstrap.Modal.getInstance(document.getElementById('addCableModal')).hide();
-                    setTimeout(() => location.reload(), 1000);
+                    bootstrap.Modal.getInstance(document.getElementById('addCableModal'))?.hide();
+                    if (result.data && result.data.id && typeof window.onCableCreated === 'function') {
+                        window.onCableCreated(result.data);
+                        this.reset();
+                        clearSelectedCustomer();
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('danger', 'Gagal', result.message);
                 }
@@ -700,8 +900,12 @@
 
                 if (result.success) {
                     showToast('success', 'Berhasil', result.message);
-                    bootstrap.Modal.getInstance(document.getElementById('editCableModal')).hide();
-                    setTimeout(() => location.reload(), 1000);
+                    bootstrap.Modal.getInstance(document.getElementById('editCableModal'))?.hide();
+                    if (result.data && result.data.id && typeof window.onCableUpdated === 'function') {
+                        window.onCableUpdated(result.data);
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('danger', 'Gagal', result.message);
                 }
@@ -729,7 +933,11 @@
 
                 if (result.success) {
                     showToast('success', 'Berhasil', result.message);
-                    setTimeout(() => location.reload(), 800);
+                    if (typeof window.onCableStatusUpdated === 'function') {
+                        window.onCableStatusUpdated(id, status, notes);
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('danger', 'Gagal', result.message);
                 }
@@ -752,7 +960,11 @@
 
                 if (result.success) {
                     showToast('success', 'Berhasil', 'Jalur kabel dihapus.');
-                    setTimeout(() => location.reload(), 800);
+                    if (typeof window.onCableDeleted === 'function') {
+                        window.onCableDeleted(id);
+                    } else {
+                        setTimeout(() => location.reload(), 600);
+                    }
                 } else {
                     showToast('danger', 'Gagal', result.message);
                 }
@@ -946,6 +1158,541 @@
             customerSearchInput.classList.remove('d-none');
             customerSearchInput.focus();
         }
+
+        // =====================================================================
+        // INTERACTIVE MAP-FIRST CABLE ROUTE WORKFLOW (ZERO-RELOAD)
+        // =====================================================================
+        (function initInteractiveCableMap() {
+            const STATE = {
+                cables: <%- JSON.stringify(cableRoutes || []) %>,
+                odps: <%- JSON.stringify(odps || []) %>,
+                unconnected: <%- JSON.stringify(customersWithoutCable || []) %>
+            };
+
+            const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+            const toNum = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+
+            function haversineMeters(lat1, lon1, lat2, lon2) {
+                const R = 6371000;
+                const dLat = (lat2 - lat1) * Math.PI / 180;
+                const dLon = (lon2 - lon1) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+                return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+            }
+
+            function getOccupiedPortsMap(odpId) {
+                const map = new Map();
+                STATE.cables.forEach((c) => {
+                    if (String(c.odp_id) === String(odpId) && c.port_number) {
+                        map.set(Number(c.port_number), c.customer_name || 'Pelanggan');
+                    }
+                });
+                return map;
+            }
+
+            function getOdpFreePorts(odp) {
+                const cap = Number(odp.capacity) || 8;
+                const used = getOccupiedPortsMap(odp.id).size;
+                return Math.max(0, cap - used);
+            }
+
+            function getNearestOdps(lat, lng, limit = 3) {
+                return STATE.odps
+                    .map((o) => {
+                        const oLat = toNum(o.latitude), oLng = toNum(o.longitude);
+                        if (oLat === null || oLng === null) return null;
+                        return { ...o, dist: haversineMeters(lat, lng, oLat, oLng), freePorts: getOdpFreePorts(o) };
+                    })
+                    .filter(Boolean)
+                    .sort((a, b) => a.dist - b.dist)
+                    .slice(0, limit);
+            }
+
+            // Visual Port Picker inside Add Cable Modal
+            const addOdpSelect = document.querySelector('#addCableForm select[name="odp_id"]');
+            const addPortInput = document.getElementById('addCablePortNumber');
+            const addPortPicker = document.getElementById('addPortPicker');
+
+            function renderPortPicker(odpId, autoSelectFirstFree = true) {
+                if (!addPortPicker) return;
+                const odp = STATE.odps.find((o) => String(o.id) === String(odpId));
+                if (!odp) { addPortPicker.innerHTML = ''; return; }
+                const cap = Math.min(64, Math.max(1, Number(odp.capacity) || 8));
+                const occupied = getOccupiedPortsMap(odp.id);
+                let firstFree = null;
+                let html = '';
+                for (let p = 1; p <= cap; p++) {
+                    const owner = occupied.get(p);
+                    if (!owner && firstFree === null) firstFree = p;
+                    const cls = owner ? 'port-pill used' : 'port-pill';
+                    const title = owner ? `Port ${p} terpakai: ${esc(owner)}` : `Pilih Port ${p} (Kosong)`;
+                    html += `<button type="button" class="${cls}" data-port="${p}" title="${title}" ${owner ? 'disabled' : ''}>P${p}</button>`;
+                }
+                addPortPicker.innerHTML = html;
+
+                if (autoSelectFirstFree && firstFree !== null && addPortInput) {
+                    addPortInput.value = firstFree;
+                }
+                syncPortPickerHighlight();
+            }
+
+            function syncPortPickerHighlight() {
+                if (!addPortPicker || !addPortInput) return;
+                const cur = String(addPortInput.value || '');
+                addPortPicker.querySelectorAll('.port-pill').forEach((b) => {
+                    b.classList.toggle('selected', b.dataset.port === cur && !b.disabled);
+                });
+            }
+
+            if (addPortPicker) {
+                addPortPicker.addEventListener('click', (e) => {
+                    const btn = e.target.closest('.port-pill');
+                    if (!btn || btn.disabled) return;
+                    addPortInput.value = btn.dataset.port;
+                    syncPortPickerHighlight();
+                });
+            }
+            if (addPortInput) addPortInput.addEventListener('input', syncPortPickerHighlight);
+            if (addOdpSelect) {
+                addOdpSelect.addEventListener('change', () => {
+                    renderPortPicker(addOdpSelect.value, true);
+                    // Also auto-calc distance if customer selected
+                    const cid = selectedCustomerId.value;
+                    const cust = STATE.unconnected.find((u) => String(u.id) === String(cid));
+                    const odp = STATE.odps.find((o) => String(o.id) === String(addOdpSelect.value));
+                    if (cust && odp) {
+                        const d = haversineMeters(Number(cust.latitude), Number(cust.longitude), Number(odp.latitude), Number(odp.longitude));
+                        const lenInput = document.querySelector('#addCableForm input[name="cable_length"]');
+                        if (lenInput && Number.isFinite(d)) lenInput.value = d;
+                    }
+                });
+            }
+
+            // View toggle (Map vs Table)
+            const mapSection = document.getElementById('cableMapSection');
+            const tableSection = document.getElementById('cableTableSection');
+            const btnViewMap = document.getElementById('btnViewMap');
+            const btnViewTable = document.getElementById('btnViewTable');
+
+            btnViewMap.addEventListener('click', () => {
+                mapSection.classList.remove('d-none');
+                tableSection.classList.add('d-none');
+                btnViewMap.className = 'btn btn-primary';
+                btnViewTable.className = 'btn btn-light text-secondary';
+                setTimeout(() => cableMap.invalidateSize(), 120);
+            });
+            btnViewTable.addEventListener('click', () => {
+                tableSection.classList.remove('d-none');
+                mapSection.classList.add('d-none');
+                btnViewTable.className = 'btn btn-primary';
+                btnViewMap.className = 'btn btn-light text-secondary';
+            });
+
+            // Initialize Leaflet Map
+            const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '&copy; OpenStreetMap' });
+            const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, attribution: '&copy; Esri' });
+
+            const cableMap = L.map('cableInteractiveMap', { center: [-7.55, 109.1], zoom: 14, layers: [streetLayer] });
+            const layers = {
+                lines: L.layerGroup().addTo(cableMap),
+                odps: L.layerGroup().addTo(cableMap),
+                houses: L.layerGroup().addTo(cableMap)
+            };
+
+            document.getElementById('btnBasemapStreet').addEventListener('click', function() {
+                if (!cableMap.hasLayer(streetLayer)) { cableMap.removeLayer(satLayer); cableMap.addLayer(streetLayer); }
+                this.classList.add('active');
+                document.getElementById('btnBasemapSat').classList.remove('active');
+            });
+            document.getElementById('btnBasemapSat').addEventListener('click', function() {
+                if (!cableMap.hasLayer(satLayer)) { cableMap.removeLayer(streetLayer); cableMap.addLayer(satLayer); }
+                this.classList.add('active');
+                document.getElementById('btnBasemapStreet').classList.remove('active');
+            });
+
+            // Draw-cable mode state
+            let drawCustomer = null;
+            let previewLine = null;
+            const drawBanner = document.getElementById('drawModeBanner');
+            const drawBannerText = document.getElementById('drawModeText');
+
+            function cancelDrawMode() {
+                drawCustomer = null;
+                drawBanner.classList.remove('active');
+                if (previewLine) { cableMap.removeLayer(previewLine); previewLine = null; }
+                document.getElementById('cableInteractiveMap').style.cursor = '';
+            }
+            document.getElementById('btnCancelDrawMode').addEventListener('click', cancelDrawMode);
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawCustomer) cancelDrawMode(); });
+
+            cableMap.on('mousemove', (e) => {
+                if (!drawCustomer) return;
+                const from = [Number(drawCustomer.latitude), Number(drawCustomer.longitude)];
+                const to = [e.latlng.lat, e.latlng.lng];
+                if (!previewLine) {
+                    previewLine = L.polyline([from, to], { color: '#4f46e5', weight: 3, dashArray: '6, 6' }).addTo(cableMap);
+                } else {
+                    previewLine.setLatLngs([from, to]);
+                }
+            });
+
+            function openPullCableModal(customer, odp) {
+                cancelDrawMode();
+                cableMap.closePopup();
+                const modalEl = document.getElementById('addCableModal');
+                const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                selectCustomer({ id: customer.id, name: customer.name });
+                if (addOdpSelect && odp) {
+                    addOdpSelect.value = odp.id;
+                    renderPortPicker(odp.id, true);
+                }
+                const dist = (customer.latitude && customer.longitude && odp && odp.latitude && odp.longitude)
+                    ? haversineMeters(Number(customer.latitude), Number(customer.longitude), Number(odp.latitude), Number(odp.longitude))
+                    : '';
+                const lenInput = document.querySelector('#addCableForm input[name="cable_length"]');
+                if (lenInput) lenInput.value = dist;
+                modal.show();
+            }
+
+            window.startPullToNearest = function(custId, odpId) {
+                const cust = STATE.unconnected.find((u) => String(u.id) === String(custId));
+                const odp = STATE.odps.find((o) => String(o.id) === String(odpId));
+                if (cust && odp) openPullCableModal(cust, odp);
+            };
+
+            window.startDrawModeForCustomer = function(custId) {
+                const cust = STATE.unconnected.find((u) => String(u.id) === String(custId));
+                if (!cust) return;
+                cableMap.closePopup();
+                drawCustomer = cust;
+                drawBannerText.textContent = `Mode Tarik Kabel: Klik ODP / ODC tujuan di peta untuk ${cust.name}`;
+                drawBanner.classList.add('active');
+                document.getElementById('cableInteractiveMap').style.cursor = 'crosshair';
+            };
+
+            const markerIndex = new Map();
+
+            function makeDivIcon(cls, iconClass) {
+                return L.divIcon({
+                    className: '',
+                    html: `<div class="map-marker-pin ${cls}"><i class="bi ${iconClass}"></i></div>`,
+                    iconSize: [30, 30],
+                    iconAnchor: [15, 15],
+                    popupAnchor: [0, -14]
+                });
+            }
+
+            const iconHouseUnconn = makeDivIcon('pin-house-unconnected', 'bi-house-fill');
+            const iconHouseConn = makeDivIcon('pin-house-connected', 'bi-house-check-fill');
+            const iconOdp = makeDivIcon('pin-odp', 'bi-hdd-network-fill');
+            const iconOdc = makeDivIcon('pin-odc', 'bi-diagram-3-fill');
+
+            function renderMapLayers(shouldFitBounds = false) {
+                layers.lines.clearLayers();
+                layers.odps.clearLayers();
+                layers.houses.clearLayers();
+                markerIndex.clear();
+
+                const areaId = document.getElementById('mapAreaFilter').value;
+                const mode = document.getElementById('mapModeFilter').value;
+                const bounds = [];
+
+                // 1. Render ODP / ODC markers
+                STATE.odps.forEach((odp) => {
+                    const lat = toNum(odp.latitude), lng = toNum(odp.longitude);
+                    if (lat === null || lng === null) return;
+                    if (areaId && String(odp.coverage_area_id || '') !== areaId) return;
+                    const type = String(odp.type || 'ODP').toUpperCase();
+                    const cap = Number(odp.capacity) || 8;
+                    const used = getOccupiedPortsMap(odp.id).size;
+                    const free = Math.max(0, cap - used);
+
+                    const m = L.marker([lat, lng], { icon: type === 'ODC' ? iconOdc : iconOdp })
+                        .bindTooltip(`<strong>${esc(odp.name)}</strong> (${type}) • Sisa ${free}/${cap} port`, { direction: 'top', offset: [0, -14] });
+
+                    m.on('click', () => {
+                        if (drawCustomer) {
+                            openPullCableModal(drawCustomer, odp);
+                            return;
+                        }
+                        const html = `
+                            <div class="fw-bold text-primary mb-1">${esc(odp.name)} <span class="badge bg-primary-subtle text-primary">${esc(type)}</span></div>
+                            <div class="small text-muted mb-2">${esc(odp.code)}${odp.coverage_area_name ? ' • ' + esc(odp.coverage_area_name) : ''}</div>
+                            <div class="small mb-1">Port Terpakai: <strong>${used} / ${cap}</strong> (Sisa <strong>${free}</strong>)</div>
+                            <div class="small text-secondary">${esc(odp.address || '-')}</div>
+                        `;
+                        m.bindPopup(html).openPopup();
+                    });
+
+                    layers.odps.addLayer(m);
+                    markerIndex.set(`odp:${odp.id}`, { lat, lng, marker: m });
+                    bounds.push([lat, lng]);
+                });
+
+                // 2. Render Connected Customers + Cable Polylines
+                if (mode === 'all' || mode === 'connected') {
+                    STATE.cables.forEach((cable) => {
+                        const cLat = toNum(cable.customer_latitude), cLng = toNum(cable.customer_longitude);
+                        const oLat = toNum(cable.odp_latitude), oLng = toNum(cable.odp_longitude);
+                        if (areaId && String(cable.customer_area_id || '') !== areaId && String(cable.odp_area_id || '') !== areaId) return;
+
+                        const st = String(cable.status || 'connected').toLowerCase();
+                        const color = st === 'connected' ? '#10b981' : st === 'maintenance' ? '#f59e0b' : '#ef4444';
+                        const dash = st === 'connected' ? null : '6, 6';
+
+                        const popupHtml = `
+                            <div class="fw-bold text-dark mb-1"><i class="bi bi-house-check-fill text-success me-1"></i>${esc(cable.customer_name)}</div>
+                            <div class="small text-muted mb-2">${esc(cable.customer_phone || '-')}</div>
+                            <div class="p-2 rounded-3 bg-light border small mb-2">
+                                <div>ODP/ODC: <strong>${esc(cable.odp_name)}</strong> (${esc(cable.odp_code)})</div>
+                                <div>Port: <strong>#${esc(cable.port_number || '-')}</strong> • Panjang: <strong>${Math.round(Number(cable.cable_length) || 0)} m</strong></div>
+                                <div>Status: <span class="badge ${st === 'connected' ? 'bg-success' : st === 'maintenance' ? 'bg-warning text-dark' : 'bg-danger'}">${esc(st.toUpperCase())}</span></div>
+                            </div>
+                            <div class="d-flex gap-1">
+                                <button type="button" class="btn btn-sm btn-primary flex-grow-1 fw-bold" data-action="edit" data-cable-id="${cable.id}"><i class="bi bi-pencil me-1"></i>Edit Jalur</button>
+                                <button type="button" class="btn btn-sm btn-outline-danger fw-bold" data-action="delete" data-cable-id="${cable.id}"><i class="bi bi-trash"></i></button>
+                            </div>
+                        `;
+
+                        if (cLat !== null && cLng !== null && oLat !== null && oLng !== null) {
+                            const line = L.polyline([[oLat, oLng], [cLat, cLng]], { color, weight: 3, opacity: 0.85, dashArray: dash })
+                                .bindPopup(popupHtml);
+                            layers.lines.addLayer(line);
+                        }
+                        if (cLat !== null && cLng !== null) {
+                            const m = L.marker([cLat, cLng], { icon: iconHouseConn })
+                                .bindTooltip(`${esc(cable.customer_name)} • ${esc(cable.odp_name)} P${esc(cable.port_number || '-')}`, { direction: 'top', offset: [0, -12] })
+                                .bindPopup(popupHtml);
+                            layers.houses.addLayer(m);
+                            markerIndex.set(`cable:${cable.id}`, { lat: cLat, lng: cLng, marker: m });
+                            bounds.push([cLat, cLng]);
+                        }
+                    });
+                }
+
+                // 3. Render Unconnected Customer Houses (Click -> Pull Cable to Nearest ODP/ODC!)
+                if (mode === 'all' || mode === 'unconnected') {
+                    STATE.unconnected.forEach((cust) => {
+                        const lat = toNum(cust.latitude), lng = toNum(cust.longitude);
+                        if (lat === null || lng === null) return;
+                        if (areaId && String(cust.coverage_area_id || '') !== areaId) return;
+
+                        const m = L.marker([lat, lng], { icon: iconHouseUnconn })
+                            .bindTooltip(`${esc(cust.name)} (Belum ada kabel)`, { direction: 'top', offset: [0, -12] });
+
+                        m.on('click', () => {
+                            const nearest = getNearestOdps(lat, lng, 3);
+                            const nearestHtml = nearest.length
+                                ? nearest.map((o) => {
+                                    const t = String(o.type || 'ODP').toUpperCase();
+                                    return `<button type="button" class="popup-nearest-btn" onclick="startPullToNearest(${cust.id}, ${o.id})">
+                                        <div>
+                                            <div class="fw-bold text-dark">${esc(o.name)} <span class="badge ${t === 'ODC' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary'}">${t}</span></div>
+                                            <div class="text-muted" style="font-size:0.72rem;">Jarak ~${o.dist} m • Sisa ${o.freePorts}/${o.capacity || 8} port</div>
+                                        </div>
+                                        <span class="badge bg-primary rounded-pill">Tarik</span>
+                                    </button>`;
+                                }).join('')
+                                : '<div class="small text-muted mb-2">Belum ada ODP/ODC dengan koordinat GPS.</div>';
+
+                            const html = `
+                                <div class="fw-bold text-dark mb-1"><i class="bi bi-house-fill text-warning me-1"></i>${esc(cust.name)}</div>
+                                <div class="small text-muted mb-2">${esc(cust.phone || '-')}${cust.coverage_area_name ? ' • ' + esc(cust.coverage_area_name) : ''}</div>
+                                <div class="small fw-bold text-primary mb-1">Tarik Kabel ke ODP / ODC Terdekat:</div>
+                                ${nearestHtml}
+                                <button type="button" class="btn btn-sm btn-outline-primary w-100 fw-bold mt-1" onclick="startDrawModeForCustomer(${cust.id})">
+                                    <i class="bi bi-bezier2 me-1"></i>Pilih ODP / ODC Lain di Peta
+                                </button>
+                            `;
+                            m.bindPopup(html).openPopup();
+                        });
+
+                        layers.houses.addLayer(m);
+                        markerIndex.set(`cust:${cust.id}`, { lat, lng, marker: m });
+                        bounds.push([lat, lng]);
+                    });
+                }
+
+                if (shouldFitBounds && bounds.length) {
+                    cableMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 17 });
+                }
+            }
+
+            // Map Filter & Search Controls
+            document.getElementById('mapAreaFilter').addEventListener('change', () => renderMapLayers(true));
+            document.getElementById('mapModeFilter').addEventListener('change', () => renderMapLayers(false));
+            document.getElementById('btnFitMap').addEventListener('click', () => renderMapLayers(true));
+
+            const mapSearchInput = document.getElementById('mapSearchInput');
+            const mapSearchDropdown = document.getElementById('mapSearchDropdown');
+
+            mapSearchInput.addEventListener('input', () => {
+                const q = mapSearchInput.value.trim().toLowerCase();
+                if (q.length < 2) { mapSearchDropdown.style.display = 'none'; return; }
+                const hits = [];
+                STATE.unconnected.forEach((u) => {
+                    if (`${u.name} ${u.phone || ''}`.toLowerCase().includes(q)) {
+                        hits.push({ key: `cust:${u.id}`, title: u.name, sub: u.phone || 'Belum ada kabel', tag: 'Belum Kabel', cls: 'bg-warning text-dark' });
+                    }
+                });
+                STATE.cables.forEach((c) => {
+                    if (`${c.customer_name} ${c.customer_phone || ''}`.toLowerCase().includes(q)) {
+                        hits.push({ key: `cable:${c.id}`, title: c.customer_name, sub: `${c.odp_name} P${c.port_number || '-'}`, tag: 'Terhubung', cls: 'bg-success' });
+                    }
+                });
+                STATE.odps.forEach((o) => {
+                    if (`${o.name} ${o.code || ''}`.toLowerCase().includes(q)) {
+                        hits.push({ key: `odp:${o.id}`, title: o.name, sub: o.code || '', tag: (o.type || 'ODP').toUpperCase(), cls: 'bg-primary' });
+                    }
+                });
+                if (!hits.length) {
+                    mapSearchDropdown.innerHTML = '<div class="p-2 text-center small text-muted">Tidak ditemukan di peta</div>';
+                } else {
+                    mapSearchDropdown.innerHTML = hits.slice(0, 12).map((h) => `
+                        <div class="map-search-item" data-jump-key="${esc(h.key)}">
+                            <div><div class="fw-bold text-dark">${esc(h.title)}</div><div class="text-muted" style="font-size:0.72rem;">${esc(h.sub)}</div></div>
+                            <span class="badge ${h.cls}">${esc(h.tag)}</span>
+                        </div>
+                    `).join('');
+                }
+                mapSearchDropdown.style.display = 'block';
+            });
+
+            mapSearchDropdown.addEventListener('click', (e) => {
+                const item = e.target.closest('[data-jump-key]');
+                if (!item) return;
+                const rec = markerIndex.get(item.getAttribute('data-jump-key'));
+                mapSearchDropdown.style.display = 'none';
+                if (rec) {
+                    cableMap.flyTo([rec.lat, rec.lng], 18, { duration: 0.6 });
+                    setTimeout(() => rec.marker.fire('click'), 650);
+                }
+            });
+            document.addEventListener('click', (e) => {
+                if (!mapSearchInput.contains(e.target) && !mapSearchDropdown.contains(e.target)) mapSearchDropdown.style.display = 'none';
+            });
+
+            // Sync Stats + Table + Legend (ZERO RELOAD)
+            function refreshAllStats() {
+                const total = STATE.cables.length;
+                const conn = STATE.cables.filter((c) => c.status === 'connected').length;
+                const disc = STATE.cables.filter((c) => c.status === 'disconnected').length;
+                const totalKm = (STATE.cables.reduce((sum, c) => sum + (parseFloat(c.cable_length) || 0), 0) / 1000).toFixed(1);
+                document.getElementById('statTotalCables').textContent = total;
+                document.getElementById('statConnectedCables').textContent = conn;
+                document.getElementById('statDisconnectedCables').textContent = disc;
+                document.getElementById('statTotalLength').innerHTML = `${totalKm} <span style="font-size:1rem; font-weight: 600;">km</span>`;
+                document.getElementById('legendConnected').textContent = total;
+                document.getElementById('legendUnconnected').textContent = STATE.unconnected.length;
+            }
+
+            function buildCableTableRow(cable) {
+                const st = String(cable.status || 'connected').toLowerCase();
+                const badgeCls = st === 'connected' ? 'bg-success' : st === 'disconnected' ? 'bg-danger' : st === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary';
+                const tr = document.createElement('tr');
+                tr.className = 'cable-route-item cable-card';
+                tr.setAttribute('data-cable-id', cable.id);
+                tr.setAttribute('data-status', st);
+                tr.setAttribute('data-odp', cable.odp_id);
+                tr.setAttribute('data-customer', `${cable.customer_name || ''} ${cable.customer_phone || ''}`.toLowerCase());
+                tr.innerHTML = `
+                    <td class="font-monospace fw-bold text-primary">#${esc(cable.id)}</td>
+                    <td>
+                        <div class="fw-bold text-main" data-field="customer_name">${esc(cable.customer_name)}</div>
+                        <small class="text-secondary" data-field="customer_phone">${esc(cable.customer_phone || '')}</small>
+                    </td>
+                    <td>
+                        <div class="fw-semibold text-main" data-field="odp_name">${esc(cable.odp_name)}</div>
+                        <small class="font-monospace text-secondary" data-field="odp_code">${esc(cable.odp_code || '')}</small>
+                    </td>
+                    <td class="small">
+                        Port <b data-field="port_number">${esc(cable.port_number || '-')}</b> •
+                        <b data-field="cable_length">${cable.cable_length ? parseFloat(cable.cable_length).toFixed(0) : '0'}</b> m
+                    </td>
+                    <td class="small" data-field="cable_type">${esc(cable.cable_type || 'Fiber Optic')}</td>
+                    <td>
+                        <span class="badge ${badgeCls} status-badge" data-field="status">${esc(st.charAt(0).toUpperCase() + st.slice(1))}</span>
+                        <span data-field="odp_attenuation" style="display: none;">${esc(cable.odp_attenuation ?? '')}</span>
+                        <span data-field="house_attenuation" style="display: none;">${esc(cable.house_attenuation ?? '')}</span>
+                        <span data-field="connector_type" style="display: none;">${esc(cable.connector_type ?? '')}</span>
+                        <span data-field="ont_sn" style="display: none;">${esc(cable.ont_sn ?? '')}</span>
+                    </td>
+                    <td class="small text-secondary" data-field="notes">${esc(cable.notes || '-')}</td>
+                    <td class="text-end text-nowrap">
+                        <div class="d-inline-flex align-items-center gap-1">
+                            <button class="btn btn-sm btn-outline-primary" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="edit" data-cable-id="${cable.id}" title="Edit"><i class="bx bx-edit-alt fs-6"></i></button>
+                            <button class="btn btn-sm btn-outline-success" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="update-status" data-cable-id="${cable.id}" data-status="connected" title="Connected"><i class="bx bx-check fs-5"></i></button>
+                            <button class="btn btn-sm btn-outline-warning" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="update-status" data-cable-id="${cable.id}" data-status="maintenance" title="Maintenance"><i class="bx bx-wrench fs-6"></i></button>
+                            <button class="btn btn-sm btn-outline-danger" style="width:32px;height:32px;border-radius:8px;padding:0;display:inline-flex;align-items:center;justify-content:center;" data-action="delete" data-cable-id="${cable.id}" title="Hapus"><i class="bx bx-trash fs-6"></i></button>
+                        </div>
+                    </td>
+                `;
+                return tr;
+            }
+
+            window.onCableCreated = function(newCable) {
+                STATE.cables.unshift(newCable);
+                STATE.unconnected = STATE.unconnected.filter((u) => String(u.id) !== String(newCable.customer_id));
+                const tbody = document.getElementById('cableRoutesList');
+                if (tbody) {
+                    const emptyTr = tbody.querySelector('tr:not(.cable-route-item)');
+                    if (emptyTr) emptyTr.remove();
+                    tbody.insertBefore(buildCableTableRow(newCable), tbody.firstChild);
+                }
+                refreshAllStats();
+                renderMapLayers(false);
+                filterCables();
+            };
+
+            window.onCableUpdated = function(updatedCable) {
+                const idx = STATE.cables.findIndex((c) => String(c.id) === String(updatedCable.id));
+                if (idx >= 0) STATE.cables[idx] = { ...STATE.cables[idx], ...updatedCable };
+                const row = document.querySelector(`#cableRoutesList tr[data-cable-id="${updatedCable.id}"]`);
+                if (row) row.replaceWith(buildCableTableRow(STATE.cables[idx] || updatedCable));
+                refreshAllStats();
+                renderMapLayers(false);
+                filterCables();
+            };
+
+            window.onCableStatusUpdated = function(id, status, notes) {
+                const idx = STATE.cables.findIndex((c) => String(c.id) === String(id));
+                if (idx >= 0) {
+                    STATE.cables[idx].status = status;
+                    if (notes !== undefined && notes !== '') STATE.cables[idx].notes = notes;
+                    const row = document.querySelector(`#cableRoutesList tr[data-cable-id="${id}"]`);
+                    if (row) row.replaceWith(buildCableTableRow(STATE.cables[idx]));
+                }
+                refreshAllStats();
+                renderMapLayers(false);
+                filterCables();
+            };
+
+            window.onCableDeleted = function(id) {
+                const idx = STATE.cables.findIndex((c) => String(c.id) === String(id));
+                if (idx >= 0) {
+                    const removed = STATE.cables.splice(idx, 1)[0];
+                    if (removed && removed.customer_latitude && removed.customer_longitude) {
+                        STATE.unconnected.push({
+                            id: removed.customer_id,
+                            name: removed.customer_name,
+                            phone: removed.customer_phone,
+                            address: removed.customer_address || '',
+                            latitude: removed.customer_latitude,
+                            longitude: removed.customer_longitude,
+                            coverage_area_id: removed.customer_area_id || null
+                        });
+                    }
+                }
+                const row = document.querySelector(`#cableRoutesList tr[data-cable-id="${id}"]`);
+                if (row) row.remove();
+                cableMap.closePopup();
+                refreshAllStats();
+                renderMapLayers(false);
+                filterCables();
+            };
+
+            renderMapLayers(true);
+        })();
     </script>
     <script src="/js/admin-main.js"></script>
 </body>
