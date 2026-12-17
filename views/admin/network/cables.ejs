@@ -1217,6 +1217,10 @@
 
             const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             const toNum = (v) => { const n = parseFloat(v); return Number.isFinite(n) ? n : null; };
+            const isValidCoord = (lat, lng) => lat !== null && lng !== null
+                && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)
+                && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+            const isIndoCoord = (lat, lng) => isValidCoord(lat, lng) && lat >= -12 && lat <= 7 && lng >= 94 && lng <= 142;
 
             function haversineMeters(lat1, lon1, lat2, lon2) {
                 const R = 6371000;
@@ -1338,7 +1342,7 @@
             const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 20, attribution: '&copy; OpenStreetMap' });
             const satLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 20, attribution: '&copy; Esri' });
 
-            const cableMap = L.map('cableInteractiveMap', { center: [-7.55, 109.1], zoom: 14, layers: [streetLayer] });
+            const cableMap = L.map('cableInteractiveMap', { center: [-7.55, 109.1], zoom: 14, minZoom: 5, layers: [streetLayer] });
             const layers = {
                 lines: L.layerGroup().addTo(cableMap),
                 odps: L.layerGroup().addTo(cableMap),
@@ -1446,7 +1450,7 @@
                 // 1. Render ODP / ODC markers
                 STATE.odps.forEach((odp) => {
                     const lat = toNum(odp.latitude), lng = toNum(odp.longitude);
-                    if (lat === null || lng === null) return;
+                    if (!isValidCoord(lat, lng)) return;
                     if (areaId && String(odp.coverage_area_id || '') !== areaId) return;
                     const type = String(odp.type || 'ODP').toUpperCase();
                     const cap = Number(odp.capacity) || 8;
@@ -1500,12 +1504,12 @@
                             </div>
                         `;
 
-                        if (cLat !== null && cLng !== null && oLat !== null && oLng !== null) {
+                        if (isValidCoord(cLat, cLng) && isValidCoord(oLat, oLng)) {
                             const line = L.polyline([[oLat, oLng], [cLat, cLng]], { color, weight: 3, opacity: 0.85, dashArray: dash })
                                 .bindPopup(popupHtml);
                             layers.lines.addLayer(line);
                         }
-                        if (cLat !== null && cLng !== null) {
+                        if (isValidCoord(cLat, cLng)) {
                             const m = L.marker([cLat, cLng], { icon: iconHouseConn })
                                 .bindTooltip(`${esc(cable.customer_name)} • ${esc(cable.odp_name)} P${esc(cable.port_number || '-')}`, { direction: 'top', offset: [0, -12] })
                                 .bindPopup(popupHtml);
@@ -1520,7 +1524,7 @@
                 if (mode === 'all' || mode === 'unconnected') {
                     STATE.unconnected.forEach((cust) => {
                         const lat = toNum(cust.latitude), lng = toNum(cust.longitude);
-                        if (lat === null || lng === null) return;
+                        if (!isValidCoord(lat, lng)) return;
                         if (areaId && String(cust.coverage_area_id || '') !== areaId) return;
 
                         const m = L.marker([lat, lng], { icon: iconHouseUnconn })
@@ -1560,7 +1564,15 @@
                 }
 
                 if (shouldFitBounds && bounds.length) {
-                    cableMap.fitBounds(bounds, { padding: [35, 35], maxZoom: 17 });
+                    const indoBounds = bounds.filter(([la, lo]) => isIndoCoord(la, lo));
+                    const pool = indoBounds.length ? indoBounds : bounds;
+                    const lats = pool.map((p) => p[0]).sort((a, b) => a - b);
+                    const lngs = pool.map((p) => p[1]).sort((a, b) => a - b);
+                    const medLat = lats[Math.floor(lats.length / 2)];
+                    const medLng = lngs[Math.floor(lngs.length / 2)];
+                    const clustered = pool.filter(([la, lo]) => Math.abs(la - medLat) <= 1.0 && Math.abs(lo - medLng) <= 1.0);
+                    const targetBounds = clustered.length ? clustered : pool;
+                    cableMap.fitBounds(targetBounds, { padding: [35, 35], maxZoom: 17 });
                 }
             }
 
