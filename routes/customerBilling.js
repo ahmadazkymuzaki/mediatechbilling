@@ -931,10 +931,25 @@ router.post('/create-payment', async (req, res) => {
 
         logger.info(`Customer ${username} created payment for invoice ${invoice_id} using ${gateway}${method && method !== 'all' ? ' - ' + method : ''}`);
 
+        // Untuk Tripay yang memiliki QRIS / VA / Kode Bayar, arahkan ke halaman checkout internal portal customer (tanpa redirect ke tripay.co.id)
+        const pd = result && result.payment_data ? result.payment_data : null;
+        const canRenderOnSite = Boolean(
+            String(gateway || '').toLowerCase() === 'tripay'
+            && pd
+            && (pd.qr_url || pd.qr_string || pd.qr_data || pd.pay_code)
+            && (result.token || result.order_id)
+        );
+        const responseData = {
+            ...result,
+            local_checkout_url: canRenderOnSite
+                ? `/customer/billing/checkout/${encodeURIComponent(result.token || result.order_id)}`
+                : null
+        };
+
         res.json({
             success: true,
             message: 'Payment created successfully',
-            data: result
+            data: responseData
         });
     } catch (error) {
         console.error(`[CUSTOMER_PAYMENT] Error:`, error);
@@ -943,6 +958,121 @@ router.post('/create-payment', async (req, res) => {
             success: false,
             message: error.message || 'Failed to create payment'
         });
+    }
+});
+
+// GET: Halaman Checkout Tripay On-Site di dalam Portal Customer (tanpa redirect ke tripay.co.id)
+router.get('/checkout/:ref', ensureCustomerSession, getAppSettings, async (req, res) => {
+    try {
+        const ref = String(req.params.ref || '').trim();
+        const username = req.session.customer_username;
+        const phone = req.session.customer_phone || req.session.phone;
+
+        if (!ref) {
+            return res.redirect('/customer/billing/invoices');
+        }
+
+        const tx = await new Promise((resolve, reject) => {
+            billingManager.db.get(
+                `SELECT * FROM payment_gateway_transactions
+                 WHERE token = ? OR order_id = ?
+                 ORDER BY id DESC LIMIT 1`,
+                [ref, ref],
+                (err, row) => (err ? reject(err) : resolve(row || null))
+            );
+        });
+
+        if (!tx) {
+            return res.status(404).render('error', {
+                message: 'Transaksi Tidak Ditemukan',
+                error: 'Data pembayaran tidak ditemukan atau sudah kedaluwarsa.',
+                appSettings: req.appSettings
+            });
+        }
+
+        const invoice = await billingManager.getInvoiceById(tx.invoice_id);
+        let isOwner = Boolean(invoice && username && invoice.customer_username === username);
+        if (invoice && !isOwner && phone) {
+            const customerByPhone = await billingManager.getCustomerByPhone(phone);
+            if (customerByPhone && Number(customerByPhone.id) === Number(invoice.customer_id)) {
+                isOwner = true;
+            }
+        }
+
+        if (!invoice || !isOwner) {
+            return res.status(403).render('error', {
+                message: 'Akses Ditolak',
+                error: 'Tagihan ini bukan milik akun Anda.',
+                appSettings: req.appSettings
+            });
+        }
+
+        if (String(invoice.status || '').toLowerCase() === 'paid') {
+            return res.redirect(`/customer/billing/invoices/${invoice.id}?paid=1`);
+        }
+
+        let paymentData = null;
+        if (tx.payment_data) {
+            try {
+                paymentData = typeof tx.payment_data === 'string' ? JSON.parse(tx.payment_data) : tx.payment_data;
+            } catch (_) {
+                paymentData = null;
+            }
+        }
+
+        if (!paymentData || !(paymentData.qr_url || paymentData.qr_string || paymentData.qr_data || paymentData.pay_code)) {
+            if (tx.payment_url) return res.redirect(tx.payment_url);
+            return res.redirect(`/customer/billing/invoices/${invoice.id}`);
+        }
+
+        return res.render('public/tripay-checkout', {
+            invoice,
+            transaction: tx,
+            paymentData,
+            appSettings: req.appSettings,
+            backUrl: `/customer/billing/invoices/${invoice.id}`,
+            backLabel: 'Kembali ke Detail Tagihan',
+            checkStatusUrl: `/customer/billing/api/payment-status/${invoice.id}`,
+            successRedirectUrl: `/customer/billing/invoices/${invoice.id}?paid=1`
+        });
+    } catch (error) {
+        logger.error('Error loading customer on-site Tripay checkout:', error);
+        return res.status(500).render('error', {
+            message: 'Gagal Memuat Halaman Pembayaran',
+            error: 'Terjadi kesalahan saat memuat rincian pembayaran.',
+            appSettings: req.appSettings
+        });
+    }
+});
+
+// API: Cek Status Pembayaran Tagihan (untuk auto-polling di halaman checkout on-site)
+router.get('/api/payment-status/:invoice_id', ensureCustomerSession, async (req, res) => {
+    try {
+        const { invoice_id } = req.params;
+        const username = req.session.customer_username;
+        const phone = req.session.customer_phone || req.session.phone;
+
+        const invoice = await billingManager.getInvoiceById(invoice_id);
+        let isOwner = Boolean(invoice && username && invoice.customer_username === username);
+        if (invoice && !isOwner && phone) {
+            const customerByPhone = await billingManager.getCustomerByPhone(phone);
+            if (customerByPhone && Number(customerByPhone.id) === Number(invoice.customer_id)) {
+                isOwner = true;
+            }
+        }
+        if (!invoice || !isOwner) {
+            return res.status(403).json({ success: false, message: 'Akses ditolak' });
+        }
+
+        const status = String(invoice.status || '').toLowerCase();
+        return res.json({
+            success: true,
+            paid: status === 'paid',
+            status
+        });
+    } catch (error) {
+        logger.error('Error checking customer payment status:', error);
+        return res.status(500).json({ success: false, message: 'Gagal memeriksa status pembayaran' });
     }
 });
 
