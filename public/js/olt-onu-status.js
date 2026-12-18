@@ -75,11 +75,19 @@
             '<i class="bi ' + r.icon + ' me-1"></i>' + r.label + '</span>';
     }
 
+    function validOltTime(v) {
+        if (!v) return null;
+        const s = String(v).trim();
+        if (!s || s === '--' || /^0{4}-0{2}-0{2}/.test(s) || /^1970-01-01/.test(s)) return null;
+        return s;
+    }
+
     function lastDisconnect(row) {
-        if (row.olt_last_offline) {
+        const oltOff = validOltTime(row.olt_last_offline);
+        if (oltOff) {
             return '<span class="small" title="Waktu putus terakhir menurut jam internal OLT' +
                 (row.offline_count != null ? ' • total putus: ' + esc(row.offline_count) : '') + '">' +
-                esc(row.olt_last_offline) + ' <span class="text-muted">(jam OLT)</span></span>';
+                esc(oltOff) + ' <span class="text-muted">(jam OLT)</span></span>';
         }
         if (row.last_disconnect_at) {
             return '<span class="small" title="Waktu transisi Online → Offline yang teramati polling">' + esc(fmtDateTime(row.last_disconnect_at)) + '</span>';
@@ -114,11 +122,12 @@
     // Satu sel ringkas: penyebab, waktu putus, dan lama offline
     function disconnectSummary(row) {
         const offline = !isOnline(row.status);
-        const when = row.olt_last_offline || row.last_disconnect_at;
+        const oltOff = validOltTime(row.olt_last_offline);
+        const when = oltOff || row.last_disconnect_at;
         const parts = [];
         if (offline || row.olt_offline_reason) parts.push('<div>' + reasonBadge(row) + '</div>');
         if (when) {
-            const text = row.olt_last_offline ? esc(when) + ' (jam OLT)' : esc(fmtDateTime(when));
+            const text = oltOff ? esc(when) + ' (jam OLT)' : esc(fmtDateTime(when));
             const title = row.offline_count != null ? 'Total putus: ' + esc(row.offline_count) : 'Waktu putus terakhir';
             parts.push('<div class="small text-muted text-nowrap" title="' + title + '">' + text + '</div>');
         }

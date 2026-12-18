@@ -340,6 +340,15 @@ class OltService {
 
     async autoMapCustomers(oltId) {
         try {
+            // Backfill custom_name untuk ONU yang sudah tertaut ke pelanggan tetapi custom_name masih kosong
+            await dbService.dbRun(`
+                UPDATE olt_onus
+                SET custom_name = (SELECT c.name FROM customers c WHERE c.id = olt_onus.customer_id)
+                WHERE olt_id = ?
+                  AND customer_id IS NOT NULL
+                  AND (custom_name IS NULL OR TRIM(custom_name) = '')
+            `, [oltId]);
+
             // Find ONUs that are not yet mapped to a customer
             const unmappedOnus = await dbService.dbAll(
                 'SELECT id, onu_index, sn, mac FROM olt_onus WHERE olt_id = ? AND (customer_id IS NULL OR customer_id = 0) AND sn != "N/A"',
@@ -360,10 +369,12 @@ class OltService {
             };
 
             const custRows = await dbService.dbAll(
-                'SELECT id, onu_sn, mac_address, pppoe_username FROM customers'
+                'SELECT id, name, onu_sn, mac_address, pppoe_username FROM customers'
             );
             const custByPppoe = new Map();
+            const custNameById = new Map();
             for (const c of custRows) {
+                if (c.name) custNameById.set(c.id, c.name);
                 if (c.onu_sn) addCandidate(c.onu_sn, c.id, 'customer_sn');
                 if (c.mac_address) addCandidate(c.mac_address, c.id, 'customer_mac');
                 if (c.pppoe_username && String(c.pppoe_username).trim()) {
@@ -444,7 +455,11 @@ class OltService {
                 }
 
                 if (matchedCustomerId) {
-                    await dbService.dbRun('UPDATE olt_onus SET customer_id = ? WHERE id = ?', [matchedCustomerId, onu.id]);
+                    const custName = custNameById.get(matchedCustomerId) || null;
+                    await dbService.dbRun(
+                        'UPDATE olt_onus SET customer_id = ?, custom_name = COALESCE(NULLIF(TRIM(custom_name), ""), ?) WHERE id = ?',
+                        [matchedCustomerId, custName, onu.id]
+                    );
                     // Lengkapi olt_id / onu_index di customers jika belum terisi (tanpa menimpa onu_sn ACS)
                     try {
                         await dbService.dbRun(
@@ -455,6 +470,15 @@ class OltService {
                     mappedCount++;
                 }
             }
+
+            // Backfill custom_name untuk ONU yang sudah tertaut ke pelanggan tetapi custom_name masih kosong
+            await dbService.dbRun(`
+                UPDATE olt_onus
+                SET custom_name = (SELECT c.name FROM customers c WHERE c.id = olt_onus.customer_id)
+                WHERE olt_id = ?
+                  AND customer_id IS NOT NULL
+                  AND (custom_name IS NULL OR TRIM(custom_name) = '')
+            `, [oltId]);
 
             return mappedCount;
         } catch (error) {
