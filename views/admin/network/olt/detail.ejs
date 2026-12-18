@@ -288,6 +288,7 @@
                     <h5 class="modal-title fw-bold text-dark d-flex align-items-center gap-2" style="color: var(--text-main, #1e293b) !important;">
                         <i class="bi bi-cpu text-primary fs-4"></i>
                         <span>ZTE ONU Details</span>
+                        <span id="zte-detail-source-badge" class="badge rounded-pill bg-success-subtle text-success border border-success-subtle" style="font-size: 0.7rem; display: none;">SNMP</span>
                     </h5>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" style="filter: var(--close-btn-filter, none);"></button>
                 </div>
@@ -325,9 +326,14 @@
                         </div>
                     </div>
                 </div>
-                <div class="modal-footer border-0 p-3 p-sm-4 d-flex justify-content-end gap-2">
-                    <button type="button" class="btn btn-action-outline rounded-pill px-4" data-bs-dismiss="modal">Close</button>
-                    <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" onclick="copyRawLog()"><i class="bi bi-copy me-2"></i> Copy Raw Log</button>
+                <div class="modal-footer border-0 p-3 p-sm-4 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <button type="button" id="btn-zte-load-telnet" class="btn btn-outline-secondary rounded-pill px-3 fw-semibold" style="display:none; font-size: 0.82rem;" onclick="loadZteTelnetDetails()">
+                        <i class="bi bi-terminal me-1"></i> Muat Detail CLI (Telnet)
+                    </button>
+                    <div class="d-flex gap-2 ms-auto">
+                        <button type="button" class="btn btn-action-outline rounded-pill px-4" data-bs-dismiss="modal">Close</button>
+                        <button type="button" class="btn btn-primary rounded-pill px-4 fw-bold" onclick="copyRawLog()"><i class="bi bi-copy me-2"></i> Copy Raw Log</button>
+                    </div>
                 </div>
             </div>
         </div>
@@ -1106,43 +1112,78 @@
         }
 
         const zteDetailModal = new bootstrap.Modal(document.getElementById('zteDetailsModal'));
+        let currentZteDetailIndex = null;
 
-        async function viewZteDetails(index) {
-            document.getElementById('zte-detail-loading').style.display = 'block';
-            document.getElementById('zte-detail-content').style.display = 'none';
+        async function viewZteDetails(index, mode = 'snmp') {
+            currentZteDetailIndex = index;
+            const loadingEl = document.getElementById('zte-detail-loading');
+            const contentEl = document.getElementById('zte-detail-content');
+            const badgeEl = document.getElementById('zte-detail-source-badge');
+            const telnetBtn = document.getElementById('btn-zte-load-telnet');
+
+            loadingEl.querySelector('p').innerText = mode === 'telnet'
+                ? 'Mengambil detail CLI lengkap via Telnet...'
+                : 'Mengambil data real-time via SNMP...';
+            loadingEl.style.display = 'block';
+            contentEl.style.display = 'none';
+            if (badgeEl) badgeEl.style.display = 'none';
+            if (telnetBtn) telnetBtn.style.display = 'none';
             
             // Reset active tab to Clean View
             const cleanTabEl = document.getElementById('clean-view-tab');
             const cleanTab = new bootstrap.Tab(cleanTabEl);
             cleanTab.show();
             
-            zteDetailModal.show();
+            if (mode !== 'telnet') {
+                zteDetailModal.show();
+            }
 
             try {
                 const res = await fetch('/admin/network/olt/api/onu/details', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ oltId: oltId, onuIndex: index })
+                    body: JSON.stringify({ oltId: oltId, onuIndex: index, mode })
                 });
                 const result = await res.json();
                 
-                document.getElementById('zte-detail-loading').style.display = 'none';
-                document.getElementById('zte-detail-content').style.display = 'block';
+                loadingEl.style.display = 'none';
+                contentEl.style.display = 'block';
                 
                 if (result.success) {
+                    const src = result.source === 'telnet' ? 'telnet' : 'snmp';
+                    if (badgeEl) {
+                        badgeEl.style.display = 'inline-block';
+                        if (src === 'snmp') {
+                            badgeEl.className = 'badge rounded-pill bg-success-subtle text-success border border-success-subtle';
+                            badgeEl.innerText = 'SNMP Live';
+                        } else {
+                            badgeEl.className = 'badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle';
+                            badgeEl.innerText = 'Telnet CLI';
+                        }
+                    }
+                    if (telnetBtn) {
+                        telnetBtn.style.display = src === 'snmp' ? 'inline-flex' : 'none';
+                    }
                     document.getElementById('zte-raw-log').innerText = result.raw;
                     const details = parseZteRaw(result.raw);
                     document.getElementById('zte-clean-content').innerHTML = generatePremiumTableHtml(details);
                 } else {
+                    if (telnetBtn && mode !== 'telnet') telnetBtn.style.display = 'inline-flex';
                     document.getElementById('zte-raw-log').innerText = "Error: " + result.message;
                     document.getElementById('zte-clean-content').innerHTML = `<div class="alert alert-danger rounded-4 py-3 border-0">Gagal mengambil detail: ${result.message}</div>`;
                 }
             } catch (err) {
-                document.getElementById('zte-detail-loading').style.display = 'none';
-                document.getElementById('zte-detail-content').style.display = 'block';
+                loadingEl.style.display = 'none';
+                contentEl.style.display = 'block';
+                if (telnetBtn && mode !== 'telnet') telnetBtn.style.display = 'inline-flex';
                 document.getElementById('zte-raw-log').innerText = "Failed to communicate with server.";
                 document.getElementById('zte-clean-content').innerHTML = `<div class="alert alert-danger rounded-4 py-3 border-0">Gagal berkomunikasi dengan server.</div>`;
             }
+        }
+
+        function loadZteTelnetDetails() {
+            if (!currentZteDetailIndex) return;
+            viewZteDetails(currentZteDetailIndex, 'telnet');
         }
 
         function copyRawLog() {

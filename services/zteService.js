@@ -726,17 +726,156 @@ class ZteService {
     }
 
     /**
-     * Fetches detailed information for a single ONU
+     * Fetches single-ONU details instantly via SNMP v2c (~0.25s, zero Telnet load).
      */
-    async fetchOnuDetails(olt, interfaceName) {
+    async fetchOnuDetailsViaSnmp(olt, cleanInterface) {
+        const snmp = require('net-snmp');
+        const [portPath, onuIdStr] = cleanInterface.split(':');
+        const [shelfStr, slotStr, portStr] = portPath.split('/');
+        const shelf = Number(shelfStr) || 1;
+        const slot = Number(slotStr) || 1;
+        const port = Number(portStr) || 1;
+        const onuId = Number(onuIdStr);
+        if (!Number.isFinite(onuId)) throw new Error('Invalid ONU ID');
+
+        // ZTE C300 GPON PON ifIndex encoding: (1 << 28) | ((shelf-1) << 24) | (slot << 16) | (port << 8)
+        const ponIdx = (((1 << 28) >>> 0) + (((shelf - 1) & 0xf) << 24) + ((slot & 0xff) << 16) + ((port & 0xff) << 8)) >>> 0;
+        const key = `${ponIdx}.${onuId}`;
+
+        const oidMap = {
+            type: `1.3.6.1.4.1.3902.1012.3.28.1.1.1.${key}`,
+            name: `1.3.6.1.4.1.3902.1012.3.28.1.1.2.${key}`,
+            description: `1.3.6.1.4.1.3902.1012.3.28.1.1.3.${key}`,
+            sn: `1.3.6.1.4.1.3902.1012.3.28.1.1.5.${key}`,
+            adminState: `1.3.6.1.4.1.3902.1012.3.28.2.1.2.${key}`,
+            omccState: `1.3.6.1.4.1.3902.1012.3.28.2.1.3.${key}`,
+            phaseState: `1.3.6.1.4.1.3902.1012.3.28.2.1.4.${key}`,
+            lastOnline: `1.3.6.1.4.1.3902.1012.3.28.2.1.5.${key}`,
+            lastOffline: `1.3.6.1.4.1.3902.1012.3.28.2.1.6.${key}`,
+            offlineReason: `1.3.6.1.4.1.3902.1012.3.28.2.1.7.${key}`,
+            rxPower: `1.3.6.1.4.1.3902.1012.3.50.12.1.1.10.${key}.1`,
+            txPower: `1.3.6.1.4.1.3902.1012.3.50.12.1.1.14.${key}.1`
+        };
+
+        const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
+            port: Number(olt.snmp_port) || 161,
+            version: snmp.Version2c,
+            timeout: 3000,
+            retries: 1
+        });
+
+        const getOne = (oid) => new Promise((resolve) => {
+            session.get([oid], (err, vbs) => {
+                if (!err && Array.isArray(vbs) && vbs[0] && !snmp.isVarbindError(vbs[0])) {
+                    vals[vbs[0].oid] = vbs[0].value;
+                }
+                resolve();
+            });
+        });
+
+        const vals = {};
         try {
-            logger.info(`[ZTE-SERVICE] Fetching full details for ${interfaceName} on ${olt.name}`);
+            // ZTE C300 cepat & aman bila masing-masing kolom di-GET terpisah secara paralel (~0.2-0.4s total)
+            await Promise.all(Object.values(oidMap).map((oid) => getOne(oid)));
+        } finally {
+            try { session.close(); } catch (_) {}
+        }
+
+        if (Object.keys(vals).length === 0) {
+            throw new Error('SNMP tidak mengembalikan data detail ONU');
+        }
+
+        const asText = (v) => {
+            if (v === undefined || v === null) return null;
+            const s = (Buffer.isBuffer(v) ? v.toString('utf8') : String(v)).replace(/\0/g, '').trim();
+            return s || null;
+        };
+        const decodeSn = (v) => {
+            if (!v) return null;
+            if (Buffer.isBuffer(v) && v.length === 8) {
+                return (v.toString('ascii', 0, 4) + v.toString('hex', 4)).toUpperCase();
+            }
+            return asText(v);
+        };
+        const decodeRx = (v) => {
+            const raw = Number(v);
+            if (!Number.isFinite(raw) || raw >= 65000 || raw === 0) return 'N/A';
+            const dbm = raw <= 30000 ? (raw * 0.002) - 30 : ((raw - 65536) * 0.002) - 30;
+            if (!Number.isFinite(dbm) || dbm >= 0 || dbm < -45) return 'N/A';
+            return `${dbm.toFixed(2)} dBm`;
+        };
+        const decodeTx = (v) => {
+            const raw = Number(v);
+            if (!Number.isFinite(raw) || raw >= 65000 || raw === 0) return 'N/A';
+            const dbm = (raw - 15000) * 0.002;
+            if (!Number.isFinite(dbm) || dbm < -15 || dbm > 15) return 'N/A';
+            return `${dbm.toFixed(2)} dBm`;
+        };
+
+        const PHASE_MAP = { 0: 'logging', 1: 'LOS', 2: 'syncMib', 3: 'working', 4: 'DyingGasp', 5: 'authFailed', 6: 'offline' };
+        const REASON_MAP = {
+            1: 'Unknown', 2: 'LOS', 3: 'LOSi', 4: 'LOFi', 5: 'SFi', 6: 'LOAi', 7: 'LOAMi',
+            8: 'AuthFail', 9: 'DyingGasp', 10: 'DeactiveSuccess', 11: 'DeactiveFail', 12: 'Reboot', 13: 'Shutdown'
+        };
+
+        const phaseCode = vals[oidMap.phaseState];
+        const phaseStr = phaseCode !== undefined ? (PHASE_MAP[Number(phaseCode)] || String(phaseCode)) : 'N/A';
+        const isUp = Number(phaseCode) === 3;
+        const adminCode = vals[oidMap.adminState];
+        const adminStr = Number(adminCode) === 1 ? 'enable' : (Number(adminCode) === 2 ? 'disable' : 'N/A');
+        const reasonCode = vals[oidMap.offlineReason];
+        const reasonStr = reasonCode !== undefined ? (REASON_MAP[Number(reasonCode)] || `Code ${reasonCode}`) : 'N/A';
+        const lastOnline = asText(vals[oidMap.lastOnline]) || 'N/A';
+        const lastOffline = asText(vals[oidMap.lastOffline]) || 'N/A';
+
+        const lines = [
+            `ONU interface:        gpon-onu_${cleanInterface}`,
+            `Name:                 ${asText(vals[oidMap.name]) || 'N/A'}`,
+            `Description:          ${asText(vals[oidMap.description]) || 'N/A'}`,
+            `Type:                 ${asText(vals[oidMap.type]) || 'N/A'}`,
+            `State:                ${isUp ? 'ready' : 'down'}`,
+            `Phase state:          ${phaseStr}`,
+            `Admin state:          ${adminStr}`,
+            `ONU Status:           ${isUp ? 'enable' : 'down'}`,
+            `Serial number:        ${decodeSn(vals[oidMap.sn]) || 'N/A'}`,
+            `ONU RX Power:         ${isUp ? decodeRx(vals[oidMap.rxPower]) : 'N/A'}`,
+            `ONU TX Power:         ${isUp ? decodeTx(vals[oidMap.txPower]) : 'N/A'}`,
+            `Last Online Time:     ${lastOnline}`,
+            `Last Offline Time:    ${lastOffline}`,
+            `Last Offline Reason:  ${reasonStr}`,
+            `Data Source:          SNMP v2c (Instan, tanpa Telnet)`
+        ];
+
+        return {
+            success: true,
+            source: 'snmp',
+            raw: lines.join('\n')
+        };
+    }
+
+    /**
+     * Fetches detailed information for a single ONU.
+     * Default mode: SNMP v2c (instan ~0.25s, tanpa beban Telnet).
+     * Mode 'telnet': menjalankan perintah CLI lengkap (WAN IP, service-port, running-config, 10 riwayat log).
+     */
+    async fetchOnuDetails(olt, interfaceName, options = {}) {
+        try {
+            const mode = (options && options.mode) || 'snmp';
+            logger.info(`[ZTE-SERVICE] Fetching ONU details (${mode}) for ${interfaceName} on ${olt.name}`);
             
             // Sanitize & validate interfaceName (e.g. 1/1/1:1 or gpon-onu_1/1/1:1)
             const cleanInterface = sanitizeTelnetArg(interfaceName, '', 32).replace('gpon-onu_', '').replace(/[^0-9\/:]/g, '');
             const parts = cleanInterface.split(':');
             if (parts.length < 2 || !/^\d{1,2}\/\d{1,2}\/\d{1,2}$/.test(parts[0]) || !/^\d{1,3}$/.test(parts[1])) {
                 throw new Error("Invalid interface format");
+            }
+
+            if (mode !== 'telnet') {
+                try {
+                    return await this.fetchOnuDetailsViaSnmp(olt, cleanInterface);
+                } catch (snmpErr) {
+                    logger.warn(`[ZTE-SERVICE] SNMP detail gagal untuk ${cleanInterface} (${snmpErr.message}), fallback ke Telnet...`);
+                }
             }
             
             const portPath = parts[0];
@@ -755,7 +894,7 @@ class ZteService {
             ];
 
             const result = await this.executeTelnet(olt, commands);
-            return result;
+            return { ...result, source: 'telnet' };
         } catch (error) {
             logger.error(`[ZTE-SERVICE] fetchOnuDetails error: ${error.message}`);
             throw error;

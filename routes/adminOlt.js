@@ -1041,15 +1041,16 @@ router.post('/olt/api/external/register-onu', async (req, res) => {
     }
 });
 
-// Get ZTE ONU Details
+// Get ZTE ONU Details (default: SNMP instan, mode='telnet' untuk CLI lengkap)
 router.post('/olt/api/onu/details', async (req, res) => {
     try {
-        const { oltId, onuIndex } = req.body;
+        const { oltId, onuIndex, mode } = req.body;
         const olt = await oltService.getOltById(oltId);
         if (!olt) return res.status(404).json({ success: false, message: 'OLT not found' });
 
         if (olt.brand && olt.brand.toLowerCase() === 'zte') {
-            const result = await zteService.fetchOnuDetails(olt, onuIndex);
+            const detailMode = mode === 'telnet' ? 'telnet' : 'snmp';
+            const result = await zteService.fetchOnuDetails(olt, onuIndex, { mode: detailMode });
             res.json(result);
         } else {
             res.status(400).json({ success: false, message: 'Detail only supported for ZTE OLT' });
