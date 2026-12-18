@@ -977,6 +977,145 @@ class HiosoSnmpService {
             return false;
         }
     }
+
+    /**
+     * Ambil statistik perangkat OLT secara ringan lewat SNMP murni (MIB-2 + HOST-RESOURCES + IF-MIB).
+     * Mengembalikan CPU%, RAM%, Uptime, System Name, Model, dan status Link Port (PON & Uplink G1-G4).
+     * Cepat (< 0.5 detik) dan sama sekali tidak menyentuh Web GUI atau Telnet.
+     */
+    async fetchOltSystemStats(olt) {
+        const started = Date.now();
+        const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
+            port: olt.snmp_port || 161,
+            version: snmp.Version2c,
+            timeout: 2500,
+            retries: 1
+        });
+
+        const snmpGet = (oids) => new Promise((resolve) => {
+            session.get(oids, (err, vbs) => resolve(err ? null : vbs));
+        });
+
+        const snmpWalk = (baseOid, max = 32) => new Promise((resolve) => {
+            const out = {};
+            let count = 0;
+            session.subtree(baseOid, 20, (vbs) => {
+                for (const vb of vbs) {
+                    if (count >= max) return;
+                    if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
+                        out[vb.oid.slice(baseOid.length + 1)] = vb.value;
+                        count++;
+                    }
+                }
+            }, () => resolve(out));
+        });
+
+        const cleanStr = (v) => {
+            if (v === undefined || v === null) return '';
+            const s = Buffer.isBuffer(v) ? v.toString('utf8') : String(v);
+            return s.replace(/\0/g, '').replace(/^"+|"+$/g, '').trim();
+        };
+
+        const formatUptime = (sec) => {
+            if (!Number.isFinite(sec) || sec < 0) return '-';
+            let s = Math.floor(sec);
+            const d = Math.floor(s / 86400); s -= d * 86400;
+            const h = Math.floor(s / 3600); s -= h * 3600;
+            const m = Math.floor(s / 60);
+            const parts = [];
+            if (d) parts.push(`${d} hr`);
+            if (h) parts.push(`${h} j`);
+            parts.push(`${m} m`);
+            return parts.join(' ');
+        };
+
+        try {
+            // 1. Scalar OIDs (sysName, sysUpTime, sysObjectID, RAM total/used)
+            const scalarOids = [
+                '1.3.6.1.2.1.1.5.0',       // 0: sysName
+                '1.3.6.1.2.1.1.3.0',       // 1: sysUpTime (centiseconds)
+                '1.3.6.1.2.1.1.2.0',       // 2: sysObjectID
+                '1.3.6.1.2.1.25.2.3.1.5.1',// 3: hrStorageSize.1 (KB)
+                '1.3.6.1.2.1.25.2.3.1.6.1' // 4: hrStorageUsed.1 (KB)
+            ];
+            const vbs = await snmpGet(scalarOids);
+            if (!vbs) {
+                return {
+                    online: false,
+                    latency_ms: Date.now() - started,
+                    error: 'SNMP tidak merespons'
+                };
+            }
+
+            const latencyMs = Date.now() - started;
+            const valAt = (i) => (vbs[i] && !snmp.isVarbindError(vbs[i]) ? vbs[i].value : null);
+
+            const sysName = cleanStr(valAt(0)) || olt.name;
+            const uptimeTicks = Number(valAt(1));
+            const uptimeSeconds = Number.isFinite(uptimeTicks) && uptimeTicks > 0 ? Math.floor(uptimeTicks / 100) : null;
+            const sysObjId = cleanStr(valAt(2));
+
+            let model = olt.brand ? olt.brand.toUpperCase() : 'OLT';
+            if (sysObjId.includes('25355.4.3')) model = 'HA7304';
+            else if (sysObjId.includes('25355.4.2')) model = 'HA7302';
+            else if (sysObjId.includes('25355.4.1')) model = 'HA7301';
+            else if (sysObjId.includes('25355.3.3')) model = 'HiOSO GPON';
+
+            const ramTotalKb = Number(valAt(3));
+            const ramUsedKb = Number(valAt(4));
+            const hasRam = Number.isFinite(ramTotalKb) && ramTotalKb > 0 && Number.isFinite(ramUsedKb) && ramUsedKb >= 0;
+            const ramTotalMb = hasRam ? Number((ramTotalKb / 1024).toFixed(1)) : null;
+            const ramUsedMb = hasRam ? Number((ramUsedKb / 1024).toFixed(1)) : null;
+            const ramPercent = hasRam ? Number(((ramUsedKb / ramTotalKb) * 100).toFixed(1)) : null;
+
+            // 2. CPU Load + Port Link Status (paralel di sesi yang sama)
+            const [cpuMap, ifDescrMap, ifOperMap] = await Promise.all([
+                snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8),
+                snmpWalk('1.3.6.1.2.1.2.2.1.2', 24),
+                snmpWalk('1.3.6.1.2.1.2.2.1.8', 24)
+            ]);
+
+            const cpuVals = Object.values(cpuMap).map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 100);
+            const cpuPercent = cpuVals.length > 0
+                ? Math.round(cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length)
+                : null;
+
+            const ports = Object.keys(ifDescrMap)
+                .map((idx) => {
+                    const name = cleanStr(ifDescrMap[idx]);
+                    const oper = Number(ifOperMap[idx]);
+                    return {
+                        index: Number(idx),
+                        name,
+                        up: oper === 1
+                    };
+                })
+                .filter((p) => p.name && !/^lo$/i.test(p.name))
+                .sort((a, b) => a.index - b.index);
+
+            return {
+                online: true,
+                latency_ms: latencyMs,
+                sys_name: sysName,
+                model,
+                uptime_seconds: uptimeSeconds,
+                uptime_text: uptimeSeconds != null ? formatUptime(uptimeSeconds) : '-',
+                cpu_percent: cpuPercent,
+                ram_used_mb: ramUsedMb,
+                ram_total_mb: ramTotalMb,
+                ram_percent: ramPercent,
+                ports
+            };
+        } catch (err) {
+            return {
+                online: false,
+                latency_ms: Date.now() - started,
+                error: err.message
+            };
+        } finally {
+            try { session.close(); } catch (_) {}
+        }
+    }
 }
 
 module.exports = new HiosoSnmpService();

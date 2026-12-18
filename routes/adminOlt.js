@@ -349,6 +349,44 @@ router.post('/olt/api/settings/sync-toggle', async (req, res) => {
 
 // --- HIOSO SPECIFIC API ---
 
+// Live SNMP System Statistics for all registered OLTs (CPU, RAM, Uptime, Ports, ONU summary)
+router.get('/olt/api/system-stats', async (req, res) => {
+    try {
+        const dbService = require('../services/dbService');
+        const olts = await oltService.getAllOlts();
+        const onuCounts = await dbService.dbAll(`
+            SELECT olt_id,
+                   COUNT(*) AS total,
+                   SUM(CASE WHEN LOWER(status) IN ('up', 'online') THEN 1 ELSE 0 END) AS online,
+                   SUM(CASE WHEN CAST(rx_power AS REAL) < -27 AND rx_power != 'N/A' THEN 1 ELSE 0 END) AS bad_signal
+            FROM olt_onus
+            GROUP BY olt_id
+        `);
+        const countByOlt = new Map(onuCounts.map(r => [Number(r.olt_id), r]));
+
+        const results = await Promise.all(olts.map(async (olt) => {
+            const stats = await hiosoSnmpService.fetchOltSystemStats(olt);
+            const cnt = countByOlt.get(Number(olt.id)) || { total: 0, online: 0, bad_signal: 0 };
+            return {
+                id: olt.id,
+                name: olt.name,
+                ip_address: olt.ip_address,
+                brand: olt.brand,
+                onu_total: Number(cnt.total || 0),
+                onu_online: Number(cnt.online || 0),
+                onu_offline: Math.max(0, Number(cnt.total || 0) - Number(cnt.online || 0)),
+                onu_bad_signal: Number(cnt.bad_signal || 0),
+                ...stats
+            };
+        }));
+
+        res.json({ success: true, fetched_at: new Date().toISOString(), data: results });
+    } catch (error) {
+        logger.error('[OLT-STATS] Error fetching OLT system stats:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
 // Sync All Hioso OLTs
 router.post('/olt/api/sync-all', async (req, res) => {
     try {

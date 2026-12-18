@@ -129,6 +129,27 @@
             </div>
         </div>
 
+        <!-- Live SNMP OLT Device Monitoring Dashboard -->
+        <div class="mb-4 animate-fade" id="oltStatsSection">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <div class="d-flex align-items-center gap-2">
+                    <i class="bi bi-activity text-primary"></i>
+                    <h6 class="fw-bold mb-0 text-main">Statistik Perangkat OLT (Live SNMP)</h6>
+                    <span class="text-muted small" id="oltStatsUpdated">Memuat...</span>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" id="btnRefreshOltStats" onclick="loadOltSystemStats()">
+                    <i class="bi bi-arrow-clockwise"></i> Refresh Statistik
+                </button>
+            </div>
+            <div class="row g-3" id="oltStatsGrid">
+                <div class="col-12">
+                    <div class="card border-0 shadow-sm p-3 text-center text-muted small" style="background: var(--card-bg); border-radius: 12px; border: 1px solid var(--card-border) !important;">
+                        <span class="spinner-border spinner-border-sm me-2 text-primary"></span>Mengambil statistik CPU, RAM, Uptime & Port dari OLT via SNMP...
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <!-- OLT Table Section -->
         <div class="card border-0 shadow-sm animate-fade" style="background: var(--card-bg); border-radius: 12px; border: 1px solid var(--card-border) !important;">
             <div class="card-header bg-transparent py-3 border-bottom d-flex align-items-center justify-content-between">
@@ -447,6 +468,119 @@
             t.show();
             document.getElementById(id).addEventListener('hidden.bs.toast', function() { $(this).remove(); });
         }
+
+        // --- Live SNMP OLT System Stats Dashboard ---
+        function escOlt(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        function barColor(pct) {
+            if (pct == null) return 'bg-secondary';
+            if (pct >= 85) return 'bg-danger';
+            if (pct >= 65) return 'bg-warning';
+            return 'bg-success';
+        }
+        async function loadOltSystemStats() {
+            const grid = document.getElementById('oltStatsGrid');
+            const updatedEl = document.getElementById('oltStatsUpdated');
+            const btn = document.getElementById('btnRefreshOltStats');
+            if (!grid) return;
+            if (btn) btn.disabled = true;
+            try {
+                const res = await fetch('/admin/network/olt/api/system-stats');
+                const json = await res.json();
+                if (!json.success || !Array.isArray(json.data)) throw new Error(json.message || 'Gagal memuat statistik');
+                if (json.data.length === 0) {
+                    grid.innerHTML = '<div class="col-12"><div class="card border-0 shadow-sm p-3 text-center text-muted small" style="background:var(--card-bg);border-radius:12px;">Belum ada OLT terdaftar.</div></div>';
+                    return;
+                }
+                grid.innerHTML = json.data.map(olt => {
+                    const statusPill = olt.online
+                        ? `<span class="badge bg-success-subtle text-success border border-success border-opacity-25 rounded-pill px-2 py-1"><i class="bi bi-circle-fill me-1" style="font-size:0.45rem;"></i>Online · ${olt.latency_ms}ms</span>`
+                        : `<span class="badge bg-danger-subtle text-danger border border-danger border-opacity-25 rounded-pill px-2 py-1"><i class="bi bi-x-circle-fill me-1"></i>SNMP Offline</span>`;
+
+                    const cpuVal = olt.cpu_percent != null ? olt.cpu_percent : null;
+                    const ramVal = olt.ram_percent != null ? olt.ram_percent : null;
+                    const ramSub = (olt.ram_used_mb != null && olt.ram_total_mb != null) ? `${olt.ram_used_mb} / ${olt.ram_total_mb} MB` : '-';
+
+                    const portsHtml = Array.isArray(olt.ports) && olt.ports.length > 0
+                        ? olt.ports.map(p => {
+                            const label = p.name.replace(/^Pon-Nni/i, 'PON');
+                            const cls = p.up ? 'bg-success-subtle text-success border-success' : 'bg-secondary-subtle text-secondary border-secondary';
+                            return `<span class="badge border border-opacity-25 px-2 py-1 ${cls}" style="font-size:0.68rem;font-weight:600;" title="${escOlt(p.name)}: ${p.up ? 'UP' : 'DOWN'}"><i class="bi bi-circle-fill me-1" style="font-size:0.4rem;"></i>${escOlt(label)}</span>`;
+                        }).join('')
+                        : '<span class="text-muted small">Port tidak terbaca</span>';
+
+                    return `
+                    <div class="col-12 col-xl-6">
+                        <div class="card border-0 shadow-sm h-100" style="background:var(--card-bg);border-radius:12px;border:1px solid var(--card-border) !important;">
+                            <div class="card-body p-3">
+                                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                                    <div>
+                                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                                            <a href="/admin/network/olt/view/${olt.id}" class="fw-bold text-main text-decoration-none">${escOlt(olt.name)}</a>
+                                            <span class="badge bg-primary-subtle text-primary" style="font-size:0.68rem;">${escOlt(olt.model || olt.brand || 'OLT')}</span>
+                                        </div>
+                                        <div class="small text-muted font-monospace">${escOlt(olt.ip_address)}${olt.sys_name && olt.sys_name !== olt.name ? ' · ' + escOlt(olt.sys_name) : ''}</div>
+                                    </div>
+                                    ${statusPill}
+                                </div>
+
+                                <div class="row g-2 mb-2">
+                                    <div class="col-6">
+                                        <div class="p-2 rounded-3" style="background:rgba(128,128,128,0.05);">
+                                            <div class="d-flex justify-content-between small mb-1">
+                                                <span class="text-muted">CPU</span>
+                                                <span class="fw-bold text-main">${cpuVal != null ? cpuVal + '%' : '—'}</span>
+                                            </div>
+                                            <div class="progress" style="height:6px;">
+                                                <div class="progress-bar ${barColor(cpuVal)}" style="width:${cpuVal != null ? cpuVal : 0}%"></div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="col-6">
+                                        <div class="p-2 rounded-3" style="background:rgba(128,128,128,0.05);">
+                                            <div class="d-flex justify-content-between small mb-1">
+                                                <span class="text-muted">RAM</span>
+                                                <span class="fw-bold text-main">${ramVal != null ? ramVal + '%' : '—'}</span>
+                                            </div>
+                                            <div class="progress" style="height:6px;">
+                                                <div class="progress-bar ${barColor(ramVal)}" style="width:${ramVal != null ? ramVal : 0}%"></div>
+                                            </div>
+                                            <div class="text-muted mt-1" style="font-size:0.68rem;">${ramSub}</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 small mb-2 pt-1">
+                                    <span class="text-muted"><i class="bi bi-clock-history me-1"></i>Uptime: <strong class="text-main">${escOlt(olt.uptime_text || '—')}</strong></span>
+                                    <span class="text-muted">
+                                        ONU: <strong class="text-success">${olt.onu_online}</strong> online ·
+                                        <strong class="text-danger">${olt.onu_offline}</strong> off
+                                        ${olt.onu_bad_signal > 0 ? `· <strong class="text-warning">${olt.onu_bad_signal}</strong> sinyal lemah` : ''}
+                                    </span>
+                                </div>
+
+                                <div class="d-flex flex-wrap gap-1 pt-2" style="border-top:1px dashed var(--card-border);">
+                                    ${portsHtml}
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+                }).join('');
+
+                if (updatedEl) {
+                    const jam = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
+                    updatedEl.textContent = `· update ${jam} WIB`;
+                }
+            } catch (err) {
+                grid.innerHTML = `<div class="col-12"><div class="alert alert-warning py-2 small mb-0">Gagal memuat statistik OLT: ${escOlt(err.message)}</div></div>`;
+            } finally {
+                if (btn) btn.disabled = false;
+            }
+        }
+        document.addEventListener('DOMContentLoaded', () => {
+            loadOltSystemStats();
+        });
 
         // --- Auto Sync Toggle Setting ---
         $('#autoSyncToggle').on('change', async function() {
