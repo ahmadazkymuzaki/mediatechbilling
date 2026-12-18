@@ -18,18 +18,19 @@ function rttToMeters(rtt) {
     return Math.round(d > 157 ? d - 157 : 1);
 }
 
-// Kolom SNMP OLT Hioso EPON (sysObjectID .25355.4.3), index = 1.<pon>.<onu>
+// Kolom SNMP OLT Hioso EPON (sysObjectID .25355.4.x / HA7304), index = 1.<pon>.<onu>
 const EPON_SNMP_BASE = '1.3.6.1.4.1.25355.3.2.6.';
 const EPON_SNMP_COLUMNS = {
-    status: '3.2.1.39', mac: '3.2.1.11', rtt: '3.2.1.25', fw: '3.2.1.9',
+    status: '3.2.1.39', name: '3.2.1.37', mac: '3.2.1.11', rtt: '3.2.1.25', fw: '3.2.1.9',
     tx: '14.2.1.4', voltage: '14.2.1.5', bias: '14.2.1.6', temp: '14.2.1.7', rx: '14.2.1.8'
 };
-const EPON_OPTIC_COLUMNS = ['tx', 'voltage', 'bias', 'temp', 'rx'];
+const EPON_CORE_COLUMNS = ['status', 'name', 'mac', 'rtt', 'fw'];
+const EPON_OPTIC_COLUMNS = ['rx', 'tx', 'temp', 'voltage', 'bias'];
 const EPON_PONS = [1, 2, 3, 4];
-const EPON_SNMP_MAX_ONU = 64; // tabel SNMP OLT ini tidak memuat ONU ID di atas 64
+const EPON_SNMP_MAX_ONU = 64; // fallback brute-force limit
 const EPON_SNMP_MAX_PASS = 12;
-const EPON_SNMP_RETRY_DELAY_MS = 3000; // agen SNMP OLT sesekali "sibuk" beberapa detik
-const EPON_SNMP_BUDGET_MS = 150 * 1000;
+const EPON_SNMP_RETRY_DELAY_MS = 3000;
+const EPON_SNMP_BUDGET_MS = 35 * 1000; // ketat < 60s agar tidak pernah timeout HTTP/Nginx
 
 function formatEponMac(value) {
     if (!value) return null;
@@ -120,10 +121,11 @@ function buildEponOnus(cells, cachedRows = []) {
         const wentDown = prev && !up && ['up', 'online'].includes(String(prev.status).toLowerCase());
         const rtt = parseInt(cells.rtt[id], 10);
 
+        const snmpName = cells.name && cells.name[id] ? String(cells.name[id]).replace(/\0/g, '').trim() : '';
         onus.push({
             index,
             onu_id: prev ? prev.onu_id : null,
-            name: prev && prev.name ? prev.name : 'Unknown',
+            name: snmpName || (prev && prev.name ? prev.name : 'Unknown'),
             sn: mac,
             mac,
             status: up ? 'Up' : 'Down',
@@ -346,22 +348,92 @@ class HiosoSnmpService {
      * Falls back to Web API for OLTs with limited SNMP (e.g. HA7304)
      * @param {Object} olt 
      */
-    /** OLT Hioso EPON: sync hanya lewat SNMP, tanpa menyentuh web (sesi web OLT terbatas). */
+    /**
+     * OLT Hioso EPON (HA7304 / HA7302): sync cepat hanya lewat SNMP (~10-20 detik, tanpa menyentuh web).
+     * 1. Walk kolom inti (status, name, mac, rtt, fw) via SNMP subtree (< 1 detik untuk 100+ ONU).
+     * 2. Ambil metrik optik (rx, tx, temp, voltage, bias) secara batch gabungan per ONU online.
+     */
     async fetchOnusViaHiosoEponSnmp(olt) {
         const key = `${olt.ip_address}:${olt.snmp_port || 161}`;
         if (eponInFlight.has(key)) return eponInFlight.get(key);
 
         const job = (async () => {
+            const started = Date.now();
             const cached = olt.id ? await require('./oltService').getOnuCache(olt.id) : [];
             const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
-                port: olt.snmp_port || 161, timeout: 5000, retries: 2, version: snmp.Version2c
+                port: olt.snmp_port || 161, timeout: 4000, retries: 1, version: snmp.Version2c
             });
-            const get = oids => new Promise(resolve => session.get(oids, (err, vbs) => resolve(err ? null : vbs)));
+
+            const walkCol = (colKey) => new Promise((resolve) => {
+                const baseOid = `${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS[colKey]}`;
+                const out = {};
+                session.subtree(baseOid, 20, (vbs) => {
+                    for (const vb of vbs) {
+                        if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
+                            out[vb.oid.slice(baseOid.length + 1)] = vb.value;
+                        }
+                    }
+                }, () => resolve(out));
+            });
+
+            const getBatch = (oids) => new Promise((resolve) => {
+                session.get(oids, (err, vbs) => resolve(err ? null : vbs));
+            });
+
             try {
-                const cells = await collectEponCells(get, cached.map(r => eponIndexId(r.onu_index)).filter(Boolean));
-                if (Object.keys(cells.status).length === 0) throw new Error('SNMP OLT tidak mengembalikan data ONU');
+                const cells = {};
+                for (const k of Object.keys(EPON_SNMP_COLUMNS)) cells[k] = {};
+
+                // 1. Walk kolom inti (status, name, mac, rtt, fw)
+                cells.status = await walkCol('status');
+                if (Object.keys(cells.status).length === 0) {
+                    // Coba ulang 1x bila agen SNMP sempat sibuk
+                    await new Promise((r) => setTimeout(r, 1500));
+                    cells.status = await walkCol('status');
+                }
+                if (Object.keys(cells.status).length === 0) {
+                    throw new Error('SNMP OLT tidak mengembalikan data ONU (periksa SNMP v2c aktif & community di OLT)');
+                }
+
+                for (const colKey of EPON_CORE_COLUMNS.filter((k) => k !== 'status')) {
+                    cells[colKey] = await walkCol(colKey);
+                }
+
+                // 2. Ambil metrik optik untuk ONU yang online secara batch gabungan (5 ONU x 3 OID prioritas dulu, lalu voltage/bias)
+                const onlineIds = Object.keys(cells.status).filter((id) => String(cells.status[id]) === '1');
+                const readOpticalGroup = async (keys, batchSize) => {
+                    for (let pass = 1; pass <= 2 && Date.now() - started < EPON_SNMP_BUDGET_MS; pass++) {
+                        const missing = onlineIds.filter((id) => keys.some((k) => !(id in cells[k])));
+                        if (!missing.length) break;
+                        if (pass > 1) await new Promise((r) => setTimeout(r, 800));
+                        for (let i = 0; i < missing.length && Date.now() - started < EPON_SNMP_BUDGET_MS; i += batchSize) {
+                            const chunk = missing.slice(i, i + batchSize);
+                            const oids = [];
+                            for (const id of chunk) {
+                                for (const k of keys) oids.push(`${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS[k]}.${id}`);
+                            }
+                            const vbs = await getBatch(oids);
+                            if (!vbs) continue;
+                            for (let j = 0; j < chunk.length; j++) {
+                                const id = chunk[j];
+                                for (let m = 0; m < keys.length; m++) {
+                                    const vb = vbs[j * keys.length + m];
+                                    if (vb && !snmp.isVarbindError(vb)) cells[keys[m]][id] = vb.value;
+                                }
+                            }
+                        }
+                    }
+                };
+
+                await readOpticalGroup(['rx', 'tx', 'temp'], 5);
+                if (Date.now() - started < EPON_SNMP_BUDGET_MS - 3000) {
+                    await readOpticalGroup(['voltage', 'bias'], 6);
+                }
+
                 const onus = buildEponOnus(cells, cached);
-                logger.info(`[HIOSO] SNMP sync ${olt.ip_address}: ${onus.length} ONU (${onus.filter(o => o.stale_since).length} dari data sebelumnya)`);
+                const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
+                const withRx = onus.filter((o) => o.rx_power && o.rx_power !== 'N/A').length;
+                logger.info(`[HIOSO] SNMP sync ${olt.ip_address} selesai dalam ${elapsedSec}s: ${onus.length} ONU (${withRx} dengan RX power)`);
                 return onus;
             } finally {
                 try { session.close(); } catch (e) {}
@@ -397,8 +469,8 @@ class HiosoSnmpService {
             // Close initial short-timeout session
             try { session.close(); } catch(e) {}
 
-            // HA7304 / Hioso EPON: hanya SNMP
-            if (oidInfo.model.includes('.25355.4.3')) {
+            // HA7304 / HA7302 / Hioso EPON (.25355.4.x atau brand hioso non-GPON): hanya SNMP cepat
+            if (oidInfo.model.includes('.25355.4.') || (brand === 'hioso' && oidInfo.model.includes('.25355.') && !oidInfo.model.includes('.25355.3.3'))) {
                 return await this.fetchOnusViaHiosoEponSnmp(olt);
             }
             if (brand === 'hioso' && oidInfo.model === 'unknown') {
