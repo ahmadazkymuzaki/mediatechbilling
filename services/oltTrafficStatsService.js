@@ -221,11 +221,13 @@ async function getPeaksSnapshot() {
 }
 
 /**
- * Ambil data grafik riwayat trafik + rekap peak harian (7 hari terakhir).
+ * Ambil data grafik riwayat trafik + rekap peak harian + perbandingan Hari Ini vs Kemarin.
+ * Mendukung range: 1h, 6h, 12h, 24h, 7d, 30d.
  */
 async function getTrafficHistory({ oltId = 'all', range = '24h' } = {}) {
     await ensureTables();
-    const hours = range === '7d' ? 168 : 24;
+    const rangeHours = { '1h': 1, '6h': 6, '12h': 12, '24h': 24, '7d': 168, '30d': 720 };
+    const hours = rangeHours[range] || 24;
     const sinceIso = new Date(Date.now() - hours * 3600 * 1000).toISOString();
     const numericOltId = oltId !== 'all' && /^\d+$/.test(String(oltId)) ? Number(oltId) : null;
 
@@ -240,7 +242,9 @@ async function getTrafficHistory({ oltId = 'all', range = '24h' } = {}) {
         seriesRows = await dbService.dbAll(`
             SELECT substr(recorded_at, 1, 16) || ':00.000Z' AS recorded_at,
                    ROUND(SUM(up_mbps), 2) AS up_mbps,
-                   ROUND(SUM(down_mbps), 2) AS down_mbps
+                   ROUND(SUM(down_mbps), 2) AS down_mbps,
+                   ROUND(AVG(cpu_percent), 1) AS cpu_percent,
+                   ROUND(AVG(ram_percent), 1) AS ram_percent
             FROM olt_traffic_history
             WHERE recorded_at >= ?
             GROUP BY substr(recorded_at, 1, 15)
@@ -248,21 +252,22 @@ async function getTrafficHistory({ oltId = 'all', range = '24h' } = {}) {
         `, [sinceIso]);
     }
 
+    const dailyLimit = range === '30d' ? 30 : 14;
     const dailyRows = numericOltId
         ? await dbService.dbAll(`
             SELECT period_date, max_up_mbps, max_up_at, max_down_mbps, max_down_at, sum_up_mbps, sum_down_mbps, samples
             FROM olt_pon_traffic_peaks
             WHERE olt_id = ? AND port_name = 'TOTAL' AND period_date != 'ALL'
             ORDER BY period_date DESC
-            LIMIT 14
-        `, [numericOltId])
+            LIMIT ?
+        `, [numericOltId, dailyLimit])
         : await dbService.dbAll(`
             SELECT period_date, max_up_mbps, max_up_at, max_down_mbps, max_down_at, sum_up_mbps, sum_down_mbps, samples
             FROM olt_pon_traffic_peaks
             WHERE olt_id = 0 AND port_name = 'GLOBAL' AND period_date != 'ALL'
             ORDER BY period_date DESC
-            LIMIT 14
-        `);
+            LIMIT ?
+        `, [dailyLimit]);
 
     const daily = dailyRows.map((r) => ({
         date: r.period_date,
@@ -275,7 +280,43 @@ async function getTrafficHistory({ oltId = 'all', range = '24h' } = {}) {
         samples: Number(r.samples || 0)
     }));
 
-    return { series: seriesRows, daily };
+    // Perbandingan Hari Ini vs Kemarin (WIB)
+    const todayStr = wibDateStr(new Date());
+    const yesterdayStr = wibDateStr(new Date(Date.now() - 86400 * 1000));
+    const todayRow = daily.find((d) => d.date === todayStr) || null;
+    const yesterdayRow = daily.find((d) => d.date === yesterdayStr) || null;
+    const pctDelta = (cur, prev) => {
+        if (!cur || !prev || prev <= 0) return null;
+        return Number((((cur - prev) / prev) * 100).toFixed(1));
+    };
+    const comparison = {
+        today: todayRow,
+        yesterday: yesterdayRow,
+        down_delta_pct: (todayRow && yesterdayRow) ? pctDelta(todayRow.max_down_mbps, yesterdayRow.max_down_mbps) : null,
+        up_delta_pct: (todayRow && yesterdayRow) ? pctDelta(todayRow.max_up_mbps, yesterdayRow.max_up_mbps) : null
+    };
+
+    // Ringkasan periode terpilih
+    let maxDown = 0, maxUp = 0, sumDown = 0, sumUp = 0, peakTime = null;
+    for (const pt of seriesRows) {
+        const d = Number(pt.down_mbps || 0);
+        const u = Number(pt.up_mbps || 0);
+        if (d > maxDown) { maxDown = d; peakTime = pt.recorded_at; }
+        if (u > maxUp) maxUp = u;
+        sumDown += d;
+        sumUp += u;
+    }
+    const summary = {
+        max_down_mbps: Number(maxDown.toFixed(2)),
+        max_up_mbps: Number(maxUp.toFixed(2)),
+        avg_down_mbps: seriesRows.length ? Number((sumDown / seriesRows.length).toFixed(2)) : 0,
+        avg_up_mbps: seriesRows.length ? Number((sumUp / seriesRows.length).toFixed(2)) : 0,
+        peak_time: peakTime,
+        points: seriesRows.length,
+        has_sufficient_capacity_history: daily.length >= 7
+    };
+
+    return { series: seriesRows, daily, comparison, summary };
 }
 
 /**

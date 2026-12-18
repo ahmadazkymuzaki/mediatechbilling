@@ -362,29 +362,52 @@ router.post('/olt/api/settings/sync-toggle', async (req, res) => {
 
 // --- HIOSO SPECIFIC API ---
 
-// Live SNMP System Statistics for all registered OLTs (CPU, RAM, Uptime, Ports, ONU summary)
+// Cache singkat server-side (4 detik) agar multi-tab dashboard tidak memukul SNMP OLT bersamaan
+let nocStatsCache = { ts: 0, payload: null };
+
+// Live SNMP System Statistics + Full NOC Snapshot for all registered OLTs
 router.get('/olt/api/system-stats', async (req, res) => {
     try {
+        const force = req.query.force === '1';
+        if (!force && nocStatsCache.payload && (Date.now() - nocStatsCache.ts) < 4000) {
+            return res.json({ ...nocStatsCache.payload, cached: true });
+        }
+
         const dbService = require('../services/dbService');
+        const oltNocService = require('../services/oltNocService');
+        const oltTrafficStatsService = require('../services/oltTrafficStatsService');
+        const thresholds = oltNocService.getThresholds();
         const olts = await oltService.getAllOlts();
+
         const onuCounts = await dbService.dbAll(`
             SELECT olt_id,
                    COUNT(*) AS total,
                    SUM(CASE WHEN LOWER(status) IN ('up', 'online') THEN 1 ELSE 0 END) AS online,
-                   SUM(CASE WHEN CAST(rx_power AS REAL) < -27 AND rx_power != 'N/A' THEN 1 ELSE 0 END) AS bad_signal
+                   SUM(CASE WHEN CAST(rx_power AS REAL) < ? AND rx_power != 'N/A' THEN 1 ELSE 0 END) AS bad_signal
             FROM olt_onus
             GROUP BY olt_id
-        `);
+        `, [thresholds.onu_rx_weak]);
         const countByOlt = new Map(onuCounts.map(r => [Number(r.olt_id), r]));
 
         const results = await Promise.all(olts.map(async (olt) => {
             const stats = await hiosoSnmpService.fetchOltSystemStats(olt);
             const cnt = countByOlt.get(Number(olt.id)) || { total: 0, online: 0, bad_signal: 0 };
+            const capabilities = oltNocService.getVendorCapabilities(olt.brand, stats.model);
+            let connectionStatus = 'online';
+            if (!stats.online) {
+                const tcpOk = await oltNocService.probeTcpReachable(olt.ip_address, 23, 1200)
+                    || await oltNocService.probeTcpReachable(olt.ip_address, olt.web_port || 80, 1200);
+                connectionStatus = tcpOk ? 'snmp_timeout' : 'unreachable';
+            } else if (stats.cpu_percent == null || stats.ram_percent == null) {
+                connectionStatus = 'partial_monitoring';
+            }
             return {
                 id: olt.id,
                 name: olt.name,
                 ip_address: olt.ip_address,
                 brand: olt.brand,
+                connection_status: connectionStatus,
+                capabilities,
                 onu_total: Number(cnt.total || 0),
                 onu_online: Number(cnt.online || 0),
                 onu_offline: Math.max(0, Number(cnt.total || 0) - Number(cnt.online || 0)),
@@ -393,51 +416,164 @@ router.get('/olt/api/system-stats', async (req, res) => {
             };
         }));
 
-        const oltTrafficStatsService = require('../services/oltTrafficStatsService');
         try {
             await oltTrafficStatsService.recordBatch(results);
         } catch (recErr) {
             logger.debug(`[OLT-STATS] recordBatch skipped: ${recErr.message}`);
         }
-        let peaks = { today: null, global: { today: null, allTime: null }, byOlt: {} };
+
+        const [peaks, analysis] = await Promise.all([
+            oltTrafficStatsService.getPeaksSnapshot().catch(() => ({ today: null, global: { today: null, allTime: null }, byOlt: {} })),
+            oltNocService.buildNocAnalysis(results, thresholds)
+        ]);
+
+        // Evaluasi NOC Alarm Engine (dedup + auto-resolve + WA non-blocking)
         try {
-            peaks = await oltTrafficStatsService.getPeaksSnapshot();
-        } catch (pkErr) {
-            logger.debug(`[OLT-STATS] getPeaksSnapshot skipped: ${pkErr.message}`);
+            await oltNocService.evaluateAlarms(results, analysis.ponRowsByOlt, thresholds);
+        } catch (alarmErr) {
+            logger.warn(`[OLT-NOC] evaluateAlarms error: ${alarmErr.message}`);
         }
+
+        const openAlarms = await oltNocService.listAlarms({ status: 'open', limit: 100 }).catch(() => []);
+        const criticalOltIds = new Set(openAlarms.filter(a => a.severity === 'critical' && a.olt_id).map(a => Number(a.olt_id)));
 
         const enriched = results.map((o) => {
             const oltPeaks = peaks.byOlt[Number(o.id)] || { today: {}, allTime: {} };
+            const pollInfo = analysis.pollByOlt.get(Number(o.id)) || null;
             return {
                 ...o,
                 peaks_today: oltPeaks.today,
-                peaks_all_time: oltPeaks.allTime
+                peaks_all_time: oltPeaks.allTime,
+                pon_health: analysis.ponRowsByOlt[Number(o.id)] || [],
+                last_onu_poll_at: pollInfo ? pollInfo.last_poll_at : null,
+                last_onu_poll_error: pollInfo ? pollInfo.last_error : null,
+                has_critical_alarm: criticalOltIds.has(Number(o.id))
             };
         });
 
-        res.json({
+        const payload = {
             success: true,
             fetched_at: new Date().toISOString(),
             peaks_date: peaks.today,
             global_peaks: peaks.global,
+            overview: {
+                ...analysis.counts,
+                total_pon_active: analysis.totalPonActive,
+                active_alarms: openAlarms.length,
+                critical_alarms: openAlarms.filter(a => a.severity === 'critical').length,
+                critical_olts: criticalOltIds.size
+            },
+            alarms: openAlarms,
+            mass_disruptions: analysis.massDisruptions,
+            diagnosis: analysis.diagnosisRows,
+            topology: analysis.topologyOdps,
+            capacity: analysis.capacity,
+            thresholds,
             data: enriched
-        });
+        };
+
+        nocStatsCache = { ts: Date.now(), payload };
+        res.json(payload);
     } catch (error) {
         logger.error('[OLT-STATS] Error fetching OLT system stats:', error);
         res.status(500).json({ success: false, message: error.message });
     }
 });
 
-// OLT Traffic History & Daily Peak Summary (Chart + Table)
+// OLT Traffic History & Daily Peak Summary (1h / 6h / 12h / 24h / 7d / 30d)
 router.get('/olt/api/traffic-history', async (req, res) => {
     try {
         const oltTrafficStatsService = require('../services/oltTrafficStatsService');
         const oltId = req.query.olt_id || 'all';
-        const range = req.query.range === '7d' ? '7d' : '24h';
+        const allowed = ['1h', '6h', '12h', '24h', '7d', '30d'];
+        const range = allowed.includes(req.query.range) ? req.query.range : '24h';
         const data = await oltTrafficStatsService.getTrafficHistory({ oltId, range });
         res.json({ success: true, olt_id: oltId, range, ...data });
     } catch (error) {
         logger.error('[OLT-STATS] Error fetching traffic history:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// NOC Alarms List & Acknowledge
+router.get('/olt/api/noc/alarms', async (req, res) => {
+    try {
+        const oltNocService = require('../services/oltNocService');
+        const rows = await oltNocService.listAlarms({
+            status: req.query.status || 'open',
+            severity: req.query.severity || '',
+            oltId: req.query.olt_id || '',
+            category: req.query.category || '',
+            search: req.query.search || '',
+            limit: req.query.limit || 100
+        });
+        res.json({ success: true, data: rows });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/olt/api/noc/alarms/:id/ack', async (req, res) => {
+    try {
+        const oltNocService = require('../services/oltNocService');
+        const actor = (req.session && (req.session.adminUsername || req.session.username)) || 'admin';
+        await oltNocService.acknowledgeAlarm(req.params.id, actor);
+        nocStatsCache.ts = 0; // segarkan cache segera
+        res.json({ success: true, message: 'Alarm berhasil di-acknowledge' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// NOC System Event Timeline (+ CSV export)
+router.get('/olt/api/noc/events', async (req, res) => {
+    try {
+        const oltNocService = require('../services/oltNocService');
+        const isCsv = String(req.query.format || '').toLowerCase() === 'csv';
+        const result = await oltNocService.listEvents({
+            oltId: req.query.olt_id || '',
+            eventType: req.query.event_type || '',
+            severity: req.query.severity || '',
+            search: req.query.search || '',
+            dateFrom: req.query.date_from || '',
+            dateTo: req.query.date_to || '',
+            page: isCsv ? 1 : (req.query.page || 1),
+            limit: isCsv ? 200 : (req.query.limit || 50)
+        });
+        if (isCsv) {
+            const escCsv = (v) => {
+                const s = String(v == null ? '' : v).replace(/^[=+\-@]/, "'$&");
+                return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+            };
+            const header = 'Timestamp,OLT,EventType,Severity,Resource,Description\n';
+            const body = result.data.map(r => [r.occurred_at, r.olt_name, r.event_type, r.severity, r.resource_key, r.description].map(escCsv).join(',')).join('\n');
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', 'attachment; filename="olt-noc-events.csv"');
+            return res.send(header + body);
+        }
+        res.json({ success: true, ...result });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// NOC Thresholds & WhatsApp Alert Policy
+router.get('/olt/api/noc/thresholds', (req, res) => {
+    try {
+        const oltNocService = require('../services/oltNocService');
+        res.json({ success: true, data: oltNocService.getThresholds() });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/olt/api/noc/thresholds', (req, res) => {
+    try {
+        const oltNocService = require('../services/oltNocService');
+        const saved = oltNocService.saveThresholds(req.body || {});
+        nocStatsCache.ts = 0;
+        res.json({ success: true, message: 'Pengaturan threshold NOC berhasil disimpan', data: saved });
+    } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }
 });
