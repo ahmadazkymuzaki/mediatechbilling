@@ -574,11 +574,17 @@ router.get('/olt/api/customers/:id', async (req, res) => {
     }
 });
 
-// Auto-map Customers for an OLT
+// Auto-map & Sync OLT ONU data into Customers table
 router.post('/olt/api/olt/:id/sync-customers', async (req, res) => {
     try {
-        const count = await oltService.autoMapCustomers(req.params.id);
-        res.json({ success: true, message: `Berhasil mencocokkan ${count} ONU dengan data pelanggan` });
+        const mappedCount = await oltService.autoMapCustomers(req.params.id);
+        const syncedCustomers = await oltService.syncMappedOnusToCustomers(req.params.id);
+        res.json({
+            success: true,
+            mappedCount,
+            syncedCustomers,
+            message: `Berhasil sinkron ${syncedCustomers} pelanggan ke database pelanggan${mappedCount > 0 ? ` (${mappedCount} ONU baru dipetakan)` : ''}.`
+        });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
     }

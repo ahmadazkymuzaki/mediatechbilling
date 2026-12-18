@@ -54,6 +54,9 @@
                                 <i class="bi bi-globe"></i> <span id="sync-web-text">Ambil dari Web</span>
                             </button>
                         <% } %>
+                        <button id="btnSyncCustomers" onclick="syncOltToCustomers()" class="btn btn-outline-success" title="Sinkronkan OLT, ONU Index, PON, dan SN/MAC ke Database Pelanggan">
+                            <i class="bi bi-people"></i> <span id="sync-cust-text">Sync ke Pelanggan</span>
+                        </button>
                     <% } %>
                     <button onclick="loadOnuData()" class="btn btn-outline-secondary" title="Muat ulang tabel dari data tersimpan">
                         <i class="bi bi-arrow-clockwise"></i> Refresh
@@ -684,6 +687,30 @@
                 }, 300);
             });
         });
+
+        async function syncOltToCustomers() {
+            const btn = document.getElementById('btnSyncCustomers');
+            const label = document.getElementById('sync-cust-text');
+            if (btn) btn.disabled = true;
+            if (label) label.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Sinkron...';
+            try {
+                const response = await fetch(`/admin/network/olt/api/olt/${oltId}/sync-customers`, { method: 'POST' });
+                const result = await response.json();
+                if (result.success) {
+                    showToast('success', 'Sync ke Pelanggan', result.message);
+                    if (typeof dataTable !== 'undefined' && dataTable && dataTable.ajax) {
+                        dataTable.ajax.reload(null, false);
+                    }
+                } else {
+                    showToast('error', 'Gagal', result.message || 'Gagal sinkron ke database pelanggan.');
+                }
+            } catch (err) {
+                showToast('error', 'Error', 'Gagal menghubungi server.');
+            } finally {
+                if (btn) btn.disabled = false;
+                if (label) label.innerText = 'Sync ke Pelanggan';
+            }
+        }
 
         async function pushNamesToOlt() {
             if (!confirm('Kirim nama pelanggan yang sudah terpetakan ke OLT HiOSO via Telnet CLI (termasuk perintah write agar permanen)?')) return;

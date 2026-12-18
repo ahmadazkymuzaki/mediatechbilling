@@ -338,6 +338,89 @@ class OltService {
         return null;
     }
 
+    /**
+     * Parse posisi ONU dari string onu_index:
+     * - EPON HiOSO: "0/4:23" -> { rack: null, shelf: 0, slot: 0, pon: 4, onu: 23 }
+     * - GPON ZTE: "gpon-onu_1/2/3:5" atau "1/2/3:5" -> { rack: 1, shelf: 1, slot: 2, pon: 3, onu: 5 }
+     */
+    _parseOnuPosition(onuIndex) {
+        if (!onuIndex) return null;
+        const clean = String(onuIndex).trim().replace(/^(gpon|epon)-onu_/i, '');
+        const m3 = clean.match(/^(\d+)\/(\d+)\/(\d+):(\d+)$/);
+        if (m3) {
+            return {
+                rack: parseInt(m3[1], 10),
+                shelf: parseInt(m3[1], 10),
+                slot: parseInt(m3[2], 10),
+                pon: parseInt(m3[3], 10),
+                onu: parseInt(m3[4], 10)
+            };
+        }
+        const m2 = clean.match(/^(\d+)\/(\d+):(\d+)$/);
+        if (m2) {
+            return {
+                rack: null,
+                shelf: parseInt(m2[1], 10),
+                slot: parseInt(m2[1], 10),
+                pon: parseInt(m2[2], 10),
+                onu: parseInt(m2[3], 10)
+            };
+        }
+        return null;
+    }
+
+    /**
+     * Sinkronkan data OLT/ONU yang sudah tertaut di `olt_onus` ke tabel `customers`
+     * (olt_id, onu_index, pon_id, onu_id, olt_rack/shelf/slot/pon, mac_address, onu_sn).
+     * Non-destruktif: tidak menimpa `onu_sn` atau `mac_address` yang sudah terisi (mis. Serial ACS Lite).
+     */
+    async syncMappedOnusToCustomers(oltId = null) {
+        const where = oltId ? 'WHERE o.olt_id = ? AND o.customer_id IS NOT NULL' : 'WHERE o.customer_id IS NOT NULL';
+        const params = oltId ? [oltId] : [];
+        const rows = await dbService.dbAll(
+            `SELECT o.olt_id, o.onu_index, o.sn, o.mac, o.customer_id FROM olt_onus o ${where}`,
+            params
+        );
+        if (!rows || rows.length === 0) return 0;
+
+        let updated = 0;
+        await dbService.dbTransaction(async (db) => {
+            for (const r of rows) {
+                const pos = this._parseOnuPosition(r.onu_index);
+                const snVal = (r.sn && r.sn !== 'N/A') ? r.sn : null;
+                const macVal = (r.mac && r.mac !== 'N/A') ? r.mac : snVal;
+                await db.run(`
+                    UPDATE customers
+                    SET olt_id = ?,
+                        onu_index = ?,
+                        pon_id = COALESCE(?, pon_id),
+                        onu_id = COALESCE(?, onu_id),
+                        olt_rack = COALESCE(?, olt_rack),
+                        olt_shelf = COALESCE(?, olt_shelf),
+                        olt_slot = COALESCE(?, olt_slot),
+                        olt_pon = COALESCE(?, olt_pon),
+                        onu_sn = COALESCE(NULLIF(TRIM(onu_sn), ''), ?),
+                        mac_address = COALESCE(NULLIF(TRIM(mac_address), ''), ?)
+                    WHERE id = ?
+                `, [
+                    r.olt_id,
+                    r.onu_index || null,
+                    pos ? pos.pon : null,
+                    pos ? pos.onu : null,
+                    pos ? pos.rack : null,
+                    pos ? pos.shelf : null,
+                    pos ? pos.slot : null,
+                    pos ? pos.pon : null,
+                    snVal,
+                    macVal,
+                    r.customer_id
+                ]);
+                updated++;
+            }
+        });
+        return updated;
+    }
+
     async autoMapCustomers(oltId) {
         try {
             // Backfill custom_name untuk ONU yang sudah tertaut ke pelanggan tetapi custom_name masih kosong
@@ -354,7 +437,10 @@ class OltService {
                 'SELECT id, onu_index, sn, mac FROM olt_onus WHERE olt_id = ? AND (customer_id IS NULL OR customer_id = 0) AND sn != "N/A"',
                 [oltId]
             );
-            if (!unmappedOnus || unmappedOnus.length === 0) return 0;
+            if (!unmappedOnus || unmappedOnus.length === 0) {
+                try { await this.syncMappedOnusToCustomers(oltId); } catch (_) {}
+                return 0;
+            }
 
             // Bangun indeks kandidat MAC per OUI (6 hex pertama) dari customers.onu_sn + ACS Lite (acsl_device/acsl_net/acsl_link)
             const candidatesByOui = new Map();
@@ -479,6 +565,11 @@ class OltService {
                   AND customer_id IS NOT NULL
                   AND (custom_name IS NULL OR TRIM(custom_name) = '')
             `, [oltId]);
+
+            // Sinkronkan seluruh data OLT/ONU (olt_id, onu_index, pon_id, onu_id, onu_sn, mac_address) ke tabel customers
+            try { await this.syncMappedOnusToCustomers(oltId); } catch (syncErr) {
+                logger.warn(`[OltService] syncMappedOnusToCustomers warning: ${syncErr.message}`);
+            }
 
             return mappedCount;
         } catch (error) {

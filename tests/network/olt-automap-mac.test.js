@@ -56,4 +56,14 @@ describe('oltService EPON MAC block matching', () => {
         ]);
         assert.equal(oltService._matchEponMacBlock('E0:38:3F:92:14:56', idx), null);
     });
+
+    it('parses EPON and GPON ONU positions for customers sync', () => {
+        assert.deepEqual(oltService._parseOnuPosition('0/4:23'), {
+            rack: null, shelf: 0, slot: 0, pon: 4, onu: 23
+        });
+        assert.deepEqual(oltService._parseOnuPosition('gpon-onu_1/2/3:5'), {
+            rack: 1, shelf: 1, slot: 2, pon: 3, onu: 5
+        });
+        assert.equal(oltService._parseOnuPosition('invalid'), null);
+    });
 });
