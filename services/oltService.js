@@ -293,25 +293,127 @@ class OltService {
         return true;
     }
 
+    /**
+     * Ekstrak 12 digit hex MAC (48-bit) dari MAC biasa ("e0:38:3f:92:14:4f")
+     * atau Serial EPON yang memuat MAC di 12 hex terakhir ("48851E0383F92144E" -> "E0383F92144E").
+     */
+    _extractMac12(value) {
+        if (!value) return null;
+        const hex = String(value).replace(/[^0-9a-fA-F]/g, '').toUpperCase();
+        if (hex.length === 12) return hex;
+        if (hex.length > 12) return hex.slice(-12);
+        return null;
+    }
+
+    /**
+     * Cocokkan MAC ONU di OLT dengan kandidat MAC dari pelanggan / ACS Lite.
+     * Pada ONU EPON (ZTE F450/F609, Huawei, FiberHome, XPON), 1 perangkat mendapat blok 8-16 MAC berurutan:
+     * MAC PON di OLT (mis. E0:38:3F:92:14:56) vs MAC WAN PPPoE di ACS (E0:38:3F:92:14:4F) atau Serial (..E0383F92144E).
+     * Cocok jika OUI (6 hex pertama) sama dan selisih 48-bit <= maxOffset (default 16), serta unik (1 pelanggan).
+     */
+    _matchEponMacBlock(oltMacRaw, candidatesByOui, maxOffset = 16n) {
+        const mac12 = this._extractMac12(oltMacRaw);
+        if (!mac12) return null;
+        const oui = mac12.slice(0, 6);
+        const list = candidatesByOui.get(oui);
+        if (!list || list.length === 0) return null;
+
+        const oltVal = BigInt('0x' + mac12);
+        const matchedByCustomer = new Map();
+        for (const cand of list) {
+            const diff = oltVal >= cand.macVal ? (oltVal - cand.macVal) : (cand.macVal - oltVal);
+            if (diff <= maxOffset) {
+                const prev = matchedByCustomer.get(cand.customer_id);
+                if (!prev || diff < prev.diff) {
+                    matchedByCustomer.set(cand.customer_id, { customer_id: cand.customer_id, diff, source: cand.source });
+                }
+            }
+        }
+        // Prioritaskan exact match (diff === 0) jika unik; kalau tidak, ambil kandidat unik dalam blok MAC
+        if (matchedByCustomer.size === 1) {
+            return [...matchedByCustomer.values()][0];
+        }
+        const exact = [...matchedByCustomer.values()].filter((m) => m.diff === 0n);
+        if (exact.length === 1) return exact[0];
+        return null;
+    }
+
     async autoMapCustomers(oltId) {
         try {
             // Find ONUs that are not yet mapped to a customer
             const unmappedOnus = await dbService.dbAll(
-                'SELECT id, sn FROM olt_onus WHERE olt_id = ? AND (customer_id IS NULL OR customer_id = 0) AND sn != "N/A"',
+                'SELECT id, onu_index, sn, mac FROM olt_onus WHERE olt_id = ? AND (customer_id IS NULL OR customer_id = 0) AND sn != "N/A"',
                 [oltId]
             );
+            if (!unmappedOnus || unmappedOnus.length === 0) return 0;
+
+            // Bangun indeks kandidat MAC per OUI (6 hex pertama) dari customers.onu_sn + ACS Lite (acsl_device/acsl_net/acsl_link)
+            const candidatesByOui = new Map();
+            const addCandidate = (rawVal, customerId, source) => {
+                if (!customerId) return;
+                const mac12 = this._extractMac12(rawVal);
+                if (!mac12) return;
+                const oui = mac12.slice(0, 6);
+                const macVal = BigInt('0x' + mac12);
+                if (!candidatesByOui.has(oui)) candidatesByOui.set(oui, []);
+                candidatesByOui.get(oui).push({ customer_id: customerId, mac12, macVal, source });
+            };
+
+            const custSnRows = await dbService.dbAll(
+                'SELECT id, onu_sn FROM customers WHERE onu_sn IS NOT NULL AND TRIM(onu_sn) != ""'
+            );
+            for (const c of custSnRows) {
+                addCandidate(c.onu_sn, c.id, 'customer_sn');
+            }
+
+            // Tambahkan kandidat dari ACS Lite (MAC WAN PPPoE & Serial Number) bila tabel ACS Lite tersedia
+            try {
+                const acsRows = await dbService.dbAll(`
+                    SELECT d.sn AS acs_sn, n.mac AS acs_mac, COALESCE(l.customer_id, c.id) AS customer_id
+                    FROM acsl_device d
+                    LEFT JOIN acsl_net n ON n.sn = d.sn
+                    LEFT JOIN acsl_link l ON l.sn = d.sn
+                    LEFT JOIN customers c ON LOWER(TRIM(c.pppoe_username)) = LOWER(TRIM(d.pppoe))
+                        AND d.pppoe IS NOT NULL AND TRIM(d.pppoe) != ''
+                    WHERE COALESCE(l.customer_id, c.id) IS NOT NULL
+                `);
+                for (const row of acsRows) {
+                    addCandidate(row.acs_mac, row.customer_id, 'acsl_mac');
+                    addCandidate(row.acs_sn, row.customer_id, 'acsl_sn');
+                }
+            } catch (acsErr) {
+                // Tabel ACS Lite opsional; lanjutkan dengan data customers saja
+                logger.debug(`[OltService] ACS Lite lookup skipped during autoMap: ${acsErr.message}`);
+            }
 
             let mappedCount = 0;
             for (const onu of unmappedOnus) {
-                // Try to find a customer with matching Serial Number (onu_sn)
-                // We normalize SN comparison (remove colons and case insensitive)
-                const customer = await dbService.dbGet(
-                    'SELECT id FROM customers WHERE REPLACE(onu_sn, ":", "") = REPLACE(?, ":", "")',
+                let matchedCustomerId = null;
+
+                // 1. Exact SN match di customers.onu_sn (kompatibel penuh dengan GPON/EPON lama)
+                const exactCustomer = await dbService.dbGet(
+                    'SELECT id FROM customers WHERE UPPER(REPLACE(REPLACE(onu_sn, ":", ""), "-", "")) = UPPER(REPLACE(REPLACE(?, ":", ""), "-", ""))',
                     [onu.sn]
                 );
+                if (exactCustomer) {
+                    matchedCustomerId = exactCustomer.id;
+                }
 
-                if (customer) {
-                    await dbService.dbRun('UPDATE olt_onus SET customer_id = ? WHERE id = ?', [customer.id, onu.id]);
+                // 2. EPON MAC Block match (OUI sama, selisih <= 16) dari customers.onu_sn & ACS Lite
+                if (!matchedCustomerId) {
+                    const blockMatch = this._matchEponMacBlock(onu.mac || onu.sn, candidatesByOui, 16n);
+                    if (blockMatch) {
+                        matchedCustomerId = blockMatch.customer_id;
+                    }
+                }
+
+                if (matchedCustomerId) {
+                    await dbService.dbRun('UPDATE olt_onus SET customer_id = ? WHERE id = ?', [matchedCustomerId, onu.id]);
+                    // Lengkapi olt_id / olt_onu_index di customers jika belum terisi (tanpa menimpa onu_sn ACS)
+                    await dbService.dbRun(
+                        'UPDATE customers SET olt_id = COALESCE(olt_id, ?), olt_onu_index = COALESCE(olt_onu_index, ?) WHERE id = ?',
+                        [oltId, onu.onu_index || null, matchedCustomerId]
+                    );
                     mappedCount++;
                 }
             }

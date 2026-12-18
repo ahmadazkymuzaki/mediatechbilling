@@ -367,6 +367,7 @@ router.post('/olt/api/sync-all', async (req, res) => {
                 logger.info(`[HIOSO] Bulk Sync: Starting for ${olt.name}`);
                 const onus = await hiosoSnmpService.fetchAllOnus(olt);
                 await oltService.saveOnuCache(olt.id, onus);
+                try { await oltService.autoMapCustomers(olt.id); } catch (_) {}
                 totalSynced += onus.length;
             } catch (err) {
                 logger.error(`[HIOSO] Bulk Sync failed for ${olt.name}: ${err.message}`);
@@ -406,11 +407,16 @@ router.post('/olt/api/sync/:id', async (req, res) => {
         }
         
         await oltService.saveOnuCache(olt.id, onus);
+        let mappedCount = 0;
+        try { mappedCount = await oltService.autoMapCustomers(olt.id); } catch (_) {}
         
         res.json({ 
             success: true, 
-            message: `Berhasil sinkronisasi ${onus.length} ONU`,
-            count: onus.length
+            message: mappedCount > 0
+                ? `Berhasil sinkronisasi ${onus.length} ONU (${mappedCount} otomatis dipetakan ke pelanggan)`
+                : `Berhasil sinkronisasi ${onus.length} ONU`,
+            count: onus.length,
+            mappedCount
         });
     } catch (error) {
         logger.error(`[OLT-SYNC] Sync failed for OLT ${req.params.id}:`, error);
