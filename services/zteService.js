@@ -335,24 +335,26 @@ class ZteService {
      */
     /**
      * Fast pure-SNMP sync for ZTE C300/C320:
-     * - Mengambil Name, Serial Number, dan RX Power (per PON port) lewat SNMP v2c saja.
-     * - Tidak membuka sesi Telnet saat sinkronisasi agar cepat dan tidak membebani VTY OLT.
-     * - Telnet hanya dipakai manual (cek detail/last disconnect, reboot ONU, provisioning).
-     * Falls back to full Telnet sync if SNMP returns no ONUs.
+     * - Name & Serial Number: subtree walk (~1s masing-masing untuk 561 ONU).
+     * - Phase State (`1012.3.28.2.1.4`): batchGet(10) agar akurat 100% (working/LOS/DyingGasp/offline)
+     *   tanpa membuat SNMP agent ZTE timeout.
+     * - RX Power (`1012.3.50.12.1.1.10`): batchGet(8) HANYA untuk ONU yang `working` (phase=3),
+     *   sehingga bebas `65535` dan jauh lebih cepat.
+     * - Tidak membuka sesi Telnet saat sinkronisasi; Telnet hanya dipakai manual (detail/last disconnect, reboot, provisioning).
      */
     async fetchOnusViaSnmpHybrid(olt) {
         const snmp = require('net-snmp');
         const started = Date.now();
-        const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
+        const createSnmpSession = (timeout = 3000, retries = 1) => snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
             port: Number(olt.snmp_port) || 161,
             version: snmp.Version2c,
-            timeout: 6000,
-            retries: 2
+            timeout,
+            retries
         });
 
-        const walkMap = (baseOid, maxRep = 20) => new Promise((resolve) => {
+        const walkMap = (sess, baseOid, maxRep = 20) => new Promise((resolve) => {
             const out = {};
-            session.subtree(baseOid, maxRep, (vbs) => {
+            sess.subtree(baseOid, maxRep, (vbs) => {
                 for (const vb of vbs) {
                     if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
                         out[vb.oid.slice(baseOid.length + 1)] = vb.value;
@@ -360,6 +362,53 @@ class ZteService {
                 }
             }, () => resolve(out));
         });
+
+        const batchGet = async (sess, oids, chunkSize = 10, paceMs = 60) => {
+            const out = {};
+            const fetchChunk = (slice) => new Promise((resolve) => {
+                sess.get(slice, (err, vbs) => {
+                    if (err || !Array.isArray(vbs)) return resolve(0);
+                    let valid = 0;
+                    for (const vb of vbs) {
+                        if (!snmp.isVarbindError(vb)) {
+                            out[vb.oid] = vb.value;
+                            valid++;
+                        }
+                    }
+                    resolve(valid);
+                });
+            });
+            const failedSlices = [];
+            for (let i = 0; i < oids.length; i += chunkSize) {
+                const slice = oids.slice(i, i + chunkSize);
+                const got = await fetchChunk(slice);
+                if (got === 0) failedSlices.push(slice);
+                if (paceMs > 0 && i + chunkSize < oids.length) {
+                    await new Promise((res) => setTimeout(res, paceMs));
+                }
+            }
+            // Retry chunk yang gagal sekali setelah jeda 1.5 detik agar 100% ONU terbaca
+            if (failedSlices.length > 0) {
+                await new Promise((res) => setTimeout(res, 1500));
+                for (let i = 0; i < failedSlices.length; i++) {
+                    await fetchChunk(failedSlices[i]);
+                    if (paceMs > 0 && i + 1 < failedSlices.length) {
+                        await new Promise((res) => setTimeout(res, paceMs));
+                    }
+                }
+            }
+            return out;
+        };
+
+        const ZTE_PHASE_MAP = {
+            0: 'logging',
+            1: 'LOS',
+            2: 'syncMib',
+            3: 'working',
+            4: 'DyingGasp',
+            5: 'authFailed',
+            6: 'offline'
+        };
 
         const decodeZteSn = (val) => {
             if (!val) return null;
@@ -388,39 +437,49 @@ class ZteService {
             return `1/${slot}/${port}:${onuIdStr}`;
         };
 
+        const PHASE_BASE = '1.3.6.1.4.1.3902.1012.3.28.2.1.4.';
+        const RX_BASE = '1.3.6.1.4.1.3902.1012.3.50.12.1.1.10.';
+
         let nameMap = {};
         let snMap = {};
-        let rxMap = {};
+        let phaseRes = {};
+        let rxRes = {};
+        const tWalk = Date.now();
+        const walkSess = createSnmpSession();
         try {
-            // Walk name & SN sangat cepat (~1s masing-masing untuk 561 ONU)
-            const tWalk = Date.now();
-            nameMap = await walkMap('1.3.6.1.4.1.3902.1012.3.28.1.1.2', 20);
-            snMap = await walkMap('1.3.6.1.4.1.3902.1012.3.28.1.1.5', 20);
-
-            // Walk RX Power per PON port agar 1 timeout paket tidak menggagalkan seluruh OLT
-            const ponIndices = new Set();
-            for (const key of Object.keys(nameMap)) {
-                const dot = key.indexOf('.');
-                if (dot > 0) ponIndices.add(key.slice(0, dot));
-            }
-            for (const key of Object.keys(snMap)) {
-                const dot = key.indexOf('.');
-                if (dot > 0) ponIndices.add(key.slice(0, dot));
-            }
-            for (const ponIdx of ponIndices) {
-                const portRx = await walkMap(`1.3.6.1.4.1.3902.1012.3.50.12.1.1.10.${ponIdx}`, 10);
-                for (const [sub, val] of Object.entries(portRx)) {
-                    rxMap[`${ponIdx}.${sub}`] = val;
-                }
-            }
-            logger.info(`[ZTE-SNMP] SNMP walk selesai dalam ${((Date.now() - tWalk) / 1000).toFixed(1)}s: name=${Object.keys(nameMap).length}, sn=${Object.keys(snMap).length}, rx=${Object.keys(rxMap).length} (${ponIndices.size} PON)`);
+            nameMap = await walkMap(walkSess, '1.3.6.1.4.1.3902.1012.3.28.1.1.2', 20);
+            snMap = await walkMap(walkSess, '1.3.6.1.4.1.3902.1012.3.28.1.1.5', 20);
         } finally {
-            try { session.close(); } catch (_) {}
+            try { walkSess.close(); } catch (_) {}
+        }
+
+        const allKeys = Array.from(new Set([...Object.keys(nameMap), ...Object.keys(snMap)]));
+        if (allKeys.length === 0) {
+            return null; // SNMP tidak mengembalikan data ONU -> fallback Telnet penuh
+        }
+
+        // Beri cooldown 2.5s setelah subtree walk agar SNMP agent ZTE C300 tidak menolak/timeout pada GET berikutnya
+        await new Promise((r) => setTimeout(r, 2500));
+        const getSess = createSnmpSession(3000, 1);
+        try {
+            // 1. Ambil Phase State akurat (working/LOS/DyingGasp/offline) via batchGet(10)
+            const tPhase = Date.now();
+            phaseRes = await batchGet(getSess, allKeys.map((k) => `${PHASE_BASE}${k}`), 10, 60);
+            const workingKeys = allKeys.filter((k) => Number(phaseRes[`${PHASE_BASE}${k}`]) === 3);
+            logger.info(`[ZTE-SNMP] PhaseState selesai dalam ${((Date.now() - tPhase) / 1000).toFixed(1)}s: got=${Object.keys(phaseRes).length}/${allKeys.length}, working=${workingKeys.length}`);
+
+            // 2. Ambil RX Power via batchGet(10) HANYA untuk ONU yang working (phase === 3)
+            await new Promise((r) => setTimeout(r, 500));
+            const tRx = Date.now();
+            rxRes = await batchGet(getSess, workingKeys.map((k) => `${RX_BASE}${k}.1`), 10, 60);
+            logger.info(`[ZTE-SNMP] RX Power selesai dalam ${((Date.now() - tRx) / 1000).toFixed(1)}s: rxRead=${Object.keys(rxRes).length}/${workingKeys.length} (total ${((Date.now() - tWalk) / 1000).toFixed(1)}s)`);
+        } finally {
+            try { getSess.close(); } catch (_) {}
         }
 
         const keys = new Set([...Object.keys(nameMap), ...Object.keys(snMap)]);
         if (keys.size === 0) {
-            return null; // SNMP tidak mengembalikan data ONU -> fallback Telnet penuh
+            return null;
         }
 
         const onusByIndex = new Map();
@@ -436,14 +495,18 @@ class ZteService {
                 ? (Buffer.isBuffer(nameMap[key]) ? nameMap[key].toString('utf8') : String(nameMap[key])).replace(/\0/g, '').trim()
                 : '';
             const sn = decodeZteSn(snMap[key]) || 'Unknown';
-            const rx = decodeZteRx(rxMap[`${key}.1`]);
+            const phaseCode = phaseRes[`${PHASE_BASE}${key}`];
+            const phaseName = phaseCode !== undefined ? (ZTE_PHASE_MAP[Number(phaseCode)] || String(phaseCode)) : null;
+            const isWorking = Number(phaseCode) === 3;
+            const rx = isWorking ? decodeZteRx(rxRes[`${RX_BASE}${key}.1`]) : 'N/A';
+
             onusByIndex.set(idx, {
                 index: idx,
                 onu_id: Number(onuId) || null,
                 sn,
                 name: name || 'Unknown',
-                status: rx !== 'N/A' ? 'UP' : 'DOWN',
-                phase_state: null,
+                status: isWorking ? 'UP' : 'DOWN',
+                phase_state: phaseName,
                 rx_power: rx,
                 tx_power: 'N/A'
             });
@@ -451,7 +514,7 @@ class ZteService {
 
         const list = Array.from(onusByIndex.values());
         const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-        logger.info(`[ZTE-SNMP] Sync ${olt.ip_address} selesai dalam ${elapsed}s: ${list.length} ONU (pure SNMP Name/SN/RX, tanpa Telnet)`);
+        logger.info(`[ZTE-SNMP] Sync ${olt.ip_address} selesai dalam ${elapsed}s: ${list.length} ONU (pure SNMP Name/SN/PhaseState/RX, tanpa Telnet)`);
         return list;
     }
 
