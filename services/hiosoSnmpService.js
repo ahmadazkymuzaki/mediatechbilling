@@ -1073,42 +1073,72 @@ class HiosoSnmpService {
             else if (sysObjId.includes('25355.4.2')) model = 'HA7302';
             else if (sysObjId.includes('25355.4.1')) model = 'HA7301';
             else if (sysObjId.includes('25355.3.3')) model = 'HiOSO GPON';
+            else if (sysObjId.includes('3902.1082.1001.300') || sysObjId.includes('3902.1012.300')) model = 'ZTE C300';
+            else if (sysObjId.includes('3902.1082.1001.320') || sysObjId.includes('3902.1012.320')) model = 'ZTE C320';
+            else if (sysObjId.includes('3902.')) model = 'ZTE OLT';
+
+            const isZte = sysObjId.includes('3902.') || String(olt.brand || '').toLowerCase() === 'zte';
 
             const ramTotalKb = Number(valAt(3));
             const ramUsedKb = Number(valAt(4));
             const hasRam = Number.isFinite(ramTotalKb) && ramTotalKb > 0 && Number.isFinite(ramUsedKb) && ramUsedKb >= 0;
             const ramTotalMb = hasRam ? Number((ramTotalKb / 1024).toFixed(1)) : null;
             const ramUsedMb = hasRam ? Number((ramUsedKb / 1024).toFixed(1)) : null;
-            const ramPercent = hasRam ? Number(((ramUsedKb / ramTotalKb) * 100).toFixed(1)) : null;
+            let ramPercent = hasRam ? Number(((ramUsedKb / ramTotalKb) * 100).toFixed(1)) : null;
 
             // 2. CPU Load + Port Link Status + Traffic Counters (64-bit ifHC, fallback 32-bit)
-            const [cpuMap, ifDescrMap, ifOperMap, hcInMap, hcOutMap] = await Promise.all([
-                snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8),
-                snmpWalk('1.3.6.1.2.1.2.2.1.2', 24),
-                snmpWalk('1.3.6.1.2.1.2.2.1.8', 24),
-                snmpWalk('1.3.6.1.2.1.31.1.1.1.6', 24),
-                snmpWalk('1.3.6.1.2.1.31.1.1.1.10', 24)
+            const [cpuMap, ifDescrMap, ifNameMap, ifOperMap, hcInMap, hcOutMap] = await Promise.all([
+                isZte ? snmpWalk('1.3.6.1.4.1.3902.1015.2.1.1.3.1.9.1.1', 32) : snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8),
+                snmpWalk('1.3.6.1.2.1.2.2.1.2', 64),
+                snmpWalk('1.3.6.1.2.1.31.1.1.1.1', 64),
+                snmpWalk('1.3.6.1.2.1.2.2.1.8', 64),
+                snmpWalk('1.3.6.1.2.1.31.1.1.1.6', 64),
+                snmpWalk('1.3.6.1.2.1.31.1.1.1.10', 64)
             ]);
+
+            // Gabungkan ifDescr & ifName (ZTE C300 mengosongkan ifDescr dan memakai ifName: gpon_1/2/1, xgei_1/19/1)
+            const portLabelMap = {};
+            for (const idx of new Set([...Object.keys(ifDescrMap), ...Object.keys(ifNameMap)])) {
+                const label = cleanStr(ifNameMap[idx]) || cleanStr(ifDescrMap[idx]);
+                if (label) portLabelMap[idx] = label;
+            }
+
+            let tempC = null;
+            if (isZte) {
+                const [zteRamMap, zteTempMap] = await Promise.all([
+                    snmpWalk('1.3.6.1.4.1.3902.1015.2.1.1.3.1.11.1.1', 32),
+                    snmpWalk('1.3.6.1.4.1.3902.1082.10.10.2.1.6.1.2.1.1', 32)
+                ]);
+                // Prioritaskan main control card (slot 10/11) atau rata-rata kartu aktif
+                const ramVals = Object.values(zteRamMap).map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 100);
+                if (zteRamMap['10'] != null && Number.isFinite(Number(zteRamMap['10'])) && Number(zteRamMap['10']) <= 100) {
+                    ramPercent = Number(zteRamMap['10']);
+                } else if (ramVals.length > 0) {
+                    ramPercent = Math.round(ramVals.reduce((a, b) => a + b, 0) / ramVals.length);
+                }
+                const tempVals = Object.values(zteTempMap).map(Number).filter((n) => Number.isFinite(n) && n > -50 && n < 150);
+                if (tempVals.length > 0) tempC = Math.max(...tempVals);
+            }
 
             const useHc = Object.keys(hcInMap).length > 0;
             let inMap = hcInMap;
             let outMap = hcOutMap;
             if (!useHc) {
                 [inMap, outMap] = await Promise.all([
-                    snmpWalk('1.3.6.1.2.1.2.2.1.10', 24),
-                    snmpWalk('1.3.6.1.2.1.2.2.1.16', 24)
+                    snmpWalk('1.3.6.1.2.1.2.2.1.10', 64),
+                    snmpWalk('1.3.6.1.2.1.2.2.1.16', 64)
                 ]);
             }
+
             const sampleTime = Date.now();
             const ipKey = String(olt.ip_address);
             const prevSnap = lastOltPortCounters.get(ipKey);
             const WRAP32 = 4294967296n;
 
-            // HiOSO net-snmpd menyegarkan cache IF-MIB tiap ~10-15 detik.
             // Hitung ulang Mbps HANYA ketika counter benar-benar berubah agar tidak berkedip ke 0 Mbps!
             let anyChanged = false;
             if (prevSnap) {
-                for (const idx of Object.keys(ifDescrMap)) {
+                for (const idx of Object.keys(portLabelMap)) {
                     const cIn = snmpCounterToBigInt(inMap[idx]);
                     const pIn = snmpCounterToBigInt(prevSnap.inMap[idx]);
                     const cOut = snmpCounterToBigInt(outMap[idx]);
@@ -1122,7 +1152,6 @@ class HiosoSnmpService {
 
             let rateByIdx = (prevSnap && prevSnap.lastRates) ? prevSnap.lastRates : {};
             if (!prevSnap) {
-                // Sampel pertama: simpan baseline, rate akan muncul begitu cache SNMP OLT bergerak (~10-15 dtk)
                 lastOltPortCounters.set(ipKey, { ts: sampleTime, useHc, inMap, outMap, lastRates: {} });
             } else if (anyChanged) {
                 const dtSec = Math.max(1, (sampleTime - prevSnap.ts) / 1000);
@@ -1136,7 +1165,7 @@ class HiosoSnmpService {
                     return Number.isFinite(mbps) && mbps >= 0 ? Number(mbps.toFixed(2)) : 0;
                 };
                 const nextRates = {};
-                for (const idx of Object.keys(ifDescrMap)) {
+                for (const idx of Object.keys(portLabelMap)) {
                     nextRates[idx] = {
                         inMbps: calcMbps(inMap[idx], prevSnap.inMap[idx]),
                         outMbps: calcMbps(outMap[idx], prevSnap.outMap[idx])
@@ -1147,29 +1176,52 @@ class HiosoSnmpService {
             }
 
             const cpuVals = Object.values(cpuMap).map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 100);
-            const cpuPercent = cpuVals.length > 0
-                ? Math.round(cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length)
-                : null;
+            let cpuPercent = null;
+            if (isZte && cpuMap['10'] != null && Number.isFinite(Number(cpuMap['10'])) && Number(cpuMap['10']) <= 100) {
+                cpuPercent = Math.round(Number(cpuMap['10']));
+            } else if (cpuVals.length > 0) {
+                cpuPercent = Math.round(cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length);
+            }
 
-            // 3. Ambil status modul optik SFP per port PON (14.1.1.{3=Tx, 4=Volt, 5=Bias, 6=Temp}.1.<pon>)
-            const ponSfpByNum = {};
-            const ponIndices = Object.keys(ifDescrMap)
-                .map((idx) => ({ idx, m: cleanStr(ifDescrMap[idx]).match(/^pon[^0-9]*(\d+)$/i) }))
-                .filter((x) => x.m)
-                .map((x) => Number(x.m[1]));
-
-            if (ponIndices.length > 0 && (sysObjId.includes('25355') || String(olt.brand || '').toLowerCase() === 'hioso')) {
+            // 3. Ambil status modul optik SFP per port PON (HiOSO & ZTE C300)
+            const ponSfpByIdx = {};
+            if (isZte) {
+                const [txMap, biasMap, voltMap, sfpTempMap] = await Promise.all([
+                    snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.3', 64),
+                    snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.5', 64),
+                    snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.6', 64),
+                    snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.8', 64)
+                ]);
+                const parseZteMilli = (raw) => {
+                    const n = Number(raw);
+                    if (!Number.isFinite(n) || n >= 2147483000 || n <= -100000) return null;
+                    return Number((n / 1000).toFixed(2));
+                };
+                for (const idx of Object.keys(portLabelMap)) {
+                    const tx = parseZteMilli(txMap[idx]);
+                    const bias = parseZteMilli(biasMap[idx]);
+                    const volt = parseZteMilli(voltMap[idx]);
+                    const temp = parseZteMilli(sfpTempMap[idx]);
+                    if (tx !== null || temp !== null || volt !== null || bias !== null) {
+                        ponSfpByIdx[idx] = { tx_dbm: tx, voltage_v: volt, bias_ma: bias, temp_c: temp };
+                    }
+                }
+            } else if (sysObjId.includes('25355') || String(olt.brand || '').toLowerCase() === 'hioso') {
+                const ponIndices = Object.keys(portLabelMap)
+                    .map((idx) => ({ idx, m: portLabelMap[idx].match(/^pon[^0-9]*(\d+)$/i) }))
+                    .filter((x) => x.m);
                 const parseOptNum = (vb) => {
                     if (!vb || snmp.isVarbindError(vb)) return null;
                     const n = parseFloat(cleanStr(vb.value));
                     return Number.isFinite(n) ? Number(n.toFixed(2)) : null;
                 };
-                for (const ponNum of ponIndices) {
+                for (const { idx, m } of ponIndices) {
+                    const ponNum = Number(m[1]);
                     const sfpVbs = await snmpGet([
-                        `${EPON_SNMP_BASE}14.1.1.3.1.${ponNum}`, // Tx Power (dBm)
-                        `${EPON_SNMP_BASE}14.1.1.4.1.${ponNum}`, // Voltage (V)
-                        `${EPON_SNMP_BASE}14.1.1.5.1.${ponNum}`, // Bias Current (mA)
-                        `${EPON_SNMP_BASE}14.1.1.6.1.${ponNum}`  // Temperature (C)
+                        `${EPON_SNMP_BASE}14.1.1.3.1.${ponNum}`,
+                        `${EPON_SNMP_BASE}14.1.1.4.1.${ponNum}`,
+                        `${EPON_SNMP_BASE}14.1.1.5.1.${ponNum}`,
+                        `${EPON_SNMP_BASE}14.1.1.6.1.${ponNum}`
                     ]);
                     if (sfpVbs) {
                         const tx = parseOptNum(sfpVbs[0]);
@@ -1177,38 +1229,44 @@ class HiosoSnmpService {
                         const bias = parseOptNum(sfpVbs[2]);
                         const temp = parseOptNum(sfpVbs[3]);
                         if (tx !== null || temp !== null || volt !== null || bias !== null) {
-                            ponSfpByNum[ponNum] = {
-                                tx_dbm: tx,
-                                voltage_v: volt,
-                                bias_ma: bias,
-                                temp_c: temp
-                            };
+                            ponSfpByIdx[idx] = { tx_dbm: tx, voltage_v: volt, bias_ma: bias, temp_c: temp };
                         }
                     }
                 }
             }
 
-            const ports = Object.keys(ifDescrMap)
+            // Pada ZTE multi-slot: sembunyikan slot GPON yang 100% kosong/offline (mis. slot 1/3 offline tanpa SFP)
+            const activeSlots = new Set();
+            if (isZte) {
+                for (const idx of Object.keys(portLabelMap)) {
+                    const m = portLabelMap[idx].match(/^gpon_(\d+\/\d+)\/\d+$/i);
+                    if (m && (Number(ifOperMap[idx]) === 1 || ponSfpByIdx[idx])) activeSlots.add(m[1]);
+                }
+            }
+
+            const ports = Object.keys(portLabelMap)
                 .map((idx) => {
-                    const name = cleanStr(ifDescrMap[idx]);
+                    const name = portLabelMap[idx];
                     const oper = Number(ifOperMap[idx]);
-                    const ponMatch = name.match(/^pon[^0-9]*(\d+)$/i);
-                    const isPon = !!ponMatch;
+                    const isPon = /^(pon|gpon)/i.test(name);
+                    if (isZte && /^mng|lo|null/i.test(name)) return null;
+                    if (isZte && isPon) {
+                        const m = name.match(/^gpon_(\d+\/\d+)\/\d+$/i);
+                        if (m && activeSlots.size > 0 && !activeSlots.has(m[1])) return null;
+                    }
                     const rate = rateByIdx[idx] || {};
-                    const sfp = isPon ? (ponSfpByNum[Number(ponMatch[1])] || null) : null;
+                    const sfp = isPon ? (ponSfpByIdx[idx] || null) : null;
                     return {
                         index: Number(idx),
                         name,
                         kind: isPon ? 'pon' : 'ge',
                         up: oper === 1,
-                        // Pada port PON: In = Upstream (dari ONU), Out = Downstream (ke ONU)
-                        // Pada port GE uplink: In = RX (dari router), Out = TX (ke router)
                         upstream_mbps: rate.inMbps != null ? rate.inMbps : null,
                         downstream_mbps: rate.outMbps != null ? rate.outMbps : null,
                         sfp
                     };
                 })
-                .filter((p) => p.name && !/^lo$/i.test(p.name))
+                .filter((p) => p && p.name && !/^lo$/i.test(p.name))
                 .sort((a, b) => a.index - b.index);
 
             const ponPorts = ports.filter((p) => p.kind === 'pon');
@@ -1226,6 +1284,7 @@ class HiosoSnmpService {
                 ram_used_mb: ramUsedMb,
                 ram_total_mb: ramTotalMb,
                 ram_percent: ramPercent,
+                temperature_c: tempC,
                 total_upstream_mbps: totalUpMbps,
                 total_downstream_mbps: totalDownMbps,
                 ports

@@ -24,6 +24,8 @@ function wibDateStr(d = new Date()) {
 function normalizePortKey(name) {
     if (!name) return null;
     const s = String(name).trim();
+    const mz = s.match(/^gpon[_-]?(\d+\/\d+\/\d+)$/i);
+    if (mz) return mz[1];
     const m = s.match(/^pon[^0-9]*(\d+)$/i);
     if (m) return `0/${m[1]}`;
     return s;

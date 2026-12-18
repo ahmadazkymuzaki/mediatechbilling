@@ -61,17 +61,17 @@ const VENDOR_CAPABILITIES = {
     zte: {
         vendor: 'ZTE',
         defaultModel: 'C300',
-        protocol: 'Telnet CLI + SNMP',
+        protocol: 'SNMP v2c + Telnet CLI',
         maxOnuPerPon: 128,
         ponCapacityMbps: 2500, // GPON 2.5 Gbps
         supports: {
             cpu: true,
             ram: true,
             uptime: true,
-            chassisTemp: false,
+            chassisTemp: true,
             portStatus: true,
             ponRate: true,
-            ponSfpDdm: false,
+            ponSfpDdm: true,
             ponRxPower: false,
             onuOptical: true,
             onuLastOfftime: false,
@@ -853,7 +853,7 @@ async function buildNocAnalysis(oltStatsList, thresholds = getThresholds()) {
         const ponList = [];
 
         for (const p of livePorts) {
-            const ponId = p.name.replace(/^Pon-Nni/i, '0/');
+            const ponId = p.name.replace(/^Pon-Nni/i, '0/').replace(/^gpon_/i, '');
             if (p.up) totalPonActive++;
             const pa = ponAgg.get(`${oltId}:${ponId}`);
             const onuTotal = pa ? pa.onu_total : 0;
