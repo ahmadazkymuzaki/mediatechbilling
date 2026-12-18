@@ -393,9 +393,51 @@ router.get('/olt/api/system-stats', async (req, res) => {
             };
         }));
 
-        res.json({ success: true, fetched_at: new Date().toISOString(), data: results });
+        const oltTrafficStatsService = require('../services/oltTrafficStatsService');
+        try {
+            await oltTrafficStatsService.recordBatch(results);
+        } catch (recErr) {
+            logger.debug(`[OLT-STATS] recordBatch skipped: ${recErr.message}`);
+        }
+        let peaks = { today: null, global: { today: null, allTime: null }, byOlt: {} };
+        try {
+            peaks = await oltTrafficStatsService.getPeaksSnapshot();
+        } catch (pkErr) {
+            logger.debug(`[OLT-STATS] getPeaksSnapshot skipped: ${pkErr.message}`);
+        }
+
+        const enriched = results.map((o) => {
+            const oltPeaks = peaks.byOlt[Number(o.id)] || { today: {}, allTime: {} };
+            return {
+                ...o,
+                peaks_today: oltPeaks.today,
+                peaks_all_time: oltPeaks.allTime
+            };
+        });
+
+        res.json({
+            success: true,
+            fetched_at: new Date().toISOString(),
+            peaks_date: peaks.today,
+            global_peaks: peaks.global,
+            data: enriched
+        });
     } catch (error) {
         logger.error('[OLT-STATS] Error fetching OLT system stats:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// OLT Traffic History & Daily Peak Summary (Chart + Table)
+router.get('/olt/api/traffic-history', async (req, res) => {
+    try {
+        const oltTrafficStatsService = require('../services/oltTrafficStatsService');
+        const oltId = req.query.olt_id || 'all';
+        const range = req.query.range === '7d' ? '7d' : '24h';
+        const data = await oltTrafficStatsService.getTrafficHistory({ oltId, range });
+        res.json({ success: true, olt_id: oltId, range, ...data });
+    } catch (error) {
+        logger.error('[OLT-STATS] Error fetching traffic history:', error);
         res.status(500).json({ success: false, message: error.message });
     }
 });

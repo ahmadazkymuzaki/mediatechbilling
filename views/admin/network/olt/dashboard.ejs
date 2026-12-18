@@ -225,6 +225,7 @@
                         <div>
                             <div class="small od-muted">Total Downstream</div>
                             <div class="fs-5 fw-bold text-success" id="kpiTotalDown">—</div>
+                            <div class="od-muted" style="font-size:0.7rem;" id="kpiMaxDown">Max hari ini: —</div>
                         </div>
                     </div>
                 </div>
@@ -236,6 +237,7 @@
                         <div>
                             <div class="small od-muted">Total Upstream</div>
                             <div class="fs-5 fw-bold text-info" id="kpiTotalUp">—</div>
+                            <div class="od-muted" style="font-size:0.7rem;" id="kpiMaxUp">Max hari ini: —</div>
                         </div>
                     </div>
                 </div>
@@ -243,10 +245,52 @@
         </div>
 
         <!-- Per-OLT Live Monitoring Grid -->
-        <div class="row g-3" id="odGrid">
+        <div class="row g-3 mb-4" id="odGrid">
             <div class="col-12">
                 <div class="card border-0 shadow-sm p-4 text-center od-card od-muted small">
                     <span class="spinner-border spinner-border-sm me-2 text-primary"></span>Mengambil statistik & trafik PON real-time dari semua OLT via SNMP...
+                </div>
+            </div>
+        </div>
+
+        <!-- Riwayat & Statistik Puncak Trafik (Tersimpan di Database) -->
+        <div class="card border-0 shadow-sm od-card mb-4">
+            <div class="card-body p-3">
+                <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
+                    <div>
+                        <h6 class="fw-bold mb-0 od-title"><i class="bi bi-graph-up-arrow text-primary me-2"></i>Riwayat & Statistik Max Trafik OLT</h6>
+                        <div class="small od-muted">Tersimpan otomatis di database (sampling 5 menit & rekap puncak harian)</div>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                        <select id="histOltFilter" class="form-select form-select-sm" style="width:auto;min-width:160px;" onchange="loadHistory()">
+                            <option value="all">Semua OLT (Gabungan)</option>
+                        </select>
+                        <div class="btn-group btn-group-sm" role="group">
+                            <button type="button" class="btn btn-primary" id="btnRange24h" onclick="setHistoryRange('24h')">24 Jam</button>
+                            <button type="button" class="btn btn-outline-secondary" id="btnRange7d" onclick="setHistoryRange('7d')">7 Hari</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="height:240px;position:relative;" class="mb-3">
+                    <canvas id="oltTrafficChart"></canvas>
+                </div>
+
+                <div class="table-responsive">
+                    <table class="od-rate-table">
+                        <thead>
+                            <tr>
+                                <th>Tanggal (WIB)</th>
+                                <th><i class="bi bi-arrow-down text-success me-1"></i>Max Downstream</th>
+                                <th><i class="bi bi-arrow-up text-info me-1"></i>Max Upstream</th>
+                                <th>Rata-rata Down / Up</th>
+                                <th class="text-end">Sampel</th>
+                            </tr>
+                        </thead>
+                        <tbody id="histDailyBody">
+                            <tr><td colspan="5" class="text-center od-muted py-3">Memuat riwayat statistik...</td></tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>
@@ -254,6 +298,7 @@
 
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <script src="/js/admin-main.js"></script>
     <script>
         (function() {
@@ -268,6 +313,15 @@
                 if (mbps < 1) return Math.round(mbps * 1000) + ' Kbps';
                 return mbps.toFixed(2) + ' Mbps';
             }
+            function fmtTimeWib(iso) {
+                if (!iso) return '';
+                const d = new Date(iso);
+                if (isNaN(d.getTime())) return '';
+                return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
+            }
+            let histRange = '24h';
+            let trafficChart = null;
+            let oltFilterPopulated = false;
             function barCls(pct) {
                 if (pct == null) return 'bg-secondary';
                 if (pct >= 85) return 'bg-danger';
@@ -306,6 +360,36 @@
                     document.getElementById('kpiTotalDown').textContent = fmtRate(totalDown);
                     document.getElementById('kpiTotalUp').textContent = fmtRate(totalUp);
 
+                    const gp = json.global_peaks || {};
+                    const gpToday = gp.today;
+                    const gpAll = gp.allTime;
+                    const maxDownEl = document.getElementById('kpiMaxDown');
+                    const maxUpEl = document.getElementById('kpiMaxUp');
+                    if (maxDownEl) {
+                        maxDownEl.innerHTML = gpToday && gpToday.max_down_mbps > 0
+                            ? `Max hari ini: <strong class="od-val">${fmtRate(gpToday.max_down_mbps)}</strong>${gpToday.max_down_at ? ' (' + fmtTimeWib(gpToday.max_down_at) + ')' : ''}${gpAll && gpAll.max_down_mbps > gpToday.max_down_mbps ? ' · All: ' + fmtRate(gpAll.max_down_mbps) : ''}`
+                            : 'Max hari ini: menunggu sampel...';
+                    }
+                    if (maxUpEl) {
+                        maxUpEl.innerHTML = gpToday && gpToday.max_up_mbps > 0
+                            ? `Max hari ini: <strong class="od-val">${fmtRate(gpToday.max_up_mbps)}</strong>${gpToday.max_up_at ? ' (' + fmtTimeWib(gpToday.max_up_at) + ')' : ''}${gpAll && gpAll.max_up_mbps > gpToday.max_up_mbps ? ' · All: ' + fmtRate(gpAll.max_up_mbps) : ''}`
+                            : 'Max hari ini: menunggu sampel...';
+                    }
+
+                    // Populate OLT dropdown filter untuk grafik riwayat sekali saja
+                    if (!oltFilterPopulated && list.length > 0) {
+                        const sel = document.getElementById('histOltFilter');
+                        if (sel) {
+                            list.forEach(o => {
+                                const opt = document.createElement('option');
+                                opt.value = String(o.id);
+                                opt.textContent = o.name;
+                                sel.appendChild(opt);
+                            });
+                            oltFilterPopulated = true;
+                        }
+                    }
+
                     const grid = document.getElementById('odGrid');
                     if (list.length === 0) {
                         grid.innerHTML = '<div class="col-12"><div class="card border-0 shadow-sm p-4 text-center od-card od-muted small">Belum ada OLT terdaftar.</div></div>';
@@ -342,6 +426,13 @@
                                         ${ponPorts.map(p => {
                                             const ponNum = p.name.replace(/^Pon-Nni/i, '0/');
                                             const dot = p.up ? 'text-success' : 'text-secondary';
+                                            const ponPeak = (olt.peaks_today && olt.peaks_today[ponNum]) ? olt.peaks_today[ponNum] : null;
+                                            const maxUpSub = ponPeak && ponPeak.max_up_mbps > 0
+                                                ? `<div class="od-muted font-monospace" style="font-size:0.64rem;">Max ${fmtRate(ponPeak.max_up_mbps)}${ponPeak.max_up_at ? ' · ' + fmtTimeWib(ponPeak.max_up_at) : ''}</div>`
+                                                : '';
+                                            const maxDownSub = ponPeak && ponPeak.max_down_mbps > 0
+                                                ? `<div class="od-muted font-monospace" style="font-size:0.64rem;">Max ${fmtRate(ponPeak.max_down_mbps)}${ponPeak.max_down_at ? ' · ' + fmtTimeWib(ponPeak.max_down_at) : ''}</div>`
+                                                : '';
                                             const sfp = p.sfp;
                                             let sfpHtml = '<span class="od-muted">—</span>';
                                             if (sfp) {
@@ -363,10 +454,12 @@
                                                 <td>
                                                     <div class="fw-semibold font-monospace" style="font-size:0.75rem;">${fmtRate(p.upstream_mbps)}</div>
                                                     <div class="od-rate-bar-wrap"><div class="od-rate-up" style="width:${pctOf(p.upstream_mbps, maxPonUp)}%"></div></div>
+                                                    ${maxUpSub}
                                                 </td>
                                                 <td>
                                                     <div class="fw-semibold font-monospace" style="font-size:0.75rem;">${fmtRate(p.downstream_mbps)}</div>
                                                     <div class="od-rate-bar-wrap"><div class="od-rate-down" style="width:${pctOf(p.downstream_mbps, maxPonDown)}%"></div></div>
+                                                    ${maxDownSub}
                                                 </td>
                                                 <td>${sfpHtml}</td>
                                             </tr>`;
@@ -456,6 +549,115 @@
 
             window.loadDashboard = loadDashboard;
 
+            async function loadHistory() {
+                const sel = document.getElementById('histOltFilter');
+                const oltId = sel ? sel.value : 'all';
+                try {
+                    const res = await fetch(`/admin/network/olt/api/traffic-history?olt_id=${encodeURIComponent(oltId)}&range=${encodeURIComponent(histRange)}`);
+                    const json = await res.json();
+                    if (!json.success) return;
+
+                    // Render Chart.js
+                    const canvas = document.getElementById('oltTrafficChart');
+                    if (canvas && typeof Chart !== 'undefined') {
+                        const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+                        const gridCol = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)';
+                        const tickCol = isDark ? '#94a3b8' : '#64748b';
+                        const series = Array.isArray(json.series) ? json.series : [];
+                        const labels = series.map(r => {
+                            const d = new Date(r.recorded_at);
+                            if (histRange === '7d') {
+                                return d.toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
+                            }
+                            return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
+                        });
+                        const downData = series.map(r => Number(r.down_mbps || 0));
+                        const upData = series.map(r => Number(r.up_mbps || 0));
+
+                        if (trafficChart) trafficChart.destroy();
+                        trafficChart = new Chart(canvas.getContext('2d'), {
+                            type: 'line',
+                            data: {
+                                labels,
+                                datasets: [
+                                    {
+                                        label: 'Downstream (Mbps)',
+                                        data: downData,
+                                        borderColor: '#10b981',
+                                        backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                                        fill: true,
+                                        tension: 0.3,
+                                        pointRadius: series.length > 40 ? 0 : 2.5,
+                                        borderWidth: 2
+                                    },
+                                    {
+                                        label: 'Upstream (Mbps)',
+                                        data: upData,
+                                        borderColor: '#38bdf8',
+                                        backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                                        fill: true,
+                                        tension: 0.3,
+                                        pointRadius: series.length > 40 ? 0 : 2.5,
+                                        borderWidth: 2
+                                    }
+                                ]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                interaction: { mode: 'index', intersect: false },
+                                plugins: {
+                                    legend: { labels: { color: tickCol, boxWidth: 12, font: { size: 11 } } }
+                                },
+                                scales: {
+                                    x: { grid: { color: gridCol }, ticks: { color: tickCol, maxTicksLimit: 10, font: { size: 10 } } },
+                                    y: { beginAtZero: true, grid: { color: gridCol }, ticks: { color: tickCol, font: { size: 10 }, callback: v => v + ' Mbps' } }
+                                }
+                            }
+                        });
+                    }
+
+                    // Render Daily Peak Table
+                    const tbody = document.getElementById('histDailyBody');
+                    if (tbody) {
+                        const daily = Array.isArray(json.daily) ? json.daily : [];
+                        if (daily.length === 0) {
+                            tbody.innerHTML = '<tr><td colspan="5" class="text-center od-muted py-3">Belum ada data riwayat tersimpan. Data akan terisi otomatis tiap menit.</td></tr>';
+                        } else {
+                            tbody.innerHTML = daily.map(d => `
+                                <tr>
+                                    <td class="fw-semibold font-monospace">${esc(d.date)}</td>
+                                    <td>
+                                        <span class="fw-bold text-success font-monospace">${fmtRate(d.max_down_mbps)}</span>
+                                        ${d.max_down_at ? `<span class="od-muted ms-1" style="font-size:0.7rem;">(${fmtTimeWib(d.max_down_at)} WIB)</span>` : ''}
+                                    </td>
+                                    <td>
+                                        <span class="fw-bold text-info font-monospace">${fmtRate(d.max_up_mbps)}</span>
+                                        ${d.max_up_at ? `<span class="od-muted ms-1" style="font-size:0.7rem;">(${fmtTimeWib(d.max_up_at)} WIB)</span>` : ''}
+                                    </td>
+                                    <td class="font-monospace od-muted">${fmtRate(d.avg_down_mbps)} / ${fmtRate(d.avg_up_mbps)}</td>
+                                    <td class="text-end od-muted">${d.samples}x</td>
+                                </tr>
+                            `).join('');
+                        }
+                    }
+                } catch (e) {
+                    console.error('History load error:', e);
+                }
+            }
+
+            window.loadHistory = loadHistory;
+            window.setHistoryRange = function(r) {
+                histRange = r;
+                const b24 = document.getElementById('btnRange24h');
+                const b7 = document.getElementById('btnRange7d');
+                if (b24 && b7) {
+                    b24.className = r === '24h' ? 'btn btn-primary' : 'btn btn-outline-secondary';
+                    b7.className = r === '7d' ? 'btn btn-primary' : 'btn btn-outline-secondary';
+                }
+                loadHistory();
+            };
+
             function syncTimer() {
                 if (timerId) { clearInterval(timerId); timerId = null; }
                 const live = document.getElementById('liveRefreshToggle');
@@ -466,6 +668,7 @@
 
             function initDashboard() {
                 loadDashboard(true);
+                loadHistory();
                 syncTimer();
                 const live = document.getElementById('liveRefreshToggle');
                 if (live) live.addEventListener('change', syncTimer);

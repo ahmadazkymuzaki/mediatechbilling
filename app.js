@@ -1398,6 +1398,7 @@ function startServer(portToUse) {
         require('./services/upstreamAlert').start();
         require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
+        require('./services/oltTrafficStatsService').startBackgroundSampler();
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);
             logger.info(`ðŸŒ Web Portal tersedia di: http://localhost:${port}`);
