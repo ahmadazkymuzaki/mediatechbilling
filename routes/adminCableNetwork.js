@@ -74,7 +74,8 @@ db.serialize(() => {
         'splitter_ratio TEXT',
         'input_attenuation REAL',
         'type TEXT DEFAULT "ODP"',
-        'coverage_area_id INTEGER'
+        'coverage_area_id INTEGER',
+        'host_customer_id INTEGER'
     ];
     columns.forEach(col => {
         db.run(`ALTER TABLE odps ADD COLUMN ${col}`, (err) => { /* ignore if already exists */ });
@@ -406,7 +407,7 @@ router.get('/odp', adminAuth, getAppSettings, async (req, res) => {
     try {
         const db = getDatabase();
         
-        // Ambil data ODP dengan statistik, parent ODP, dan coverage area
+        // Ambil data ODP dengan statistik, parent ODP, coverage area, dan host customer (untuk Splitter 1:2)
         const odps = await new Promise((resolve, reject) => {
             db.all(`
                 SELECT o.*, 
@@ -414,11 +415,14 @@ router.get('/odp', adminAuth, getAppSettings, async (req, res) => {
                        p.code as parent_code,
                        ca.name as coverage_area_name,
                        ca.code as coverage_area_code,
+                       hc.name as host_customer_name,
+                       hc.phone as host_customer_phone,
                        COUNT(CASE WHEN cr.customer_id IS NOT NULL THEN cr.id END) as connected_customers,
                        COUNT(CASE WHEN cr.status = 'connected' AND cr.customer_id IS NOT NULL THEN 1 END) as active_connections
                 FROM odps o
                 LEFT JOIN odps p ON o.parent_odp_id = p.id
                 LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                LEFT JOIN customers hc ON o.host_customer_id = hc.id
                 LEFT JOIN cable_routes cr ON o.id = cr.odp_id
                 GROUP BY o.id
                 ORDER BY o.name
@@ -431,6 +435,13 @@ router.get('/odp', adminAuth, getAppSettings, async (req, res) => {
         // Ambil daftar coverage area untuk filter & form tambah/edit ODP/ODC
         const coverageAreas = await new Promise((resolve) => {
             db.all('SELECT id, name, code FROM coverage_areas ORDER BY name ASC', [], (err, rows) => {
+                resolve(err ? [] : (rows || []));
+            });
+        });
+
+        // Ambil daftar pelanggan ringan untuk pilihan lokasi host Splitter 1:2
+        const customersList = await new Promise((resolve) => {
+            db.all('SELECT id, name, phone, address, latitude, longitude, coverage_area_id, odp_id FROM customers ORDER BY name ASC', [], (err, rows) => {
                 resolve(err ? [] : (rows || []));
             });
         });
@@ -475,6 +486,7 @@ router.get('/odp', adminAuth, getAppSettings, async (req, res) => {
             olts: olts,
             odcs: odcs,
             coverageAreas: coverageAreas,
+            customersList: customersList,
             versionInfo: getVersionInfo(),
             versionBadge: getVersionBadge()
         });
@@ -492,12 +504,15 @@ router.get('/odp', adminAuth, getAppSettings, async (req, res) => {
 router.post('/odp', adminAuth, async (req, res) => {
     try {
         const { 
-            name, code, parent_odp_id, coverage_area_id, latitude, longitude, address, capacity, status, notes,
+            name, code, parent_odp_id, coverage_area_id, host_customer_id, latitude, longitude, address, capacity, status, notes,
             enable_connection, from_odp_id, connection_type, cable_capacity, connection_status, connection_notes, cable_length,
             uplink_source, core_in, tube_in, splitter_type, splitter_ratio, input_attenuation, type
         } = req.body;
         const parsedAreaId = coverage_area_id !== undefined && coverage_area_id !== null && String(coverage_area_id).trim() !== ''
             ? Number(coverage_area_id) || null
+            : null;
+        const parsedHostCustId = host_customer_id !== undefined && host_customer_id !== null && String(host_customer_id).trim() !== ''
+            ? Number(host_customer_id) || null
             : null;
         
         // Validasi input
@@ -538,12 +553,12 @@ router.post('/odp', adminAuth, async (req, res) => {
         const newODPId = await new Promise((resolve, reject) => {
             db.run(`
                 INSERT INTO odps (
-                    name, code, parent_odp_id, coverage_area_id, latitude, longitude, address, capacity, status, notes,
+                    name, code, parent_odp_id, coverage_area_id, host_customer_id, latitude, longitude, address, capacity, status, notes,
                     uplink_source, core_in, tube_in, splitter_type, splitter_ratio, input_attenuation, type
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             `, [
-                name, code, parent_odp_id || null, parsedAreaId, latitude, longitude, address, capacity || 64, status || 'active', notes,
+                name, code, parent_odp_id || null, parsedAreaId, parsedHostCustId, latitude, longitude, address, capacity || 64, status || 'active', notes,
                 uplink_source, core_in, tube_in, splitter_type, splitter_ratio, input_attenuation, type || 'ODP'
             ], function(err) {
                 if (err) reject(err);
@@ -607,7 +622,7 @@ router.post('/odp', adminAuth, async (req, res) => {
             }
         }
         
-        // Ambil data lengkap ODP baru (dengan parent_name & coverage_area_name) untuk update UI tanpa reload
+        // Ambil data lengkap ODP baru (dengan parent_name, coverage_area_name, & host_customer_name) untuk update UI tanpa reload
         const createdODP = await new Promise((resolve) => {
             db.get(`
                 SELECT o.*,
@@ -615,11 +630,14 @@ router.post('/odp', adminAuth, async (req, res) => {
                        p.code as parent_code,
                        ca.name as coverage_area_name,
                        ca.code as coverage_area_code,
+                       hc.name as host_customer_name,
+                       hc.phone as host_customer_phone,
                        0 as connected_customers,
                        0 as active_connections
                 FROM odps o
                 LEFT JOIN odps p ON o.parent_odp_id = p.id
                 LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                LEFT JOIN customers hc ON o.host_customer_id = hc.id
                 WHERE o.id = ?
             `, [newODPId], (err, row) => resolve(err ? null : row));
         });
@@ -667,11 +685,14 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
     try {
         const { id } = req.params;
         const { 
-            name, code, parent_odp_id, coverage_area_id, latitude, longitude, address, capacity, status, notes,
+            name, code, parent_odp_id, coverage_area_id, host_customer_id, latitude, longitude, address, capacity, status, notes,
             uplink_source, core_in, tube_in, splitter_type, splitter_ratio, input_attenuation, type
         } = req.body;
         const parsedAreaId = coverage_area_id !== undefined && coverage_area_id !== null && String(coverage_area_id).trim() !== ''
             ? Number(coverage_area_id) || null
+            : null;
+        const parsedHostCustId = host_customer_id !== undefined && host_customer_id !== null && String(host_customer_id).trim() !== ''
+            ? Number(host_customer_id) || null
             : null;
         
         // Log data yang diterima
@@ -704,14 +725,14 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
         const result = await new Promise((resolve, reject) => {
             db.run(`
                 UPDATE odps 
-                SET name = ?, code = ?, parent_odp_id = ?, coverage_area_id = ?, latitude = ?, longitude = ?, address = ?, 
+                SET name = ?, code = ?, parent_odp_id = ?, coverage_area_id = ?, host_customer_id = ?, latitude = ?, longitude = ?, address = ?, 
                     capacity = ?, status = ?, notes = ?, 
                     uplink_source = ?, core_in = ?, tube_in = ?, splitter_type = ?, 
                     splitter_ratio = ?, input_attenuation = ?, type = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
             `, [
-                name, code, parent_odp_id || null, parsedAreaId, latitude, longitude, address, capacity, status || 'active', notes, 
+                name, code, parent_odp_id || null, parsedAreaId, parsedHostCustId, latitude, longitude, address, capacity, status || 'active', notes, 
                 uplink_source, core_in, tube_in, splitter_type, splitter_ratio, input_attenuation, type || 'ODP',
                 id
             ], function(err) {
@@ -722,7 +743,7 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
         
         console.log('Update result:', result);
         
-        // Verifikasi data setelah update (lengkap dengan join parent, coverage area, & hitungan klien)
+        // Verifikasi data setelah update (lengkap dengan join parent, coverage area, host customer, & hitungan klien)
         const updatedODP = await new Promise((resolve, reject) => {
             db.get(`
                 SELECT o.*,
@@ -730,11 +751,14 @@ router.put('/odp/:id', adminAuth, async (req, res) => {
                        p.code as parent_code,
                        ca.name as coverage_area_name,
                        ca.code as coverage_area_code,
+                       hc.name as host_customer_name,
+                       hc.phone as host_customer_phone,
                        COUNT(CASE WHEN cr.customer_id IS NOT NULL THEN cr.id END) as connected_customers,
                        COUNT(CASE WHEN cr.status = 'connected' AND cr.customer_id IS NOT NULL THEN 1 END) as active_connections
                 FROM odps o
                 LEFT JOIN odps p ON o.parent_odp_id = p.id
                 LEFT JOIN coverage_areas ca ON o.coverage_area_id = ca.id
+                LEFT JOIN customers hc ON o.host_customer_id = hc.id
                 LEFT JOIN cable_routes cr ON o.id = cr.odp_id
                 WHERE o.id = ?
                 GROUP BY o.id

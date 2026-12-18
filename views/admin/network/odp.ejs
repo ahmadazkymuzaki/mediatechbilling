@@ -207,6 +207,7 @@
         .odp-pin-icon:hover { transform: scale(1.15); }
         .odp-pin-odp { background: #4f46e5; }
         .odp-pin-odc { background: #9333ea; }
+        .odp-pin-splitter { background: #0891b2; }
         .odp-pin-maint { background: #f59e0b; }
         .odp-pin-inactive { background: #64748b; }
         .odp-name-label {
@@ -316,6 +317,7 @@
                                 <option value="">Semua Tipe</option>
                                 <option value="ODP">ODP</option>
                                 <option value="ODC">ODC</option>
+                                <option value="SPLITTER">Splitter 1:2</option>
                             </select>
                         </div>
                         <div class="col-6 col-md-3">
@@ -383,8 +385,9 @@
                 <div class="d-flex flex-wrap gap-3 px-3 py-2 border-top small text-secondary align-items-center" style="border-color: var(--card-border) !important;">
                     <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#4f46e5;margin-right:5px;vertical-align:middle;"></span>ODP</span>
                     <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#9333ea;margin-right:5px;vertical-align:middle;"></span>ODC</span>
+                    <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#0891b2;margin-right:5px;vertical-align:middle;"></span>Splitter 1:2</span>
                     <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#f59e0b;margin-right:5px;vertical-align:middle;"></span>Maintenance</span>
-                    <span class="ms-auto text-primary fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>Klik lokasi di peta untuk tambah ODP / ODC baru di titik tersebut</span>
+                    <span class="ms-auto text-primary fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>Klik lokasi di peta untuk tambah ODP / ODC / Splitter baru di titik tersebut</span>
                 </div>
             </div>
 
@@ -410,7 +413,8 @@
                                     const utilization = Math.min(100, Math.round(((odp.used_ports || 0) / (odp.capacity || 1)) * 100));
                                     const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
                                     const deviceType = (odp.type || 'ODP').toUpperCase();
-                                    const searchBlob = [odp.code, odp.name, deviceType, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
+                                    const typeLabel = deviceType === 'SPLITTER' ? 'Splitter 1:2' : deviceType;
+                                    const searchBlob = [odp.code, odp.name, deviceType, typeLabel, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.host_customer_name || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
                                 %>
                                     <tr class="odp-card odp-row"
                                         data-odp-id="<%= odp.id %>"
@@ -422,7 +426,7 @@
                                         <td class="font-monospace fw-bold text-primary" data-field="code"><%= odp.code %></td>
                                         <td>
                                             <div class="fw-bold text-main" data-field="name"><%= odp.name %></div>
-                                            <span class="badge <%= deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-secondary border' %>" style="font-size: 0.7rem;"><%= deviceType %></span>
+                                            <span class="badge <%= deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : (deviceType === 'SPLITTER' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-secondary border') %>" style="font-size: 0.7rem;"><%= typeLabel %></span>
                                         </td>
                                         <td>
                                             <% if (odp.coverage_area_name) { %>
@@ -435,6 +439,9 @@
                                         </td>
                                         <td class="small">
                                             <div class="text-secondary" data-field="address"><%= odp.address || 'Alamat tidak tersedia' %></div>
+                                            <% if (odp.host_customer_name) { %>
+                                                <div class="fw-semibold text-primary"><i class="bi bi-house-door-fill me-1"></i>Di rumah: <%= odp.host_customer_name %></div>
+                                            <% } %>
                                             <div class="fw-semibold <%= odp.parent_name ? 'text-info' : 'text-success' %>">
                                                 <%= odp.parent_name ? ('Sub: ' + odp.parent_name) : 'Pusat / Utama' %>
                                             </div>
@@ -460,6 +467,8 @@
                                             <span data-field="longitude" style="display: none;"><%= odp.longitude %></span>
                                             <span data-field="parent_odp_id" style="display: none;"><%= odp.parent_odp_id || '' %></span>
                                             <span data-field="coverage_area_id" style="display: none;"><%= odp.coverage_area_id || '' %></span>
+                                            <span data-field="host_customer_id" style="display: none;"><%= odp.host_customer_id || '' %></span>
+                                            <span data-field="host_customer_name" style="display: none;"><%= odp.host_customer_name || '' %></span>
                                             <span data-field="notes" style="display: none;"><%= odp.notes || '' %></span>
                                             <span data-field="uplink_source" style="display: none;"><%= odp.uplink_source || '' %></span>
                                             <span data-field="core_in" style="display: none;"><%= odp.core_in || '' %></span>
@@ -520,10 +529,25 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-secondary small fw-bold">TIPE PERANGKAT</label>
-                                <select class="form-select fw-bold shadow-sm" name="type">
+                                <select class="form-select fw-bold shadow-sm" name="type" id="addODPType">
                                     <option value="ODP" selected>ODP (Optical Distribution Point)</option>
                                     <option value="ODC">ODC (Optical Distribution Center)</option>
+                                    <option value="SPLITTER">Splitter 1:2 (Paralel Rumah)</option>
                                 </select>
+                            </div>
+                            <div class="col-12 d-none" id="addHostCustomerWrap">
+                                <div class="p-3 rounded-3 border border-info border-opacity-50" style="background: rgba(8, 145, 178, 0.06);">
+                                    <label class="form-label text-info small fw-bold mb-1"><i class="bi bi-house-door-fill me-1"></i>LOKASI DI RUMAH PELANGGAN (HOST SPLITTER 1:2)</label>
+                                    <select class="form-select fw-semibold shadow-sm" name="host_customer_id" id="addHostCustomerSelect">
+                                        <option value="">-- Pilih Rumah Pelanggan Tempat Splitter Dipasang --</option>
+                                        <% if (typeof customersList !== 'undefined' && customersList.length > 0) { %>
+                                            <% customersList.forEach(c => { %>
+                                                <option value="<%= c.id %>"><%= c.name %><%= c.phone ? ' (' + c.phone + ')' : '' %><%= c.address ? ' — ' + c.address : '' %></option>
+                                            <% }); %>
+                                        <% } %>
+                                    </select>
+                                    <small class="text-muted d-block mt-1">Pilih pelanggan tempat Splitter 1:2 dipasang — titik GPS, Coverage Area, &amp; Parent ODP otomatis terisi dari rumah pelanggan tersebut.</small>
+                                </div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-secondary small fw-bold">STATUS</label>
@@ -607,7 +631,8 @@
                                     </div>
                                     <div class="col-md-4">
                                         <label class="form-label text-secondary small fw-bold">RASIO SPLITTER</label>
-                                        <select class="form-select shadow-sm fw-medium" name="splitter_ratio">
+                                        <select class="form-select shadow-sm fw-medium" name="splitter_ratio" id="addODPSplitterRatio">
+                                            <option value="1:2">1:2 (Paralel Rumah)</option>
                                             <option value="1:4">1:4</option>
                                             <option value="1:8" selected>1:8</option>
                                             <option value="1:16">1:16</option>
@@ -778,7 +803,22 @@
                                 <select class="form-select fw-bold shadow-sm" id="editODPType" name="type">
                                     <option value="ODP">ODP (Optical Distribution Point)</option>
                                     <option value="ODC">ODC (Optical Distribution Center)</option>
+                                    <option value="SPLITTER">Splitter 1:2 (Paralel Rumah)</option>
                                 </select>
+                            </div>
+                            <div class="col-12 d-none" id="editHostCustomerWrap">
+                                <div class="p-3 rounded-3 border border-info border-opacity-50" style="background: rgba(8, 145, 178, 0.06);">
+                                    <label class="form-label text-info small fw-bold mb-1"><i class="bi bi-house-door-fill me-1"></i>LOKASI DI RUMAH PELANGGAN (HOST SPLITTER 1:2)</label>
+                                    <select class="form-select fw-semibold shadow-sm" name="host_customer_id" id="editHostCustomerSelect">
+                                        <option value="">-- Pilih Rumah Pelanggan Tempat Splitter Dipasang --</option>
+                                        <% if (typeof customersList !== 'undefined' && customersList.length > 0) { %>
+                                            <% customersList.forEach(c => { %>
+                                                <option value="<%= c.id %>"><%= c.name %><%= c.phone ? ' (' + c.phone + ')' : '' %><%= c.address ? ' — ' + c.address : '' %></option>
+                                            <% }); %>
+                                        <% } %>
+                                    </select>
+                                    <small class="text-muted d-block mt-1">Ubah rumah pelanggan tempat Splitter 1:2 dipasang (koordinat GPS dapat ikut menyesuaikan).</small>
+                                </div>
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label text-secondary small fw-bold">STATUS</label>
@@ -863,6 +903,7 @@
                                     <div class="col-md-4">
                                         <label class="form-label text-secondary small fw-bold">RASIO SPLITTER</label>
                                         <select class="form-select shadow-sm fw-medium" id="editODPSplitterRatio" name="splitter_ratio">
+                                            <option value="1:2">1:2 (Paralel Rumah)</option>
                                             <option value="1:4">1:4</option>
                                             <option value="1:8">1:8</option>
                                             <option value="1:16">1:16</option>
@@ -1609,6 +1650,7 @@
             safeVal('editODPLongitude', row.querySelector('[data-field="longitude"]')?.textContent.trim());
             safeVal('editODPParentId', row.querySelector('[data-field="parent_odp_id"]')?.textContent.trim());
             safeVal('editODPCoverageArea', row.querySelector('[data-field="coverage_area_id"]')?.textContent.trim());
+            safeVal('editHostCustomerSelect', row.querySelector('[data-field="host_customer_id"]')?.textContent.trim());
             safeVal('editODPNotes', row.querySelector('[data-field="notes"]')?.textContent.trim());
             
             // New FTTH fields
@@ -1619,6 +1661,7 @@
             safeSelect('editODPSplitterType', row.querySelector('[data-field="splitter_type"]')?.textContent.trim());
             safeSelect('editODPSplitterRatio', row.querySelector('[data-field="splitter_ratio"]')?.textContent.trim());
             safeVal('editODPInputAttenuation', row.querySelector('[data-field="input_attenuation"]')?.textContent.trim());
+            if (typeof window.syncEditHostCustomerVisibility === 'function') window.syncEditHostCustomerVisibility();
 
             // Fetch Splicing Plan
             populateSplicingTable('editSplicingTableBody', id, true);
@@ -1990,10 +2033,12 @@
                 const utilization = Math.min(100, Math.round((used / (cap || 1)) * 100));
                 const barClass = utilization >= 90 ? 'bg-danger' : utilization >= 70 ? 'bg-warning' : 'bg-success';
                 const deviceType = String(odp.type || 'ODP').toUpperCase();
+                const typeLabel = deviceType === 'SPLITTER' ? 'Splitter 1:2' : deviceType;
+                const typeBadgeCls = deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : (deviceType === 'SPLITTER' ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-light text-secondary border');
                 const statusLower = String(odp.status || 'active').toLowerCase();
                 const statusBadgeCls = statusLower === 'active' ? 'bg-success' : statusLower === 'maintenance' ? 'bg-warning text-dark' : 'bg-secondary';
                 const statusLabel = statusLower === 'active' ? 'Active' : statusLower === 'maintenance' ? 'Maintenance' : 'Inactive';
-                const searchBlob = [odp.code, odp.name, deviceType, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
+                const searchBlob = [odp.code, odp.name, deviceType, typeLabel, odp.coverage_area_name || '', odp.coverage_area_code || '', odp.host_customer_name || '', odp.address || '', odp.parent_name || '', odp.notes || ''].join(' ').toLowerCase();
 
                 const tr = document.createElement('tr');
                 tr.className = 'odp-card odp-row';
@@ -2007,16 +2052,20 @@
                 const areaHtml = odp.coverage_area_name
                     ? `<span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-2 py-1 fw-semibold" style="font-size: 0.75rem;"><i class="bi bi-geo-alt-fill me-1"></i>${escHtml(odp.coverage_area_name)}</span>`
                     : '<span class="text-muted small fst-italic">Belum diatur</span>';
+                const hostHtml = odp.host_customer_name
+                    ? `<div class="fw-semibold text-primary"><i class="bi bi-house-door-fill me-1"></i>Di rumah: ${escHtml(odp.host_customer_name)}</div>`
+                    : '';
 
                 tr.innerHTML = `
                     <td class="font-monospace fw-bold text-primary" data-field="code">${escHtml(odp.code)}</td>
                     <td>
                         <div class="fw-bold text-main" data-field="name">${escHtml(odp.name)}</div>
-                        <span class="badge ${deviceType === 'ODC' ? 'bg-info-subtle text-info border border-info-subtle' : 'bg-light text-secondary border'}" style="font-size: 0.7rem;">${escHtml(deviceType)}</span>
+                        <span class="badge ${typeBadgeCls}" style="font-size: 0.7rem;">${escHtml(typeLabel)}</span>
                     </td>
                     <td>${areaHtml}</td>
                     <td class="small">
                         <div class="text-secondary" data-field="address">${escHtml(odp.address || 'Alamat tidak tersedia')}</div>
+                        ${hostHtml}
                         <div class="fw-semibold ${odp.parent_name ? 'text-info' : 'text-success'}">
                             ${odp.parent_name ? ('Sub: ' + escHtml(odp.parent_name)) : 'Pusat / Utama'}
                         </div>
@@ -2040,6 +2089,8 @@
                         <span data-field="longitude" style="display: none;">${escHtml(odp.longitude ?? '')}</span>
                         <span data-field="parent_odp_id" style="display: none;">${escHtml(odp.parent_odp_id ?? '')}</span>
                         <span data-field="coverage_area_id" style="display: none;">${escHtml(odp.coverage_area_id ?? '')}</span>
+                        <span data-field="host_customer_id" style="display: none;">${escHtml(odp.host_customer_id ?? '')}</span>
+                        <span data-field="host_customer_name" style="display: none;">${escHtml(odp.host_customer_name ?? '')}</span>
                         <span data-field="notes" style="display: none;">${escHtml(odp.notes ?? '')}</span>
                         <span data-field="uplink_source" style="display: none;">${escHtml(odp.uplink_source ?? '')}</span>
                         <span data-field="core_in" style="display: none;">${escHtml(odp.core_in ?? '')}</span>
@@ -2163,7 +2214,10 @@
                 if (latEl) latEl.value = Number(lat).toFixed(7);
                 if (lngEl) lngEl.value = Number(lng).toFixed(7);
                 const typeEl = document.querySelector('#addODPForm select[name="type"]');
-                if (typeEl && deviceType) typeEl.value = deviceType;
+                if (typeEl && deviceType) {
+                    typeEl.value = deviceType;
+                    typeEl.dispatchEvent(new Event('change'));
+                }
                 const activeArea = document.getElementById('odpAreaFilter')?.value || '';
                 const areaEl = document.getElementById('addODPCoverageArea');
                 if (areaEl && activeArea && activeArea !== '__none__') areaEl.value = activeArea;
@@ -2264,6 +2318,9 @@
                                 <button type="button" class="btn btn-sm btn-outline-primary fw-bold" onclick="openAddOdpAtCoords(${lat}, ${lng}, 'ODC')">
                                     <i class="bi bi-diagram-3 me-1"></i>Tambah ODC di Sini
                                 </button>
+                                <button type="button" class="btn btn-sm btn-outline-info fw-bold" onclick="openAddOdpAtCoords(${lat}, ${lng}, 'SPLITTER')">
+                                    <i class="bi bi-signpost-split me-1"></i>Tambah Splitter 1:2 di Sini
+                                </button>
                             </div>
                         </div>
                     `;
@@ -2319,8 +2376,10 @@
                 function makeOdpPinIcon(odp) {
                     const type = String(odp.type || 'ODP').toUpperCase();
                     const st = String(odp.status || 'active').toLowerCase();
-                    const cls = st === 'maintenance' ? 'odp-pin-maint' : st === 'inactive' ? 'odp-pin-inactive' : (type === 'ODC' ? 'odp-pin-odc' : 'odp-pin-odp');
-                    const icon = type === 'ODC' ? 'bi-diagram-3-fill' : 'bi-hdd-network-fill';
+                    const cls = st === 'maintenance' ? 'odp-pin-maint'
+                        : st === 'inactive' ? 'odp-pin-inactive'
+                        : (type === 'ODC' ? 'odp-pin-odc' : (type === 'SPLITTER' ? 'odp-pin-splitter' : 'odp-pin-odp'));
+                    const icon = type === 'ODC' ? 'bi-diagram-3-fill' : (type === 'SPLITTER' ? 'bi-signpost-split-fill' : 'bi-hdd-network-fill');
                     return L.divIcon({
                         className: '',
                         html: `<div class="odp-pin-icon ${cls}"><i class="bi ${icon}"></i></div>`,
@@ -2349,10 +2408,13 @@
                             m.bindTooltip(`${esc(odp.name)} (${type}) • ${used}/${cap} port`, { direction: 'top', offset: [0, -15] });
                         }
 
+                        const typeLabel = type === 'SPLITTER' ? 'Splitter 1:2' : type;
+                        const hostLine = odp.host_customer_name ? `<div class="small fw-semibold text-primary mb-1"><i class="bi bi-house-door-fill me-1"></i>Di rumah: ${esc(odp.host_customer_name)}</div>` : '';
                         m.bindPopup(`
                             <div style="min-width:225px;">
-                                <div class="fw-bold text-dark mb-1">${esc(odp.name)} <span class="badge ${type === 'ODC' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary'}">${esc(type)}</span></div>
+                                <div class="fw-bold text-dark mb-1">${esc(odp.name)} <span class="badge ${type === 'ODC' ? 'bg-info-subtle text-info' : (type === 'SPLITTER' ? 'bg-success-subtle text-success' : 'bg-primary-subtle text-primary')}">${esc(typeLabel)}</span></div>
                                 <div class="small text-muted mb-1 font-monospace">${esc(odp.code)}${odp.coverage_area_name ? ' • ' + esc(odp.coverage_area_name) : ''}</div>
+                                ${hostLine}
                                 <div class="small mb-1">Port: <strong>${used} / ${cap}</strong> • Klien: <strong>${Number(odp.connected_customers || 0)}</strong></div>
                                 <div class="small text-secondary mb-2">${esc(odp.address || '-')}</div>
                                 <div class="d-flex gap-1">
@@ -2399,6 +2461,105 @@
                 renderOdpMarkers(true);
                 setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 250);
             });
+        })();
+
+        // =====================================================================
+        // SPLITTER 1:2 HOST CUSTOMER PICKER (AUTO-FILL GPS, AREA, PARENT ODP)
+        // =====================================================================
+        (function initSplitterHostCustomerPicker() {
+            const CUSTOMERS_LIST = <%- JSON.stringify(typeof customersList !== 'undefined' ? customersList : []).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029') %>;
+            const byId = new Map(CUSTOMERS_LIST.map((c) => [String(c.id), c]));
+
+            const addType = document.getElementById('addODPType');
+            const addRatio = document.getElementById('addODPSplitterRatio');
+            const addWrap = document.getElementById('addHostCustomerWrap');
+            const addSel = document.getElementById('addHostCustomerSelect');
+
+            function syncAddVisibility() {
+                const isSpl = (addType && addType.value === 'SPLITTER') || (addRatio && addRatio.value === '1:2');
+                if (addWrap) addWrap.classList.toggle('d-none', !isSpl);
+            }
+            if (addType) {
+                addType.addEventListener('change', () => {
+                    if (addType.value === 'SPLITTER') {
+                        const capEl = document.querySelector('#addODPForm input[name="capacity"]');
+                        if (capEl) capEl.value = 2;
+                        if (addRatio) addRatio.value = '1:2';
+                    }
+                    syncAddVisibility();
+                });
+            }
+            if (addRatio) addRatio.addEventListener('change', syncAddVisibility);
+
+            if (addSel) {
+                addSel.addEventListener('change', () => {
+                    const cust = byId.get(String(addSel.value));
+                    if (!cust) return;
+                    const form = document.getElementById('addODPForm');
+                    const nameEl = form?.querySelector('input[name="name"]');
+                    const addrEl = form?.querySelector('textarea[name="address"]');
+                    const latEl = document.getElementById('addODPLatitude');
+                    const lngEl = document.getElementById('addODPLongitude');
+                    const areaEl = document.getElementById('addODPCoverageArea');
+                    const parentEl = document.getElementById('fromOdpSelect');
+
+                    if (nameEl && !nameEl.value.trim()) nameEl.value = `SPL-1:2-${cust.name}`;
+                    if (addrEl && !addrEl.value.trim()) addrEl.value = `Di rumah ${cust.name}${cust.address ? ' - ' + cust.address : ''}`;
+                    if (cust.coverage_area_id && areaEl) areaEl.value = String(cust.coverage_area_id);
+                    if (cust.odp_id && parentEl) parentEl.value = String(cust.odp_id);
+
+                    const lat = parseFloat(cust.latitude), lng = parseFloat(cust.longitude);
+                    if (Number.isFinite(lat) && Number.isFinite(lng) && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)) {
+                        if (latEl) latEl.value = lat.toFixed(6);
+                        if (lngEl) lngEl.value = lng.toFixed(6);
+                        if (typeof addODPMap !== 'undefined' && addODPMap && typeof addODPMarker !== 'undefined' && addODPMarker) {
+                            addODPMarker.setLatLng([lat, lng]);
+                            addODPMap.setView([lat, lng], 18);
+                        }
+                        if (typeof updateCableLength === 'function') updateCableLength();
+                    }
+                });
+            }
+
+            // Edit Modal visibility + optional coord sync
+            const editType = document.getElementById('editODPType');
+            const editRatio = document.getElementById('editODPSplitterRatio');
+            const editWrap = document.getElementById('editHostCustomerWrap');
+            const editSel = document.getElementById('editHostCustomerSelect');
+
+            function syncEditVisibility() {
+                const isSpl = (editType && editType.value === 'SPLITTER') || (editRatio && editRatio.value === '1:2') || (editSel && !!editSel.value);
+                if (editWrap) editWrap.classList.toggle('d-none', !isSpl);
+            }
+            window.syncEditHostCustomerVisibility = syncEditVisibility;
+            if (editType) {
+                editType.addEventListener('change', () => {
+                    if (editType.value === 'SPLITTER') {
+                        const capEl = document.getElementById('editODPCapacity');
+                        if (capEl && Number(capEl.value) > 2) capEl.value = 2;
+                        if (editRatio) editRatio.value = '1:2';
+                    }
+                    syncEditVisibility();
+                });
+            }
+            if (editRatio) editRatio.addEventListener('change', syncEditVisibility);
+            if (editSel) {
+                editSel.addEventListener('change', () => {
+                    const cust = byId.get(String(editSel.value));
+                    if (!cust) return;
+                    const lat = parseFloat(cust.latitude), lng = parseFloat(cust.longitude);
+                    if (Number.isFinite(lat) && Number.isFinite(lng) && !(Math.abs(lat) < 0.0001 && Math.abs(lng) < 0.0001)) {
+                        const latEl = document.getElementById('editODPLatitude');
+                        const lngEl = document.getElementById('editODPLongitude');
+                        if (latEl) latEl.value = lat.toFixed(6);
+                        if (lngEl) lngEl.value = lng.toFixed(6);
+                        if (typeof editODPMap !== 'undefined' && editODPMap && typeof editODPMarker !== 'undefined' && editODPMarker) {
+                            editODPMarker.setLatLng([lat, lng]);
+                            editODPMap.setView([lat, lng], 18);
+                        }
+                    }
+                });
+            }
         })();
     </script>
     <script src="/js/admin-main.js"></script>
