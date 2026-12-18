@@ -477,17 +477,20 @@
         },
         odp: function (odp) {
             var o = odp || {};
+            var isSplitter = String(o.type || '').toUpperCase() === 'SPLITTER';
             var isSub = !!(o.is_sub_odp || o.parent_odp_id);
             var isInactive = String(o.status || 'active').toLowerCase() !== 'active';
             var cls = 'mtb-node-odp' + (isSub ? ' is-sub-odp' : '') + (isInactive ? ' is-inactive' : '');
             var label = o.code || o.name || '';
             var badge = label ? '<span class="mtb-node-badge">' + esc(label) + '</span>' : '';
+            var ico = isSplitter ? 'fas fa-code-branch' : 'fas fa-project-diagram';
+            var bgStyle = isSplitter ? ' style="background:#0891b2;border-color:#fff;"' : '';
             return L.divIcon({
                 className: 'mtb-div-icon custom-odp-icon',
-                html: '<div class="mtb-node-anchor"><div class="' + cls + '"><i class="fas fa-project-diagram"></i></div>' + badge + '</div>',
+                html: '<div class="mtb-node-anchor"><div class="' + cls + '"' + bgStyle + '><i class="' + ico + '"></i></div>' + badge + '</div>',
                 iconSize: [26, 26],
-                iconAnchor: [13, 13],
-                popupAnchor: [0, -14]
+                iconAnchor: isSplitter ? [-4, 13] : [13, 13],
+                popupAnchor: isSplitter ? [17, -14] : [0, -14]
             });
         },
         odc: function (odc) {
