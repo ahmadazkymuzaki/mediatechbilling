@@ -359,12 +359,28 @@ class OltService {
                 candidatesByOui.get(oui).push({ customer_id: customerId, mac12, macVal, source });
             };
 
-            const custSnRows = await dbService.dbAll(
-                'SELECT id, onu_sn FROM customers WHERE onu_sn IS NOT NULL AND TRIM(onu_sn) != ""'
+            const custRows = await dbService.dbAll(
+                'SELECT id, onu_sn, mac_address, pppoe_username FROM customers'
             );
-            for (const c of custSnRows) {
-                addCandidate(c.onu_sn, c.id, 'customer_sn');
+            const custByPppoe = new Map();
+            for (const c of custRows) {
+                if (c.onu_sn) addCandidate(c.onu_sn, c.id, 'customer_sn');
+                if (c.mac_address) addCandidate(c.mac_address, c.id, 'customer_mac');
+                if (c.pppoe_username && String(c.pppoe_username).trim()) {
+                    custByPppoe.set(String(c.pppoe_username).trim().toLowerCase(), c.id);
+                }
             }
+
+            // Tambahkan kandidat dari tabel onu_devices jika tersedia
+            try {
+                const onuDevRows = await dbService.dbAll(
+                    'SELECT serial_number, mac_address, customer_id FROM onu_devices WHERE customer_id IS NOT NULL'
+                );
+                for (const d of onuDevRows) {
+                    addCandidate(d.serial_number, d.customer_id, 'onu_device_sn');
+                    addCandidate(d.mac_address, d.customer_id, 'onu_device_mac');
+                }
+            } catch (_) {}
 
             // Tambahkan kandidat dari ACS Lite (MAC WAN PPPoE & Serial Number) bila tabel ACS Lite tersedia
             try {
@@ -382,8 +398,28 @@ class OltService {
                     addCandidate(row.acs_sn, row.customer_id, 'acsl_sn');
                 }
             } catch (acsErr) {
-                // Tabel ACS Lite opsional; lanjutkan dengan data customers saja
+                // Tabel ACS Lite opsional; lanjutkan dengan sumber lain
                 logger.debug(`[OltService] ACS Lite lookup skipped during autoMap: ${acsErr.message}`);
+            }
+
+            // Tambahkan kandidat dari MikroTik Active PPPoE (caller-id = MAC WAN modem)
+            // Bekerja bahkan untuk ONU yang tidak terhubung ke ACS Lite!
+            try {
+                const { getActivePPPoEConnections } = require('../config/mikrotik');
+                const pppRes = await Promise.race([
+                    getActivePPPoEConnections(),
+                    new Promise((resolve) => setTimeout(() => resolve(null), 6000))
+                ]);
+                const sessions = Array.isArray(pppRes && pppRes.data) ? pppRes.data : [];
+                for (const s of sessions) {
+                    const userKey = String(s.name || '').trim().toLowerCase();
+                    const customerId = custByPppoe.get(userKey);
+                    if (customerId && s['caller-id']) {
+                        addCandidate(s['caller-id'], customerId, 'mikrotik_pppoe');
+                    }
+                }
+            } catch (mkErr) {
+                logger.debug(`[OltService] MikroTik PPPoE caller-id lookup skipped during autoMap: ${mkErr.message}`);
             }
 
             let mappedCount = 0;
@@ -409,11 +445,13 @@ class OltService {
 
                 if (matchedCustomerId) {
                     await dbService.dbRun('UPDATE olt_onus SET customer_id = ? WHERE id = ?', [matchedCustomerId, onu.id]);
-                    // Lengkapi olt_id / olt_onu_index di customers jika belum terisi (tanpa menimpa onu_sn ACS)
-                    await dbService.dbRun(
-                        'UPDATE customers SET olt_id = COALESCE(olt_id, ?), olt_onu_index = COALESCE(olt_onu_index, ?) WHERE id = ?',
-                        [oltId, onu.onu_index || null, matchedCustomerId]
-                    );
+                    // Lengkapi olt_id / onu_index di customers jika belum terisi (tanpa menimpa onu_sn ACS)
+                    try {
+                        await dbService.dbRun(
+                            'UPDATE customers SET olt_id = COALESCE(olt_id, ?), onu_index = COALESCE(onu_index, ?) WHERE id = ?',
+                            [oltId, onu.onu_index || null, matchedCustomerId]
+                        );
+                    } catch (_) {}
                     mappedCount++;
                 }
             }
