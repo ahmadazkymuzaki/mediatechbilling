@@ -95,7 +95,8 @@ const eponIndexId = (index) => {
  * - Waktu/alasan putus hanya ada di web: dipertahankan, dan dihapus bila ONU putus lagi (sudah usang).
  * - ONU yang tidak terbaca SNMP (termasuk ID > 64) tidak dihapus, hanya ditandai stale_since.
  */
-function buildEponOnus(cells, cachedRows = []) {
+function buildEponOnus(cells, cachedRows = [], opts = {}) {
+    const pruneMissing = opts && opts.pruneMissing === true;
     const cache = new Map(cachedRows.map(r => [r.onu_index, r]));
     const num = v => {
         const n = parseFloat(String(v === undefined ? '' : v));
@@ -141,15 +142,17 @@ function buildEponOnus(cells, cachedRows = []) {
         });
     }
 
-    for (const row of cachedRows) {
-        if (seen.has(row.onu_index) || !eponIndexId(row.onu_index)) continue;
-        onus.push({
-            index: row.onu_index, onu_id: row.onu_id, name: row.name, sn: row.sn, mac: row.mac, status: row.status,
-            fw_version: row.fw_version, distance_m: row.distance_m, temperature: row.temperature,
-            voltage: row.voltage, bias_current: row.bias_current, tx_power: row.tx_power, rx_power: row.rx_power,
-            ...keepWeb(row),
-            stale_since: row.stale_since || (row.last_updated ? `${String(row.last_updated).replace(' ', 'T')}Z` : new Date().toISOString())
-        });
+    if (!pruneMissing) {
+        for (const row of cachedRows) {
+            if (seen.has(row.onu_index) || !eponIndexId(row.onu_index)) continue;
+            onus.push({
+                index: row.onu_index, onu_id: row.onu_id, name: row.name, sn: row.sn, mac: row.mac, status: row.status,
+                fw_version: row.fw_version, distance_m: row.distance_m, temperature: row.temperature,
+                voltage: row.voltage, bias_current: row.bias_current, tx_power: row.tx_power, rx_power: row.rx_power,
+                ...keepWeb(row),
+                stale_since: row.stale_since || (row.last_updated ? `${String(row.last_updated).replace(' ', 'T')}Z` : new Date().toISOString())
+            });
+        }
     }
     return onus;
 }
@@ -368,13 +371,17 @@ class HiosoSnmpService {
             const walkCol = (colKey) => new Promise((resolve) => {
                 const baseOid = `${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS[colKey]}`;
                 const out = {};
+                let hadError = false;
                 session.subtree(baseOid, 20, (vbs) => {
                     for (const vb of vbs) {
                         if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
                             out[vb.oid.slice(baseOid.length + 1)] = vb.value;
                         }
                     }
-                }, () => resolve(out));
+                }, (err) => {
+                    if (err) hadError = true;
+                    resolve({ out, ok: !hadError });
+                });
             });
 
             const getBatch = (oids) => new Promise((resolve) => {
@@ -386,18 +393,21 @@ class HiosoSnmpService {
                 for (const k of Object.keys(EPON_SNMP_COLUMNS)) cells[k] = {};
 
                 // 1. Walk kolom inti (status, name, mac, rtt, fw)
-                cells.status = await walkCol('status');
+                let statusWalk = await walkCol('status');
+                cells.status = statusWalk.out;
                 if (Object.keys(cells.status).length === 0) {
                     // Coba ulang 1x bila agen SNMP sempat sibuk
                     await new Promise((r) => setTimeout(r, 1500));
-                    cells.status = await walkCol('status');
+                    statusWalk = await walkCol('status');
+                    cells.status = statusWalk.out;
                 }
                 if (Object.keys(cells.status).length === 0) {
                     throw new Error('SNMP OLT tidak mengembalikan data ONU (periksa SNMP v2c aktif & community di OLT)');
                 }
 
                 for (const colKey of EPON_CORE_COLUMNS.filter((k) => k !== 'status')) {
-                    cells[colKey] = await walkCol(colKey);
+                    const colWalk = await walkCol(colKey);
+                    cells[colKey] = colWalk.out;
                 }
 
                 // 2. Ambil metrik optik untuk ONU yang online secara batch gabungan (5 ONU x 3 OID prioritas dulu, lalu voltage/bias)
@@ -431,7 +441,8 @@ class HiosoSnmpService {
                     await readOpticalGroup(['voltage', 'bias'], 6);
                 }
 
-                const onus = buildEponOnus(cells, cached);
+                // Karena subtree walk membaca 100% ONU terdaftar di OLT, buang ONU lama yang sudah dihapus di OLT
+                const onus = buildEponOnus(cells, cached, { pruneMissing: statusWalk.ok });
                 // Lengkapi Last-offtime / Last-uptime / OfflineEventCnt untuk ONU offline via 1 sesi Telnet CLI singkat
                 const telnetBudgetMs = Math.min(12000, Math.max(5000, 48000 - (Date.now() - started)));
                 try {

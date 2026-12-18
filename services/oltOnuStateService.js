@@ -253,6 +253,16 @@ async function processPoll(olt, freshOnus, customerByIndex = {}) {
             transitions++;
         }
 
+        // Bersihkan state ONU yang sudah dihapus dari OLT (tidak ada di freshOnus hasil sync penuh)
+        const activeIndices = freshOnus.map((o) => String(o.index)).filter(Boolean);
+        if (activeIndices.length > 0) {
+            const placeholders = activeIndices.map(() => '?').join(',');
+            await db.run(
+                `DELETE FROM olt_onu_state WHERE olt_id = ? AND onu_index NOT IN (${placeholders})`,
+                [olt.id, ...activeIndices]
+            );
+        }
+
         // Insiden PON: buka insiden baru (dedup: tidak membuka ulang bila masih terbuka)
         for (const inc of ponIncidents) {
             const open = await db.get('SELECT id FROM olt_pon_events WHERE olt_id = ? AND pon_port = ? AND resolved_at IS NULL', [olt.id, inc.pon]);
