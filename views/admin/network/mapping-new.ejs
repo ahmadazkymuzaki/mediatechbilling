@@ -785,7 +785,7 @@
                         <div class="mtb-layer-row">
                             <span class="mtb-layer-ico bg-primary-subtle text-primary"><i class="fas fa-globe"></i></span>
                             <label class="mtb-layer-name" for="mapModeToggle" style="cursor:pointer;margin:0">Satelit</label>
-                            <span class="mtb-switch"><input type="checkbox" id="mapModeToggle"><span class="mtb-switch-track"></span></span>
+                            <span class="mtb-switch"><input type="checkbox" id="mapModeToggle" checked><span class="mtb-switch-track"></span></span>
                         </div>
                     </div>
                 </div>
@@ -1052,15 +1052,11 @@
             });
             satelliteTheme._mtbRawUrl = 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}';
 
-            // Set default base map based on theme
-            const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
-            if(currentTheme === 'light') {
-                lightThemeMap.addTo(map);
-                mtbCableCtrl.setBasemapMode('light');
-            } else {
-                darkThemeMap.addTo(map);
-                mtbCableCtrl.setBasemapMode('dark');
-            }
+            // Default basemap = Satelit (bisa dimatikan lewat toggle Satelit di panel layer)
+            satelliteTheme.addTo(map);
+            mtbCableCtrl.setBasemapMode('satellite');
+            const satToggleInit = document.getElementById('mapModeToggle');
+            if (satToggleInit) satToggleInit.checked = true;
 
             const baseClusterOpts = {
                 spiderfyOnMaxZoom: true,
@@ -1921,7 +1917,7 @@
             if (backboneLayer) backboneLayer.clearLayers();
         }
 
-        // Render customers
+        // Render customers (termasuk status ON/OFF PPPoE dari cache pppoe_downtime_state — 0 beban ke MikroTik)
         function renderCustomers(customers) {
             window.__lastRenderedCustomers = customers || [];
             const custLabelsEl = document.getElementById('checkCustomerLabels');
@@ -1930,10 +1926,18 @@
             const markers = [];
             customers.forEach(customer => {
                 if (customer.latitude && customer.longitude) {
+                    const effectiveStatus = customer.pppoe_online === 1
+                        ? 'online'
+                        : (customer.pppoe_online === 0 ? 'offline' : customer.status);
                     const marker = L.marker([customer.latitude, customer.longitude], {
-                        icon: createCustomerIcon(customer.status)
+                        icon: createCustomerIcon(effectiveStatus)
                     });
-                    const labelText = escLbl(customer.name || customer.pppoe_username || ('#' + customer.id));
+                    const dotHtml = customer.pppoe_online === 1
+                        ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#10b981;margin-right:4px;vertical-align:middle;"></span>'
+                        : (customer.pppoe_online === 0
+                            ? '<span style="display:inline-block;width:7px;height:7px;border-radius:50%;background:#ef4444;margin-right:4px;vertical-align:middle;"></span>'
+                            : '');
+                    const labelText = dotHtml + escLbl(customer.name || customer.pppoe_username || ('#' + customer.id));
                     if (showLabels) {
                         marker.bindTooltip(labelText, { permanent: true, direction: 'top', offset: [0, -22], className: 'mtb-cust-label' });
                     } else {

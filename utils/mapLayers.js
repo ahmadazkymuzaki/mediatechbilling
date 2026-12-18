@@ -104,12 +104,25 @@ const lineFeature = (latlngs, props) => ({
 async function loadLayer(db, layer) {
     const feats = [];
     if (layer === 'customers') {
-        const rows = await all(db, `SELECT id, name, status, odp_id, latitude, longitude FROM customers
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL`);
+        const [hasPppoeState, hasPppoeCol] = await Promise.all([
+            hasColumn(db, 'pppoe_downtime_state', 'online'),
+            hasColumn(db, 'customers', 'pppoe_username')
+        ]);
+        const rows = (hasPppoeState && hasPppoeCol)
+            ? await all(db, `SELECT c.id, c.name, c.status, c.odp_id, c.latitude, c.longitude,
+                    p.online AS pppoe_online
+                FROM customers c
+                LEFT JOIN pppoe_downtime_state p ON LOWER(TRIM(c.pppoe_username)) = LOWER(TRIM(p.username))
+                WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL`)
+            : await all(db, `SELECT id, name, status, odp_id, latitude, longitude, NULL AS pppoe_online
+                FROM customers
+                WHERE latitude IS NOT NULL AND longitude IS NOT NULL`);
         for (const r of rows) {
             if (!validPoint(r.latitude, r.longitude)) continue;
+            const pppoeOnline = r.pppoe_online === 1 ? 1 : (r.pppoe_online === 0 ? 0 : null);
             const f = pointFeature(Number(r.latitude), Number(r.longitude), {
                 id: r.id, name: r.name, status: r.status, odp_id: r.odp_id || null,
+                pppoe_online: pppoeOnline,
                 suspect: isDefaultPoint(Number(r.latitude), Number(r.longitude)) ? 1 : 0
             });
             f._pt = [Number(r.latitude), Number(r.longitude)];

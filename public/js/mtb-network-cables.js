@@ -443,7 +443,8 @@
         customer: function (status) {
             var st = String(status || 'active').toLowerCase();
             var cls = 'is-customer-active';
-            if (st === 'inactive' || st === 'deleted' || st === 'offline') cls = 'is-customer-offline';
+            if (st === 'online') cls = 'is-customer-online';
+            else if (st === 'inactive' || st === 'deleted' || st === 'offline') cls = 'is-customer-offline';
             else if (st === 'suspended' || st === 'isolated' || st === 'pending_approval') cls = 'is-customer-warning';
             return L.divIcon({
                 className: 'mtb-div-icon custom-customer-icon',
