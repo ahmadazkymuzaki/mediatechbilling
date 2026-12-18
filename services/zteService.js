@@ -334,9 +334,10 @@ class ZteService {
      * Combines 'show gpon onu state' for status and 'show running-config' for SNs
      */
     /**
-     * Fast hybrid sync for ZTE C300/C320:
-     * - SNMP v2c (parallel subtree walk): Name, Serial Number, and RX Power (super fast!)
-     * - Telnet CLI (1 lightweight command: `show gpon onu state`): exact status & phase_state (DyingGasp / LOS / working)
+     * Fast pure-SNMP sync for ZTE C300/C320:
+     * - Mengambil Name, Serial Number, dan RX Power (per PON port) lewat SNMP v2c saja.
+     * - Tidak membuka sesi Telnet saat sinkronisasi agar cepat dan tidak membebani VTY OLT.
+     * - Telnet hanya dipakai manual (cek detail/last disconnect, reboot ONU, provisioning).
      * Falls back to full Telnet sync if SNMP returns no ONUs.
      */
     async fetchOnusViaSnmpHybrid(olt) {
@@ -390,7 +391,6 @@ class ZteService {
         let nameMap = {};
         let snMap = {};
         let rxMap = {};
-        let stateRaw = null;
         try {
             // Walk name & SN sangat cepat (~1s masing-masing untuk 561 ONU)
             const tWalk = Date.now();
@@ -413,7 +413,7 @@ class ZteService {
                     rxMap[`${ponIdx}.${sub}`] = val;
                 }
             }
-            logger.info(`[ZTE-HYBRID] SNMP walk selesai dalam ${((Date.now() - tWalk) / 1000).toFixed(1)}s: name=${Object.keys(nameMap).length}, sn=${Object.keys(snMap).length}, rx=${Object.keys(rxMap).length} (${ponIndices.size} PON)`);
+            logger.info(`[ZTE-SNMP] SNMP walk selesai dalam ${((Date.now() - tWalk) / 1000).toFixed(1)}s: name=${Object.keys(nameMap).length}, sn=${Object.keys(snMap).length}, rx=${Object.keys(rxMap).length} (${ponIndices.size} PON)`);
         } finally {
             try { session.close(); } catch (_) {}
         }
@@ -421,13 +421,6 @@ class ZteService {
         const keys = new Set([...Object.keys(nameMap), ...Object.keys(snMap)]);
         if (keys.size === 0) {
             return null; // SNMP tidak mengembalikan data ONU -> fallback Telnet penuh
-        }
-
-        try {
-            await new Promise((r) => setTimeout(r, 300));
-            stateRaw = await this._runFastTelnetCmd(olt, 'show gpon onu state', 35000);
-        } catch (telErr) {
-            logger.warn(`[ZTE-HYBRID] Telnet phase_state dilewati untuk ${olt.ip_address}: ${telErr.message}`);
         }
 
         const onusByIndex = new Map();
@@ -456,29 +449,9 @@ class ZteService {
             });
         }
 
-        // Gabungkan status & phase_state akurat (working / DyingGasp / LOS) dari hasil Telnet paralel
-        let telnetStateCount = 0;
-        if (stateRaw) {
-            const stateRegex = /(?:gpon-onu_)?(\d{1,2}\/\d{1,2}\/\d{1,2}):(\d{1,3})\s+(\w+)\s+(\w+)\s+(\w+)/i;
-            for (const line of stateRaw.split('\n')) {
-                const m = line.match(stateRegex);
-                if (!m) continue;
-                const idx = `${m[1]}:${m[2]}`;
-                const phase = m[5];
-                const isUp = phase.toLowerCase() === 'working';
-                const existing = onusByIndex.get(idx);
-                if (existing) {
-                    existing.status = isUp ? 'UP' : 'DOWN';
-                    existing.phase_state = phase;
-                    if (!isUp) existing.rx_power = 'N/A';
-                    telnetStateCount++;
-                }
-            }
-        }
-
         const list = Array.from(onusByIndex.values());
         const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-        logger.info(`[ZTE-HYBRID] Sync ${olt.ip_address} selesai dalam ${elapsed}s: ${list.length} ONU (SNMP Name/SN/RX + Telnet state=${telnetStateCount})`);
+        logger.info(`[ZTE-SNMP] Sync ${olt.ip_address} selesai dalam ${elapsed}s: ${list.length} ONU (pure SNMP Name/SN/RX, tanpa Telnet)`);
         return list;
     }
 
