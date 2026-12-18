@@ -1447,17 +1447,25 @@
         document.getElementById('addODPModal').addEventListener('shown.bs.modal', function () {
             setTimeout(() => {
                 if (addODPMap) addODPMap.remove();
-                addODPMap = L.map('addODPMap', {zoomControl: false}).setView([defaultLat, defaultLng], 14);
+                const curLat = parseFloat(document.getElementById('addODPLatitude').value);
+                const curLng = parseFloat(document.getElementById('addODPLongitude').value);
+                const hasPreset = Number.isFinite(curLat) && Number.isFinite(curLng) && !(Math.abs(curLat) < 0.0001 && Math.abs(curLng) < 0.0001);
+                const initLat = hasPreset ? curLat : defaultLat;
+                const initLng = hasPreset ? curLng : defaultLng;
+
+                addODPMap = L.map('addODPMap', {zoomControl: false}).setView([initLat, initLng], hasPreset ? 17 : 15);
                 L.control.zoom({ position: 'bottomright' }).addTo(addODPMap);
                 
                 const theme = document.documentElement.getAttribute('data-theme') || 'dark';
                 const tUrl = theme === 'light' ? lightTileUrl : darkTileUrl;
                 currentActiveTileLayerAdd = L.tileLayer(tUrl, { attribution: tileAttribution, maxZoom: 20 }).addTo(addODPMap);
                 
-                addODPMarker = L.marker([defaultLat, defaultLng], { draggable: true, icon: customMarkerIcon }).addTo(addODPMap);
+                addODPMarker = L.marker([initLat, initLng], { draggable: true, icon: customMarkerIcon }).addTo(addODPMap);
                 
-                document.getElementById('addODPLatitude').value = defaultLat.toFixed(6);
-                document.getElementById('addODPLongitude').value = defaultLng.toFixed(6);
+                if (!hasPreset) {
+                    document.getElementById('addODPLatitude').value = initLat.toFixed(6);
+                    document.getElementById('addODPLongitude').value = initLng.toFixed(6);
+                }
 
                 addODPMarker.on('dragend', function (e) {
                     const pos = e.target.getLatLng();
@@ -1472,7 +1480,7 @@
                     document.getElementById('addODPLongitude').value = e.latlng.lng.toFixed(6);
                     updateCableLength();
                 });
-            }, 300);
+            }, 250);
         });
         
         // Populate Splicing Table with Data (for Edit/Detail)
@@ -2148,6 +2156,8 @@
 
             window.openAddOdpAtCoords = function(lat, lng, deviceType) {
                 if (odpMapInstance) odpMapInstance.closePopup();
+                const form = document.getElementById('addODPForm');
+                if (form) form.reset();
                 const latEl = document.getElementById('addODPLatitude');
                 const lngEl = document.getElementById('addODPLongitude');
                 if (latEl) latEl.value = Number(lat).toFixed(7);
