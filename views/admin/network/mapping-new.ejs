@@ -564,6 +564,20 @@
                 border-radius: 16px !important;
             }
         }
+        /* Clean floating label above customer house pin */
+        .mtb-cust-label {
+            background: rgba(15, 23, 42, 0.82) !important;
+            color: #ffffff !important;
+            border: 1px solid rgba(255, 255, 255, 0.2) !important;
+            border-radius: 6px !important;
+            padding: 1px 6px !important;
+            font-size: 10.5px !important;
+            font-weight: 700 !important;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3) !important;
+            white-space: nowrap !important;
+            pointer-events: none !important;
+        }
+        .mtb-cust-label::before { display: none !important; }
     </style>
 </head>
 
@@ -757,6 +771,11 @@
                             <span class="mtb-layer-ico bg-secondary-subtle text-secondary"><i class="fas fa-tag"></i></span>
                             <label class="mtb-layer-name" for="checkPlaceLabels" style="cursor:pointer;margin:0">Nama tempat &amp; logo<small>Bawaan peta; matikan agar fokus ke pelanggan</small></label>
                             <span class="mtb-switch"><input type="checkbox" id="checkPlaceLabels"><span class="mtb-switch-track"></span></span>
+                        </div>
+                        <div class="mtb-layer-row">
+                            <span class="mtb-layer-ico bg-info-subtle text-info"><i class="fas fa-house-user"></i></span>
+                            <label class="mtb-layer-name" for="checkCustomerLabels" style="cursor:pointer;margin:0">Label nama rumah<small>Tampilkan nama pelanggan di atas pin rumah</small></label>
+                            <span class="mtb-switch"><input type="checkbox" id="checkCustomerLabels" checked><span class="mtb-switch-track"></span></span>
                         </div>
                         <div class="mtb-layer-row">
                             <span class="mtb-layer-ico bg-success-subtle text-success"><i class="fas fa-wave-square"></i></span>
@@ -1551,6 +1570,20 @@
                     applyPlaceLabels(this.checked);
                 });
             }
+
+            // Toggle Label Nama Rumah Pelanggan (default ON, tersimpan di localStorage)
+            const custLabelsEl = document.getElementById('checkCustomerLabels');
+            if (custLabelsEl) {
+                const savedCustLabels = window.localStorage.getItem('mtb_cust_labels');
+                custLabelsEl.checked = savedCustLabels === null ? true : savedCustLabels === '1';
+                custLabelsEl.addEventListener('change', function () {
+                    try { window.localStorage.setItem('mtb_cust_labels', this.checked ? '1' : '0'); } catch (e) {}
+                    if (Array.isArray(window.__lastRenderedCustomers) && customerLayer) {
+                        customerLayer.clearLayers();
+                        renderCustomers(window.__lastRenderedCustomers);
+                    }
+                });
+            }
             const hideEl = document.getElementById('checkHideDefault');
             if (hideEl) hideEl.addEventListener('change', () => {
                 if (layerState.customers && layerState.customers.features) renderLayerFeatures('customers', layerState.customers.features);
@@ -1890,12 +1923,22 @@
 
         // Render customers
         function renderCustomers(customers) {
+            window.__lastRenderedCustomers = customers || [];
+            const custLabelsEl = document.getElementById('checkCustomerLabels');
+            const showLabels = custLabelsEl ? custLabelsEl.checked : true;
+            const escLbl = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             const markers = [];
             customers.forEach(customer => {
                 if (customer.latitude && customer.longitude) {
                     const marker = L.marker([customer.latitude, customer.longitude], {
                         icon: createCustomerIcon(customer.status)
                     });
+                    const labelText = escLbl(customer.name || customer.pppoe_username || ('#' + customer.id));
+                    if (showLabels) {
+                        marker.bindTooltip(labelText, { permanent: true, direction: 'top', offset: [0, -14], className: 'mtb-cust-label' });
+                    } else {
+                        marker.bindTooltip(labelText, { direction: 'top', offset: [0, -14] });
+                    }
 
                     marker.on('click', function() { showCustomerPanel(customer.id, customer.suspect, marker.getLatLng()); });
                     markers.push(marker);
