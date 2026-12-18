@@ -502,10 +502,39 @@ router.post('/olt/api/onu/update-manual', async (req, res) => {
                         message: 'Data database berhasil disimpan, namun gagal sinkronisasi ke OLT: ' + hwResult.raw 
                     });
                 }
+            } else if (olt && olt.brand && olt.brand.toLowerCase() === 'hioso') {
+                const hiosoTelnetService = require('../services/hiosoTelnetService');
+                let targetName = (custom_name || '').trim();
+                if (!targetName && customer_id) {
+                    const cust = await require('../services/dbService').dbGet('SELECT name FROM customers WHERE id = ?', [customer_id]);
+                    if (cust && cust.name) targetName = cust.name;
+                }
+                if (!targetName) {
+                    return res.json({
+                        success: true,
+                        message: 'Data database berhasil disimpan, namun nama ONU kosong sehingga tidak dikirim ke OLT.'
+                    });
+                }
+                const pushRes = await hiosoTelnetService.pushOnuNames(olt, [{ index: onuIndex, name: targetName }], { saveConfig: true });
+                if (!pushRes.success || pushRes.pushed === 0) {
+                    return res.json({
+                        success: true,
+                        message: 'Data database berhasil disimpan, namun gagal push nama ke OLT HiOSO: ' + (pushRes.error || 'ONU tidak merespons')
+                    });
+                }
+                const pushedName = pushRes.pushedItems[0]?.name || targetName;
+                await require('../services/dbService').dbRun(
+                    'UPDATE olt_onus SET name = ? WHERE olt_id = ? AND onu_index = ?',
+                    [pushedName, oltId, onuIndex]
+                );
+                return res.json({
+                    success: true,
+                    message: `Data disimpan & nama "${pushedName}" berhasil di-push ke OLT HiOSO${pushRes.saved ? ' (write tersimpan)' : ''}.`
+                });
             } else if (pushToOlt) {
                 return res.json({ 
                     success: true, 
-                    message: 'Data database berhasil disimpan. Sinkronisasi hardware hanya didukung untuk OLT ZTE saat ini.' 
+                    message: 'Data database berhasil disimpan. Sinkronisasi hardware hanya didukung untuk OLT ZTE & HiOSO saat ini.' 
                 });
             }
         }
@@ -552,6 +581,88 @@ router.post('/olt/api/olt/:id/sync-customers', async (req, res) => {
         res.json({ success: true, message: `Berhasil mencocokkan ${count} ONU dengan data pelanggan` });
     } catch (error) {
         res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+// Bulk Push Mapped Customer Names to HiOSO OLT via Telnet CLI
+router.post('/olt/api/push-names/:id', async (req, res) => {
+    try {
+        const oltId = req.params.id;
+        const olt = await oltService.getOltById(oltId);
+        if (!olt) return res.status(404).json({ success: false, message: 'OLT tidak ditemukan' });
+        if (!olt.brand || olt.brand.toLowerCase() !== 'hioso') {
+            return res.status(400).json({ success: false, message: 'Push nama massal via Telnet hanya untuk OLT HiOSO' });
+        }
+
+        const dbService = require('../services/dbService');
+        const hiosoTelnetService = require('../services/hiosoTelnetService');
+        const force = req.query.force === '1' || (req.body && req.body.force === true);
+
+        const rows = await dbService.dbAll(`
+            SELECT o.onu_index, o.name AS olt_name, o.custom_name, c.name AS customer_name
+            FROM olt_onus o
+            JOIN customers c ON c.id = o.customer_id
+            WHERE o.olt_id = ?
+              AND o.customer_id IS NOT NULL
+              AND (o.stale_since IS NULL OR o.stale_since = '')
+        `, [oltId]);
+
+        const toPush = [];
+        let skipped = 0;
+        for (const r of rows) {
+            const desired = hiosoTelnetService.sanitizeHiosoOnuName(r.custom_name || r.customer_name);
+            if (!desired) { skipped++; continue; }
+            const current = String(r.olt_name || '').trim();
+            if (!force && current && current.toLowerCase() === desired.toLowerCase()) {
+                skipped++;
+                continue;
+            }
+            toPush.push({ index: r.onu_index, name: desired });
+        }
+
+        if (toPush.length === 0) {
+            return res.json({
+                success: true,
+                pushed: 0,
+                failed: 0,
+                skipped,
+                saved: false,
+                message: rows.length === 0
+                    ? 'Belum ada ONU yang terpetakan ke pelanggan. Klik Sync Data terlebih dahulu.'
+                    : `Semua ${skipped} nama ONU yang terpetakan sudah sama dengan nama di OLT.`
+            });
+        }
+
+        const pushRes = await hiosoTelnetService.pushOnuNames(olt, toPush, { saveConfig: true });
+        if (pushRes.pushedItems && pushRes.pushedItems.length > 0) {
+            await dbService.dbTransaction(async (db) => {
+                for (const item of pushRes.pushedItems) {
+                    await db.run(
+                        'UPDATE olt_onus SET name = ? WHERE olt_id = ? AND onu_index = ?',
+                        [item.name, oltId, item.index]
+                    );
+                }
+            });
+        }
+
+        if (!pushRes.success && pushRes.pushed === 0) {
+            return res.status(500).json({
+                success: false,
+                message: `Gagal push nama ke OLT: ${pushRes.error || 'Telnet gagal'}`
+            });
+        }
+
+        res.json({
+            success: true,
+            pushed: pushRes.pushed,
+            failed: pushRes.failed,
+            skipped,
+            saved: pushRes.saved,
+            message: `Berhasil push ${pushRes.pushed} nama ONU ke OLT via Telnet${pushRes.saved ? ' (tersimpan permanen)' : ''}${pushRes.failed ? `, ${pushRes.failed} gagal` : ''}${skipped ? `, ${skipped} sudah sesuai` : ''}.`
+        });
+    } catch (error) {
+        logger.error(`[OLT-PUSH-NAMES] Error for OLT ${req.params.id}: ${error.message}`);
+        res.status(500).json({ success: false, message: `Gagal push nama: ${error.message}` });
     }
 });
 

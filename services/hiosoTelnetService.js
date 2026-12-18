@@ -319,8 +319,139 @@ async function enrichOfflineOnus(olt, onus, opts = {}) {
     return await job;
 }
 
+/**
+ * Bersihkan nama ONU agar 100% aman untuk perintah CLI `onu <id> name <NAME>` (1 token tanpa spasi/karakter berbahaya, max 32 karakter).
+ */
+function sanitizeHiosoOnuName(rawName) {
+    if (!rawName) return null;
+    const cleaned = String(rawName)
+        .trim()
+        .replace(/\s+/g, '_')
+        .replace(/[^A-Za-z0-9._-]/g, '')
+        .replace(/_+/g, '_')
+        .replace(/^[_-]+|[_-]+$/g, '')
+        .slice(0, 32);
+    return cleaned || null;
+}
+
+/**
+ * Push satu atau banyak nama ONU ke OLT HiOSO HA7304 lewat 1 sesi Telnet CLI,
+ * dikelompokkan per port PON dan diakhiri `write` agar permanen setelah OLT reboot.
+ *
+ * @param {Object} olt Row OLT dari database
+ * @param {Array<{index: string, name: string}>} items Daftar ONU yang akan diberi nama
+ * @param {Object} [opts]
+ * @returns {Promise<{success: boolean, pushed: number, failed: number, saved: boolean, pushedItems: Array<{index: string, name: string}>, error?: string}>}
+ */
+async function pushOnuNames(olt, items, opts = {}) {
+    if (!olt || !olt.ip_address) {
+        return { success: false, pushed: 0, failed: 0, saved: false, pushedItems: [], error: 'Data OLT tidak valid' };
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+        return { success: true, pushed: 0, failed: 0, saved: false, pushedItems: [] };
+    }
+
+    // Kelompokkan per PON agar masuk `interface epon 0/<pon>` cukup sekali per port
+    const byPon = new Map();
+    let skippedInvalid = 0;
+    for (const item of items) {
+        const parsed = parseEponIndex(item && item.index);
+        const safeName = sanitizeHiosoOnuName(item && item.name);
+        if (!parsed || !safeName) {
+            skippedInvalid++;
+            continue;
+        }
+        if (!byPon.has(parsed.pon)) byPon.set(parsed.pon, []);
+        byPon.get(parsed.pon).push({ index: item.index, pon: parsed.pon, onu: parsed.onu, name: safeName });
+    }
+
+    if (byPon.size === 0) {
+        return { success: true, pushed: 0, failed: skippedInvalid, saved: false, pushedItems: [] };
+    }
+
+    const key = String(olt.ip_address);
+    if (telnetInFlight.has(key)) {
+        return { success: false, pushed: 0, failed: items.length, saved: false, pushedItems: [], error: 'Sesi Telnet ke OLT ini sedang dipakai, coba beberapa detik lagi.' };
+    }
+
+    const saveConfig = opts.saveConfig !== false;
+    const job = (async () => {
+        const started = Date.now();
+        const client = new HiosoTelnetClient(olt.ip_address, {
+            port: Number(olt.telnet_port) || DEFAULT_TELNET_PORT,
+            username: olt.username || 'admin',
+            password: olt.password || 'admin',
+            connectTimeoutMs: Number(opts.connectTimeoutMs) || DEFAULT_CONNECT_TIMEOUT_MS
+        });
+
+        let pushed = 0;
+        let failed = skippedInvalid;
+        let saved = false;
+        const pushedItems = [];
+
+        try {
+            await client.connect();
+            await client.login();
+
+            await client.sendAndWait('configure terminal', /\(config\)#\s*$|#\s*$/, 3000);
+
+            for (const [pon, list] of byPon.entries()) {
+                await client.sendAndWait(`interface epon 0/${pon}`, /\(epon_0\/\d+\)#\s*$|#\s*$/, 3000);
+                for (const entry of list) {
+                    try {
+                        const out = await client.sendAndWait(
+                            `onu ${entry.onu} name ${entry.name}`,
+                            /\r?\n[^\r\n]*#\s*$/,
+                            DEFAULT_CMD_TIMEOUT_MS
+                        );
+                        if (/%\s*(unknown|invalid|command|error)|failed/i.test(out)) {
+                            failed++;
+                            logger.warn(`[HIOSO-TELNET] Gagal set nama ONU ${entry.index} -> ${entry.name}: ${out.trim()}`);
+                        } else {
+                            pushed++;
+                            pushedItems.push({ index: entry.index, name: entry.name });
+                        }
+                    } catch (cmdErr) {
+                        failed++;
+                        logger.warn(`[HIOSO-TELNET] Timeout set nama ONU ${entry.index}: ${cmdErr.message}`);
+                        if (client.closed) break;
+                    }
+                }
+                if (client.closed) break;
+                await client.sendAndWait('exit', /\(config\)#\s*$|#\s*$/, 3000);
+            }
+
+            if (!client.closed) {
+                await client.sendAndWait('exit', /#\s*$/, 3000);
+                if (pushed > 0 && saveConfig) {
+                    try {
+                        await client.sendAndWait('write', /\r?\n[^\r\n]*#\s*$/, 12000);
+                        saved = true;
+                    } catch (writeErr) {
+                        logger.warn(`[HIOSO-TELNET] Perintah write di ${olt.ip_address} gagal/timeout: ${writeErr.message}`);
+                    }
+                }
+            }
+
+            const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+            logger.info(`[HIOSO-TELNET] Push nama ke ${olt.ip_address} selesai dalam ${elapsed}s: ${pushed} berhasil, ${failed} gagal, write=${saved}`);
+            return { success: true, pushed, failed, saved, pushedItems };
+        } catch (err) {
+            logger.error(`[HIOSO-TELNET] Push nama ke ${olt.ip_address} gagal: ${err.message}`);
+            return { success: false, pushed, failed: Math.max(failed, items.length - pushed), saved, pushedItems, error: err.message };
+        } finally {
+            await client.close();
+        }
+    })().finally(() => telnetInFlight.delete(key));
+
+    telnetInFlight.set(key, job);
+    return await job;
+}
+
 module.exports = {
     enrichOfflineOnus,
+    pushOnuNames,
+    sanitizeHiosoOnuName,
     parseHiosoOnuInfoOutput,
     parseEponIndex,
     stripTelnetIac,

@@ -3,7 +3,8 @@ const assert = require('node:assert/strict');
 const {
     parseHiosoOnuInfoOutput,
     parseEponIndex,
-    stripTelnetIac
+    stripTelnetIac,
+    sanitizeHiosoOnuName
 } = require('../../services/hiosoTelnetService');
 
 describe('hiosoTelnetService', () => {
@@ -70,5 +71,12 @@ describe('hiosoTelnetService', () => {
             [0xff, 0xfc, 0x01], // DO -> WONT
             [0xff, 0xfe, 0x03]  // WILL -> DONT
         ]);
+    });
+
+    it('sanitizes ONU names safely for HiOSO CLI without spaces or injection chars', () => {
+        assert.equal(sanitizeHiosoOnuName('Samsidah Kaliontong'), 'Samsidah_Kaliontong');
+        assert.equal(sanitizeHiosoOnuName('  Pak Budi; reload\r\n  '), 'Pak_Budi_reload');
+        assert.equal(sanitizeHiosoOnuName('A'.repeat(50)).length, 32);
+        assert.equal(sanitizeHiosoOnuName('   !!!   '), null);
     });
 });

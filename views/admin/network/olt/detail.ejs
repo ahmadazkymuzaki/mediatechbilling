@@ -47,6 +47,9 @@
                             <i class="bi bi-tag"></i> Nama Port
                         </button>
                         <% if (olt.brand.toLowerCase() === 'hioso') { %>
+                            <button id="btnPushNames" onclick="pushNamesToOlt()" class="btn btn-outline-primary" title="Kirim nama pelanggan yang sudah terpetakan ke OLT HiOSO via Telnet CLI">
+                                <i class="bi bi-cloud-upload"></i> <span id="push-names-text">Push Nama ke OLT</span>
+                            </button>
                             <button id="btnSyncWeb" onclick="syncFromWeb()" class="btn btn-outline-secondary" title="Ambil waktu/alasan putus dan ONU ID di atas 64 dari halaman web OLT">
                                 <i class="bi bi-globe"></i> <span id="sync-web-text">Ambil dari Web</span>
                             </button>
@@ -680,6 +683,33 @@
                 }, 300);
             });
         });
+
+        async function pushNamesToOlt() {
+            if (!confirm('Kirim nama pelanggan yang sudah terpetakan ke OLT HiOSO via Telnet CLI (termasuk perintah write agar permanen)?')) return;
+            const btn = document.getElementById('btnPushNames');
+            const label = document.getElementById('push-names-text');
+            if (btn) btn.disabled = true;
+            if (label) label.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Mengirim...';
+            try {
+                const response = await fetch(`/admin/network/olt/api/push-names/${oltId}`, { method: 'POST' });
+                const result = await response.json();
+                if (result.success) {
+                    showToast('success', 'Push Nama ke OLT', result.message);
+                    if (typeof dataTable !== 'undefined' && dataTable && dataTable.ajax) {
+                        dataTable.ajax.reload(null, false);
+                    } else {
+                        location.reload();
+                    }
+                } else {
+                    showToast('error', 'Gagal Push Nama', result.message || 'Gagal mengirim nama ke OLT.');
+                }
+            } catch (err) {
+                showToast('error', 'Error', 'Gagal menghubungi server.');
+            } finally {
+                if (btn) btn.disabled = false;
+                if (label) label.innerText = 'Push Nama ke OLT';
+            }
+        }
 
         async function syncFromWeb() {
             if (!confirm('Ambil data dari halaman web OLT? Sesi web OLT terbatas; pakai hanya bila perlu waktu/alasan putus.')) return;
