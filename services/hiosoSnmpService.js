@@ -2,6 +2,7 @@ const snmp = require('net-snmp');
 const logger = require('../config/logger');
 const crypto = require('crypto');
 const axios = require('axios');
+const hiosoTelnetService = require('./hiosoTelnetService');
 
 /**
  * Tabel "All ONU" halaman web OLT Hioso EPON (onuAllPonOnuList.asp): 22 kolom per ONU.
@@ -431,9 +432,17 @@ class HiosoSnmpService {
                 }
 
                 const onus = buildEponOnus(cells, cached);
+                // Lengkapi Last-offtime / Last-uptime / OfflineEventCnt untuk ONU offline via 1 sesi Telnet CLI singkat
+                const telnetBudgetMs = Math.min(12000, Math.max(5000, 48000 - (Date.now() - started)));
+                try {
+                    await hiosoTelnetService.enrichOfflineOnus(olt, onus, { budgetMs: telnetBudgetMs });
+                } catch (telnetErr) {
+                    logger.warn(`[HIOSO] Telnet enrichment dilewati untuk ${olt.ip_address}: ${telnetErr.message}`);
+                }
                 const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
                 const withRx = onus.filter((o) => o.rx_power && o.rx_power !== 'N/A').length;
-                logger.info(`[HIOSO] SNMP sync ${olt.ip_address} selesai dalam ${elapsedSec}s: ${onus.length} ONU (${withRx} dengan RX power)`);
+                const withLastOff = onus.filter((o) => !!o.last_offline).length;
+                logger.info(`[HIOSO] SNMP+Telnet sync ${olt.ip_address} selesai dalam ${elapsedSec}s: ${onus.length} ONU (${withRx} dengan RX power, ${withLastOff} dengan Last-offtime)`);
                 return onus;
             } finally {
                 try { session.close(); } catch (e) {}
