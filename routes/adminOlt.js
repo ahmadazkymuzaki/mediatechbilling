@@ -362,18 +362,24 @@ router.post('/olt/api/sync-all', async (req, res) => {
         let totalSynced = 0;
         let errors = [];
 
-        for (const olt of hiosoOlts) {
-            try {
-                logger.info(`[HIOSO] Bulk Sync: Starting for ${olt.name}`);
-                const onus = await hiosoSnmpService.fetchAllOnus(olt);
-                await oltService.saveOnuCache(olt.id, onus);
-                try { await oltService.autoMapCustomers(olt.id); } catch (_) {}
-                totalSynced += onus.length;
-            } catch (err) {
-                logger.error(`[HIOSO] Bulk Sync failed for ${olt.name}: ${err.message}`);
-                errors.push(`${olt.name}: ${err.message}`);
+        // Jalankan paralel agar semua OLT selesai dalam ~35 detik (tidak kena timeout Nginx)
+        const results = await Promise.allSettled(hiosoOlts.map(async (olt) => {
+            logger.info(`[HIOSO] Bulk Sync: Starting for ${olt.name}`);
+            const onus = await hiosoSnmpService.fetchAllOnus(olt);
+            await oltService.saveOnuCache(olt.id, onus);
+            try { await oltService.autoMapCustomers(olt.id); } catch (_) {}
+            return { name: olt.name, count: onus.length };
+        }));
+
+        results.forEach((r, idx) => {
+            if (r.status === 'fulfilled') {
+                totalSynced += r.value.count;
+            } else {
+                const olt = hiosoOlts[idx];
+                logger.error(`[HIOSO] Bulk Sync failed for ${olt.name}: ${r.reason?.message || r.reason}`);
+                errors.push(`${olt.name}: ${r.reason?.message || r.reason}`);
             }
-        }
+        });
 
         res.json({ 
             success: true, 
