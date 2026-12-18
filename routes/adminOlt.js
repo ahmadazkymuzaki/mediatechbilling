@@ -26,6 +26,19 @@ router.get('/olt', async (req, res) => {
     }
 });
 
+// GET Dedicated OLT Monitoring Dashboard (Live SNMP Stats & PON Traffic Rate)
+router.get('/olt/dashboard', async (req, res) => {
+    try {
+        res.render('admin/network/olt/dashboard', {
+            title: 'Dashboard OLT',
+            page: 'olt_dashboard'
+        });
+    } catch (error) {
+        logger.error('[OLT] Error rendering OLT dashboard:', error);
+        res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
 // GET OLT Detail (ONU List) - Render View
 router.get('/olt/view/:id', async (req, res) => {
     try {

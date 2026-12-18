@@ -224,6 +224,19 @@ function webBusyError(until) {
 
 const isWebBusyPage = (body) => /too many connection/i.test(String(body || ''));
 
+// Cache counter trafik port terakhir per IP OLT untuk menghitung rate Mbps antar polling
+const lastOltPortCounters = new Map();
+
+function snmpCounterToBigInt(v) {
+    if (v === undefined || v === null) return null;
+    if (Buffer.isBuffer(v)) {
+        if (v.length === 0) return 0n;
+        return BigInt('0x' + v.toString('hex'));
+    }
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? BigInt(Math.floor(n)) : null;
+}
+
 class HiosoSnmpService {
     constructor() {
         // Expanded OID Map for different chipsets / brands
@@ -1068,12 +1081,70 @@ class HiosoSnmpService {
             const ramUsedMb = hasRam ? Number((ramUsedKb / 1024).toFixed(1)) : null;
             const ramPercent = hasRam ? Number(((ramUsedKb / ramTotalKb) * 100).toFixed(1)) : null;
 
-            // 2. CPU Load + Port Link Status (paralel di sesi yang sama)
-            const [cpuMap, ifDescrMap, ifOperMap] = await Promise.all([
+            // 2. CPU Load + Port Link Status + Traffic Counters (64-bit ifHC, fallback 32-bit)
+            const [cpuMap, ifDescrMap, ifOperMap, hcInMap, hcOutMap] = await Promise.all([
                 snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8),
                 snmpWalk('1.3.6.1.2.1.2.2.1.2', 24),
-                snmpWalk('1.3.6.1.2.1.2.2.1.8', 24)
+                snmpWalk('1.3.6.1.2.1.2.2.1.8', 24),
+                snmpWalk('1.3.6.1.2.1.31.1.1.1.6', 24),
+                snmpWalk('1.3.6.1.2.1.31.1.1.1.10', 24)
             ]);
+
+            const useHc = Object.keys(hcInMap).length > 0;
+            let inMap = hcInMap;
+            let outMap = hcOutMap;
+            if (!useHc) {
+                [inMap, outMap] = await Promise.all([
+                    snmpWalk('1.3.6.1.2.1.2.2.1.10', 24),
+                    snmpWalk('1.3.6.1.2.1.2.2.1.16', 24)
+                ]);
+            }
+            const sampleTime = Date.now();
+            const ipKey = String(olt.ip_address);
+            const prevSnap = lastOltPortCounters.get(ipKey);
+            const WRAP32 = 4294967296n;
+
+            // HiOSO net-snmpd menyegarkan cache IF-MIB tiap ~10-15 detik.
+            // Hitung ulang Mbps HANYA ketika counter benar-benar berubah agar tidak berkedip ke 0 Mbps!
+            let anyChanged = false;
+            if (prevSnap) {
+                for (const idx of Object.keys(ifDescrMap)) {
+                    const cIn = snmpCounterToBigInt(inMap[idx]);
+                    const pIn = snmpCounterToBigInt(prevSnap.inMap[idx]);
+                    const cOut = snmpCounterToBigInt(outMap[idx]);
+                    const pOut = snmpCounterToBigInt(prevSnap.outMap[idx]);
+                    if ((cIn !== null && pIn !== null && cIn !== pIn) || (cOut !== null && pOut !== null && cOut !== pOut)) {
+                        anyChanged = true;
+                        break;
+                    }
+                }
+            }
+
+            let rateByIdx = (prevSnap && prevSnap.lastRates) ? prevSnap.lastRates : {};
+            if (!prevSnap) {
+                // Sampel pertama: simpan baseline, rate akan muncul begitu cache SNMP OLT bergerak (~10-15 dtk)
+                lastOltPortCounters.set(ipKey, { ts: sampleTime, useHc, inMap, outMap, lastRates: {} });
+            } else if (anyChanged) {
+                const dtSec = Math.max(1, (sampleTime - prevSnap.ts) / 1000);
+                const calcMbps = (curRaw, prevRaw) => {
+                    const cur = snmpCounterToBigInt(curRaw);
+                    const prev = snmpCounterToBigInt(prevRaw);
+                    if (cur === null || prev === null) return null;
+                    let diff = cur - prev;
+                    if (diff < 0n) diff = !useHc ? (diff + WRAP32) : 0n;
+                    const mbps = (Number(diff) * 8) / (dtSec * 1e6);
+                    return Number.isFinite(mbps) && mbps >= 0 ? Number(mbps.toFixed(2)) : 0;
+                };
+                const nextRates = {};
+                for (const idx of Object.keys(ifDescrMap)) {
+                    nextRates[idx] = {
+                        inMbps: calcMbps(inMap[idx], prevSnap.inMap[idx]),
+                        outMbps: calcMbps(outMap[idx], prevSnap.outMap[idx])
+                    };
+                }
+                rateByIdx = nextRates;
+                lastOltPortCounters.set(ipKey, { ts: sampleTime, useHc, inMap, outMap, lastRates: nextRates });
+            }
 
             const cpuVals = Object.values(cpuMap).map(Number).filter((n) => Number.isFinite(n) && n >= 0 && n <= 100);
             const cpuPercent = cpuVals.length > 0
@@ -1084,14 +1155,25 @@ class HiosoSnmpService {
                 .map((idx) => {
                     const name = cleanStr(ifDescrMap[idx]);
                     const oper = Number(ifOperMap[idx]);
+                    const isPon = /^pon/i.test(name);
+                    const rate = rateByIdx[idx] || {};
                     return {
                         index: Number(idx),
                         name,
-                        up: oper === 1
+                        kind: isPon ? 'pon' : 'ge',
+                        up: oper === 1,
+                        // Pada port PON: In = Upstream (dari ONU), Out = Downstream (ke ONU)
+                        // Pada port GE uplink: In = RX (dari router), Out = TX (ke router)
+                        upstream_mbps: rate.inMbps != null ? rate.inMbps : null,
+                        downstream_mbps: rate.outMbps != null ? rate.outMbps : null
                     };
                 })
                 .filter((p) => p.name && !/^lo$/i.test(p.name))
                 .sort((a, b) => a.index - b.index);
+
+            const ponPorts = ports.filter((p) => p.kind === 'pon');
+            const totalUpMbps = Number(ponPorts.reduce((s, p) => s + (p.upstream_mbps || 0), 0).toFixed(2));
+            const totalDownMbps = Number(ponPorts.reduce((s, p) => s + (p.downstream_mbps || 0), 0).toFixed(2));
 
             return {
                 online: true,
@@ -1104,6 +1186,8 @@ class HiosoSnmpService {
                 ram_used_mb: ramUsedMb,
                 ram_total_mb: ramTotalMb,
                 ram_percent: ramPercent,
+                total_upstream_mbps: totalUpMbps,
+                total_downstream_mbps: totalDownMbps,
                 ports
             };
         } catch (err) {
