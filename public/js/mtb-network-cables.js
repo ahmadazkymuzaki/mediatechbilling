@@ -448,9 +448,9 @@
             return L.divIcon({
                 className: 'mtb-div-icon custom-customer-icon',
                 html: '<div class="mtb-pin-anchor"><div class="mtb-pin-body ' + cls + '"><i class="fas fa-home"></i></div></div>',
-                iconSize: [30, 30],
-                iconAnchor: [15, 30],
-                popupAnchor: [0, -28]
+                iconSize: [22, 22],
+                iconAnchor: [11, 22],
+                popupAnchor: [0, -21]
             });
         },
         onu: function (status) {
@@ -460,9 +460,9 @@
             return L.divIcon({
                 className: 'mtb-div-icon custom-onu-icon',
                 html: '<div class="mtb-pin-anchor"><div class="mtb-pin-body ' + cls + '"><i class="' + ico + '"></i></div></div>',
-                iconSize: [30, 30],
-                iconAnchor: [15, 30],
-                popupAnchor: [0, -28]
+                iconSize: [22, 22],
+                iconAnchor: [11, 22],
+                popupAnchor: [0, -21]
             });
         },
         odp: function (odp) {
