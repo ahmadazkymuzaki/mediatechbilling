@@ -448,9 +448,65 @@ async function pushOnuNames(olt, items, opts = {}) {
     return await job;
 }
 
+/**
+ * Reboot 1 ONU di OLT HiOSO HA7304 lewat 1 sesi Telnet CLI singkat (tanpa menyentuh Web UI GoAhead).
+ * Perintah: configure terminal -> interface epon 0/<pon> -> onu <onu> reboot -> exit -> exit.
+ *
+ * @param {Object} olt Row OLT dari database
+ * @param {string} onuIndex Index EPON mis. "0/4:23"
+ * @returns {Promise<{success: boolean, message?: string, error?: string}>}
+ */
+async function rebootOnu(olt, onuIndex) {
+    if (!olt || !olt.ip_address) {
+        return { success: false, error: 'Data OLT tidak valid' };
+    }
+    const parsed = parseEponIndex(onuIndex);
+    if (!parsed) {
+        return { success: false, error: `Format index ONU tidak valid: ${onuIndex}` };
+    }
+
+    const key = String(olt.ip_address);
+    if (telnetInFlight.has(key)) {
+        return { success: false, error: 'Sesi Telnet ke OLT ini sedang dipakai, coba beberapa detik lagi.' };
+    }
+
+    const job = (async () => {
+        const client = new HiosoTelnetClient(olt.ip_address, {
+            port: Number(olt.telnet_port) || DEFAULT_TELNET_PORT,
+            username: olt.username || 'admin',
+            password: olt.password || 'admin',
+            connectTimeoutMs: DEFAULT_CONNECT_TIMEOUT_MS
+        });
+        try {
+            await client.connect();
+            await client.login();
+            await client.sendAndWait('configure terminal', /\(config\)#\s*$|#\s*$/, 3000);
+            await client.sendAndWait(`interface epon 0/${parsed.pon}`, /\(epon_0\/\d+\)#\s*$|#\s*$/, 3000);
+            const out = await client.sendAndWait(`onu ${parsed.onu} reboot`, /\r?\n[^\r\n]*#\s*$/, DEFAULT_CMD_TIMEOUT_MS);
+            await client.sendAndWait('exit', /\(config\)#\s*$|#\s*$/, 3000).catch(() => {});
+            await client.sendAndWait('exit', /#\s*$/, 3000).catch(() => {});
+
+            if (/%\s*(unknown|invalid|command|error)|failed|not exist/i.test(out)) {
+                return { success: false, error: `OLT menolak perintah reboot: ${out.trim()}` };
+            }
+            logger.info(`[HIOSO-TELNET] Reboot ONU ${onuIndex} berhasil dikirim ke ${olt.ip_address}`);
+            return { success: true, message: `Perintah reboot ONU ${onuIndex} berhasil dikirim via Telnet CLI` };
+        } catch (err) {
+            logger.error(`[HIOSO-TELNET] Gagal reboot ONU ${onuIndex} di ${olt.ip_address}: ${err.message}`);
+            return { success: false, error: err.message };
+        } finally {
+            await client.close();
+        }
+    })().finally(() => telnetInFlight.delete(key));
+
+    telnetInFlight.set(key, job);
+    return await job;
+}
+
 module.exports = {
     enrichOfflineOnus,
     pushOnuNames,
+    rebootOnu,
     sanitizeHiosoOnuName,
     parseHiosoOnuInfoOutput,
     parseEponIndex,

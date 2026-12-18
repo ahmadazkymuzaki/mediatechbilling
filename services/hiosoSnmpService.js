@@ -714,6 +714,14 @@ class HiosoSnmpService {
     async rebootOnu(olt, onuId, onuIndex) {
         // Use onuId (numeric) for all technical operations if available
         const techIndex = onuId || onuIndex;
+        const brand = olt.brand ? olt.brand.toLowerCase() : '';
+
+        // 0. Untuk HiOSO EPON: utamakan Telnet CLI (bebas "Too many connection" & tidak butuh SNMP write)
+        if (brand === 'hioso' && onuIndex) {
+            const telnetRes = await hiosoTelnetService.rebootOnu(olt, onuIndex);
+            if (telnetRes.success) return true;
+            logger.warn(`[HIOSO] Telnet reboot gagal untuk ${onuIndex} (${telnetRes.error}), lanjut fallback...`);
+        }
 
         // 1. Try SNMP First
         try {

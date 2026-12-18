@@ -435,6 +435,20 @@ router.post('/olt/api/reboot-onu', async (req, res) => {
         if (olt.brand && olt.brand.toLowerCase() === 'zte') {
             const zteService = require('../services/zteService');
             result = await zteService.rebootOnu(olt, onuIndex);
+        } else if (olt.brand && olt.brand.toLowerCase() === 'hioso' && onuIndex) {
+            const hiosoTelnetService = require('../services/hiosoTelnetService');
+            const telnetRes = await hiosoTelnetService.rebootOnu(olt, onuIndex);
+            if (telnetRes.success) {
+                result = { success: true, message: telnetRes.message };
+            } else {
+                const success = await hiosoSnmpService.rebootOnu(olt, onuId, onuIndex);
+                result = {
+                    success,
+                    message: success
+                        ? `Perintah reboot ONU ${onuIndex} berhasil dikirim`
+                        : `Gagal mengirim perintah reboot (${telnetRes.error || 'Telnet/SNMP gagal'})`
+                };
+            }
         } else {
             const success = await hiosoSnmpService.rebootOnu(olt, onuId, onuIndex);
             result = { success, message: success ? 'Perintah reboot berhasil dikirim' : 'Gagal mengirim perintah reboot' };
