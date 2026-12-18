@@ -207,7 +207,7 @@
         function ensurePane(name, zIndex, noPointer) {
             var pane = map.getPane(name);
             if (!pane) {
-                pane = map.createPane(name);
+                pane = map.createPane(name, map._rotatePane || undefined);
                 pane.style.zIndex = String(zIndex);
                 if (noPointer) pane.style.pointerEvents = 'none';
             }
@@ -220,11 +220,20 @@
         ensurePane('mtbCableFlowPane', 398, true);
 
         var renderers = {
-            casing: L.svg({ pane: 'mtbCableCasingPane', padding: 0.35 }),
-            dropcore: L.svg({ pane: 'mtbDropcorePane', padding: 0.35 }),
-            backbone: L.svg({ pane: 'mtbBackbonePane', padding: 0.35 }),
-            flow: L.svg({ pane: 'mtbCableFlowPane', padding: 0.35 })
+            casing: L.svg({ pane: 'mtbCableCasingPane', padding: 0.6 }),
+            dropcore: L.svg({ pane: 'mtbDropcorePane', padding: 0.6 }),
+            backbone: L.svg({ pane: 'mtbBackbonePane', padding: 0.6 }),
+            flow: L.svg({ pane: 'mtbCableFlowPane', padding: 0.6 })
         };
+
+        map.on('rotate', function () {
+            Object.keys(renderers).forEach(function (k) {
+                var r = renderers[k];
+                if (r && r._map && typeof r._update === 'function') {
+                    try { r._update(); } catch (_) {}
+                }
+            });
+        });
 
         function applyAnimClass() {
             if (!container) return;
