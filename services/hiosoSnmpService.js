@@ -502,6 +502,12 @@ class HiosoSnmpService {
             // Close initial short-timeout session
             try { session.close(); } catch(e) {}
 
+            // HSGQ EPON/GPON (.50224.x atau brand hsgq): langsung pakai HSGQ REST API (/onutable ~0.5s)
+            if (oidInfo.model.includes('.50224.') || brand === 'hsgq') {
+                logger.info(`[HSGQ] Terdeteksi OLT HSGQ (${oidInfo.model}) pada ${olt.ip_address}, menjalankan sinkronisasi /onutable...`);
+                return await this.fetchOnusViaHsgqWeb(olt);
+            }
+
             // HA7304 / HA7302 / Hioso EPON (.25355.4.x atau brand hioso non-GPON): hanya SNMP cepat
             if (oidInfo.model.includes('.25355.4.') || (brand === 'hioso' && oidInfo.model.includes('.25355.') && !oidInfo.model.includes('.25355.3.3'))) {
                 return await this.fetchOnusViaHiosoEponSnmp(olt);
@@ -740,7 +746,12 @@ class HiosoSnmpService {
         const techIndex = onuId || onuIndex;
         const brand = olt.brand ? olt.brand.toLowerCase() : '';
 
-        // 0. Untuk HiOSO EPON: utamakan Telnet CLI (bebas "Too many connection" & tidak butuh SNMP write)
+        // 0. Untuk HSGQ: langsung pakai HSGQ REST API
+        if (brand === 'hsgq' && onuIndex) {
+            return await this.rebootOnuHsgqWeb(olt, onuIndex);
+        }
+
+        // 0b. Untuk HiOSO EPON: utamakan Telnet CLI (bebas "Too many connection" & tidak butuh SNMP write)
         if (brand === 'hioso' && onuIndex) {
             const telnetRes = await hiosoTelnetService.rebootOnu(olt, onuIndex);
             if (telnetRes.success) return true;
@@ -899,35 +910,73 @@ class HiosoSnmpService {
                 throw new Error(`HSGQ Login Failed: ${loginRes.data.message || 'Token not found'}`);
             }
 
+            const hdrs = { 'X-Token': token };
             const allOnus = [];
-            const ports = [1, 2, 3, 4, 5, 6, 7, 8];
+            const mapHsgqItem = (item) => {
+                const portId = Number(item.port_id);
+                const onuId = Number(item.onu_id);
+                const isUp = String(item.status || '').toLowerCase() === 'online';
+                const rxNum = parseFloat(item.receive_power);
+                const rxPower = (isUp && Number.isFinite(rxNum) && rxNum < 0 && rxNum > -45)
+                    ? rxNum.toFixed(2)
+                    : 'N/A';
+                const normTime = (t) => {
+                    const s = String(t || '').trim();
+                    if (!s || s === '-' || s === 'N/A' || s.startsWith('0000')) return null;
+                    return s.replace(/\//g, '-');
+                };
+                return {
+                    index: `0/${portId}:${onuId}`,
+                    onu_id: onuId,
+                    name: (item.onu_name || '').trim() || 'Unknown',
+                    sn: String(item.macaddr || '').trim().toUpperCase(),
+                    status: isUp ? 'UP' : 'DOWN',
+                    tx_power: 'N/A',
+                    rx_power: rxPower,
+                    last_online: normTime(item.register_time),
+                    last_offline: normTime(item.last_down_time),
+                    last_down_cause: item.last_down_reason && item.last_down_reason !== '-' ? String(item.last_down_reason).trim() : null
+                };
+            };
 
-            for (const portId of ports) {
+            try {
+                // 1. Prioritaskan /onutable (1 request tunggal untuk seluruh PON, ~0.5 detik)
+                let usedBulk = false;
                 try {
-                    const res = await axios.get(`${baseUrl}/onu_allow_list?port_id=${portId}`, {
-                        headers: { 'X-Token': token },
-                        timeout: 5000
-                    });
-
-                    if (res.data && Array.isArray(res.data.data)) {
-                        res.data.data.forEach(item => {
-                            allOnus.push({
-                                index: `${portId}/${item.onu_id}`,
-                                onu_id: item.onu_id,
-                                name: item.onu_name || 'Unknown',
-                                sn: item.macaddr,
-                                status: item.status === 'Online' ? 'Up' : 'Down',
-                                tx_power: 'N/A', // Not in this specific API call usually
-                                rx_power: item.receive_power || 'N/A'
-                            });
-                        });
+                    const bulkRes = await axios.get(`${baseUrl}/onutable`, { headers: hdrs, timeout: 10000 });
+                    if (bulkRes.data && Array.isArray(bulkRes.data.data) && bulkRes.data.data.length > 0) {
+                        bulkRes.data.data.forEach((item) => allOnus.push(mapHsgqItem(item)));
+                        usedBulk = true;
                     }
-                } catch (err) {
-                    logger.warn(`[HSGQ-WEB] Failed to fetch port ${portId}: ${err.message}`);
+                } catch (bulkErr) {
+                    logger.warn(`[HSGQ-WEB] /onutable gagal (${bulkErr.message}), fallback per-port...`);
                 }
+
+                // 2. Fallback per-port hanya jika /onutable kosong
+                if (!usedBulk) {
+                    for (const portId of [1, 2, 3, 4, 5, 6, 7, 8]) {
+                        try {
+                            const res = await axios.get(`${baseUrl}/onu_allow_list?port_id=${portId}`, {
+                                headers: hdrs,
+                                timeout: 5000
+                            });
+                            if (res.data && Array.isArray(res.data.data)) {
+                                res.data.data.forEach((item) => allOnus.push(mapHsgqItem(item)));
+                            }
+                        } catch (err) {
+                            logger.warn(`[HSGQ-WEB] Failed to fetch port ${portId}: ${err.message}`);
+                        }
+                    }
+                }
+            } finally {
+                // Selalu logout agar sesi web HSGQ tidak menumpuk
+                await axios.post(`${baseUrl}/userlogin?form=logout`, {
+                    method: 'set',
+                    param: { name: username }
+                }, { headers: hdrs, timeout: 3000, validateStatus: () => true }).catch(() => {});
             }
 
-            logger.info(`[HSGQ-WEB] Sync complete. Found ${allOnus.length} ONUs.`);
+            logger.info(`[HSGQ-WEB] Sync complete for ${olt.ip_address}. Found ${allOnus.length} ONUs.`);
             return allOnus;
 
         } catch (err) {
@@ -935,40 +984,99 @@ class HiosoSnmpService {
             throw err;
         }
     }
+
     /**
-     * Reboot ONU via HSGQ Web API
+     * Ambil CPU% dan RAM% HSGQ lewat /board?info=cpu dengan cache 30 detik
+     * (karena firmware HSGQ I_V3.0.18 tidak mengekspos CPU/RAM via SNMP).
      */
-    async rebootOnuHsgqWeb(olt, onuIndex) {
+    async fetchHsgqBoardCpuCached(olt) {
+        if (!this._hsgqCpuCache) this._hsgqCpuCache = new Map();
+        const cacheKey = `${olt.ip_address}:${olt.web_port || 80}`;
+        const cached = this._hsgqCpuCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < 30000) {
+            return cached.data;
+        }
         try {
             const baseUrl = `http://${olt.ip_address}:${olt.web_port || 80}`;
-            
-            // 1. Get Token (similar to fetch)
+            const username = olt.username || 'root';
+            const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
+            const loginRes = await axios.post(`${baseUrl}/userlogin?form=login`, {
+                method: 'set',
+                param: {
+                    name: username,
+                    key: md5(`${username}:${olt.password || ''}`),
+                    value: Buffer.from(olt.password || '').toString('base64'),
+                    captcha_v: '',
+                    captcha_f: ''
+                }
+            }, { timeout: 3500, validateStatus: () => true });
+            const token = loginRes.headers['x-token'] || loginRes.headers['X-Token'];
+            if (!token) return cached ? cached.data : null;
+            const hdrs = { 'X-Token': token };
+            try {
+                const cpuRes = await axios.get(`${baseUrl}/board?info=cpu`, { headers: hdrs, timeout: 3500, validateStatus: () => true });
+                const d = cpuRes.data && cpuRes.data.data;
+                if (d && (d.cpu_usage != null || d.memory_usage != null)) {
+                    const out = {
+                        cpu_percent: d.cpu_usage != null ? Number(d.cpu_usage) : null,
+                        ram_percent: d.memory_usage != null ? Number(d.memory_usage) : null
+                    };
+                    this._hsgqCpuCache.set(cacheKey, { ts: Date.now(), data: out });
+                    return out;
+                }
+            } finally {
+                await axios.post(`${baseUrl}/userlogin?form=logout`, {
+                    method: 'set',
+                    param: { name: username }
+                }, { headers: hdrs, timeout: 2000, validateStatus: () => true }).catch(() => {});
+            }
+        } catch (_) {}
+        return cached ? cached.data : null;
+    }
+
+    /**
+     * Reboot ONU via HSGQ Web API (mendukung format index "0/1:5" maupun "1/5")
+     */
+    async rebootOnuHsgqWeb(olt, onuIndex) {
+        let token = null;
+        const baseUrl = `http://${olt.ip_address}:${olt.web_port || 80}`;
+        const username = olt.username || 'root';
+        try {
             const md5 = (s) => crypto.createHash('md5').update(s).digest('hex');
             const base64 = (s) => Buffer.from(s).toString('base64');
-            const username = olt.username || "root";
             
             const loginRes = await axios.post(`${baseUrl}/userlogin?form=login`, {
                 method: "set",
                 param: {
                     name: username,
-                    key: md5(username + ":" + olt.password),
-                    value: base64(olt.password),
+                    key: md5(username + ":" + (olt.password || '')),
+                    value: base64(olt.password || ''),
                     captcha_v: "",
                     captcha_f: ""
                 }
             }, { timeout: 10000 });
 
-            let token = loginRes.headers['x-token'] || (loginRes.data && loginRes.data.token) || (loginRes.data && loginRes.data.data && loginRes.data.data.token);
+            token = loginRes.headers['x-token'] || (loginRes.data && loginRes.data.token) || (loginRes.data && loginRes.data.data && loginRes.data.data.token);
             if (!token) throw new Error("Could not retrieve X-Token for reboot");
 
-            // 2. Parse port_id and onu_id from index (e.g. "1/5")
-            const parts = onuIndex.split('/');
-            if (parts.length < 2) throw new Error("Invalid ONU index format for HSGQ reboot");
-            
-            const port_id = parseInt(parts[0]);
-            const onu_id = parseInt(parts[1]);
+            // Parse port_id dan onu_id dari "0/1:5" atau "1/5"
+            let port_id = null;
+            let onu_id = null;
+            const eponMatch = String(onuIndex || '').match(/(\d+):(\d+)$/);
+            if (eponMatch) {
+                port_id = parseInt(eponMatch[1], 10);
+                onu_id = parseInt(eponMatch[2], 10);
+            } else {
+                const parts = String(onuIndex || '').split('/');
+                if (parts.length >= 2) {
+                    port_id = parseInt(parts[0], 10);
+                    onu_id = parseInt(parts[1], 10);
+                }
+            }
+            if (!Number.isFinite(port_id) || !Number.isFinite(onu_id)) {
+                throw new Error(`Invalid ONU index format for HSGQ reboot: ${onuIndex}`);
+            }
 
-            // 3. Send Reboot Command
             const rebootPayload = {
                 method: "reboot",
                 param: {
@@ -977,7 +1085,7 @@ class HiosoSnmpService {
                 }
             };
 
-            logger.info(`[HSGQ-WEB] Rebooting ONU ${onuIndex} on ${olt.ip_address}...`);
+            logger.info(`[HSGQ-WEB] Rebooting ONU ${onuIndex} (PON ${port_id} ONU ${onu_id}) on ${olt.ip_address}...`);
             const res = await axios.post(`${baseUrl}/onu_allow_list?form=batch`, rebootPayload, {
                 headers: { 'X-Token': token },
                 timeout: 10000
@@ -988,6 +1096,13 @@ class HiosoSnmpService {
         } catch (err) {
             logger.error(`[HSGQ-WEB] Reboot failed for ${onuIndex} on ${olt.ip_address}: ${err.message}`);
             return false;
+        } finally {
+            if (token) {
+                await axios.post(`${baseUrl}/userlogin?form=logout`, {
+                    method: 'set',
+                    param: { name: username }
+                }, { headers: { 'X-Token': token }, timeout: 2500, validateStatus: () => true }).catch(() => {});
+            }
         }
     }
 
@@ -1076,8 +1191,10 @@ class HiosoSnmpService {
             else if (sysObjId.includes('3902.1082.1001.300') || sysObjId.includes('3902.1012.300')) model = 'ZTE C300';
             else if (sysObjId.includes('3902.1082.1001.320') || sysObjId.includes('3902.1012.320')) model = 'ZTE C320';
             else if (sysObjId.includes('3902.')) model = 'ZTE OLT';
+            else if (sysObjId.includes('50224.')) model = 'HSGQ-XE08';
 
             const isZte = sysObjId.includes('3902.') || String(olt.brand || '').toLowerCase() === 'zte';
+            const isHsgq = sysObjId.includes('50224.') || String(olt.brand || '').toLowerCase() === 'hsgq';
 
             const ramTotalKb = Number(valAt(3));
             const ramUsedKb = Number(valAt(4));
@@ -1088,7 +1205,9 @@ class HiosoSnmpService {
 
             // 2. CPU Load + Port Link Status + Traffic Counters (64-bit ifHC, fallback 32-bit)
             const [cpuMap, ifDescrMap, ifNameMap, ifOperMap, hcInMap, hcOutMap] = await Promise.all([
-                isZte ? snmpWalk('1.3.6.1.4.1.3902.1015.2.1.1.3.1.9.1.1', 32) : snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8),
+                isZte
+                    ? snmpWalk('1.3.6.1.4.1.3902.1015.2.1.1.3.1.9.1.1', 32)
+                    : (isHsgq ? Promise.resolve({}) : snmpWalk('1.3.6.1.2.1.25.3.3.1.2', 8)),
                 snmpWalk('1.3.6.1.2.1.2.2.1.2', 64),
                 snmpWalk('1.3.6.1.2.1.31.1.1.1.1', 64),
                 snmpWalk('1.3.6.1.2.1.2.2.1.8', 64),
@@ -1183,9 +1302,54 @@ class HiosoSnmpService {
                 cpuPercent = Math.round(cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length);
             }
 
-            // 3. Ambil status modul optik SFP per port PON (HiOSO & ZTE C300)
+            if (isHsgq && (cpuPercent === null || ramPercent === null)) {
+                const hsgqBoard = await this.fetchHsgqBoardCpuCached(olt);
+                if (hsgqBoard) {
+                    if (cpuPercent === null && hsgqBoard.cpu_percent != null) cpuPercent = hsgqBoard.cpu_percent;
+                    if (ramPercent === null && hsgqBoard.ram_percent != null) ramPercent = hsgqBoard.ram_percent;
+                }
+            }
+
+            // 3. Ambil status modul optik SFP per port PON (HiOSO, ZTE C300, & HSGQ)
             const ponSfpByIdx = {};
-            if (isZte) {
+            if (isHsgq) {
+                // HSGQ PEN 50224: 1.3.6.1.4.1.50224.3.3.3.1.{5=Tx, 6=Bias, 7=Volt, 8=Temp}.<ponKey>.65535.65535 (÷ 100)
+                const ponIndices = Object.keys(portLabelMap)
+                    .map((idx) => ({ idx, m: portLabelMap[idx].match(/^pon[^0-9]*(\d+)$/i) }))
+                    .filter((x) => x.m);
+                const parseHsgqCenti = (vb) => {
+                    if (!vb || snmp.isVarbindError(vb)) return null;
+                    const n = Number(vb.value);
+                    if (!Number.isFinite(n) || n <= -2000000000 || n >= 2000000000) return null;
+                    return Number((n / 100).toFixed(2));
+                };
+                if (ponIndices.length > 0) {
+                    const sfpOids = [];
+                    for (const { m } of ponIndices) {
+                        const ponNum = Number(m[1]);
+                        const ponKey = ((1 << 24) + ((ponNum & 0xff) << 8)) >>> 0;
+                        sfpOids.push(
+                            `1.3.6.1.4.1.50224.3.3.3.1.5.${ponKey}.65535.65535`,
+                            `1.3.6.1.4.1.50224.3.3.3.1.6.${ponKey}.65535.65535`,
+                            `1.3.6.1.4.1.50224.3.3.3.1.7.${ponKey}.65535.65535`,
+                            `1.3.6.1.4.1.50224.3.3.3.1.8.${ponKey}.65535.65535`
+                        );
+                    }
+                    const sfpVbs = await snmpGet(sfpOids);
+                    if (sfpVbs) {
+                        ponIndices.forEach(({ idx }, i) => {
+                            const base = i * 4;
+                            const tx = parseHsgqCenti(sfpVbs[base]);
+                            const bias = parseHsgqCenti(sfpVbs[base + 1]);
+                            const volt = parseHsgqCenti(sfpVbs[base + 2]);
+                            const temp = parseHsgqCenti(sfpVbs[base + 3]);
+                            if (tx !== null || temp !== null || volt !== null || bias !== null) {
+                                ponSfpByIdx[idx] = { tx_dbm: tx, voltage_v: volt, bias_ma: bias, temp_c: temp };
+                            }
+                        });
+                    }
+                }
+            } else if (isZte) {
                 const [txMap, biasMap, voltMap, sfpTempMap] = await Promise.all([
                     snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.3', 64),
                     snmpWalk('1.3.6.1.4.1.3902.1082.30.40.2.4.1.5', 64),
@@ -1256,11 +1420,12 @@ class HiosoSnmpService {
                     }
                     const rate = rateByIdx[idx] || {};
                     const sfp = isPon ? (ponSfpByIdx[idx] || null) : null;
+                    const isUp = oper === 1 || (isHsgq && isPon && sfp && sfp.tx_dbm !== null && sfp.tx_dbm > -20);
                     return {
                         index: Number(idx),
                         name,
                         kind: isPon ? 'pon' : 'ge',
-                        up: oper === 1,
+                        up: isUp,
                         upstream_mbps: rate.inMbps != null ? rate.inMbps : null,
                         downstream_mbps: rate.outMbps != null ? rate.outMbps : null,
                         sfp

@@ -80,8 +80,8 @@ const VENDOR_CAPABILITIES = {
     },
     hsgq: {
         vendor: 'HSGQ',
-        defaultModel: 'XE08ID',
-        protocol: 'SNMP + Web API',
+        defaultModel: 'HSGQ-XE08',
+        protocol: 'SNMP v2c + REST API',
         maxOnuPerPon: 64,
         ponCapacityMbps: 1250,
         supports: {
@@ -91,11 +91,11 @@ const VENDOR_CAPABILITIES = {
             chassisTemp: false,
             portStatus: true,
             ponRate: true,
-            ponSfpDdm: false,
+            ponSfpDdm: true,
             ponRxPower: false,
             onuOptical: true,
-            onuLastOfftime: false,
-            dyingGaspSnmp: false
+            onuLastOfftime: true,
+            dyingGaspSnmp: true
         }
     },
     generic: {
