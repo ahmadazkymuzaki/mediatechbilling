@@ -219,16 +219,32 @@ router.get('/api/mapping/new', adminAuth, async (req, res) => {
                 `, [], (err, rows) => resolve(rows || []));
             }),
             
-            // 2. Load customer details with package & ODP names in 1 query for O(1) device mapping
+            // 2. Load customer details with package, ODP, & cached PPPoE online/offline status (zero load to MikroTik)
             new Promise((resolve) => {
                 db.all(`
                     SELECT c.id, c.name, c.phone, c.pppoe_username, c.latitude, c.longitude, 
-                           c.address, c.status, c.package_id, c.foto_rumah, c.foto_modem, p.name as package_name, o.name as odp_name
+                           c.address, c.status, c.package_id, c.foto_rumah, c.foto_modem,
+                           p.name as package_name, o.name as odp_name,
+                           pds.online as pppoe_online
                     FROM customers c
                     LEFT JOIN packages p ON c.package_id = p.id
                     LEFT JOIN odps o ON c.odp_id = o.id
+                    LEFT JOIN pppoe_downtime_state pds ON LOWER(TRIM(c.pppoe_username)) = LOWER(TRIM(pds.username))
                     WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL
-                `, [], (err, rows) => resolve(rows || []));
+                `, [], (err, rows) => {
+                    if (err) {
+                        db.all(`
+                            SELECT c.id, c.name, c.phone, c.pppoe_username, c.latitude, c.longitude, 
+                                   c.address, c.status, c.package_id, c.foto_rumah, c.foto_modem, p.name as package_name, o.name as odp_name
+                            FROM customers c
+                            LEFT JOIN packages p ON c.package_id = p.id
+                            LEFT JOIN odps o ON c.odp_id = o.id
+                            WHERE c.latitude IS NOT NULL AND c.longitude IS NOT NULL
+                        `, [], (e2, r2) => resolve(r2 || []));
+                    } else {
+                        resolve(rows || []);
+                    }
+                });
             }),
             
             // 3. Load ODPs & ODCs
