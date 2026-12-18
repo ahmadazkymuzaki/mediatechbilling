@@ -6670,6 +6670,25 @@ router.get('/api/customers/:identifier', async (req, res) => {
             });
         }
 
+        // Sinkronkan info ODP & jalur kabel dari cable_routes bila tersedia
+        try {
+            const { dbGet } = require('../services/dbService');
+            const cr = await dbGet(
+                `SELECT odp_id, port_number, cable_type, cable_length, status as cable_status, notes as cable_notes, ont_sn
+                 FROM cable_routes WHERE customer_id = ? ORDER BY id DESC LIMIT 1`,
+                [customer.id]
+            );
+            if (cr) {
+                if (!customer.odp_id && cr.odp_id) customer.odp_id = cr.odp_id;
+                if (!customer.port_number && cr.port_number) customer.port_number = cr.port_number;
+                if (!customer.cable_type && cr.cable_type) customer.cable_type = cr.cable_type;
+                if (!customer.cable_length && cr.cable_length) customer.cable_length = cr.cable_length;
+                if (!customer.cable_status && cr.cable_status) customer.cable_status = cr.cable_status;
+                if (!customer.cable_notes && cr.cable_notes) customer.cable_notes = cr.cable_notes;
+                if (!customer.onu_sn && cr.ont_sn) customer.onu_sn = cr.ont_sn;
+            }
+        } catch (_) {}
+
         return res.json({
             success: true,
             customer: customer,
