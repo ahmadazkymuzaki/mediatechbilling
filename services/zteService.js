@@ -333,9 +333,235 @@ class ZteService {
      * Fetches all registered ONUs from ZTE OLT
      * Combines 'show gpon onu state' for status and 'show running-config' for SNs
      */
+    /**
+     * Fast hybrid sync for ZTE C300/C320:
+     * - SNMP v2c (parallel subtree walk): Name, Serial Number, and RX Power (super fast!)
+     * - Telnet CLI (1 lightweight command: `show gpon onu state`): exact status & phase_state (DyingGasp / LOS / working)
+     * Falls back to full Telnet sync if SNMP returns no ONUs.
+     */
+    async fetchOnusViaSnmpHybrid(olt) {
+        const snmp = require('net-snmp');
+        const started = Date.now();
+        const session = snmp.createSession(olt.ip_address, olt.snmp_community || 'public', {
+            port: Number(olt.snmp_port) || 161,
+            version: snmp.Version2c,
+            timeout: 6000,
+            retries: 2
+        });
+
+        const walkMap = (baseOid, maxRep = 20) => new Promise((resolve) => {
+            const out = {};
+            session.subtree(baseOid, maxRep, (vbs) => {
+                for (const vb of vbs) {
+                    if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
+                        out[vb.oid.slice(baseOid.length + 1)] = vb.value;
+                    }
+                }
+            }, () => resolve(out));
+        });
+
+        const decodeZteSn = (val) => {
+            if (!val) return null;
+            if (Buffer.isBuffer(val)) {
+                if (val.length === 8) {
+                    return (val.toString('ascii', 0, 4) + val.toString('hex', 4)).toUpperCase();
+                }
+                return val.toString('utf8').replace(/\0/g, '').trim().toUpperCase() || null;
+            }
+            return String(val).replace(/\0/g, '').trim().toUpperCase() || null;
+        };
+
+        const decodeZteRx = (val) => {
+            const raw = Number(val);
+            if (!Number.isFinite(raw) || raw >= 65000 || raw === 0) return 'N/A';
+            const dbm = raw <= 30000 ? (raw * 0.002) - 30 : ((raw - 65536) * 0.002) - 30;
+            if (!Number.isFinite(dbm) || dbm >= 0 || dbm < -45) return 'N/A';
+            return dbm.toFixed(2);
+        };
+
+        const decodeZteOnuIndex = (ponIdxStr, onuIdStr) => {
+            const ponIdx = Number(ponIdxStr);
+            if (!Number.isFinite(ponIdx)) return null;
+            const slot = (ponIdx >>> 16) & 0xff;
+            const port = (ponIdx >>> 8) & 0xff;
+            return `1/${slot}/${port}:${onuIdStr}`;
+        };
+
+        let nameMap = {};
+        let snMap = {};
+        let rxMap = {};
+        let stateRaw = null;
+        try {
+            // Walk name & SN sangat cepat (~1s masing-masing untuk 561 ONU)
+            const tWalk = Date.now();
+            nameMap = await walkMap('1.3.6.1.4.1.3902.1012.3.28.1.1.2', 20);
+            snMap = await walkMap('1.3.6.1.4.1.3902.1012.3.28.1.1.5', 20);
+
+            // Walk RX Power per PON port agar 1 timeout paket tidak menggagalkan seluruh OLT
+            const ponIndices = new Set();
+            for (const key of Object.keys(nameMap)) {
+                const dot = key.indexOf('.');
+                if (dot > 0) ponIndices.add(key.slice(0, dot));
+            }
+            for (const key of Object.keys(snMap)) {
+                const dot = key.indexOf('.');
+                if (dot > 0) ponIndices.add(key.slice(0, dot));
+            }
+            for (const ponIdx of ponIndices) {
+                const portRx = await walkMap(`1.3.6.1.4.1.3902.1012.3.50.12.1.1.10.${ponIdx}`, 10);
+                for (const [sub, val] of Object.entries(portRx)) {
+                    rxMap[`${ponIdx}.${sub}`] = val;
+                }
+            }
+            logger.info(`[ZTE-HYBRID] SNMP walk selesai dalam ${((Date.now() - tWalk) / 1000).toFixed(1)}s: name=${Object.keys(nameMap).length}, sn=${Object.keys(snMap).length}, rx=${Object.keys(rxMap).length} (${ponIndices.size} PON)`);
+        } finally {
+            try { session.close(); } catch (_) {}
+        }
+
+        const keys = new Set([...Object.keys(nameMap), ...Object.keys(snMap)]);
+        if (keys.size === 0) {
+            return null; // SNMP tidak mengembalikan data ONU -> fallback Telnet penuh
+        }
+
+        try {
+            await new Promise((r) => setTimeout(r, 300));
+            stateRaw = await this._runFastTelnetCmd(olt, 'show gpon onu state', 35000);
+        } catch (telErr) {
+            logger.warn(`[ZTE-HYBRID] Telnet phase_state dilewati untuk ${olt.ip_address}: ${telErr.message}`);
+        }
+
+        const onusByIndex = new Map();
+        for (const key of keys) {
+            const dot = key.indexOf('.');
+            if (dot <= 0) continue;
+            const ponIdx = key.slice(0, dot);
+            const onuId = key.slice(dot + 1);
+            const idx = decodeZteOnuIndex(ponIdx, onuId);
+            if (!idx) continue;
+
+            const name = nameMap[key]
+                ? (Buffer.isBuffer(nameMap[key]) ? nameMap[key].toString('utf8') : String(nameMap[key])).replace(/\0/g, '').trim()
+                : '';
+            const sn = decodeZteSn(snMap[key]) || 'Unknown';
+            const rx = decodeZteRx(rxMap[`${key}.1`]);
+            onusByIndex.set(idx, {
+                index: idx,
+                onu_id: Number(onuId) || null,
+                sn,
+                name: name || 'Unknown',
+                status: rx !== 'N/A' ? 'UP' : 'DOWN',
+                phase_state: null,
+                rx_power: rx,
+                tx_power: 'N/A'
+            });
+        }
+
+        // Gabungkan status & phase_state akurat (working / DyingGasp / LOS) dari hasil Telnet paralel
+        let telnetStateCount = 0;
+        if (stateRaw) {
+            const stateRegex = /(?:gpon-onu_)?(\d{1,2}\/\d{1,2}\/\d{1,2}):(\d{1,3})\s+(\w+)\s+(\w+)\s+(\w+)/i;
+            for (const line of stateRaw.split('\n')) {
+                const m = line.match(stateRegex);
+                if (!m) continue;
+                const idx = `${m[1]}:${m[2]}`;
+                const phase = m[5];
+                const isUp = phase.toLowerCase() === 'working';
+                const existing = onusByIndex.get(idx);
+                if (existing) {
+                    existing.status = isUp ? 'UP' : 'DOWN';
+                    existing.phase_state = phase;
+                    if (!isUp) existing.rx_power = 'N/A';
+                    telnetStateCount++;
+                }
+            }
+        }
+
+        const list = Array.from(onusByIndex.values());
+        const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+        logger.info(`[ZTE-HYBRID] Sync ${olt.ip_address} selesai dalam ${elapsed}s: ${list.length} ONU (SNMP Name/SN/RX + Telnet state=${telnetStateCount})`);
+        return list;
+    }
+
+    /**
+     * Eksekusi 1 perintah CLI read-only ZTE via Telnet dengan negosiasi IAC cepat & timeout ketat.
+     */
+    _runFastTelnetCmd(olt, command, timeoutMs = 12000) {
+        return new Promise((resolve, reject) => {
+            const sock = net.createConnection({ host: olt.ip_address, port: 23 });
+            let stage = 'login';
+            let acc = '';
+            let output = '';
+            let bytes = 0;
+            let finished = false;
+            const done = (err, val) => {
+                if (finished) return;
+                finished = true;
+                clearTimeout(timer);
+                try { sock.write('exit\r\n'); } catch (_) {}
+                try { sock.end(); sock.destroy(); } catch (_) {}
+                if (err) reject(err); else resolve(val);
+            };
+            const timer = setTimeout(() => {
+                if (stage === 'cmd' && output.length > 0) return done(null, output);
+                done(new Error(`Telnet fast timeout (${timeoutMs}ms)`));
+            }, timeoutMs);
+
+            sock.on('connect', () => {
+                setTimeout(() => { if (!finished && stage === 'login' && bytes === 0) sock.write('\r\n'); }, 1500);
+            });
+
+            const stripIac = (buf) => {
+                const out = [];
+                for (let i = 0; i < buf.length; i++) {
+                    if (buf[i] === 0xff && i + 2 < buf.length) {
+                        const cmd = buf[i + 1], opt = buf[i + 2];
+                        if (cmd === 0xfd) sock.write(Buffer.from([0xff, 0xfc, opt]));
+                        else if (cmd === 0xfb) sock.write(Buffer.from([0xff, 0xfe, opt]));
+                        i += 2;
+                    } else if (buf[i] !== 0x00) out.push(buf[i]);
+                }
+                return Buffer.from(out).toString('utf8');
+            };
+
+            sock.on('data', (chunk) => {
+                bytes += chunk.length;
+                const text = stripIac(chunk);
+                acc += text;
+                if (stage === 'login') {
+                    if (/username\s*:/i.test(acc)) { acc = ''; sock.write((olt.username || '') + '\r\n'); }
+                    else if (/password\s*:/i.test(acc)) { stage = 'pass'; acc = ''; sock.write((olt.password || '') + '\r\n'); }
+                } else if (stage === 'pass') {
+                    if (/%Error|invalid|bad password|fail/i.test(acc)) return done(new Error('Login Telnet ditolak'));
+                    if (/#\s*$/.test(acc)) { stage = 'term'; acc = ''; sock.write('terminal length 0\r\n'); }
+                    else if (/>\s*$/.test(acc)) { acc = ''; sock.write('enable\r\n'); }
+                } else if (stage === 'term') {
+                    if (/#\s*$/.test(acc)) { stage = 'cmd'; acc = ''; output = ''; sock.write(command + '\r\n'); }
+                } else if (stage === 'cmd') {
+                    output += text;
+                    if (/--More--/i.test(acc)) { acc = ''; sock.write(' '); return; }
+                    if (/#\s*$/.test(acc)) { done(null, output); }
+                }
+            });
+            sock.on('error', (e) => done(e));
+            sock.on('close', () => done(null, output));
+        });
+    }
+
     async fetchAllOnus(olt) {
         try {
-            logger.info(`[ZTE-SERVICE] Fetching all ONUs for ${olt.name} (${olt.ip_address})...`);
+            // 0. Prioritaskan mode Hybrid (SNMP untuk Name/SN/RX + 1 perintah Telnet ringan untuk status/DyingGasp/LOS)
+            if (olt.snmp_community || true) {
+                try {
+                    const hybrid = await this.fetchOnusViaSnmpHybrid(olt);
+                    if (Array.isArray(hybrid) && hybrid.length > 0) {
+                        return hybrid;
+                    }
+                } catch (hyErr) {
+                    logger.warn(`[ZTE-SERVICE] Hybrid SNMP sync gagal (${hyErr.message}), fallback ke Telnet penuh...`);
+                }
+            }
+
+            logger.info(`[ZTE-SERVICE] Fetching all ONUs via full Telnet for ${olt.name} (${olt.ip_address})...`);
             
             // 1. Get status for all ONUs
             const stateResult = await this.executeTelnet(olt, ['show gpon onu state']);
