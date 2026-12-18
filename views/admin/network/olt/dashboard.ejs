@@ -5,152 +5,496 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title><%= title %> - NOC Monitoring</title>
 
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
     <link href="/css/admin-style.css" rel="stylesheet">
     <style>
-        .noc-surface {
-            background: var(--card-bg);
-            border: 1px solid var(--card-border);
-            border-radius: 10px;
+        /* =====================================================================
+           ENTERPRISE NOC DESIGN SYSTEM (Linear / Vercel / Datadog / UniFi)
+           Light: slate-50 canvas, white surfaces, slate-200/80 1px borders
+           Dark: follows admin-style.css [data-theme="dark"] seamlessly
+           Accent: Indigo/Violet used strictly for active & primary states
+           ===================================================================== */
+        :root {
+            --noc-canvas: #f8fafc;
+            --noc-surface: #ffffff;
+            --noc-surface-sub: #f8fafc;
+            --noc-surface-muted: #f1f5f9;
+            --noc-border: rgba(226, 232, 240, 0.9);
+            --noc-border-strong: #cbd5e1;
+            --noc-text: #0f172a;
+            --noc-text-secondary: #475569;
+            --noc-text-muted: #64748b;
+            --noc-accent: #4f46e5;
+            --noc-accent-hover: #4338ca;
+            --noc-accent-soft: rgba(79, 70, 229, 0.08);
+            --noc-accent-border: rgba(79, 70, 229, 0.24);
+            --noc-thead-bg: rgba(248, 250, 252, 0.9);
+            --noc-row-hover: rgba(241, 245, 249, 0.75);
+            --noc-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.03);
         }
-        .noc-title, .noc-val { color: var(--text-main) !important; }
-        .noc-link { color: var(--text-main) !important; text-decoration: none; }
-        .noc-link:hover { color: #60a5fa !important; }
-        .noc-muted { color: var(--text-muted) !important; }
-        [data-theme="dark"] .noc-muted { color: #94a3b8 !important; }
+        [data-theme="dark"] {
+            --noc-canvas: #0b1120;
+            --noc-surface: #111827;
+            --noc-surface-sub: rgba(15, 23, 42, 0.55);
+            --noc-surface-muted: rgba(30, 41, 59, 0.7);
+            --noc-border: rgba(148, 163, 184, 0.16);
+            --noc-border-strong: rgba(148, 163, 184, 0.28);
+            --noc-text: #f1f5f9;
+            --noc-text-secondary: #cbd5e1;
+            --noc-text-muted: #94a3b8;
+            --noc-accent: #818cf8;
+            --noc-accent-hover: #6366f1;
+            --noc-accent-soft: rgba(99, 102, 241, 0.16);
+            --noc-accent-border: rgba(129, 140, 248, 0.35);
+            --noc-thead-bg: rgba(15, 23, 42, 0.65);
+            --noc-row-hover: rgba(30, 41, 59, 0.45);
+            --noc-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.25);
+        }
 
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background-color: var(--noc-canvas);
+            color: var(--noc-text);
+        }
+        .main-content {
+            background-color: var(--noc-canvas);
+        }
+
+        /* Tabular monospace utility for all technical figures */
+        .noc-mono,
+        .font-monospace {
+            font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+            font-variant-numeric: tabular-nums;
+        }
+        .noc-num {
+            font-variant-numeric: tabular-nums;
+        }
+
+        /* Surface & Cards (flat, 1px hairline border, rounded-xl) */
+        .noc-surface {
+            background: var(--noc-surface);
+            border: 1px solid var(--noc-border);
+            border-radius: 12px;
+            box-shadow: var(--noc-shadow-xs);
+        }
+        .noc-title, .noc-val { color: var(--noc-text) !important; }
+        .noc-link { color: var(--noc-text) !important; text-decoration: none; transition: color 0.15s; }
+        .noc-link:hover { color: var(--noc-accent) !important; }
+        .noc-muted { color: var(--noc-text-muted) !important; }
+
+        /* Primary KPI Cards */
+        .noc-kpi-card {
+            background: var(--noc-surface);
+            border: 1px solid var(--noc-border);
+            border-radius: 12px;
+            padding: 14px 16px;
+            box-shadow: var(--noc-shadow-xs);
+            transition: border-color 0.15s ease;
+        }
+        .noc-kpi-card:hover {
+            border-color: var(--noc-border-strong);
+        }
+        .noc-kpi-label {
+            font-size: 0.7rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: var(--noc-text-muted);
+        }
+        .noc-kpi-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            flex-shrink: 0;
+        }
+        .noc-kpi-icon.indigo { background: rgba(79, 70, 229, 0.1); color: #4f46e5; }
+        .noc-kpi-icon.emerald { background: rgba(16, 185, 129, 0.1); color: #059669; }
+        .noc-kpi-icon.sky { background: rgba(14, 165, 233, 0.1); color: #0284c7; }
+        [data-theme="dark"] .noc-kpi-icon.indigo { background: rgba(99, 102, 241, 0.18); color: #a5b4fc; }
+        [data-theme="dark"] .noc-kpi-icon.emerald { background: rgba(16, 185, 129, 0.18); color: #34d399; }
+        [data-theme="dark"] .noc-kpi-icon.sky { background: rgba(14, 165, 233, 0.18); color: #38bdf8; }
+        .noc-kpi-val {
+            font-size: 1.5rem;
+            line-height: 1.2;
+            font-weight: 700;
+            letter-spacing: -0.025em;
+            font-variant-numeric: tabular-nums;
+            margin-top: 2px;
+        }
+        .noc-kpi-sub {
+            font-size: 0.75rem;
+            color: var(--noc-text-muted);
+            border-top: 1px solid var(--noc-border);
+            margin-top: 10px;
+            padding-top: 8px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Unified Secondary Metric Strip (single bar with hairline vertical dividers) */
         .noc-strip {
             display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
-            gap: 8px;
+            grid-template-columns: repeat(7, minmax(0, 1fr));
+            background: var(--noc-surface);
+            border: 1px solid var(--noc-border);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: var(--noc-shadow-xs);
+        }
+        .noc-strip.strip-5 {
+            grid-template-columns: repeat(5, minmax(0, 1fr));
         }
         .noc-mini {
-            padding: 8px 10px;
-            border-radius: 8px;
-            background: rgba(148, 163, 184, 0.06);
-            border: 1px solid var(--card-border);
+            padding: 10px 14px;
+            background: transparent;
+            border: none;
+            border-right: 1px solid var(--noc-border);
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            transition: background-color 0.15s ease;
         }
+        .noc-mini:last-child {
+            border-right: none;
+        }
+        .noc-mini.clickable:hover {
+            background: var(--noc-row-hover);
+            cursor: pointer;
+        }
+        .noc-mini-label {
+            font-size: 0.69rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: var(--noc-text-muted);
+            white-space: nowrap;
+        }
+        .noc-mini-val {
+            font-size: 1.05rem;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+            line-height: 1.25;
+        }
+
         .noc-subbox {
-            background: rgba(148, 163, 184, 0.06);
-            border: 1px solid var(--card-border);
+            background: var(--noc-surface-sub);
+            border: 1px solid var(--noc-border);
             border-radius: 8px;
         }
         .noc-progress {
-            height: 5px;
-            background-color: rgba(148, 163, 184, 0.22) !important;
+            height: 6px;
+            background-color: var(--noc-surface-muted) !important;
             border-radius: 999px;
             overflow: hidden;
         }
-        /* Status Badges */
+        .noc-progress .progress-bar {
+            border-radius: 999px;
+        }
+
+        /* Soft Semantic Status Badges */
         .noc-badge {
-            font-size: 0.75rem;
+            font-size: 0.72rem;
             font-weight: 600;
-            padding: 0.22rem 0.56rem;
-            border-radius: 6px;
+            padding: 0.2rem 0.55rem;
+            border-radius: 999px;
             display: inline-flex;
             align-items: center;
-            gap: 4px;
+            gap: 5px;
             white-space: nowrap;
+            letter-spacing: 0.01em;
+            line-height: 1.3;
         }
-        .noc-badge.healthy, .noc-badge.online { background: rgba(16,185,129,0.14); color: #059669; border: 1px solid rgba(16,185,129,0.3); }
-        [data-theme="dark"] .noc-badge.healthy, [data-theme="dark"] .noc-badge.online { background: rgba(16,185,129,0.18); color: #34d399; border-color: rgba(52,211,153,0.35); }
-        .noc-badge.warning { background: rgba(245,158,11,0.14); color: #b45309; border: 1px solid rgba(245,158,11,0.32); }
-        [data-theme="dark"] .noc-badge.warning { background: rgba(245,158,11,0.18); color: #fbbf24; border-color: rgba(251,191,36,0.35); }
-        .noc-badge.critical, .noc-badge.offline { background: rgba(239,68,68,0.14); color: #dc2626; border: 1px solid rgba(239,68,68,0.32); }
-        [data-theme="dark"] .noc-badge.critical, [data-theme="dark"] .noc-badge.offline { background: rgba(239,68,68,0.18); color: #f87171; border-color: rgba(248,113,113,0.35); }
-        .noc-badge.info { background: rgba(59,130,246,0.14); color: #2563eb; border: 1px solid rgba(59,130,246,0.28); }
-        [data-theme="dark"] .noc-badge.info { background: rgba(59,130,246,0.2); color: #93c5fd; border-color: rgba(96,165,250,0.35); }
-        .noc-badge.unknown { background: rgba(148,163,184,0.14); color: #64748b; border: 1px solid rgba(148,163,184,0.28); }
-        [data-theme="dark"] .noc-badge.unknown { background: rgba(148,163,184,0.15); color: #94a3b8; border-color: rgba(148,163,184,0.28); }
+        .noc-badge.healthy, .noc-badge.online { background: rgba(16,185,129,0.1); color: #047857; border: 1px solid rgba(16,185,129,0.22); }
+        [data-theme="dark"] .noc-badge.healthy, [data-theme="dark"] .noc-badge.online { background: rgba(16,185,129,0.16); color: #34d399; border-color: rgba(52,211,153,0.3); }
+        .noc-badge.warning { background: rgba(245,158,11,0.12); color: #b45309; border: 1px solid rgba(245,158,11,0.26); }
+        [data-theme="dark"] .noc-badge.warning { background: rgba(245,158,11,0.16); color: #fbbf24; border-color: rgba(251,191,36,0.3); }
+        .noc-badge.critical, .noc-badge.offline { background: rgba(244,63,94,0.1); color: #be123c; border: 1px solid rgba(244,63,94,0.24); }
+        [data-theme="dark"] .noc-badge.critical, [data-theme="dark"] .noc-badge.offline { background: rgba(244,63,94,0.16); color: #fb7185; border-color: rgba(251,113,133,0.3); }
+        .noc-badge.info { background: rgba(79,70,229,0.09); color: #4338ca; border: 1px solid rgba(79,70,229,0.2); }
+        [data-theme="dark"] .noc-badge.info { background: rgba(99,102,241,0.18); color: #a5b4fc; border-color: rgba(129,140,248,0.3); }
+        .noc-badge.unknown { background: rgba(148,163,184,0.12); color: #475569; border: 1px solid rgba(148,163,184,0.24); }
+        [data-theme="dark"] .noc-badge.unknown { background: rgba(148,163,184,0.14); color: #94a3b8; border-color: rgba(148,163,184,0.24); }
 
-        /* NOC Tabs */
+        /* Clean Underline Tabs (Linear / Vercel style) */
         .noc-tabs {
+            display: flex;
+            flex-wrap: nowrap;
+            gap: 4px;
+            border-bottom: 1px solid var(--noc-border);
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .noc-tabs::-webkit-scrollbar { display: none; }
+        .noc-tab-btn {
+            background: transparent;
+            border: none;
+            border-bottom: 2px solid transparent;
+            color: var(--noc-text-muted);
+            font-size: 0.85rem;
+            font-weight: 500;
+            padding: 10px 14px;
+            margin-bottom: -1px;
+            display: inline-flex;
+            align-items: center;
+            gap: 7px;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: color 0.15s, border-color 0.15s;
+        }
+        .noc-tab-btn:hover {
+            color: var(--noc-text);
+        }
+        .noc-tab-btn.active {
+            color: var(--noc-accent);
+            border-bottom-color: var(--noc-accent);
+            font-weight: 600;
+        }
+        .noc-tab-count {
+            font-size: 0.68rem;
+            font-weight: 700;
+            padding: 1px 7px;
+            border-radius: 999px;
+            line-height: 1.45;
+            font-variant-numeric: tabular-nums;
+        }
+        .noc-tab-count.crit {
+            background: rgba(244, 63, 94, 0.12);
+            color: #be123c;
+        }
+        [data-theme="dark"] .noc-tab-count.crit {
+            background: rgba(244, 63, 94, 0.22);
+            color: #fda4af;
+        }
+        .noc-tab-count.warn {
+            background: rgba(245, 158, 11, 0.14);
+            color: #b45309;
+        }
+        [data-theme="dark"] .noc-tab-count.warn {
+            background: rgba(245, 158, 11, 0.22);
+            color: #fde68a;
+        }
+        .noc-tab-btn.active .noc-tab-count.crit {
+            background: #e11d48;
+            color: #ffffff;
+        }
+        .noc-tab-btn.active .noc-tab-count.warn {
+            background: #d97706;
+            color: #ffffff;
+        }
+
+        /* Quick Alarm Rows with Left Accent Border */
+        .noc-alarm-row {
+            padding: 10px 14px;
+            border-radius: 8px;
+            background: var(--noc-surface-sub);
+            border: 1px solid var(--noc-border);
+            border-left-width: 3px;
+            transition: background-color 0.15s;
+        }
+        .noc-alarm-row.sev-critical { border-left-color: #e11d48; }
+        .noc-alarm-row.sev-warning { border-left-color: #f59e0b; }
+        .noc-alarm-row:hover { background: var(--noc-row-hover); }
+
+        /* Ghost / Outline Buttons & Form Controls */
+        .noc-toolbar-btn,
+        .noc-btn-ghost {
+            border-radius: 8px !important;
+            padding: 0.38rem 0.78rem !important;
+            font-size: 0.81rem !important;
+            font-weight: 500;
+            transition: all 0.15s ease;
+        }
+        .noc-btn-primary {
+            background: var(--noc-accent) !important;
+            border-color: var(--noc-accent) !important;
+            color: #ffffff !important;
+            border-radius: 8px !important;
+            padding: 0.38rem 0.82rem !important;
+            font-size: 0.81rem !important;
+            font-weight: 500;
+        }
+        .noc-btn-primary:hover {
+            background: var(--noc-accent-hover) !important;
+            border-color: var(--noc-accent-hover) !important;
+        }
+        .noc-btn-secondary {
+            background: var(--noc-surface) !important;
+            border: 1px solid var(--noc-border-strong) !important;
+            color: var(--noc-text-secondary) !important;
+            border-radius: 8px !important;
+            padding: 0.36rem 0.76rem !important;
+            font-size: 0.81rem !important;
+            font-weight: 500;
+        }
+        .noc-btn-secondary:hover {
+            background: var(--noc-row-hover) !important;
+            color: var(--noc-text) !important;
+        }
+        .noc-ack-btn {
+            background: transparent;
+            border: 1px solid var(--noc-border-strong);
+            color: var(--noc-text-secondary);
+            border-radius: 6px;
+            font-size: 0.74rem;
+            font-weight: 500;
+            padding: 2px 10px;
+            transition: all 0.15s;
+        }
+        .noc-ack-btn:hover {
+            background: var(--noc-accent-soft);
+            border-color: var(--noc-accent-border);
+            color: var(--noc-accent);
+        }
+
+        /* Select / Input Polish (Fix dropdown arrow collision!) */
+        .noc-select {
+            padding-left: 0.75rem !important;
+            padding-right: 2.35rem !important;
+            border-radius: 8px !important;
+            border: 1px solid var(--noc-border-strong) !important;
+            font-size: 0.81rem !important;
+            height: 34px;
+            background-color: var(--noc-surface);
+            color: var(--noc-text);
+            min-width: 140px;
+        }
+        .noc-input {
+            border-radius: 8px !important;
+            border: 1px solid var(--noc-border-strong) !important;
+            font-size: 0.81rem !important;
+            height: 34px;
+            padding: 0.35rem 0.75rem !important;
+            background-color: var(--noc-surface);
+            color: var(--noc-text);
+        }
+        .noc-select:focus, .noc-input:focus {
+            border-color: var(--noc-accent) !important;
+            box-shadow: 0 0 0 3px var(--noc-accent-soft) !important;
+        }
+
+        /* Diagnosis Filter Pill Bar */
+        .noc-pill-group {
             display: flex;
             flex-wrap: wrap;
             gap: 6px;
-            border-bottom: 1px solid var(--card-border);
-            padding-bottom: 8px;
         }
-        .noc-tab-btn {
-            background: transparent;
-            border: 1px solid transparent;
-            color: var(--text-muted);
-            font-size: 0.86rem;
-            font-weight: 600;
-            padding: 7px 13px;
+        .noc-pill-btn {
+            height: 34px;
+            padding: 0 12px;
             border-radius: 8px;
-            display: inline-flex;
-            align-items: center;
-            gap: 6px;
-            cursor: pointer;
+            font-size: 0.8rem;
+            font-weight: 500;
+            border: 1px solid var(--noc-border);
+            background: var(--noc-surface-sub);
+            color: var(--noc-text-secondary);
             transition: all 0.15s;
         }
-        [data-theme="dark"] .noc-tab-btn { color: #94a3b8; }
-        .noc-tab-btn:hover { background: rgba(148,163,184,0.1); color: var(--text-main); }
-        .noc-tab-btn.active {
-            background: rgba(59,130,246,0.14);
-            color: #2563eb;
-            border-color: rgba(59,130,246,0.3);
+        .noc-pill-btn:hover {
+            border-color: var(--noc-border-strong);
+            color: var(--noc-text);
         }
-        [data-theme="dark"] .noc-tab-btn.active {
-            background: rgba(59,130,246,0.22);
-            color: #93c5fd;
-            border-color: rgba(96,165,250,0.35);
-        }
-
-        /* Compact NOC Tables */
-        .noc-table { width: 100%; border-collapse: collapse; font-size: 0.84rem; }
-        .noc-table th {
-            font-size: 0.73rem;
-            text-transform: uppercase;
-            letter-spacing: 0.35px;
-            color: var(--text-muted);
-            padding: 0.5rem 0.55rem;
-            border-bottom: 1px solid var(--card-border);
-            font-weight: 700;
-            white-space: nowrap;
-        }
-        [data-theme="dark"] .noc-table th { color: #94a3b8; }
-        .noc-table td {
-            padding: 0.5rem 0.55rem;
-            border-bottom: 1px dashed var(--card-border);
-            color: var(--text-main);
-            vertical-align: middle;
-        }
-        .noc-table tr:last-child td { border-bottom: none; }
-        .noc-table tbody tr.clickable:hover { background: rgba(59,130,246,0.06); cursor: pointer; }
-        .noc-rate-bar { height: 4px; background: rgba(148,163,184,0.2); border-radius: 999px; overflow: hidden; margin-top: 3px; }
-        .noc-rate-up { background: #38bdf8; height: 100%; }
-        .noc-rate-down { background: #10b981; height: 100%; }
-
-        .noc-mass-banner {
-            background: rgba(239, 68, 68, 0.1);
-            border: 1px solid rgba(239, 68, 68, 0.35);
-            border-radius: 10px;
-            padding: 10px 14px;
-        }
-        .noc-toolbar-btn {
-            border-radius: 8px !important;
-            padding: 0.36rem 0.72rem !important;
-            font-size: 0.82rem !important;
+        .noc-pill-btn.active {
+            background: var(--noc-accent);
+            border-color: var(--noc-accent);
+            color: #ffffff;
             font-weight: 600;
         }
-        .noc-kpi-sub { font-size: 0.78rem; }
-        .noc-mini-label { font-size: 0.76rem; }
-        .noc-mini-val { font-size: 1.05rem; }
-        .noc-sub-mono { font-size: 0.74rem; }
-        .noc-rate-main { font-size: 0.82rem; }
+
+        /* Segmented Control (1H/6H/12H/24H/7D/30D) */
+        .noc-segmented {
+            display: inline-flex;
+            align-items: center;
+            background: var(--noc-surface-muted);
+            padding: 3px;
+            border-radius: 8px;
+            border: 1px solid var(--noc-border);
+            gap: 2px;
+        }
+        .noc-seg-btn {
+            border: none;
+            background: transparent;
+            color: var(--noc-text-muted);
+            font-size: 0.76rem;
+            font-weight: 600;
+            padding: 4px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+            transition: all 0.15s;
+            font-variant-numeric: tabular-nums;
+        }
+        .noc-seg-btn:hover {
+            color: var(--noc-text);
+        }
+        .noc-seg-btn.active {
+            background: var(--noc-surface);
+            color: var(--noc-accent);
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+        }
+
+        /* Clean Enterprise Tables */
+        .noc-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        .noc-table thead th {
+            font-size: 0.69rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+            color: var(--noc-text-muted);
+            background: var(--noc-thead-bg);
+            padding: 0.6rem 0.75rem;
+            border-bottom: 1px solid var(--noc-border);
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        .noc-table tbody td {
+            padding: 0.62rem 0.75rem;
+            border-bottom: 1px solid var(--noc-border);
+            color: var(--noc-text);
+            vertical-align: middle;
+        }
+        .noc-table tbody tr:last-child td { border-bottom: none; }
+        .noc-table tbody tr { transition: background-color 0.12s ease; }
+        .noc-table tbody tr:hover { background: var(--noc-row-hover); }
+        .noc-table tbody tr.clickable:hover { cursor: pointer; }
+
+        .noc-rate-bar {
+            height: 4px;
+            background: var(--noc-surface-muted);
+            border-radius: 999px;
+            overflow: hidden;
+            margin-top: 4px;
+        }
+        .noc-rate-up { background: #38bdf8; height: 100%; border-radius: 999px; }
+        .noc-rate-down { background: #10b981; height: 100%; border-radius: 999px; }
+
+        .noc-mass-banner {
+            background: rgba(244, 63, 94, 0.08);
+            border: 1px solid rgba(244, 63, 94, 0.28);
+            border-left: 3px solid #e11d48;
+            border-radius: 10px;
+            padding: 12px 16px;
+        }
+        .noc-sub-mono { font-size: 0.72rem; }
+        .noc-rate-main { font-size: 0.8rem; }
+
         [data-theme="dark"] .modal-content {
-            background: var(--card-bg);
-            color: var(--text-main);
-            border: 1px solid var(--card-border);
+            background: var(--noc-surface);
+            color: var(--noc-text);
+            border: 1px solid var(--noc-border);
         }
         [data-theme="dark"] .form-control, [data-theme="dark"] .form-select {
-            background-color: rgba(15, 23, 42, 0.6);
-            border-color: var(--card-border);
-            color: var(--text-main);
+            background-color: rgba(15, 23, 42, 0.65);
+            border-color: var(--noc-border-strong);
+            color: var(--noc-text);
+        }
+        .form-check-input:checked {
+            background-color: var(--noc-accent);
+            border-color: var(--noc-accent);
         }
 
         /* Mobile Responsive Polish */
@@ -161,47 +505,23 @@
                 padding-right: 12px !important;
                 overflow-x: hidden;
             }
-            .noc-tabs {
-                flex-wrap: nowrap;
-                overflow-x: auto;
-                -webkit-overflow-scrolling: touch;
-                scrollbar-width: none;
-                gap: 4px;
-                padding-bottom: 6px;
-            }
-            .noc-tabs::-webkit-scrollbar { display: none; }
-            .noc-tab-btn {
-                white-space: nowrap;
-                flex: 0 0 auto;
-                font-size: 0.82rem;
-                padding: 6px 11px;
-            }
-            .noc-strip {
+            .noc-strip,
+            .noc-strip.strip-5 {
                 display: flex;
                 flex-wrap: nowrap;
                 overflow-x: auto;
                 -webkit-overflow-scrolling: touch;
                 scrollbar-width: none;
-                gap: 6px;
             }
             .noc-strip::-webkit-scrollbar { display: none; }
             .noc-mini {
                 flex: 0 0 auto;
-                min-width: 100px;
-                padding: 7px 11px;
+                min-width: 108px;
+                padding: 9px 12px;
             }
-            .noc-kpi-val {
-                font-size: 1.15rem !important;
-            }
-            .noc-surface.p-3 {
-                padding: 0.85rem !important;
-            }
-            .noc-table {
-                font-size: 0.8rem;
-            }
-            .noc-table th, .noc-table td {
-                padding: 0.42rem 0.45rem;
-            }
+            .noc-kpi-val { font-size: 1.25rem !important; }
+            .noc-table { font-size: 0.78rem; }
+            .noc-table thead th, .noc-table tbody td { padding: 0.5rem 0.55rem; }
         }
     </style>
 </head>
@@ -213,107 +533,115 @@
         <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center mb-3 gap-2">
             <div>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <h4 class="fw-extrabold mb-0 noc-title" style="letter-spacing:-0.4px;">NOC Dashboard OLT</h4>
-                    <span class="noc-badge info" id="nocPollBadge"><i class="bi bi-broadcast"></i> Memuat...</span>
+                    <h4 class="fw-bold mb-0 noc-title" style="letter-spacing:-0.025em;font-size:1.35rem;">NOC Dashboard OLT</h4>
+                    <span class="noc-badge online" id="nocPollBadge"><i class="bi bi-broadcast"></i> Memuat...</span>
                 </div>
-                <div class="small noc-muted">Real-time SNMP & Telnet Monitoring · Alert Center · ONU Diagnosis · Traffic & Capacity</div>
+                <div class="small noc-muted mt-1" style="font-size:0.8rem;">Real-time SNMP &amp; Telnet Monitoring · Alert Center · ONU Diagnosis · Traffic &amp; Capacity</div>
             </div>
             <div class="d-flex flex-wrap align-items-center gap-2">
-                <div class="d-flex align-items-center gap-2 me-auto me-lg-1">
-                    <div class="form-check form-switch mb-0 d-flex align-items-center gap-1">
+                <div class="d-flex align-items-center gap-2 me-auto me-lg-2">
+                    <div class="form-check form-switch mb-0 d-flex align-items-center gap-2">
                         <input class="form-check-input" type="checkbox" role="switch" id="liveRefreshToggle" checked style="cursor:pointer;">
-                        <label class="form-check-label small fw-semibold noc-title" for="liveRefreshToggle" style="cursor:pointer;">Live 5 dtk</label>
+                        <label class="form-check-label small fw-medium noc-title" for="liveRefreshToggle" style="cursor:pointer;">Live 5s</label>
                     </div>
-                    <span class="small noc-muted font-monospace" id="odLastUpdate">—</span>
+                    <span class="small noc-muted noc-mono" id="odLastUpdate" style="font-size:0.75rem;">—</span>
                 </div>
-                <div class="d-flex align-items-center gap-1 flex-wrap">
-                    <button type="button" class="btn btn-sm btn-outline-secondary noc-toolbar-btn d-inline-flex align-items-center gap-1" id="btnRefreshDash" onclick="loadDashboard(true)">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm noc-btn-secondary d-inline-flex align-items-center gap-1" id="btnRefreshDash" onclick="loadDashboard(true)">
                         <i class="bi bi-arrow-clockwise"></i> Refresh
                     </button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary noc-toolbar-btn d-inline-flex align-items-center gap-1" onclick="openThresholdModal()">
+                    <button type="button" class="btn btn-sm noc-btn-secondary d-inline-flex align-items-center gap-1" onclick="openThresholdModal()">
                         <i class="bi bi-sliders"></i> Threshold
                     </button>
-                    <a href="/admin/network/olt" class="btn btn-sm btn-primary noc-toolbar-btn d-inline-flex align-items-center gap-1">
+                    <a href="/admin/network/olt" class="btn btn-sm noc-btn-primary d-inline-flex align-items-center gap-1">
                         <i class="bi bi-hdd-stack"></i> Daftar OLT
                     </a>
                 </div>
             </div>
         </div>
 
-        <!-- 1. GLOBAL NETWORK OVERVIEW -->
-        <div class="row g-2 mb-2">
+        <!-- 1. GLOBAL NETWORK OVERVIEW (4 Primary KPI Cards) -->
+        <div class="row g-3 mb-3">
             <div class="col-6 col-lg-3">
-                <div class="noc-surface p-3 h-100">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="small noc-muted">OLT Online</span>
-                        <i class="bi bi-hdd-network text-primary"></i>
+                <div class="noc-kpi-card h-100 d-flex flex-column justify-content-between">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="noc-kpi-label">OLT Online</div>
+                            <div class="noc-kpi-val noc-val" id="kpiOltOnline">—</div>
+                        </div>
+                        <span class="noc-kpi-icon indigo"><i class="bi bi-hdd-network"></i></span>
                     </div>
-                    <div class="fs-5 fw-bold noc-val noc-kpi-val" id="kpiOltOnline">—</div>
-                    <div class="noc-muted noc-kpi-sub" id="kpiOltCrit">Critical: —</div>
+                    <div class="noc-kpi-sub" id="kpiOltCrit">Critical: —</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
-                <div class="noc-surface p-3 h-100">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="small noc-muted">ONU Online / Total</span>
-                        <i class="bi bi-router text-success"></i>
+                <div class="noc-kpi-card h-100 d-flex flex-column justify-content-between">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="noc-kpi-label">ONU Online / Total</div>
+                            <div class="noc-kpi-val noc-val" id="kpiOnuTotal">—</div>
+                        </div>
+                        <span class="noc-kpi-icon emerald"><i class="bi bi-router"></i></span>
                     </div>
-                    <div class="fs-5 fw-bold noc-val noc-kpi-val" id="kpiOnuTotal">—</div>
-                    <div class="noc-muted noc-kpi-sub" id="kpiOnuSub">—</div>
+                    <div class="noc-kpi-sub" id="kpiOnuSub">—</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
-                <div class="noc-surface p-3 h-100">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="small noc-muted">Total Downstream</span>
-                        <i class="bi bi-arrow-down-circle text-success"></i>
+                <div class="noc-kpi-card h-100 d-flex flex-column justify-content-between">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="noc-kpi-label">Total Downstream</div>
+                            <div class="noc-kpi-val text-success" id="kpiTotalDown">—</div>
+                        </div>
+                        <span class="noc-kpi-icon emerald"><i class="bi bi-arrow-down"></i></span>
                     </div>
-                    <div class="fs-5 fw-bold text-success noc-kpi-val" id="kpiTotalDown">—</div>
-                    <div class="noc-muted noc-kpi-sub" id="kpiMaxDown">Max hari ini: —</div>
+                    <div class="noc-kpi-sub noc-mono" id="kpiMaxDown">Max hari ini: —</div>
                 </div>
             </div>
             <div class="col-6 col-lg-3">
-                <div class="noc-surface p-3 h-100">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="small noc-muted">Total Upstream</span>
-                        <i class="bi bi-arrow-up-circle text-info"></i>
+                <div class="noc-kpi-card h-100 d-flex flex-column justify-content-between">
+                    <div class="d-flex justify-content-between align-items-start gap-2">
+                        <div>
+                            <div class="noc-kpi-label">Total Upstream</div>
+                            <div class="noc-kpi-val" style="color:#0284c7;" id="kpiTotalUp">—</div>
+                        </div>
+                        <span class="noc-kpi-icon sky"><i class="bi bi-arrow-up"></i></span>
                     </div>
-                    <div class="fs-5 fw-bold text-info noc-kpi-val" id="kpiTotalUp">—</div>
-                    <div class="noc-muted noc-kpi-sub" id="kpiMaxUp">Max hari ini: —</div>
+                    <div class="noc-kpi-sub noc-mono" id="kpiMaxUp">Max hari ini: —</div>
                 </div>
             </div>
         </div>
 
-        <!-- Secondary NOC Health Strip -->
+        <!-- Unified Secondary NOC Metric Strip (divide-x hairline bar) -->
         <div class="noc-strip mb-3">
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">ONU Offline</div><div class="fw-bold text-danger noc-mini-val" id="kpiOnuOffline">—</div></div>
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">ONU LOS</div><div class="fw-bold text-danger noc-mini-val" id="kpiOnuLos">—</div></div>
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">Dying Gasp</div><div class="fw-bold text-warning noc-mini-val" id="kpiOnuDying">—</div></div>
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">Signal Weak</div><div class="fw-bold text-warning noc-mini-val" id="kpiOnuWeak">—</div></div>
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">PON Active</div><div class="fw-bold text-success noc-mini-val" id="kpiPonActive">—</div></div>
-            <div class="noc-mini" style="cursor:pointer;" onclick="switchNocTab('alerts')"><div class="noc-muted noc-mini-label">Active Alarms</div><div class="fw-bold text-danger noc-mini-val" id="kpiActiveAlarms">—</div></div>
-            <div class="noc-mini"><div class="noc-muted noc-mini-label">OLT Critical</div><div class="fw-bold text-danger noc-mini-val" id="kpiCriticalOlts">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">ONU Offline</div><div class="noc-mini-val text-danger" id="kpiOnuOffline">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">ONU LOS</div><div class="noc-mini-val text-danger" id="kpiOnuLos">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">Dying Gasp</div><div class="noc-mini-val text-warning" id="kpiOnuDying">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">Signal Weak</div><div class="noc-mini-val text-warning" id="kpiOnuWeak">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">PON Active</div><div class="noc-mini-val text-success" id="kpiPonActive">—</div></div>
+            <div class="noc-mini clickable" onclick="switchNocTab('alerts')"><div class="noc-mini-label">Active Alarms</div><div class="noc-mini-val text-danger" id="kpiActiveAlarms">—</div></div>
+            <div class="noc-mini"><div class="noc-mini-label">OLT Critical</div><div class="noc-mini-val text-danger" id="kpiCriticalOlts">—</div></div>
         </div>
 
         <!-- Mass Disruption Alert Banner (jika terdeteksi) -->
         <div id="massDisruptionContainer" class="mb-3" style="display:none;"></div>
 
-        <!-- Compact NOC Tab Navigation -->
+        <!-- Clean Underline Tab Navigation -->
         <div class="noc-tabs mb-3" id="nocTabBar">
             <button type="button" class="noc-tab-btn active" data-tab="overview" onclick="switchNocTab('overview')">
-                <i class="bi bi-grid-1x2"></i> OLT & PON Health
+                <i class="bi bi-grid-1x2"></i> OLT &amp; PON Health
             </button>
             <button type="button" class="noc-tab-btn" data-tab="alerts" onclick="switchNocTab('alerts')">
-                <i class="bi bi-bell"></i> Alert Center <span class="noc-badge critical ms-1" id="tabAlarmBadge" style="display:none;">0</span>
+                <i class="bi bi-bell"></i> Alert Center <span class="noc-tab-count crit" id="tabAlarmBadge" style="display:none;">0</span>
             </button>
             <button type="button" class="noc-tab-btn" data-tab="diagnosis" onclick="switchNocTab('diagnosis')">
-                <i class="bi bi-heart-pulse"></i> ONU Diagnosis <span class="noc-badge warning ms-1" id="tabDiagBadge" style="display:none;">0</span>
+                <i class="bi bi-heart-pulse"></i> ONU Diagnosis <span class="noc-tab-count warn" id="tabDiagBadge" style="display:none;">0</span>
             </button>
             <button type="button" class="noc-tab-btn" data-tab="traffic" onclick="switchNocTab('traffic')">
-                <i class="bi bi-graph-up"></i> Traffic & Capacity
+                <i class="bi bi-graph-up"></i> Traffic &amp; Capacity
             </button>
             <button type="button" class="noc-tab-btn" data-tab="topology" onclick="switchNocTab('topology')">
-                <i class="bi bi-diagram-3"></i> Topology & Event Log
+                <i class="bi bi-diagram-3"></i> Topology &amp; Event Log
             </button>
         </div>
 
@@ -321,18 +649,18 @@
         <div id="tab-overview" class="noc-tab-pane">
             <!-- Quick Active Alarms Preview (hanya muncul bila ada alarm) -->
             <div id="quickAlarmsBox" class="noc-surface p-3 mb-3" style="display:none;">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="fw-bold small noc-title"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Active Critical / Warning Alarms</span>
-                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none small" onclick="switchNocTab('alerts')">Lihat Semua Alarm →</button>
+                <div class="d-flex justify-content-between align-items-center mb-2 pb-1">
+                    <span class="fw-semibold small noc-title"><i class="bi bi-exclamation-triangle-fill text-danger me-1"></i>Active Critical / Warning Alarms</span>
+                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none fw-medium" style="font-size:0.78rem;color:var(--noc-accent);" onclick="switchNocTab('alerts')">Lihat Semua Alarm →</button>
                 </div>
-                <div id="quickAlarmsList" class="d-flex flex-column gap-1"></div>
+                <div id="quickAlarmsList" class="d-flex flex-column gap-2"></div>
             </div>
 
             <!-- Per-OLT Device Health + PON Health Grid -->
             <div class="row g-3" id="odGrid">
                 <div class="col-12">
                     <div class="noc-surface p-4 text-center noc-muted small">
-                        <span class="spinner-border spinner-border-sm me-2 text-primary"></span>Mengambil data NOC real-time dari perangkat OLT...
+                        <span class="spinner-border spinner-border-sm me-2" style="color:var(--noc-accent);"></span>Mengambil data NOC real-time dari perangkat OLT...
                     </div>
                 </div>
             </div>
@@ -340,30 +668,30 @@
 
         <!-- TAB 2: NOC ALERT CENTER -->
         <div id="tab-alerts" class="noc-tab-pane" style="display:none;">
-            <div class="noc-surface p-3">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div class="noc-surface overflow-hidden">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3" style="border-bottom:1px solid var(--noc-border);">
                     <div class="d-flex flex-wrap gap-2">
-                        <select id="alStatus" class="form-select form-select-sm" style="width:auto;" onchange="loadAlarmsTab()">
-                            <option value="open">Active & Acknowledged</option>
+                        <select id="alStatus" class="form-select form-select-sm noc-select" style="width:auto;" onchange="loadAlarmsTab()">
+                            <option value="open">Active &amp; Acknowledged</option>
                             <option value="active">Active Saja</option>
                             <option value="acknowledged">Acknowledged</option>
                             <option value="resolved">Resolved (Riwayat)</option>
                             <option value="all">Semua Status</option>
                         </select>
-                        <select id="alSeverity" class="form-select form-select-sm" style="width:auto;" onchange="loadAlarmsTab()">
+                        <select id="alSeverity" class="form-select form-select-sm noc-select" style="width:auto;" onchange="loadAlarmsTab()">
                             <option value="">Semua Severity</option>
                             <option value="critical">Critical</option>
                             <option value="warning">Warning</option>
                         </select>
-                        <select id="alCategory" class="form-select form-select-sm" style="width:auto;" onchange="loadAlarmsTab()">
+                        <select id="alCategory" class="form-select form-select-sm noc-select" style="width:auto;" onchange="loadAlarmsTab()">
                             <option value="">Semua Kategori</option>
                             <option value="olt">OLT</option>
                             <option value="pon">PON</option>
                             <option value="onu">ONU</option>
                         </select>
-                        <input type="text" id="alSearch" class="form-control form-control-sm" style="width:200px;" placeholder="Cari OLT, PON, gangguan..." oninput="debounceAlarms()">
+                        <input type="text" id="alSearch" class="form-control form-control-sm noc-input" style="width:210px;" placeholder="Cari OLT, PON, gangguan..." oninput="debounceAlarms()">
                     </div>
-                    <button type="button" class="btn btn-sm btn-outline-secondary" onclick="loadAlarmsTab()"><i class="bi bi-arrow-clockwise"></i> Muat Ulang</button>
+                    <button type="button" class="btn btn-sm noc-btn-secondary d-inline-flex align-items-center gap-1" onclick="loadAlarmsTab()"><i class="bi bi-arrow-clockwise"></i> Muat Ulang</button>
                 </div>
                 <div class="table-responsive">
                     <table class="noc-table">
@@ -371,7 +699,7 @@
                             <tr>
                                 <th>Severity</th>
                                 <th>OLT / Resource</th>
-                                <th>Gangguan & Penyebab</th>
+                                <th>Gangguan &amp; Penyebab</th>
                                 <th>First / Last Detected</th>
                                 <th>Durasi</th>
                                 <th>Status</th>
@@ -379,7 +707,7 @@
                             </tr>
                         </thead>
                         <tbody id="alarmsTableBody">
-                            <tr><td colspan="7" class="text-center noc-muted py-3">Memuat alarm...</td></tr>
+                            <tr><td colspan="7" class="text-center noc-muted py-4">Memuat alarm...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -388,17 +716,17 @@
 
         <!-- TAB 3: ONU OFFLINE DIAGNOSIS -->
         <div id="tab-diagnosis" class="noc-tab-pane" style="display:none;">
-            <div class="noc-surface p-3">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <div class="d-flex flex-wrap gap-1" id="diagFilterBtns">
-                        <button type="button" class="btn btn-sm btn-primary" onclick="setDiagFilter('all', this)">Semua Bermasalah</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setDiagFilter('los', this)">LOS</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setDiagFilter('dying_gasp', this)">Dying Gasp</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setDiagFilter('signal_weak', this)">Signal Weak</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setDiagFilter('flapping', this)">Flapping</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="setDiagFilter('unknown', this)">Unknown</button>
+            <div class="noc-surface overflow-hidden">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3" style="border-bottom:1px solid var(--noc-border);">
+                    <div class="noc-pill-group" id="diagFilterBtns">
+                        <button type="button" class="noc-pill-btn active" onclick="setDiagFilter('all', this)">Semua Bermasalah</button>
+                        <button type="button" class="noc-pill-btn" onclick="setDiagFilter('los', this)">LOS</button>
+                        <button type="button" class="noc-pill-btn" onclick="setDiagFilter('dying_gasp', this)">Dying Gasp</button>
+                        <button type="button" class="noc-pill-btn" onclick="setDiagFilter('signal_weak', this)">Signal Weak</button>
+                        <button type="button" class="noc-pill-btn" onclick="setDiagFilter('flapping', this)">Flapping</button>
+                        <button type="button" class="noc-pill-btn" onclick="setDiagFilter('unknown', this)">Unknown</button>
                     </div>
-                    <input type="text" id="diagSearch" class="form-control form-control-sm" style="width:220px;" placeholder="Cari nama, SN, OLT, ODP..." oninput="renderDiagnosisTable()">
+                    <input type="text" id="diagSearch" class="form-control form-control-sm noc-input" style="width:230px;" placeholder="Cari nama, SN, OLT, ODP..." oninput="renderDiagnosisTable()">
                 </div>
                 <div class="table-responsive">
                     <table class="noc-table">
@@ -409,13 +737,13 @@
                                 <th>OLT / PON</th>
                                 <th>Status</th>
                                 <th>Last Offline</th>
-                                <th>Last RX</th>
+                                <th class="text-end">Last RX</th>
                                 <th>ODP / Area</th>
                                 <th>Estimated Cause</th>
                             </tr>
                         </thead>
                         <tbody id="diagTableBody">
-                            <tr><td colspan="8" class="text-center noc-muted py-3">Memuat diagnosis ONU...</td></tr>
+                            <tr><td colspan="8" class="text-center noc-muted py-4">Memuat diagnosis ONU...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -427,37 +755,37 @@
             <div class="noc-surface p-3 mb-3">
                 <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                     <div>
-                        <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-graph-up-arrow text-primary me-1"></i>Traffic Analytics & Perbandingan</h6>
-                        <div class="small noc-muted" id="trafficCompareText">Memuat perbandingan hari ini vs kemarin...</div>
+                        <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-graph-up-arrow me-1" style="color:var(--noc-accent);"></i>Traffic Analytics &amp; Perbandingan</h6>
+                        <div class="small noc-muted mt-1" id="trafficCompareText">Memuat perbandingan hari ini vs kemarin...</div>
                     </div>
                     <div class="d-flex flex-wrap align-items-center gap-2">
-                        <select id="histOltFilter" class="form-select form-select-sm" style="width:auto;min-width:160px;" onchange="loadHistory()">
+                        <select id="histOltFilter" class="form-select form-select-sm noc-select" style="width:auto;min-width:170px;" onchange="loadHistory()">
                             <option value="all">Semua OLT (Gabungan)</option>
                         </select>
-                        <div class="btn-group btn-group-sm" role="group" id="rangeBtnGroup">
-                            <button type="button" class="btn btn-outline-secondary" data-r="1h" onclick="setHistoryRange('1h')">1H</button>
-                            <button type="button" class="btn btn-outline-secondary" data-r="6h" onclick="setHistoryRange('6h')">6H</button>
-                            <button type="button" class="btn btn-outline-secondary" data-r="12h" onclick="setHistoryRange('12h')">12H</button>
-                            <button type="button" class="btn btn-primary" data-r="24h" onclick="setHistoryRange('24h')">24H</button>
-                            <button type="button" class="btn btn-outline-secondary" data-r="7d" onclick="setHistoryRange('7d')">7D</button>
-                            <button type="button" class="btn btn-outline-secondary" data-r="30d" onclick="setHistoryRange('30d')">30D</button>
+                        <div class="noc-segmented" role="group" id="rangeBtnGroup">
+                            <button type="button" class="noc-seg-btn" data-r="1h" onclick="setHistoryRange('1h')">1H</button>
+                            <button type="button" class="noc-seg-btn" data-r="6h" onclick="setHistoryRange('6h')">6H</button>
+                            <button type="button" class="noc-seg-btn" data-r="12h" onclick="setHistoryRange('12h')">12H</button>
+                            <button type="button" class="noc-seg-btn active" data-r="24h" onclick="setHistoryRange('24h')">24H</button>
+                            <button type="button" class="noc-seg-btn" data-r="7d" onclick="setHistoryRange('7d')">7D</button>
+                            <button type="button" class="noc-seg-btn" data-r="30d" onclick="setHistoryRange('30d')">30D</button>
                         </div>
                     </div>
                 </div>
 
-                <div class="noc-strip mb-3" id="trafficSummaryStrip">
-                    <div class="noc-mini"><div class="noc-muted" style="font-size:0.68rem;">Max Downstream</div><div class="fw-bold text-success font-monospace" id="tsMaxDown">—</div></div>
-                    <div class="noc-mini"><div class="noc-muted" style="font-size:0.68rem;">Avg Downstream</div><div class="fw-bold noc-val font-monospace" id="tsAvgDown">—</div></div>
-                    <div class="noc-mini"><div class="noc-muted" style="font-size:0.68rem;">Max Upstream</div><div class="fw-bold text-info font-monospace" id="tsMaxUp">—</div></div>
-                    <div class="noc-mini"><div class="noc-muted" style="font-size:0.68rem;">Avg Upstream</div><div class="fw-bold noc-val font-monospace" id="tsAvgUp">—</div></div>
-                    <div class="noc-mini"><div class="noc-muted" style="font-size:0.68rem;">Peak Time</div><div class="fw-bold noc-val font-monospace" id="tsPeakTime">—</div></div>
+                <div class="noc-strip strip-5 mb-3" id="trafficSummaryStrip">
+                    <div class="noc-mini"><div class="noc-mini-label">Max Downstream</div><div class="noc-mini-val text-success noc-mono" id="tsMaxDown">—</div></div>
+                    <div class="noc-mini"><div class="noc-mini-label">Avg Downstream</div><div class="noc-mini-val noc-val noc-mono" id="tsAvgDown">—</div></div>
+                    <div class="noc-mini"><div class="noc-mini-label">Max Upstream</div><div class="noc-mini-val noc-mono" style="color:#0284c7;" id="tsMaxUp">—</div></div>
+                    <div class="noc-mini"><div class="noc-mini-label">Avg Upstream</div><div class="noc-mini-val noc-val noc-mono" id="tsAvgUp">—</div></div>
+                    <div class="noc-mini"><div class="noc-mini-label">Peak Time</div><div class="noc-mini-val noc-val noc-mono" style="font-size:0.9rem;" id="tsPeakTime">—</div></div>
                 </div>
 
-                <div style="height:240px;position:relative;" class="mb-3">
+                <div style="height:260px;position:relative;" class="mb-3">
                     <canvas id="oltTrafficChart"></canvas>
                 </div>
 
-                <div class="table-responsive">
+                <div class="table-responsive" style="border:1px solid var(--noc-border);border-radius:10px;overflow:hidden;">
                     <table class="noc-table">
                         <thead>
                             <tr>
@@ -476,8 +804,8 @@
             </div>
 
             <!-- Capacity Planning Table -->
-            <div class="noc-surface p-3">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="noc-surface overflow-hidden">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3" style="border-bottom:1px solid var(--noc-border);">
                     <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-speedometer2 text-warning me-1"></i>Capacity Planning per PON</h6>
                     <span class="small noc-muted" id="capSummaryNote">Menggunakan kapasitas aktual per model OLT</span>
                 </div>
@@ -487,15 +815,15 @@
                             <tr>
                                 <th>OLT</th>
                                 <th>PON</th>
-                                <th>ONU Terdaftar / Kapasitas</th>
+                                <th class="text-center">ONU / Kapasitas</th>
                                 <th>Rasio Port</th>
                                 <th>Bandwidth Util.</th>
                                 <th>Optical SFP / Avg RX</th>
-                                <th>Health</th>
+                                <th class="text-end">Health</th>
                             </tr>
                         </thead>
                         <tbody id="capTableBody">
-                            <tr><td colspan="7" class="text-center noc-muted py-3">Memuat analisis kapasitas...</td></tr>
+                            <tr><td colspan="7" class="text-center noc-muted py-4">Memuat analisis kapasitas...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -505,13 +833,15 @@
         <!-- TAB 5: TOPOLOGY IMPACT & EVENT TIMELINE -->
         <div id="tab-topology" class="noc-tab-pane" style="display:none;">
             <!-- Topology OLT -> PON -> ODP -> Pelanggan -->
-            <div class="noc-surface p-3 mb-3">
-                <div class="d-flex justify-content-between align-items-center mb-2">
+            <div class="noc-surface overflow-hidden mb-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3" style="border-bottom:1px solid var(--noc-border);">
                     <div>
-                        <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-diagram-3 text-primary me-1"></i>Network Topology Impact (OLT → PON → ODP → Pelanggan)</h6>
-                        <div class="small noc-muted">Korelasi langsung dari data Infra & Mapping existing (prioritas ODP dengan pelanggan offline)</div>
+                        <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-diagram-3 me-1" style="color:var(--noc-accent);"></i>Network Topology Impact (OLT → PON → ODP → Pelanggan)</h6>
+                        <div class="small noc-muted mt-1">Korelasi langsung dari data Infra &amp; Mapping existing (prioritas ODP dengan pelanggan offline)</div>
                     </div>
-                    <a href="/admin/billing/mapping-new" class="btn btn-sm btn-outline-primary">Buka Peta Jaringan</a>
+                    <a href="/admin/billing/mapping-new" class="btn btn-sm noc-btn-secondary d-inline-flex align-items-center gap-1">
+                        <i class="bi bi-map"></i> Buka Peta Jaringan
+                    </a>
                 </div>
                 <div class="table-responsive">
                     <table class="noc-table">
@@ -520,31 +850,31 @@
                                 <th>ODP / ODC</th>
                                 <th>Area</th>
                                 <th>OLT / PON</th>
-                                <th>ONU Online / Total</th>
-                                <th>Offline</th>
+                                <th class="text-center">ONU Online / Total</th>
+                                <th class="text-center">Offline</th>
                                 <th>Pelanggan Terdampak</th>
                             </tr>
                         </thead>
                         <tbody id="topoTableBody">
-                            <tr><td colspan="6" class="text-center noc-muted py-3">Memuat relasi topologi...</td></tr>
+                            <tr><td colspan="6" class="text-center noc-muted py-4">Memuat relasi topologi...</td></tr>
                         </tbody>
                     </table>
                 </div>
             </div>
 
             <!-- Event & System Log Timeline -->
-            <div class="noc-surface p-3">
-                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-                    <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-journal-text text-info me-1"></i>Event & System Log Timeline</h6>
+            <div class="noc-surface overflow-hidden">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 p-3" style="border-bottom:1px solid var(--noc-border);">
+                    <h6 class="fw-bold mb-0 noc-title"><i class="bi bi-journal-text me-1" style="color:var(--noc-accent);"></i>Event &amp; System Log Timeline</h6>
                     <div class="d-flex flex-wrap gap-2">
-                        <select id="evSeverity" class="form-select form-select-sm" style="width:auto;" onchange="loadEventsTab(1)">
+                        <select id="evSeverity" class="form-select form-select-sm noc-select" style="width:auto;" onchange="loadEventsTab(1)">
                             <option value="">Semua Severity</option>
                             <option value="critical">Critical</option>
                             <option value="warning">Warning</option>
                             <option value="info">Info</option>
                         </select>
-                        <input type="text" id="evSearch" class="form-control form-control-sm" style="width:180px;" placeholder="Cari event..." oninput="debounceEvents()">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" onclick="exportEventsCsv()"><i class="bi bi-download"></i> CSV</button>
+                        <input type="text" id="evSearch" class="form-control form-control-sm noc-input" style="width:190px;" placeholder="Cari event..." oninput="debounceEvents()">
+                        <button type="button" class="btn btn-sm noc-btn-secondary d-inline-flex align-items-center gap-1" onclick="exportEventsCsv()"><i class="bi bi-download"></i> CSV</button>
                     </div>
                 </div>
                 <div class="table-responsive">
@@ -560,15 +890,15 @@
                             </tr>
                         </thead>
                         <tbody id="eventsTableBody">
-                            <tr><td colspan="6" class="text-center noc-muted py-3">Memuat event log...</td></tr>
+                            <tr><td colspan="6" class="text-center noc-muted py-4">Memuat event log...</td></tr>
                         </tbody>
                     </table>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mt-2 small noc-muted">
+                <div class="d-flex justify-content-between align-items-center px-3 py-2 small noc-muted" style="border-top:1px solid var(--noc-border);">
                     <span id="evPageInfo">—</span>
-                    <div class="btn-group btn-group-sm">
-                        <button type="button" class="btn btn-outline-secondary" id="evPrevBtn" onclick="loadEventsTab(evPage - 1)">Prev</button>
-                        <button type="button" class="btn btn-outline-secondary" id="evNextBtn" onclick="loadEventsTab(evPage + 1)">Next</button>
+                    <div class="d-flex gap-1">
+                        <button type="button" class="btn btn-sm noc-btn-secondary" id="evPrevBtn" onclick="loadEventsTab(evPage - 1)">Prev</button>
+                        <button type="button" class="btn btn-sm noc-btn-secondary" id="evNextBtn" onclick="loadEventsTab(evPage + 1)">Next</button>
                     </div>
                 </div>
             </div>
@@ -769,16 +1099,16 @@
                 }
                 box.style.display = '';
                 listEl.innerHTML = alarms.slice(0, 4).map(a => `
-                    <div class="py-2" style="border-bottom:1px dashed var(--card-border);">
+                    <div class="noc-alarm-row sev-${esc(a.severity)}">
                         <div class="d-flex justify-content-between align-items-center gap-2">
                             <div class="d-flex align-items-center gap-2 flex-wrap small">
                                 <span class="noc-badge ${a.severity}">${esc(a.severity.toUpperCase())}</span>
                                 <strong class="noc-val">${esc(a.olt_name)}</strong>
-                                <span class="noc-muted font-monospace" style="font-size:0.72rem;">${esc(a.resource_key || '')}</span>
+                                <span class="noc-muted noc-mono" style="font-size:0.74rem;">${esc(a.resource_key || '')}</span>
                             </div>
                             <div class="d-flex align-items-center gap-2 small flex-shrink-0">
-                                <span class="noc-muted" style="font-size:0.72rem;">${fmtDur(a.first_detected_at)}</span>
-                                ${a.status === 'active' ? `<button class="btn btn-sm btn-outline-secondary py-0 px-2" style="font-size:0.7rem;border-radius:6px;" onclick="ackAlarm(${a.id})">Ack</button>` : '<span class="noc-badge info">Ack</span>'}
+                                <span class="noc-muted noc-mono" style="font-size:0.72rem;">${fmtDur(a.first_detected_at)}</span>
+                                ${a.status === 'active' ? `<button class="noc-ack-btn" onclick="ackAlarm(${a.id})">Ack</button>` : '<span class="noc-badge info">Ack</span>'}
                             </div>
                         </div>
                         <div class="small noc-title mt-1">${esc(a.title)}</div>
@@ -950,8 +1280,8 @@
 
             window.setDiagFilter = function(cat, btn) {
                 diagFilter = cat;
-                document.querySelectorAll('#diagFilterBtns button').forEach(b => b.className = 'btn btn-sm btn-outline-secondary');
-                if (btn) btn.className = 'btn btn-sm btn-primary';
+                document.querySelectorAll('#diagFilterBtns button').forEach(b => b.className = 'noc-pill-btn');
+                if (btn) btn.className = 'noc-pill-btn active';
                 renderDiagnosisTable();
             };
 
@@ -972,13 +1302,13 @@
                 const catCls = { los: 'critical', dying_gasp: 'warning', signal_weak: 'warning', flapping: 'info', unknown: 'unknown' };
                 tbody.innerHTML = rows.slice(0, 100).map(r => `
                     <tr>
-                        <td><div class="fw-semibold noc-val">${esc(r.customer_name || r.onu_name)}</div>${r.pppoe_username ? `<div class="noc-muted" style="font-size:0.68rem;">@${esc(r.pppoe_username)}</div>` : ''}</td>
-                        <td class="font-monospace">${esc(r.sn)}</td>
-                        <td class="text-nowrap"><div class="noc-val">${esc(r.olt_name)}</div><div class="noc-muted font-monospace" style="font-size:0.68rem;">${esc(r.onu_index)}</div></td>
+                        <td><div class="fw-semibold noc-val">${esc(r.customer_name || r.onu_name)}</div>${r.pppoe_username ? `<div class="noc-muted" style="font-size:0.72rem;">@${esc(r.pppoe_username)}</div>` : ''}</td>
+                        <td class="noc-mono">${esc(r.sn)}</td>
+                        <td class="text-nowrap"><div class="noc-val fw-medium">${esc(r.olt_name)}</div><div class="noc-muted noc-mono" style="font-size:0.72rem;">${esc(r.onu_index)}</div></td>
                         <td><span class="noc-badge ${r.status === 'Online' ? 'online' : 'offline'}">${esc(r.status)}</span></td>
-                        <td class="font-monospace noc-muted">${r.last_offline ? esc(r.last_offline) : '—'}</td>
-                        <td class="font-monospace ${r.last_rx && parseFloat(r.last_rx) < -27 ? 'text-danger fw-bold' : 'noc-muted'}">${r.last_rx ? r.last_rx + ' dBm' : '—'}</td>
-                        <td><div class="noc-val">${esc(r.odp_name || '—')}</div>${r.area_name ? `<div class="noc-muted" style="font-size:0.68rem;">${esc(r.area_name)}</div>` : ''}</td>
+                        <td class="noc-mono noc-muted">${r.last_offline ? esc(r.last_offline) : '—'}</td>
+                        <td class="noc-mono text-end ${r.last_rx && parseFloat(r.last_rx) < -27 ? 'text-danger fw-bold' : 'noc-muted'}">${r.last_rx ? r.last_rx + ' dBm' : '—'}</td>
+                        <td><div class="noc-val">${esc(r.odp_name || '—')}</div>${r.area_name ? `<div class="noc-muted" style="font-size:0.72rem;">${esc(r.area_name)}</div>` : ''}</td>
                         <td><span class="noc-badge ${catCls[r.category] || 'unknown'}">${esc(r.estimated_cause)}</span></td>
                     </tr>
                 `).join('');
@@ -995,15 +1325,15 @@
                         capBody.innerHTML = pons.map(p => `
                             <tr class="clickable" onclick="openPonDetail(${p.olt_id}, '${esc(p.pon_id)}')">
                                 <td class="fw-semibold noc-val">${esc(p.olt_name)}</td>
-                                <td class="font-monospace">${esc(p.pon_id)}</td>
-                                <td class="font-monospace">${p.onu_total} / ${p.max_onu_capacity}</td>
-                                <td style="min-width:110px;">
-                                    <div class="d-flex justify-content-between" style="font-size:0.7rem;"><span>${p.port_util_pct}%</span></div>
+                                <td class="noc-mono">${esc(p.pon_id)}</td>
+                                <td class="noc-mono text-center">${p.onu_total} / ${p.max_onu_capacity}</td>
+                                <td style="min-width:120px;">
+                                    <div class="d-flex justify-content-between noc-mono mb-1" style="font-size:0.72rem;"><span>${p.port_util_pct}%</span></div>
                                     <div class="progress noc-progress"><div class="progress-bar ${barCls(p.port_util_pct)}" style="width:${Math.min(100, p.port_util_pct)}%"></div></div>
                                 </td>
-                                <td class="font-monospace">${p.util_pct != null ? `${p.util_pct}% (${fmtRate(p.downstream_mbps)})` : '—'}</td>
-                                <td class="font-monospace noc-muted">${p.sfp && p.sfp.tx_dbm != null ? 'Tx ' + p.sfp.tx_dbm + ' dBm' : '—'}${p.avg_onu_rx != null ? ' · Avg ' + p.avg_onu_rx + ' dBm' : ''}</td>
-                                <td><span class="noc-badge ${p.health_status}">${p.health_status.toUpperCase()}</span></td>
+                                <td class="noc-mono">${p.util_pct != null ? `${p.util_pct}% (${fmtRate(p.downstream_mbps)})` : '—'}</td>
+                                <td class="noc-mono noc-muted">${p.sfp && p.sfp.tx_dbm != null ? 'Tx ' + p.sfp.tx_dbm + ' dBm' : '—'}${p.avg_onu_rx != null ? ' · Avg ' + p.avg_onu_rx + ' dBm' : ''}</td>
+                                <td class="text-end"><span class="noc-badge ${p.health_status}">${p.health_status.toUpperCase()}</span></td>
                             </tr>
                         `).join('');
                     }
@@ -1019,9 +1349,9 @@
                             <tr>
                                 <td class="fw-semibold noc-val">${esc(o.odp_name)}</td>
                                 <td class="noc-muted">${esc(o.area_name)}</td>
-                                <td class="font-monospace">${esc(o.olt_name)} · ${esc(o.pon_id)}</td>
-                                <td class="font-monospace"><span class="text-success fw-semibold">${o.online_onu}</span> / ${o.total_onu}</td>
-                                <td>${o.offline_onu > 0 ? `<span class="noc-badge critical">${o.offline_onu} offline</span>` : '<span class="noc-badge healthy">0</span>'}</td>
+                                <td class="noc-mono">${esc(o.olt_name)} · ${esc(o.pon_id)}</td>
+                                <td class="noc-mono text-center"><span class="text-success fw-semibold">${o.online_onu}</span> / ${o.total_onu}</td>
+                                <td class="text-center">${o.offline_onu > 0 ? `<span class="noc-badge critical">${o.offline_onu} offline</span>` : '<span class="noc-badge healthy">0</span>'}</td>
                                 <td class="small noc-muted">${o.affected_customers && o.affected_customers.length ? esc(o.affected_customers.slice(0, 4).join(', ')) + (o.affected_customers.length > 4 ? ' ...' : '') : '—'}</td>
                             </tr>
                         `).join('');
@@ -1159,9 +1489,9 @@
                                 <div class="noc-muted" style="font-size:0.66rem;">Sumber: ${esc(a.data_source || '-')}</div>
                             </td>
                             <td class="font-monospace" style="font-size:0.7rem;"><div>${fmtDateTimeWib(a.first_detected_at)}</div><div class="noc-muted">Last: ${fmtTimeWib(a.last_detected_at)}</div></td>
-                            <td class="text-nowrap">${fmtDur(a.first_detected_at, a.resolved_at)}</td>
+                            <td class="text-nowrap noc-mono">${fmtDur(a.first_detected_at, a.resolved_at)}</td>
                             <td><span class="noc-badge ${a.status === 'resolved' ? 'healthy' : (a.status === 'acknowledged' ? 'info' : 'critical')}">${esc(a.status.toUpperCase())}</span></td>
-                            <td class="text-end">${a.status === 'active' ? `<button class="btn btn-sm btn-outline-secondary py-0 px-2" onclick="ackAlarm(${a.id})">Ack</button>` : '—'}</td>
+                            <td class="text-end">${a.status === 'active' ? `<button class="noc-ack-btn" onclick="ackAlarm(${a.id})">Ack</button>` : '—'}</td>
                         </tr>
                     `).join('');
                 } catch (_) {
@@ -1213,23 +1543,43 @@
                             return d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Jakarta' }).replace(/\./g, ':');
                         });
                         if (trafficChart) trafficChart.destroy();
-                        trafficChart = new Chart(canvas.getContext('2d'), {
+                        const ctx = canvas.getContext('2d');
+                        const downGrad = ctx.createLinearGradient(0, 0, 0, 260);
+                        downGrad.addColorStop(0, isDark ? 'rgba(16, 185, 129, 0.28)' : 'rgba(16, 185, 129, 0.20)');
+                        downGrad.addColorStop(1, 'rgba(16, 185, 129, 0.00)');
+                        const upGrad = ctx.createLinearGradient(0, 0, 0, 260);
+                        upGrad.addColorStop(0, isDark ? 'rgba(56, 189, 248, 0.24)' : 'rgba(14, 165, 233, 0.16)');
+                        upGrad.addColorStop(1, 'rgba(14, 165, 233, 0.00)');
+
+                        trafficChart = new Chart(ctx, {
                             type: 'line',
                             data: {
                                 labels,
                                 datasets: [
-                                    { label: 'Downstream (Mbps)', data: series.map(r => Number(r.down_mbps || 0)), borderColor: '#10b981', backgroundColor: 'rgba(16,185,129,0.14)', fill: true, tension: 0.3, pointRadius: series.length > 40 ? 0 : 2, borderWidth: 2 },
-                                    { label: 'Upstream (Mbps)', data: series.map(r => Number(r.up_mbps || 0)), borderColor: '#38bdf8', backgroundColor: 'rgba(56,189,248,0.12)', fill: true, tension: 0.3, pointRadius: series.length > 40 ? 0 : 2, borderWidth: 2 }
+                                    { label: 'Downstream (Mbps)', data: series.map(r => Number(r.down_mbps || 0)), borderColor: '#10b981', backgroundColor: downGrad, fill: true, tension: 0.35, pointRadius: series.length > 40 ? 0 : 2.5, pointHoverRadius: 4, borderWidth: 2 },
+                                    { label: 'Upstream (Mbps)', data: series.map(r => Number(r.up_mbps || 0)), borderColor: '#0ea5e9', backgroundColor: upGrad, fill: true, tension: 0.35, pointRadius: series.length > 40 ? 0 : 2.5, pointHoverRadius: 4, borderWidth: 2 }
                                 ]
                             },
                             options: {
                                 responsive: true,
                                 maintainAspectRatio: false,
                                 interaction: { mode: 'index', intersect: false },
-                                plugins: { legend: { labels: { color: tickCol, boxWidth: 12, font: { size: 11 } } } },
+                                plugins: {
+                                    legend: { align: 'end', labels: { color: tickCol, usePointStyle: true, pointStyle: 'circle', boxWidth: 8, font: { size: 11, weight: '500' } } },
+                                    tooltip: {
+                                        backgroundColor: isDark ? '#0f172a' : '#1e293b',
+                                        titleColor: '#f8fafc',
+                                        bodyColor: '#e2e8f0',
+                                        borderColor: 'rgba(148,163,184,0.2)',
+                                        borderWidth: 1,
+                                        padding: 10,
+                                        cornerRadius: 8,
+                                        displayColors: true
+                                    }
+                                },
                                 scales: {
-                                    x: { grid: { color: gridCol }, ticks: { color: tickCol, maxTicksLimit: 10, font: { size: 10 } } },
-                                    y: { beginAtZero: true, grid: { color: gridCol }, ticks: { color: tickCol, font: { size: 10 }, callback: v => v + ' Mbps' } }
+                                    x: { grid: { display: false }, border: { display: false }, ticks: { color: tickCol, maxTicksLimit: 10, font: { size: 10, family: 'JetBrains Mono, monospace' } } },
+                                    y: { beginAtZero: true, border: { display: false, dash: [4, 4] }, grid: { color: gridCol, tickBorderDash: [4, 4] }, ticks: { color: tickCol, font: { size: 10, family: 'JetBrains Mono, monospace' }, callback: v => v + ' Mbps' } }
                                 }
                             }
                         });
@@ -1256,7 +1606,7 @@
             window.setHistoryRange = function(r) {
                 histRange = r;
                 document.querySelectorAll('#rangeBtnGroup button').forEach(b => {
-                    b.className = b.getAttribute('data-r') === r ? 'btn btn-primary' : 'btn btn-outline-secondary';
+                    b.className = b.getAttribute('data-r') === r ? 'noc-seg-btn active' : 'noc-seg-btn';
                 });
                 loadHistory();
             };
