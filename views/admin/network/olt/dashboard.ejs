@@ -330,28 +330,43 @@
                                 <table class="od-rate-table">
                                     <thead>
                                         <tr>
-                                            <th style="width:22%;">PON Port</th>
-                                            <th style="width:39%;"><i class="bi bi-arrow-up text-info me-1"></i>Upstream</th>
-                                            <th style="width:39%;"><i class="bi bi-arrow-down text-success me-1"></i>Downstream</th>
+                                            <th style="width:14%;">PON</th>
+                                            <th style="width:27%;"><i class="bi bi-arrow-up text-info me-1"></i>Upstream</th>
+                                            <th style="width:27%;"><i class="bi bi-arrow-down text-success me-1"></i>Downstream</th>
+                                            <th style="width:32%;"><i class="bi bi-broadcast-pin text-warning me-1"></i>SFP Optik</th>
                                         </tr>
                                     </thead>
                                     <tbody>
                                         ${ponPorts.map(p => {
                                             const ponNum = p.name.replace(/^Pon-Nni/i, '0/');
                                             const dot = p.up ? 'text-success' : 'text-secondary';
+                                            const sfp = p.sfp;
+                                            let sfpHtml = '<span class="od-muted">—</span>';
+                                            if (sfp) {
+                                                const txCls = sfp.tx_dbm == null ? 'od-muted' : (sfp.tx_dbm < 2 ? 'text-danger fw-bold' : (sfp.tx_dbm < 5 ? 'text-warning fw-bold' : 'text-success fw-semibold'));
+                                                const tempCls = sfp.temp_c == null ? 'od-muted' : (sfp.temp_c >= 70 ? 'text-danger fw-bold' : (sfp.temp_c >= 60 ? 'text-warning fw-semibold' : 'od-muted'));
+                                                const txText = sfp.tx_dbm != null ? `${sfp.tx_dbm.toFixed(2)} dBm` : '—';
+                                                const subParts = [];
+                                                if (sfp.temp_c != null) subParts.push(`<span class="${tempCls}">${sfp.temp_c.toFixed(1)}°C</span>`);
+                                                if (sfp.voltage_v != null) subParts.push(`${sfp.voltage_v.toFixed(2)}V`);
+                                                if (sfp.bias_ma != null) subParts.push(`${sfp.bias_ma.toFixed(0)}mA`);
+                                                sfpHtml = `<div class="font-monospace ${txCls}" style="font-size:0.75rem;">Tx ${txText}</div>` +
+                                                    (subParts.length ? `<div class="od-muted font-monospace" style="font-size:0.66rem;">${subParts.join(' · ')}</div>` : '');
+                                            }
                                             return `
                                             <tr>
-                                                <td class="fw-semibold font-monospace">
+                                                <td class="fw-semibold font-monospace text-nowrap">
                                                     <i class="bi bi-circle-fill ${dot} me-1" style="font-size:0.45rem;"></i>${esc(ponNum)}
                                                 </td>
                                                 <td>
-                                                    <div class="fw-semibold font-monospace" style="font-size:0.76rem;">${fmtRate(p.upstream_mbps)}</div>
+                                                    <div class="fw-semibold font-monospace" style="font-size:0.75rem;">${fmtRate(p.upstream_mbps)}</div>
                                                     <div class="od-rate-bar-wrap"><div class="od-rate-up" style="width:${pctOf(p.upstream_mbps, maxPonUp)}%"></div></div>
                                                 </td>
                                                 <td>
-                                                    <div class="fw-semibold font-monospace" style="font-size:0.76rem;">${fmtRate(p.downstream_mbps)}</div>
+                                                    <div class="fw-semibold font-monospace" style="font-size:0.75rem;">${fmtRate(p.downstream_mbps)}</div>
                                                     <div class="od-rate-bar-wrap"><div class="od-rate-down" style="width:${pctOf(p.downstream_mbps, maxPonDown)}%"></div></div>
                                                 </td>
+                                                <td>${sfpHtml}</td>
                                             </tr>`;
                                         }).join('')}
                                     </tbody>

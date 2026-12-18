@@ -1151,12 +1151,51 @@ class HiosoSnmpService {
                 ? Math.round(cpuVals.reduce((a, b) => a + b, 0) / cpuVals.length)
                 : null;
 
+            // 3. Ambil status modul optik SFP per port PON (14.1.1.{3=Tx, 4=Volt, 5=Bias, 6=Temp}.1.<pon>)
+            const ponSfpByNum = {};
+            const ponIndices = Object.keys(ifDescrMap)
+                .map((idx) => ({ idx, m: cleanStr(ifDescrMap[idx]).match(/^pon[^0-9]*(\d+)$/i) }))
+                .filter((x) => x.m)
+                .map((x) => Number(x.m[1]));
+
+            if (ponIndices.length > 0 && (sysObjId.includes('25355') || String(olt.brand || '').toLowerCase() === 'hioso')) {
+                const parseOptNum = (vb) => {
+                    if (!vb || snmp.isVarbindError(vb)) return null;
+                    const n = parseFloat(cleanStr(vb.value));
+                    return Number.isFinite(n) ? Number(n.toFixed(2)) : null;
+                };
+                for (const ponNum of ponIndices) {
+                    const sfpVbs = await snmpGet([
+                        `${EPON_SNMP_BASE}14.1.1.3.1.${ponNum}`, // Tx Power (dBm)
+                        `${EPON_SNMP_BASE}14.1.1.4.1.${ponNum}`, // Voltage (V)
+                        `${EPON_SNMP_BASE}14.1.1.5.1.${ponNum}`, // Bias Current (mA)
+                        `${EPON_SNMP_BASE}14.1.1.6.1.${ponNum}`  // Temperature (C)
+                    ]);
+                    if (sfpVbs) {
+                        const tx = parseOptNum(sfpVbs[0]);
+                        const volt = parseOptNum(sfpVbs[1]);
+                        const bias = parseOptNum(sfpVbs[2]);
+                        const temp = parseOptNum(sfpVbs[3]);
+                        if (tx !== null || temp !== null || volt !== null || bias !== null) {
+                            ponSfpByNum[ponNum] = {
+                                tx_dbm: tx,
+                                voltage_v: volt,
+                                bias_ma: bias,
+                                temp_c: temp
+                            };
+                        }
+                    }
+                }
+            }
+
             const ports = Object.keys(ifDescrMap)
                 .map((idx) => {
                     const name = cleanStr(ifDescrMap[idx]);
                     const oper = Number(ifOperMap[idx]);
-                    const isPon = /^pon/i.test(name);
+                    const ponMatch = name.match(/^pon[^0-9]*(\d+)$/i);
+                    const isPon = !!ponMatch;
                     const rate = rateByIdx[idx] || {};
+                    const sfp = isPon ? (ponSfpByNum[Number(ponMatch[1])] || null) : null;
                     return {
                         index: Number(idx),
                         name,
@@ -1165,7 +1204,8 @@ class HiosoSnmpService {
                         // Pada port PON: In = Upstream (dari ONU), Out = Downstream (ke ONU)
                         // Pada port GE uplink: In = RX (dari router), Out = TX (ke router)
                         upstream_mbps: rate.inMbps != null ? rate.inMbps : null,
-                        downstream_mbps: rate.outMbps != null ? rate.outMbps : null
+                        downstream_mbps: rate.outMbps != null ? rate.outMbps : null,
+                        sfp
                     };
                 })
                 .filter((p) => p.name && !/^lo$/i.test(p.name))
