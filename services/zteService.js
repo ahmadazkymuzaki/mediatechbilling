@@ -363,38 +363,40 @@ class ZteService {
             }, () => resolve(out));
         });
 
-        const batchGet = async (sess, oids, chunkSize = 10, paceMs = 60) => {
+        const batchGet = async (oids, chunkSize = 10, paceMs = 60, maxPasses = 3) => {
             const out = {};
-            const fetchChunk = (slice) => new Promise((resolve) => {
-                sess.get(slice, (err, vbs) => {
-                    if (err || !Array.isArray(vbs)) return resolve(0);
-                    let valid = 0;
-                    for (const vb of vbs) {
-                        if (!snmp.isVarbindError(vb)) {
-                            out[vb.oid] = vb.value;
-                            valid++;
+            let pending = [...oids];
+            for (let pass = 1; pass <= maxPasses && pending.length > 0; pass++) {
+                if (pass > 1) {
+                    // Cooldown bertahap + sesi baru jika masih ada OID yang gagal/NoSuchInstance
+                    await new Promise((res) => setTimeout(res, pass === 2 ? 1500 : 2500));
+                }
+                const sess = createSnmpSession(3500, 1);
+                const curChunk = pass >= 3 ? Math.min(5, chunkSize) : chunkSize;
+                try {
+                    const nextPending = [];
+                    for (let i = 0; i < pending.length; i += curChunk) {
+                        const slice = pending.slice(i, i + curChunk);
+                        await new Promise((resolve) => {
+                            sess.get(slice, (err, vbs) => {
+                                if (!err && Array.isArray(vbs)) {
+                                    for (const vb of vbs) {
+                                        if (!snmp.isVarbindError(vb)) out[vb.oid] = vb.value;
+                                    }
+                                }
+                                resolve();
+                            });
+                        });
+                        for (const oid of slice) {
+                            if (out[oid] === undefined) nextPending.push(oid);
+                        }
+                        if (paceMs > 0 && i + curChunk < pending.length) {
+                            await new Promise((res) => setTimeout(res, paceMs));
                         }
                     }
-                    resolve(valid);
-                });
-            });
-            const failedSlices = [];
-            for (let i = 0; i < oids.length; i += chunkSize) {
-                const slice = oids.slice(i, i + chunkSize);
-                const got = await fetchChunk(slice);
-                if (got === 0) failedSlices.push(slice);
-                if (paceMs > 0 && i + chunkSize < oids.length) {
-                    await new Promise((res) => setTimeout(res, paceMs));
-                }
-            }
-            // Retry chunk yang gagal sekali setelah jeda 1.5 detik agar 100% ONU terbaca
-            if (failedSlices.length > 0) {
-                await new Promise((res) => setTimeout(res, 1500));
-                for (let i = 0; i < failedSlices.length; i++) {
-                    await fetchChunk(failedSlices[i]);
-                    if (paceMs > 0 && i + 1 < failedSlices.length) {
-                        await new Promise((res) => setTimeout(res, paceMs));
-                    }
+                    pending = nextPending;
+                } finally {
+                    try { sess.close(); } catch (_) {}
                 }
             }
             return out;
@@ -458,23 +460,41 @@ class ZteService {
             return null; // SNMP tidak mengembalikan data ONU -> fallback Telnet penuh
         }
 
-        // Beri cooldown 2.5s setelah subtree walk agar SNMP agent ZTE C300 tidak menolak/timeout pada GET berikutnya
-        await new Promise((r) => setTimeout(r, 2500));
-        const getSess = createSnmpSession(3000, 1);
-        try {
-            // 1. Ambil Phase State akurat (working/LOS/DyingGasp/offline) via batchGet(10)
-            const tPhase = Date.now();
-            phaseRes = await batchGet(getSess, allKeys.map((k) => `${PHASE_BASE}${k}`), 10, 60);
-            const workingKeys = allKeys.filter((k) => Number(phaseRes[`${PHASE_BASE}${k}`]) === 3);
-            logger.info(`[ZTE-SNMP] PhaseState selesai dalam ${((Date.now() - tPhase) / 1000).toFixed(1)}s: got=${Object.keys(phaseRes).length}/${allKeys.length}, working=${workingKeys.length}`);
+        // Tunggu sampai SNMP agent ZTE C300 benar-benar siap setelah subtree walk (probe 1 OID max 6x)
+        const probeOid = `${PHASE_BASE}${allKeys[0]}`;
+        for (let attempt = 0; attempt < 6; attempt++) {
+            await new Promise((r) => setTimeout(r, attempt === 0 ? 1500 : 1000));
+            const ready = await new Promise((resolve) => {
+                const probeSess = createSnmpSession(2500, 0);
+                probeSess.get([probeOid], (err, vbs) => {
+                    try { probeSess.close(); } catch (_) {}
+                    resolve(!err && Array.isArray(vbs) && vbs[0] && !snmp.isVarbindError(vbs[0]));
+                });
+            });
+            if (ready) break;
+        }
 
-            // 2. Ambil RX Power via batchGet(10) HANYA untuk ONU yang working (phase === 3)
-            await new Promise((r) => setTimeout(r, 500));
-            const tRx = Date.now();
-            rxRes = await batchGet(getSess, workingKeys.map((k) => `${RX_BASE}${k}.1`), 10, 60);
-            logger.info(`[ZTE-SNMP] RX Power selesai dalam ${((Date.now() - tRx) / 1000).toFixed(1)}s: rxRead=${Object.keys(rxRes).length}/${workingKeys.length} (total ${((Date.now() - tWalk) / 1000).toFixed(1)}s)`);
-        } finally {
-            try { getSess.close(); } catch (_) {}
+        // 1. Ambil Phase State akurat (working/LOS/DyingGasp/offline) via batchGet(10) dengan auto-retry hingga 3 pass
+        const tPhase = Date.now();
+        phaseRes = await batchGet(allKeys.map((k) => `${PHASE_BASE}${k}`), 10, 60, 3);
+        const workingKeys = allKeys.filter((k) => Number(phaseRes[`${PHASE_BASE}${k}`]) === 3);
+        logger.info(`[ZTE-SNMP] PhaseState selesai dalam ${((Date.now() - tPhase) / 1000).toFixed(1)}s: got=${Object.keys(phaseRes).length}/${allKeys.length}, working=${workingKeys.length}`);
+
+        // 2. Ambil RX Power via batchGet(10) HANYA untuk ONU yang working (phase === 3)
+        await new Promise((r) => setTimeout(r, 400));
+        const tRx = Date.now();
+        rxRes = await batchGet(workingKeys.map((k) => `${RX_BASE}${k}.1`), 10, 60, 2);
+        logger.info(`[ZTE-SNMP] RX Power selesai dalam ${((Date.now() - tRx) / 1000).toFixed(1)}s: rxRead=${Object.keys(rxRes).length}/${workingKeys.length} (total ${((Date.now() - tWalk) / 1000).toFixed(1)}s)`);
+
+        // Jika masih ada ONU yang PhaseState-nya tidak terbaca setelah 3 pass, pertahankan status terakhir dari DB (jangan asal tandai DOWN)
+        let prevStatusMap = new Map();
+        const missingPhaseCount = allKeys.length - Object.keys(phaseRes).length;
+        if (missingPhaseCount > 0 && olt.id) {
+            try {
+                const db = require('./dbService');
+                const rows = await db.dbAll('SELECT onu_index, status, rx_power, phase_state FROM olt_onus WHERE olt_id = ?', [olt.id]);
+                for (const r of (rows || [])) prevStatusMap.set(r.onu_index, r);
+            } catch (_) {}
         }
 
         const keys = new Set([...Object.keys(nameMap), ...Object.keys(snMap)]);
@@ -496,16 +516,28 @@ class ZteService {
                 : '';
             const sn = decodeZteSn(snMap[key]) || 'Unknown';
             const phaseCode = phaseRes[`${PHASE_BASE}${key}`];
-            const phaseName = phaseCode !== undefined ? (ZTE_PHASE_MAP[Number(phaseCode)] || String(phaseCode)) : null;
-            const isWorking = Number(phaseCode) === 3;
-            const rx = isWorking ? decodeZteRx(rxRes[`${RX_BASE}${key}.1`]) : 'N/A';
+
+            let status;
+            let phaseName;
+            let rx;
+            if (phaseCode === undefined) {
+                const prev = prevStatusMap.get(idx);
+                status = prev && prev.status ? prev.status : 'UNKNOWN';
+                phaseName = prev && prev.phase_state ? prev.phase_state : 'unknown';
+                rx = prev && prev.rx_power ? prev.rx_power : 'N/A';
+            } else {
+                const isWorking = Number(phaseCode) === 3;
+                status = isWorking ? 'UP' : 'DOWN';
+                phaseName = ZTE_PHASE_MAP[Number(phaseCode)] || String(phaseCode);
+                rx = isWorking ? decodeZteRx(rxRes[`${RX_BASE}${key}.1`]) : 'N/A';
+            }
 
             onusByIndex.set(idx, {
                 index: idx,
                 onu_id: Number(onuId) || null,
                 sn,
                 name: name || 'Unknown',
-                status: isWorking ? 'UP' : 'DOWN',
+                status,
                 phase_state: phaseName,
                 rx_power: rx,
                 tx_power: 'N/A'
