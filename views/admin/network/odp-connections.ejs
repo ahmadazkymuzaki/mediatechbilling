@@ -27,6 +27,69 @@
     
     <link href="/css/admin-style.css" rel="stylesheet">
     <link href="/css/map-ui.css" rel="stylesheet">
+    <style>
+        .bb-map-toolbar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.55rem;
+            align-items: center;
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid var(--card-border);
+            background: var(--card-bg);
+            border-radius: 18px 18px 0 0;
+        }
+        .bb-toolbar-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            padding: 0.32rem 0.7rem;
+            border-radius: 999px;
+            border: 1px solid #cbd5e1;
+            background: #f8fafc;
+            font-size: 0.78rem;
+            font-weight: 600;
+            color: #334155;
+            cursor: pointer;
+            user-select: none;
+            transition: all .14s ease;
+        }
+        .bb-toolbar-pill.active {
+            background: #eef2ff;
+            border-color: #6366f1;
+            color: #4f46e5;
+        }
+        .bb-draw-banner {
+            position: absolute;
+            top: 14px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 900;
+            background: #1e1b4b;
+            color: #ffffff;
+            padding: 0.5rem 1rem;
+            border-radius: 999px;
+            box-shadow: 0 10px 25px rgba(15, 23, 42, 0.35);
+            display: none;
+            align-items: center;
+            gap: 0.7rem;
+            font-size: 0.82rem;
+            font-weight: 600;
+            max-width: 92%;
+        }
+        .bb-draw-banner.active { display: inline-flex; }
+        .bb-node-label {
+            background: rgba(15, 23, 42, 0.82);
+            color: #ffffff;
+            border: none;
+            border-radius: 6px;
+            padding: 2px 6px;
+            font-size: 11px;
+            font-weight: 600;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+        }
+        .bb-node-label::before { display: none; }
+        #mainMap { height: 64vh !important; min-height: 490px; }
+    </style>
 </head>
 
 <body>
@@ -58,20 +121,48 @@
             </div>
         </div>
 
-        <!-- Peta Visualisasi Full Width -->
-        <div class="card border-0 shadow-sm mb-5 animate-fade" style="animation-delay: 0.2s; background: transparent;">
-            <div class="card-header bg-transparent border-bottom p-4 d-flex justify-content-between align-items-center flex-wrap gap-3" style="background: var(--card-bg); border-radius: var(--card-radius) var(--card-radius) 0 0; border-color: var(--table-border) !important;">
-                <h5 class="mb-0 fw-bold text-main fs-5" style="text-shadow: var(--text-shadow);"><i class="bx bx-map-alt text-primary me-2 fs-4" style="text-shadow: 0 0 10px rgba(99,102,241,0.5);"></i>Peta Jalur Backbone & Rute Otomatis</h5>
-                
-                <div class="d-flex align-items-center gap-3">
-                    <label class="mtb-switch-label" for="mapModeToggle"><span class="mtb-switch"><input type="checkbox" id="mapModeToggle"><span class="mtb-switch-track"></span></span><span class="fw-bold small text-muted">Satelit</span></label>
-                    <span class="badge bg-primary-subtle text-primary border border-primary border-opacity-25 px-3 py-2 rounded-pill"><i class="bi bi-eye-fill me-1"></i> Live View</span>
+        <!-- Peta Visualisasi Full Width (Interaktif Click-to-Connect) -->
+        <div class="card border shadow-none mb-4 animate-fade overflow-hidden" style="animation-delay: 0.2s; background: var(--card-bg); border-radius: 18px; border-color: var(--card-border) !important;">
+            <div class="bb-map-toolbar">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Basemap">
+                    <button type="button" class="btn btn-primary fw-semibold" id="btnBbSat"><i class="bi bi-globe-asia-australia me-1"></i>Satelit</button>
+                    <button type="button" class="btn btn-outline-secondary fw-semibold" id="btnBbRoad"><i class="bi bi-map me-1"></i>Jalan Biasa</button>
+                </div>
+
+                <button type="button" class="bb-toolbar-pill" id="btnBbMapLabels" title="Tampilkan atau sembunyikan nama jalan/tempat di peta">
+                    <i class="bi bi-signpost-2"></i><span>Label Peta: <strong id="lblBbMapLabels">OFF</strong></span>
+                </button>
+
+                <button type="button" class="bb-toolbar-pill active" id="btnBbNodeNames" title="Tampilkan atau sembunyikan nama Metro/Router/OLT/ODC/ODP di atas pin">
+                    <i class="bi bi-tag-fill"></i><span>Nama Node: <strong id="lblBbNodeNames">ON</strong></span>
+                </button>
+
+                <div class="ms-auto d-flex gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-secondary" id="btnBbCenterOffice" title="Pusatkan ke Wilayah Kantor">
+                        <i class="bi bi-building me-1"></i>Kantor
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary" id="btnBbFitAll" title="Fit Semua Node">
+                        <i class="bi bi-fullscreen-exit"></i>
+                    </button>
                 </div>
             </div>
-            <div class="card-body p-0">
-                <div class="map-container mb-0" style="border-radius: 0 0 20px 20px; border: 1px solid var(--card-border); border-top: none;">
+            <div class="card-body p-0 position-relative">
+                <div id="bbDrawBanner" class="bb-draw-banner">
+                    <i class="bi bi-bezier2 text-warning"></i>
+                    <span id="bbDrawText">Klik node tujuan di peta...</span>
+                    <button type="button" class="btn btn-sm btn-light rounded-pill py-0 px-2 fw-bold" id="btnBbCancelDraw">Batal</button>
+                </div>
+                <div class="map-container mb-0" style="border-radius: 0; border: none;">
                     <div id="mainMap"></div>
                 </div>
+            </div>
+            <div class="d-flex flex-wrap gap-3 px-3 py-2 border-top small text-secondary align-items-center" style="border-color: var(--card-border) !important;">
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:50%;background:#dc2626;margin-right:5px;vertical-align:middle;"></span>Metro</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#059669;margin-right:5px;vertical-align:middle;"></span>MikroTik</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#0f172a;border:2px solid #38bdf8;margin-right:5px;vertical-align:middle;"></span>OLT</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#9333ea;margin-right:5px;vertical-align:middle;"></span>ODC</span>
+                <span><span style="display:inline-block;width:11px;height:11px;border-radius:3px;background:#4f46e5;margin-right:5px;vertical-align:middle;"></span>ODP</span>
+                <span class="ms-auto text-primary fw-semibold"><i class="bi bi-hand-index-thumb me-1"></i>Klik node lalu pilih "Tarik Koneksi Backbone" untuk sambung langsung di peta</span>
             </div>
         </div>
 
@@ -778,43 +869,135 @@
             }
         }
 
-        // --- MAP LOGIC (DASHBOARD MAP) ---
+        // --- MAP LOGIC (INTERACTIVE BACKBONE MAP) ---
         function initMainMap() {
             const mapContainer = document.getElementById('mainMap');
             if(!mapContainer) return;
+            if (mapContainer._leaflet_id) { mapContainer._leaflet_id = null; mapContainer.innerHTML = ''; }
 
-            mapMain = L.map('mainMap').setView([<%= (typeof mapCenter !== 'undefined' && mapCenter) ? mapCenter.lat : -7.547679 %>, <%= (typeof mapCenter !== 'undefined' && mapCenter) ? mapCenter.lng : 109.224926 %>], 14);
-            
-            const currentTheme = document.documentElement.getAttribute('data-theme') || 'light';
-            const tUrl = currentTheme === 'light' ? lightTileUrl : darkTileUrl;
-            
-            currentMainTile = makeBaseTile(tUrl).addTo(mapMain);
+            const OFFICE_CENTER = [<%= (typeof mapCenter !== 'undefined' && mapCenter) ? mapCenter.lat : -7.547679 %>, <%= (typeof mapCenter !== 'undefined' && mapCenter) ? mapCenter.lng : 109.224926 %>];
+            const isPlaceholderJakarta = (la, lo) => (
+                (Math.abs(la - (-6.2088)) < 0.002 && Math.abs(lo - 106.8456) < 0.002)
+                || (Math.abs(la - (-6.1753924)) < 0.002 && Math.abs(lo - 106.8271528) < 0.002)
+            );
+            const isValidPt = (la, lo) => Number.isFinite(la) && Number.isFinite(lo) && !(Math.abs(la) < 0.0001 && Math.abs(lo) < 0.0001) && la >= -90 && la <= 90 && lo >= -180 && lo <= 180;
+            const escBb = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-            const satelliteLayer = L.tileLayer(satelliteUrl, {
-                attribution: '\u00a9 Esri',
-                maxZoom: 19
-            });
-
-            // Toggle Satelit Handler
-            $('#mapModeToggle').change(function() {
-                if (this.checked) {
-                    mapMain.removeLayer(currentMainTile);
-                    satelliteLayer.addTo(mapMain);
-                } else {
-                    mapMain.removeLayer(satelliteLayer);
-                    const theme = document.documentElement.getAttribute('data-theme') || 'light';
-                    currentMainTile = makeBaseTile(theme === 'light' ? lightTileUrl : darkTileUrl).addTo(mapMain);
+            let basemapMode = 'sat';
+            let showMapLabels = false;
+            let showNodeNames = true;
+            const cleanPoiStyle = '&apistyle=' + encodeURIComponent('s.t:2|p.v:off,s.t:4|p.v:off');
+            function makeBbTileLayer() {
+                if (basemapMode === 'sat') {
+                    const url = showMapLabels
+                        ? 'https://{s}.google.com/vt/lyrs=y&x={x}&y={y}&z={z}'
+                        : 'https://{s}.google.com/vt/lyrs=s&x={x}&y={y}&z={z}';
+                    return L.tileLayer(url, { subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], maxZoom: 21, attribution: '&copy; Google' });
                 }
+                const url = 'https://{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}' + (showMapLabels ? '' : cleanPoiStyle);
+                return L.tileLayer(url, { subdomains: ['mt0', 'mt1', 'mt2', 'mt3'], maxZoom: 21, attribution: '&copy; Google' });
+            }
+
+            mapMain = L.map('mainMap', { minZoom: 5 }).setView(OFFICE_CENTER, 15);
+            currentMainTile = makeBbTileLayer().addTo(mapMain);
+            const nodeLayer = L.layerGroup().addTo(mapMain);
+
+            function refreshBbBasemap() {
+                if (currentMainTile) mapMain.removeLayer(currentMainTile);
+                currentMainTile = makeBbTileLayer().addTo(mapMain);
+            }
+
+            const $btnSat = document.getElementById('btnBbSat');
+            const $btnRoad = document.getElementById('btnBbRoad');
+            const $btnLabels = document.getElementById('btnBbMapLabels');
+            const $lblLabels = document.getElementById('lblBbMapLabels');
+            const $btnNames = document.getElementById('btnBbNodeNames');
+            const $lblNames = document.getElementById('lblBbNodeNames');
+            const $drawBanner = document.getElementById('bbDrawBanner');
+            const $drawText = document.getElementById('bbDrawText');
+
+            if ($btnSat) $btnSat.addEventListener('click', () => {
+                basemapMode = 'sat';
+                $btnSat.className = 'btn btn-primary fw-semibold';
+                $btnRoad.className = 'btn btn-outline-secondary fw-semibold';
+                refreshBbBasemap();
+            });
+            if ($btnRoad) $btnRoad.addEventListener('click', () => {
+                basemapMode = 'road';
+                $btnRoad.className = 'btn btn-primary fw-semibold';
+                $btnSat.className = 'btn btn-outline-secondary fw-semibold';
+                refreshBbBasemap();
+            });
+            if ($btnLabels) $btnLabels.addEventListener('click', () => {
+                showMapLabels = !showMapLabels;
+                $btnLabels.classList.toggle('active', showMapLabels);
+                $lblLabels.textContent = showMapLabels ? 'ON' : 'OFF';
+                refreshBbBasemap();
+            });
+            if ($btnNames) $btnNames.addEventListener('click', () => {
+                showNodeNames = !showNodeNames;
+                $btnNames.classList.toggle('active', showNodeNames);
+                $lblNames.textContent = showNodeNames ? 'ON' : 'OFF';
+                renderAllNodes(false);
             });
 
-            const bounds = L.latLngBounds();
-            let hasData = false;
+            // Draw-Backbone Mode (Click Source Node -> Click Target Node -> Open Add Connection Modal!)
+            let drawSourceNode = null;
+            let previewLine = null;
+            function cancelBbDraw() {
+                drawSourceNode = null;
+                if ($drawBanner) $drawBanner.classList.remove('active');
+                if (previewLine) { mapMain.removeLayer(previewLine); previewLine = null; }
+                mapContainer.style.cursor = '';
+            }
+            const $btnCancel = document.getElementById('btnBbCancelDraw');
+            if ($btnCancel) $btnCancel.addEventListener('click', cancelBbDraw);
+            document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && drawSourceNode) cancelBbDraw(); });
 
-            // ODP Custom Icon
+            mapMain.on('mousemove', (e) => {
+                if (!drawSourceNode) return;
+                const from = [drawSourceNode.lat, drawSourceNode.lng];
+                const to = [e.latlng.lat, e.latlng.lng];
+                if (!previewLine) previewLine = L.polyline([from, to], { color: '#4f46e5', weight: 4, dashArray: '8, 8' }).addTo(mapMain);
+                else previewLine.setLatLngs([from, to]);
+            });
+
+            window.startBbConnectFrom = function(valueKey, label, lat, lng) {
+                mapMain.closePopup();
+                drawSourceNode = { valueKey, label, lat: Number(lat), lng: Number(lng) };
+                if ($drawText) $drawText.textContent = `Mode Tarik Backbone: Klik node tujuan di peta dari ${label}`;
+                if ($drawBanner) $drawBanner.classList.add('active');
+                mapContainer.style.cursor = 'crosshair';
+            };
+
+            function openAddConnectionWithPair(fromVal, toVal) {
+                cancelBbDraw();
+                mapMain.closePopup();
+                const fromSel = document.getElementById('fromOdp');
+                const toSel = document.getElementById('toOdp');
+                if (fromSel) fromSel.value = fromVal;
+                if (toSel) toSel.value = toVal;
+                const modalEl = document.getElementById('addConnectionModal');
+                const modal = bootstrap.Modal.getInstance(modalEl) || new bootstrap.Modal(modalEl);
+                modal.show();
+                setTimeout(() => {
+                    if (fromSel) fromSel.dispatchEvent(new Event('change'));
+                    if (toSel) toSel.dispatchEvent(new Event('change'));
+                }, 350);
+            }
+
+            const realPoints = [];
+
+            // Node Icons
             const odpIcon = L.divIcon({
                 className: 'custom-odp-icon',
-                html: '<div class="odp-marker" style="background:var(--card-bg); border:3px solid var(--primary-color); border-radius:50%; width:28px; height:28px; display:flex; align-items:center; justify-content:center; box-shadow:0 4px 10px rgba(99,102,241,0.4);"><i class="bx bx-server text-primary"></i></div>',
+                html: '<div style="background:#4f46e5; border:2px solid #fff; border-radius:8px; width:28px; height:28px; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 3px 8px rgba(15,23,42,0.35);"><i class="bi bi-hdd-network-fill" style="font-size:12px;"></i></div>',
                 iconSize: [28, 28], iconAnchor: [14, 14]
+            });
+            const odcIcon = L.divIcon({
+                className: 'custom-odc-icon',
+                html: '<div style="background:#9333ea; border:2px solid #fff; border-radius:8px; width:30px; height:30px; display:flex; align-items:center; justify-content:center; color:#fff; box-shadow:0 3px 8px rgba(15,23,42,0.35);"><i class="bi bi-diagram-3-fill" style="font-size:13px;"></i></div>',
+                iconSize: [30, 30], iconAnchor: [15, 15]
             });
 
             // Fungsi utilitas matematika untuk menentukan rotasi peluru data flow
@@ -933,47 +1116,88 @@
                 iconSize: [28, 28], iconAnchor: [14, 14]
             });
 
-            allMetros.forEach(m => {
-                if (m.latitude && m.longitude) {
-                    L.marker([m.latitude, m.longitude], { icon: metroIcon })
-                     .bindPopup(`<div class="map-popup-header">Metro ${m.name}</div><div class="map-popup-body"><b>Provider:</b> ${m.provider || '-'}<br><b>Kapasitas:</b> ${m.capacity || '-'}</div>`)
-                     .addTo(mapMain);
-                    bounds.extend([m.latitude, m.longitude]);
-                    hasData = true;
-                }
-            });
+            function fitBackboneMap() {
+                const nearOffice = realPoints.filter(([la, lo]) => Math.abs(la - OFFICE_CENTER[0]) <= 0.8 && Math.abs(lo - OFFICE_CENTER[1]) <= 0.8);
+                if (nearOffice.length) mapMain.fitBounds(nearOffice, { padding: [35, 35], maxZoom: 17 });
+                else if (realPoints.length) mapMain.fitBounds(realPoints, { padding: [35, 35], maxZoom: 17 });
+                else mapMain.setView(OFFICE_CENTER, 15);
+            }
 
-            allRouters.forEach(r => {
-                if (r.latitude && r.longitude) {
-                    L.marker([r.latitude, r.longitude], { icon: routerIcon })
-                     .bindPopup(`<div class="map-popup-header">MikroTik ${r.name}</div><div class="map-popup-body"><b>IP:</b> ${r.ip_address || '-'}</div>`)
-                     .addTo(mapMain);
-                    bounds.extend([r.latitude, r.longitude]);
-                    hasData = true;
-                }
-            });
+            const $btnOffice = document.getElementById('btnBbCenterOffice');
+            const $btnFit = document.getElementById('btnBbFitAll');
+            if ($btnOffice) $btnOffice.addEventListener('click', () => mapMain.flyTo(OFFICE_CENTER, 16, { duration: 0.5 }));
+            if ($btnFit) $btnFit.addEventListener('click', fitBackboneMap);
 
-            // Draw placed OLTs
-            allOlts.forEach(olt => {
-                if (olt.latitude && olt.longitude) {
-                    L.marker([olt.latitude, olt.longitude], { icon: oltIcon })
-                     .bindPopup(`<div class="map-popup-header">OLT ${olt.name}</div><div class="map-popup-body"><b>IP:</b> ${olt.ip_address || '-'}<br><b>Merek:</b> ${olt.brand || '-'}</div>`)
-                     .addTo(mapMain);
-                    bounds.extend([olt.latitude, olt.longitude]);
-                    hasData = true;
-                }
-            });
+            function addInteractiveNode({ valueKey, title, badge, detailsHtml, lat, lng, icon }) {
+                const la = parseFloat(lat), lo = parseFloat(lng);
+                if (!isValidPt(la, lo)) return;
+                if (!isPlaceholderJakarta(la, lo)) realPoints.push([la, lo]);
 
-            // Draw ODPs
-            allOdps.forEach(odp => {
-                if(odp.latitude && odp.longitude) {
-                    L.marker([odp.latitude, odp.longitude], {icon: odpIcon})
-                     .bindPopup(`<div class="map-popup-header">${odp.name}</div><div class="map-popup-body"><b>Kode:</b> <span class="text-main font-monospace">${odp.code}</span><br><b>Kapasitas:</b> ${odp.capacity} port</div>`)
-                     .addTo(mapMain);
-                    bounds.extend([odp.latitude, odp.longitude]);
-                    hasData = true;
+                const m = L.marker([la, lo], { icon });
+                if (showNodeNames) {
+                    m.bindTooltip(escBb(title), { permanent: true, direction: 'top', offset: [0, -14], className: 'bb-node-label' });
+                } else {
+                    m.bindTooltip(`${escBb(title)} (${escBb(badge)})`, { direction: 'top', offset: [0, -14] });
                 }
-            });
+
+                m.on('click', () => {
+                    if (drawSourceNode) {
+                        if (drawSourceNode.valueKey === valueKey) {
+                            cancelBbDraw();
+                            return;
+                        }
+                        openAddConnectionWithPair(drawSourceNode.valueKey, valueKey);
+                        return;
+                    }
+                    const safeKey = valueKey.replace(/'/g, "\\'");
+                    const safeTitle = String(title).replace(/'/g, "\\'");
+                    const html = `
+                        <div style="min-width:215px;">
+                            <div class="fw-bold text-dark mb-1">${escBb(title)} <span class="badge bg-primary-subtle text-primary">${escBb(badge)}</span></div>
+                            <div class="small text-secondary mb-2">${detailsHtml}</div>
+                            <button type="button" class="btn btn-sm btn-primary w-100 fw-bold" onclick="startBbConnectFrom('${safeKey}', '${safeTitle}', ${la}, ${lo})">
+                                <i class="bi bi-bezier2 me-1"></i>Tarik Koneksi Backbone dari Sini
+                            </button>
+                        </div>
+                    `;
+                    m.bindPopup(html).openPopup();
+                });
+
+                nodeLayer.addLayer(m);
+            }
+
+            function renderAllNodes(shouldFit = false) {
+                nodeLayer.clearLayers();
+                realPoints.length = 0;
+
+                allMetros.forEach(m => addInteractiveNode({
+                    valueKey: `METRO:${m.id}`, title: `Metro ${m.name}`, badge: 'METRO',
+                    detailsHtml: `<b>Provider:</b> ${escBb(m.provider || '-')}<br><b>Kapasitas:</b> ${escBb(m.capacity || '-')}`,
+                    lat: m.latitude, lng: m.longitude, icon: metroIcon
+                }));
+                allRouters.forEach(r => addInteractiveNode({
+                    valueKey: `ROUTER:${r.id}`, title: `MikroTik ${r.name}`, badge: 'ROUTER',
+                    detailsHtml: `<b>IP:</b> ${escBb(r.ip_address || '-')}`,
+                    lat: r.latitude, lng: r.longitude, icon: routerIcon
+                }));
+                allOlts.forEach(olt => addInteractiveNode({
+                    valueKey: `OLT:${olt.id}`, title: `OLT ${olt.name}`, badge: 'OLT',
+                    detailsHtml: `<b>IP:</b> ${escBb(olt.ip_address || '-')}<br><b>Merek:</b> ${escBb(olt.brand || '-')}`,
+                    lat: olt.latitude, lng: olt.longitude, icon: oltIcon
+                }));
+                allOdps.forEach(odp => {
+                    const t = String(odp.type || 'ODP').toUpperCase();
+                    addInteractiveNode({
+                        valueKey: `ODP:${odp.id}`, title: odp.name, badge: t,
+                        detailsHtml: `<b>Kode:</b> <span class="font-monospace">${escBb(odp.code)}</span><br><b>Kapasitas:</b> ${escBb(odp.capacity)} port`,
+                        lat: odp.latitude, lng: odp.longitude, icon: t === 'ODC' ? odcIcon : odpIcon
+                    });
+                });
+
+                if (shouldFit) fitBackboneMap();
+            }
+
+            renderAllNodes(true);
 
             // Async function agar fetch OSRM tidak numpuk
             async function drawConnections() {
@@ -1037,14 +1261,14 @@
                             dashArray: '10, 8',
                             className: 'cable-line'
                         })
-                        .bindPopup(`<div class="map-popup-header">${isOltToOlt ? 'Trunk OLT → OLT' : (isOlt ? 'Feeder OLT' : 'Koneksi Backbone')}</div><div class="map-popup-body"><b>Rute:</b> <span class="text-main">${conn.from_type === 'OLT' ? 'OLT ' : ''}${conn.from_odp_name} &rarr; ${conn.to_type === 'OLT' ? 'OLT ' : ''}${conn.to_odp_name}</span><br><b>Status:</b> ${conn.status}<br><b>Kapasitas:</b> ${conn.cable_capacity}</div>`)
+                        .bindPopup(`<div style="min-width:210px;"><div class="fw-bold text-primary mb-1">${isOltToOlt ? 'Trunk OLT → OLT' : (isOlt ? 'Feeder OLT' : 'Koneksi Backbone')}</div><div class="small mb-2"><b>Rute:</b> ${escBb(conn.from_odp_name)} &rarr; ${escBb(conn.to_odp_name)}<br><b>Status:</b> ${escBb(conn.status)} • <b>Kapasitas:</b> ${escBb(conn.cable_capacity)}</div><div class="d-flex gap-1"><button type="button" class="btn btn-sm btn-primary flex-grow-1 fw-bold" onclick="editConnection(${conn.id})">Edit</button><button type="button" class="btn btn-sm btn-outline-danger fw-bold" onclick="deleteConnection(${conn.id})"><i class="bi bi-trash"></i></button></div></div>`)
                         .addTo(mapMain);
 
                         // Jalankan Animasi Berbelok!
                         createDataFlowAnimation(latlngs, conn.status);
                     }
                 }
-                if (hasData) mapMain.fitBounds(bounds, {padding: [40, 40]});
+                fitBackboneMap();
             }
             
             drawConnections(); // Panggil fungsi asinkron
