@@ -201,6 +201,21 @@ async function ensureHubInterface(input = {}) {
         ]).catch((e) => logger.warn(`[WG-HUB] Firewall rule optional skip: ${e.message}`));
     }
 
+    // 4. Pastikan NAT Masquerade ke out-interface=wg-billing aktif agar PC Admin / LAN / Server Billing / VPN-Mediatech
+    //    muncul sebagai 10.100.0.1 di sisi cabang (sesuai allowed-address=10.100.0.0/24, langsung bisa WinBox/API/Netmap!)
+    const natRules = await conn.write('/ip/firewall/nat/print', ['?chain=srcnat']).catch(() => []);
+    const hasWgMasq = (natRules || []).some(
+        (r) => r['out-interface'] === cfg.interface_name && r.action === 'masquerade' && r.disabled !== 'true'
+    );
+    if (!hasWgMasq) {
+        await conn.write('/ip/firewall/nat/add', [
+            '=chain=srcnat',
+            `=out-interface=${cfg.interface_name}`,
+            '=action=masquerade',
+            '=comment=MTBilling-WG-Hub Masquerade'
+        ]).catch((e) => logger.warn(`[WG-HUB] NAT masquerade optional skip: ${e.message}`));
+    }
+
     const updatedCfg = saveHubConfig({
         hub_router_id: hubRouter.id,
         listen_port: actualPort,
@@ -298,7 +313,8 @@ function buildBranchScript({
         `/interface wireguard add name="${safeIf}" private-key="${clientPrivateKey}" mtu=1420 comment="Tunnel ke Billing Pusat"`,
         `/interface wireguard peers add interface="${safeIf}" public-key="${hubPublicKey}" endpoint-address=${endpointHost} endpoint-port=${listenPort} allowed-address=${subnetPrefix}.0/24 persistent-keepalive=25s comment="Hub Billing Pusat"`,
         `/ip address add address=${tunnelIp}/24 interface="${safeIf}" comment="IP Tunnel Billing"`,
-        `/ip firewall filter add chain=input in-interface="${safeIf}" action=accept place-before=0 comment="Allow Billing WireGuard"`,
+        `/ip firewall filter add chain=input in-interface="${safeIf}" action=accept comment="Allow Billing WireGuard"`,
+        `:do { /ip firewall filter move [find comment="Allow Billing WireGuard"] destination=0 } on-error={}`,
         `/ip service set api disabled=no port=${apiPort}`,
         `/snmp set enabled=yes`,
         `/snmp community set [find default=yes] read-access=yes write-access=no`
