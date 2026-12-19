@@ -419,7 +419,12 @@
                     <ul class="nav nav-pills mb-3 gap-2" role="tablist">
                         <li class="nav-item">
                             <button class="nav-link active rounded-pill px-3 py-1 fw-semibold small" data-bs-toggle="pill" data-bs-target="#wgTabAdd" type="button">
-                                <i class="bi bi-plus-circle me-1"></i>Tambah Router Cabang
+                                <i class="bi bi-router me-1"></i>Router Cabang
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link rounded-pill px-3 py-1 fw-semibold small" data-bs-toggle="pill" data-bs-target="#wgTabClient" type="button">
+                                <i class="bi bi-phone me-1"></i>Client HP / Laptop (QR)
                             </button>
                         </li>
                         <li class="nav-item">
@@ -449,10 +454,11 @@
                                             <input type="text" class="form-control form-control-sm" id="wgEndpointHost" name="endpoint_host" placeholder="223.25.110.134">
                                         </div>
                                         <div class="col-md-3">
-                                            <label class="form-label small fw-semibold mb-1">Port UDP WG</label>
-                                            <input type="number" class="form-control form-control-sm" id="wgListenPort" name="listen_port" value="51820">
+                                            <label class="form-label small fw-semibold mb-1">Port UDP WG <span class="text-success">(Auto)</span></label>
+                                            <input type="number" class="form-control form-control-sm" id="wgListenPort" name="listen_port" value="51821">
                                         </div>
                                     </div>
+                                    <div class="form-text small mt-1 mb-0">Port UDP otomatis memilih port kosong jika 51820 sudah dipakai WireGuard lain (mis. <code>VPN-Mediatech</code>), jadi <strong>tidak bentrok</strong>.</div>
                                 </div>
 
                                 <div class="row g-3">
@@ -495,7 +501,50 @@
                             </div>
                         </div>
 
-                        <!-- Tab 2: Active Peers -->
+                        <!-- Tab 2: Mobile / Laptop Client (QR Code & .conf) -->
+                        <div class="tab-pane fade" id="wgTabClient">
+                            <form id="wgClientForm">
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Nama Perangkat HP / Laptop <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" name="name" id="wgClientName" required placeholder="Contoh: HP-Muzaki atau Laptop-Teknisi">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Mode Routing VPN</label>
+                                        <select class="form-select form-select-sm" name="tunnel_mode" id="wgClientMode">
+                                            <option value="split" selected>Split Tunnel — Remote OLT, MikroTik & Modem saja (Disarankan)</option>
+                                            <option value="full">Full Tunnel — Semua internet HP lewat Router Pusat (0.0.0.0/0)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                <div class="mt-3 d-flex justify-content-end">
+                                    <button type="submit" class="btn btn-primary btn-sm rounded-pill px-4 fw-bold" id="btnWgClientCreate">
+                                        <i class="bi bi-qr-code me-1"></i> Buat Client & Generate QR
+                                    </button>
+                                </div>
+                            </form>
+
+                            <div id="wgClientResult" class="mt-4 d-none">
+                                <div class="row g-3 align-items-center p-3 rounded-3" style="background: rgba(16,185,129,0.06); border: 1px solid var(--card-border);">
+                                    <div class="col-md-4 text-center">
+                                        <img id="wgClientQrImg" src="" alt="QR WireGuard" class="img-fluid rounded-3 shadow-sm bg-white p-2" style="max-width: 210px;">
+                                        <div class="small text-secondary mt-2">Scan langsung dari aplikasi <strong>WireGuard</strong> di HP</div>
+                                    </div>
+                                    <div class="col-md-8">
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                                            <span id="wgClientSummary" class="fw-bold small text-success"></span>
+                                            <div class="d-flex gap-1">
+                                                <button type="button" class="btn btn-sm btn-outline-dark rounded-pill px-3" onclick="copyWgClientConf()"><i class="bi bi-clipboard me-1"></i>Salin</button>
+                                                <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" onclick="downloadWgClientConf()"><i class="bi bi-download me-1"></i>Download .conf</button>
+                                            </div>
+                                        </div>
+                                        <pre id="wgClientConfCode" class="p-3 rounded-3 bg-dark text-info font-monospace small mb-0" style="max-height: 220px; overflow-y: auto; white-space: pre-wrap;"></pre>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Tab 3: Active Peers -->
                         <div class="tab-pane fade" id="wgTabPeers">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <div id="wgHubBadge" class="small text-secondary">Memuat info Hub...</div>
@@ -556,7 +605,10 @@
                 }
                 tbody.innerHTML = peers.map(p => `
                     <tr>
-                        <td class="fw-semibold">${p.branch_name}</td>
+                        <td class="fw-semibold">
+                            <span class="badge ${p.peer_type === 'client' ? 'bg-info-subtle text-info' : 'bg-primary-subtle text-primary'} me-1">${p.peer_type === 'client' ? 'HP/PC' : 'Router'}</span>
+                            ${p.branch_name}
+                        </td>
                         <td><code>${p.tunnel_ip}</code></td>
                         <td>${p.virtual_subnet ? `<code>${p.virtual_subnet}</code> → <code>${p.remote_local_subnet}</code>` : '<span class="text-muted">-</span>'}</td>
                         <td>${p.live_handshake ? `<span class="badge bg-success-subtle text-success">${p.live_handshake}</span>` : '<span class="badge bg-warning-subtle text-warning-emphasis">Menunggu</span>'}</td>
@@ -596,6 +648,58 @@
                 btn.innerHTML = orig;
             }
         });
+
+        let lastWgClientConf = '';
+        let lastWgClientFile = 'wg-client.conf';
+
+        document.getElementById('wgClientForm')?.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnWgClientCreate');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Membuat Client...';
+            try {
+                const payload = Object.fromEntries(new FormData(this).entries());
+                payload.hub_router_id = document.getElementById('wgHubRouterId')?.value;
+                payload.endpoint_host = document.getElementById('wgEndpointHost')?.value;
+                payload.listen_port = document.getElementById('wgListenPort')?.value;
+
+                const res = await fetch('/admin/routers/wireguard/provision-client', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'Gagal membuat client WireGuard');
+                const d = json.data;
+                lastWgClientConf = d.conf;
+                lastWgClientFile = d.file_name || 'wg-client.conf';
+                document.getElementById('wgClientQrImg').src = d.qr_data_url;
+                document.getElementById('wgClientSummary').textContent = `${d.client_name} (${d.tunnel_ip}) → ${d.hub_endpoint}`;
+                document.getElementById('wgClientConfCode').textContent = d.conf;
+                document.getElementById('wgClientResult').classList.remove('d-none');
+                loadWgStatus();
+            } catch (err) {
+                alert('❌ ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
+
+        function copyWgClientConf() {
+            navigator.clipboard.writeText(lastWgClientConf).then(() => alert('✅ Konfigurasi WireGuard disalin!'));
+        }
+
+        function downloadWgClientConf() {
+            const blob = new Blob([lastWgClientConf], { type: 'text/plain' });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = lastWgClientFile;
+            a.click();
+            URL.revokeObjectURL(a.href);
+        }
 
         function copyWgScript() {
             const txt = document.getElementById('wgScriptCode').textContent;

@@ -7,6 +7,7 @@
  *   segment as the central office.
  */
 const crypto = require('crypto');
+const QRCode = require('qrcode');
 const db = require('./dbService');
 const logger = require('../config/logger');
 const { getSetting, setSetting } = require('../config/settingsManager');
@@ -45,6 +46,7 @@ async function ensureTable() {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             router_id INTEGER,
             hub_router_id INTEGER NOT NULL,
+            peer_type TEXT NOT NULL DEFAULT 'router',
             branch_name TEXT NOT NULL,
             tunnel_ip TEXT NOT NULL UNIQUE,
             client_public_key TEXT NOT NULL,
@@ -55,6 +57,11 @@ async function ensureTable() {
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
     `);
+    // Backward-compatible migration for existing DBs
+    const cols = await db.dbAll('PRAGMA table_info(wireguard_peers)').catch(() => []);
+    if (!cols.some((c) => c.name === 'peer_type')) {
+        await db.dbRun("ALTER TABLE wireguard_peers ADD COLUMN peer_type TEXT NOT NULL DEFAULT 'router'").catch(() => {});
+    }
     tableReady = true;
 }
 
@@ -120,15 +127,26 @@ async function ensureHubInterface(input = {}) {
     const conn = await mikrotik.getMikrotikConnection(hubRouter);
     if (!conn) throw new Error(`Gagal terhubung ke MikroTik Pusat (${hubRouter.ip_address}:${hubRouter.api_port})`);
 
-    // 1. Cek apakah interface WireGuard sudah ada
+    // 1. Cek apakah interface WireGuard sudah ada; jika belum, pilih port UDP bebas otomatis (anti bentrok!)
     const wgList = await conn.write('/interface/wireguard/print').catch(() => []);
     let wg = (wgList || []).find((i) => i.name === cfg.interface_name);
 
+    const usedPorts = new Set(
+        (wgList || [])
+            .filter((i) => i.name !== cfg.interface_name)
+            .map((i) => Number(i['listen-port']))
+            .filter((p) => Number.isFinite(p) && p > 0)
+    );
+
+    let chosenPort = Number(cfg.listen_port) || 51820;
     if (!wg) {
-        logger.info(`[WG-HUB] Membuat interface WireGuard "${cfg.interface_name}" (UDP ${cfg.listen_port}) di ${hubRouter.name}...`);
+        while (usedPorts.has(chosenPort) && chosenPort < 65000) {
+            chosenPort++;
+        }
+        logger.info(`[WG-HUB] Membuat interface WireGuard "${cfg.interface_name}" (UDP ${chosenPort}, auto anti-bentrok) di ${hubRouter.name}...`);
         await conn.write('/interface/wireguard/add', [
             `=name=${cfg.interface_name}`,
-            `=listen-port=${cfg.listen_port}`,
+            `=listen-port=${chosenPort}`,
             `=mtu=1420`,
             `=comment=MediaTech Billing Auto-WireGuard Hub`
         ]);
@@ -139,26 +157,44 @@ async function ensureHubInterface(input = {}) {
         throw new Error('MikroTik Pusat tidak mengembalikan public-key WireGuard (pastikan RouterOS v7+).');
     }
 
-    // 2. Pastikan IP address Hub (misal 10.100.0.1/24) terpasang pada interface WireGuard
-    const hubAddr = `${cfg.subnet_prefix}.1/24`;
+    // 2. Pastikan IP address Hub (misal 10.100.0.1/24) terpasang & tidak bentrok dengan interface lain
     const addrs = await conn.write('/ip/address/print').catch(() => []);
-    const hasAddr = (addrs || []).some((a) => a.interface === cfg.interface_name && String(a.address || '').startsWith(`${cfg.subnet_prefix}.`));
-    if (!hasAddr) {
+    let activeSubnetPrefix = cfg.subnet_prefix;
+    const existingWgAddr = (addrs || []).find((a) => a.interface === cfg.interface_name && a.address);
+    if (existingWgAddr) {
+        const m = String(existingWgAddr.address).match(/^(\d+\.\d+\.\d+)\./);
+        if (m) activeSubnetPrefix = m[1];
+    } else {
+        const usedPrefixes = new Set(
+            (addrs || [])
+                .map((a) => {
+                    const m = String(a.address || '').match(/^(\d+\.\d+\.\d+)\./);
+                    return m ? m[1] : null;
+                })
+                .filter(Boolean)
+        );
+        let secondOctet = Number(activeSubnetPrefix.split('.')[1]) || 100;
+        while (usedPrefixes.has(activeSubnetPrefix) && secondOctet < 250) {
+            secondOctet++;
+            activeSubnetPrefix = `10.${secondOctet}.0`;
+        }
         await conn.write('/ip/address/add', [
-            `=address=${hubAddr}`,
+            `=address=${activeSubnetPrefix}.1/24`,
             `=interface=${cfg.interface_name}`,
             `=comment=MediaTech Billing WG Hub`
         ]);
     }
+    const hubAddr = `${activeSubnetPrefix}.1/24`;
 
     // 3. Pastikan Firewall Input mengizinkan UDP listen_port
+    const actualPort = Number(wg['listen-port']) || chosenPort;
     const fwRules = await conn.write('/ip/firewall/filter/print', ['?chain=input']).catch(() => []);
     const hasFw = (fwRules || []).some((r) => String(r.comment || '').includes('MTBilling-WG-Hub'));
     if (!hasFw) {
         await conn.write('/ip/firewall/filter/add', [
             '=chain=input',
             '=protocol=udp',
-            `=dst-port=${wg['listen-port'] || cfg.listen_port}`,
+            `=dst-port=${actualPort}`,
             '=action=accept',
             '=place-before=0',
             '=comment=MTBilling-WG-Hub Allow WireGuard'
@@ -167,7 +203,8 @@ async function ensureHubInterface(input = {}) {
 
     const updatedCfg = saveHubConfig({
         hub_router_id: hubRouter.id,
-        listen_port: Number(wg['listen-port']) || cfg.listen_port,
+        listen_port: actualPort,
+        subnet_prefix: activeSubnetPrefix,
         endpoint_host: cfg.endpoint_host || hubRouter.ip_address,
         hub_public_key: wg['public-key']
     });
@@ -332,8 +369,8 @@ async function provisionBranchRouter(input = {}) {
 
     // 4. Simpan ke tabel `wireguard_peers`
     await db.dbRun(
-        `INSERT INTO wireguard_peers (router_id, hub_router_id, branch_name, tunnel_ip, client_public_key, hub_peer_ros_id, virtual_subnet, remote_local_subnet, api_port)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO wireguard_peers (router_id, hub_router_id, peer_type, branch_name, tunnel_ip, client_public_key, hub_peer_ros_id, virtual_subnet, remote_local_subnet, api_port)
+         VALUES (?, ?, 'router', ?, ?, ?, ?, ?, ?, ?)`,
         [routerId, hubRouter.id, branchName, tunnelIp, clientPublicKey, hubPeerRosId, virtualSubnet, remoteLocalSubnet || null, apiPort]
     );
 
@@ -444,14 +481,114 @@ async function deletePeer(peerId) {
     return { deleted: true, peer };
 }
 
+/**
+ * Generate file konfigurasi WireGuard (.conf) standar untuk aplikasi HP Android/iOS & Laptop.
+ */
+function buildClientConf({
+    clientPrivateKey,
+    tunnelIp,
+    hubPublicKey,
+    endpointHost,
+    listenPort,
+    allowedIps,
+    dns = '1.1.1.1, 8.8.8.8'
+}) {
+    return [
+        '[Interface]',
+        `PrivateKey = ${clientPrivateKey}`,
+        `Address = ${tunnelIp}/32`,
+        `DNS = ${dns}`,
+        '',
+        '[Peer]',
+        `PublicKey = ${hubPublicKey}`,
+        `Endpoint = ${endpointHost}:${listenPort}`,
+        `AllowedIPs = ${allowedIps}`,
+        'PersistentKeepalive = 25'
+    ].join('\n');
+}
+
+/**
+ * Provision Client HP / Laptop (untuk remote jaringan lokal, OLT, MikroTik pusat & cabang).
+ * Mengembalikan `.conf` + QR Code Data URL siap scan langsung dari aplikasi WireGuard HP.
+ */
+async function provisionClientDevice(input = {}) {
+    await ensureTable();
+    const clientName = sanitizeRosStr(input.name || input.client_name, 48);
+    if (!clientName) throw new Error('Nama perangkat client wajib diisi (contoh: HP-Ahmad).');
+
+    const mode = String(input.tunnel_mode || 'split').toLowerCase();
+    const hub = await ensureHubInterface({
+        hub_router_id: input.hub_router_id,
+        endpoint_host: input.endpoint_host,
+        listen_port: input.listen_port,
+        interface_name: input.interface_name
+    });
+    const cfg = hub.config;
+    const hubRouter = await resolveHubRouter(cfg.hub_router_id);
+    const conn = await mikrotik.getMikrotikConnection(hubRouter);
+    if (!conn) throw new Error('Gagal membuka koneksi API ke MikroTik Pusat.');
+
+    const octet = await allocateNextOctet(cfg.subnet_prefix, conn, cfg.interface_name);
+    const tunnelIp = `${cfg.subnet_prefix}.${octet}`;
+    const { privateKey: clientPrivateKey, publicKey: clientPublicKey } = generateKeyPair();
+
+    await conn.write('/interface/wireguard/peers/add', [
+        `=interface=${cfg.interface_name}`,
+        `=public-key=${clientPublicKey}`,
+        `=allowed-address=${tunnelIp}/32`,
+        `=comment=MTBilling-Client: ${clientName}`
+    ]);
+
+    const peersAfter = await conn.write('/interface/wireguard/peers/print', [`?interface=${cfg.interface_name}`]).catch(() => []);
+    const createdPeer = (peersAfter || []).find((p) => p['public-key'] === clientPublicKey);
+    const hubPeerRosId = createdPeer ? createdPeer['.id'] : null;
+
+    await db.dbRun(
+        `INSERT INTO wireguard_peers (router_id, hub_router_id, peer_type, branch_name, tunnel_ip, client_public_key, hub_peer_ros_id, virtual_subnet, remote_local_subnet, api_port)
+         VALUES (NULL, ?, 'client', ?, ?, ?, ?, NULL, NULL, NULL)`,
+        [hubRouter.id, clientName, tunnelIp, clientPublicKey, hubPeerRosId]
+    );
+
+    let allowedIps = `${cfg.subnet_prefix}.0/24, 10.200.0.0/16, 192.168.0.0/16, 172.16.0.0/12, 10.0.0.0/8`;
+    if (mode === 'full') {
+        allowedIps = '0.0.0.0/0, ::/0';
+    } else if (input.custom_allowed_ips && String(input.custom_allowed_ips).trim()) {
+        allowedIps = sanitizeRosStr(input.custom_allowed_ips, 200);
+    }
+
+    const conf = buildClientConf({
+        clientPrivateKey,
+        tunnelIp,
+        hubPublicKey: cfg.hub_public_key,
+        endpointHost: cfg.endpoint_host,
+        listenPort: cfg.listen_port,
+        allowedIps
+    });
+
+    const qrDataUrl = await QRCode.toDataURL(conf, { width: 260, margin: 2 });
+    const fileName = `${clientName.replace(/[^a-zA-Z0-9_-]/g, '_')}.conf`;
+
+    return {
+        client_name: clientName,
+        tunnel_ip: tunnelIp,
+        hub_endpoint: `${cfg.endpoint_host}:${cfg.listen_port}`,
+        allowed_ips: allowedIps,
+        conf,
+        file_name: fileName,
+        qr_data_url: qrDataUrl
+    };
+}
+
 module.exports = {
     generateKeyPair,
     buildBranchScript,
+    buildClientConf,
     ensureTable,
     getHubConfig,
     saveHubConfig,
     ensureHubInterface,
     provisionBranchRouter,
+    provisionClientDevice,
     listPeersWithLiveStatus,
     deletePeer
 };
