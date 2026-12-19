@@ -392,7 +392,7 @@ class HiosoSnmpService {
                 const baseOid = `${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS[colKey]}`;
                 const out = {};
                 let hadError = false;
-                session.subtree(baseOid, 20, (vbs) => {
+                session.subtree(baseOid, 10, (vbs) => {
                     for (const vb of vbs) {
                         if (!snmp.isVarbindError(vb) && vb.oid.startsWith(baseOid + '.')) {
                             out[vb.oid.slice(baseOid.length + 1)] = vb.value;
@@ -411,18 +411,57 @@ class HiosoSnmpService {
             try {
                 const cells = {};
                 for (const k of Object.keys(EPON_SNMP_COLUMNS)) cells[k] = {};
+                const cachedIds = cached
+                    .map((r) => eponIndexId(r.onu_index))
+                    .filter(Boolean);
 
-                // 1. Walk kolom inti (status, name, mac, rtt, fw)
+                // 1. Walk kolom status dengan retry + merge agar tidak pernah terpotong akibat paket UDP HiOSO yang drop
                 let statusWalk = await walkCol('status');
-                cells.status = statusWalk.out;
-                if (Object.keys(cells.status).length === 0) {
-                    // Coba ulang 1x bila agen SNMP sempat sibuk
-                    await new Promise((r) => setTimeout(r, 1500));
-                    statusWalk = await walkCol('status');
-                    cells.status = statusWalk.out;
+                Object.assign(cells.status, statusWalk.out);
+
+                for (let attempt = 1; attempt <= 2; attempt++) {
+                    const count = Object.keys(cells.status).length;
+                    const looksIncomplete = count === 0 || !statusWalk.ok || (cachedIds.length > 0 && count < cachedIds.length);
+                    if (!looksIncomplete || Date.now() - started >= EPON_SNMP_BUDGET_MS - 12000) break;
+                    await new Promise((r) => setTimeout(r, 900));
+                    const retryWalk = await walkCol('status');
+                    Object.assign(cells.status, retryWalk.out);
+                    if (retryWalk.ok) statusWalk.ok = true;
                 }
+
                 if (Object.keys(cells.status).length === 0) {
                     throw new Error('SNMP OLT tidak mengembalikan data ONU (periksa SNMP v2c aktif & community di OLT)');
+                }
+
+                // Verifikasi point-GET untuk ONU cache yang tidak muncul di subtree walk:
+                // - Bila OLT menjawab status valid -> pulihkan (berarti subtree walk tadi terpotong)
+                // - Bila OLT menjawab NoSuchInstance -> memang sudah dihapus di OLT (aman di-prune)
+                // - Bila batch timeout (null) -> JANGAN prune agar jumlah ONU tidak pernah berkurang mendadak
+                let safeToPrune = Boolean(statusWalk.ok);
+                const missingCached = cachedIds.filter((id) => !(id in cells.status));
+                if (missingCached.length > 0 && Date.now() - started < EPON_SNMP_BUDGET_MS - 8000) {
+                    let recovered = 0;
+                    for (let i = 0; i < missingCached.length && Date.now() - started < EPON_SNMP_BUDGET_MS - 6000; i += 8) {
+                        const chunk = missingCached.slice(i, i + 8);
+                        const oids = chunk.map((id) => `${EPON_SNMP_BASE}${EPON_SNMP_COLUMNS.status}.${id}`);
+                        const vbs = await getBatch(oids);
+                        if (!vbs) {
+                            safeToPrune = false;
+                            break;
+                        }
+                        for (let j = 0; j < chunk.length; j++) {
+                            const vb = vbs[j];
+                            if (vb && !snmp.isVarbindError(vb)) {
+                                cells.status[chunk[j]] = vb.value;
+                                recovered++;
+                            }
+                        }
+                    }
+                    if (recovered > 0) {
+                        logger.info(`[HIOSO] ${olt.ip_address}: pulihkan ${recovered} ONU yang terlewat subtree walk via point-GET`);
+                    }
+                } else if (missingCached.length > 0) {
+                    safeToPrune = false;
                 }
 
                 for (const colKey of EPON_CORE_COLUMNS.filter((k) => k !== 'status')) {
@@ -461,8 +500,8 @@ class HiosoSnmpService {
                     await readOpticalGroup(['voltage', 'bias'], 6);
                 }
 
-                // Karena subtree walk membaca 100% ONU terdaftar di OLT, buang ONU lama yang sudah dihapus di OLT
-                const onus = buildEponOnus(cells, cached, { pruneMissing: statusWalk.ok });
+                // Hanya prune ONU lama bila subtree walk lengkap & semua ONU hilang sudah terverifikasi tidak ada di OLT
+                const onus = buildEponOnus(cells, cached, { pruneMissing: safeToPrune });
                 // Lengkapi Last-offtime / Last-uptime / OfflineEventCnt untuk ONU offline via 1 sesi Telnet CLI singkat (0 request Web UI)
                 const telnetBudgetMs = Math.min(12000, Math.max(5000, 48000 - (Date.now() - started)));
                 try {
