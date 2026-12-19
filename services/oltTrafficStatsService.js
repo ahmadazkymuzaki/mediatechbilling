@@ -59,7 +59,7 @@ function ensureTables() {
         await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_peaks_date ON olt_pon_traffic_peaks(period_date, olt_id)');
 
         await dbService.dbRun(`
-            CREATE TABLE IF NOT EXISTS olt_traffic_history (
+            CREATE TABLE IF NOT EXISTS logs_db.olt_traffic_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 olt_id INTEGER NOT NULL,
                 up_mbps REAL NOT NULL DEFAULT 0,
@@ -69,7 +69,7 @@ function ensureTables() {
                 recorded_at TEXT NOT NULL
             )
         `);
-        await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_hist_time ON olt_traffic_history(olt_id, recorded_at DESC)');
+        await dbService.dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_olt_hist_time ON olt_traffic_history(olt_id, recorded_at DESC)');
     })().catch((err) => {
         tablesReady = null;
         throw err;

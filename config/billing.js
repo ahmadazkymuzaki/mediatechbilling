@@ -556,14 +556,13 @@ class BillingManager {
                 created_at DATETIME DEFAULT (datetime('now', '+7 hours')),
                 updated_at DATETIME DEFAULT (datetime('now', '+7 hours'))
             )`,
-            // Tabel Log Monitoring
-            `CREATE TABLE IF NOT EXISTS monitor_logs (
+            // Tabel Log Monitoring (disimpan di database terpisah logs_db / logs.db)
+            `CREATE TABLE IF NOT EXISTS logs_db.monitor_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 monitor_id INTEGER NOT NULL,
                 status TEXT NOT NULL,
                 ping_ms INTEGER,
-                timestamp DATETIME DEFAULT (datetime('now', '+7 hours')),
-                FOREIGN KEY (monitor_id) REFERENCES monitors(id) ON DELETE CASCADE
+                timestamp DATETIME DEFAULT (datetime('now', '+7 hours'))
             )`,
             // Tabel Mutasi Layanan (Service Requests)
             `CREATE TABLE IF NOT EXISTS service_requests (

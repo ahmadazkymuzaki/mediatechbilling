@@ -665,6 +665,11 @@
             const mb = (info.sizeBytes / (1024 * 1024)).toFixed(2);
             $('#dbFilenameText').text(info.filename || 'billing.db');
             $('#dbSizeText').text(`${mb} MB`);
+            if (info.logsDb && info.logsDb.attached) {
+                $('#logsDbSizeText').text(`${info.logsDb.filename} (${info.logsDb.size_mb} MB · ${Number(info.logsDb.total_rows || 0).toLocaleString('id-ID')} baris)`);
+            } else {
+                $('#logsDbSizeText').text('Belum terpisah');
+            }
             $('#dbWalText').text(String(info.walMode || '-').toUpperCase());
             $('#dbStatsText').text(`${info.customersCount} pelanggan · ${info.invoicesCount} invoice`);
             if (info.latestBackup) {

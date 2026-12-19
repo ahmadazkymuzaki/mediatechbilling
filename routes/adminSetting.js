@@ -2645,6 +2645,12 @@ router.get('/database/info', async (req, res) => {
             if (files.length > 0) latestBackup = files[0];
         }
 
+        let logsDb = null;
+        try {
+            const logDatabaseService = require('../services/logDatabaseService');
+            logsDb = await logDatabaseService.getLogDbStats();
+        } catch (_) {}
+
         return res.json({
             success: true,
             info: {
@@ -2654,7 +2660,8 @@ router.get('/database/info', async (req, res) => {
                 walMode,
                 customersCount,
                 invoicesCount,
-                latestBackup
+                latestBackup,
+                logsDb
             }
         });
     } catch (error) {

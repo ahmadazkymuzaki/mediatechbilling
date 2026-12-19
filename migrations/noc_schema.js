@@ -327,7 +327,7 @@ async function runNocMigration() {
         `);
 
         await dbRun(`
-            CREATE TABLE IF NOT EXISTS noc_monitoring_snapshots (
+            CREATE TABLE IF NOT EXISTS logs_db.noc_monitoring_snapshots (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 device_id INTEGER NOT NULL,
                 status TEXT NOT NULL,
@@ -343,7 +343,7 @@ async function runNocMigration() {
                 captured_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
         `);
-        await dbRun('CREATE INDEX IF NOT EXISTS idx_noc_snap_dev_time ON noc_monitoring_snapshots(device_id, captured_at DESC)');
+        await dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_noc_snap_dev_time ON noc_monitoring_snapshots(device_id, captured_at DESC)');
 
         await dbRun(`
             CREATE TABLE IF NOT EXISTS noc_interface_metrics (

@@ -1398,6 +1398,8 @@ function startServer(portToUse) {
         require('./services/upstreamAlert').start();
         require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
+        // Pisahkan tabel log/histori besar ke data/logs.db (zero-loss, idempotent) sebelum sampler mulai
+        await require('./services/logDatabaseService').migrateLogTablesToLogsDb().catch((err) => logger.warn(`[LOGS-DB] ${err.message}`));
         require('./services/oltTrafficStatsService').startBackgroundSampler();
         require('./services/mikrotikSnmpMonitorService').startSampler(60000);
         const server = app.listen(port, () => {

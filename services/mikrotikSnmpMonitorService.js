@@ -123,7 +123,7 @@ async function ensureTables() {
         )
     `);
     await db.dbRun(`
-        CREATE TABLE IF NOT EXISTS mikrotik_traffic_history (
+        CREATE TABLE IF NOT EXISTS logs_db.mikrotik_traffic_history (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             router_id INTEGER NOT NULL,
             interface_name TEXT NOT NULL,
@@ -136,11 +136,11 @@ async function ensureTables() {
         )
     `);
     await db.dbRun(`
-        CREATE INDEX IF NOT EXISTS idx_mt_hist_lookup
+        CREATE INDEX IF NOT EXISTS logs_db.idx_mt_hist_lookup
         ON mikrotik_traffic_history (router_id, interface_name, recorded_at)
     `);
     await db.dbRun(`
-        CREATE INDEX IF NOT EXISTS idx_mt_hist_cat_time
+        CREATE INDEX IF NOT EXISTS logs_db.idx_mt_hist_cat_time
         ON mikrotik_traffic_history (category, recorded_at)
     `);
     tablesReady = true;
