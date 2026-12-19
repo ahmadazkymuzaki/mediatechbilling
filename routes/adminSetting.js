@@ -499,6 +499,37 @@ router.get('/database/backup', async (req, res) => {
     }
 });
 
+// GET: Download Separate Logs Database Backup (logs.db)
+router.get('/database/backup-logs', async (req, res) => {
+    try {
+        const rawDb = require('../services/database');
+        const logsDbPath = rawDb.logsDbPath || path.resolve(__dirname, '../data/logs.db');
+        if (!fs.existsSync(logsDbPath)) {
+            return res.status(404).send('File logs.db belum tersedia.');
+        }
+
+        await new Promise((resolve) => rawDb.run('PRAGMA logs_db.wal_checkpoint(TRUNCATE)', () => resolve()));
+
+        const tmpDir = path.resolve(__dirname, '../tmp/backups');
+        if (!fs.existsSync(tmpDir)) fs.mkdirSync(tmpDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+        const filename = `logs-backup-${stamp}.db`;
+        const snapshotPath = path.join(tmpDir, filename);
+        fs.copyFileSync(logsDbPath, snapshotPath);
+
+        res.download(snapshotPath, filename, (err) => {
+            try { if (fs.existsSync(snapshotPath)) fs.unlinkSync(snapshotPath); } catch (_) {}
+            if (err) {
+                logger.error('Error sending logs.db backup file:', err);
+                if (!res.headersSent) res.status(500).send('Gagal download file logs.db');
+            }
+        });
+    } catch (error) {
+        logger.error('Logs database backup error:', error);
+        res.status(500).send('Gagal membuat backup logs.db: ' + error.message);
+    }
+});
+
 // POST: Restore Database
 router.post('/database/restore', uploadDatabase.single('backup'), async (req, res) => {
     try {
