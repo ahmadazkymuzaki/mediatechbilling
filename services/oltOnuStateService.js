@@ -170,10 +170,13 @@ async function processPoll(olt, freshOnus, customerByIndex = {}) {
 
         if (!prev) {
             // ONU baru dipantau: tidak ada histori. Jangan mengarang waktu diskoneksi.
+            const direct = !up ? evidenceFromVendor(onu) : null;
             inserts.push({
                 olt_id: olt.id, onu_index: idx, sn: onu.sn || null, pon_port: pon,
                 status: up ? 'Up' : 'Down', first_seen_at: now, status_since: now, last_seen_at: now,
                 last_online_at: up ? now : null, last_disconnect_at: null, down_since_exact: up ? 1 : 0,
+                down_reason: direct ? direct.reason : (!up ? 'unknown' : null),
+                down_evidence: direct ? direct.evidence : null,
                 last_valid_rx: up ? rx : null
             });
             continue;
@@ -186,10 +189,18 @@ async function processPoll(olt, freshOnus, customerByIndex = {}) {
         } else if (!wasUp && up) {
             recovered.push({ onu, idx, pon, prev, rx });
         } else {
-            // Tidak ada transisi: hanya segarkan last_seen / SN / RX valid
+            // Tidak ada transisi: segarkan last_seen / SN / RX valid, dan upgrade down_reason jika ada evidence baru dari OLT
+            const direct = !up ? evidenceFromVendor(onu) : null;
+            const shouldUpgradeReason = !up && direct && (
+                !prev.down_reason ||
+                prev.down_reason === 'unknown' ||
+                prev.down_reason !== direct.reason
+            );
             updates.push({
                 olt_id: olt.id, onu_index: idx, sn: onu.sn || prev.sn, pon_port: pon, last_seen_at: now,
-                last_valid_rx: (up && rx !== null) ? rx : prev.last_valid_rx
+                last_valid_rx: (up && rx !== null) ? rx : prev.last_valid_rx,
+                down_reason: shouldUpgradeReason ? direct.reason : undefined,
+                down_evidence: shouldUpgradeReason ? direct.evidence : undefined
             });
         }
     }
@@ -211,13 +222,18 @@ async function processPoll(olt, freshOnus, customerByIndex = {}) {
     await dbService.dbTransaction(async (db) => {
         for (const r of inserts) {
             await db.run(`INSERT OR IGNORE INTO olt_onu_state
-                (olt_id, onu_index, sn, pon_port, status, first_seen_at, status_since, last_seen_at, last_online_at, last_disconnect_at, down_since_exact, last_valid_rx)
-                VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-                [r.olt_id, r.onu_index, r.sn, r.pon_port, r.status, r.first_seen_at, r.status_since, r.last_seen_at, r.last_online_at, r.last_disconnect_at, r.down_since_exact, r.last_valid_rx]);
+                (olt_id, onu_index, sn, pon_port, status, first_seen_at, status_since, last_seen_at, last_online_at, last_disconnect_at, down_since_exact, down_reason, down_evidence, last_valid_rx)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+                [r.olt_id, r.onu_index, r.sn, r.pon_port, r.status, r.first_seen_at, r.status_since, r.last_seen_at, r.last_online_at, r.last_disconnect_at, r.down_since_exact, r.down_reason, r.down_evidence, r.last_valid_rx]);
         }
         for (const r of updates) {
-            await db.run('UPDATE olt_onu_state SET sn = ?, pon_port = ?, last_seen_at = ?, last_valid_rx = ? WHERE olt_id = ? AND onu_index = ?',
-                [r.sn, r.pon_port, r.last_seen_at, r.last_valid_rx, r.olt_id, r.onu_index]);
+            if (r.down_reason !== undefined) {
+                await db.run('UPDATE olt_onu_state SET sn = ?, pon_port = ?, last_seen_at = ?, last_valid_rx = ?, down_reason = ?, down_evidence = ? WHERE olt_id = ? AND onu_index = ?',
+                    [r.sn, r.pon_port, r.last_seen_at, r.last_valid_rx, r.down_reason, r.down_evidence, r.olt_id, r.onu_index]);
+            } else {
+                await db.run('UPDATE olt_onu_state SET sn = ?, pon_port = ?, last_seen_at = ?, last_valid_rx = ? WHERE olt_id = ? AND onu_index = ?',
+                    [r.sn, r.pon_port, r.last_seen_at, r.last_valid_rx, r.olt_id, r.onu_index]);
+            }
         }
 
         for (const d of newlyDown) {
