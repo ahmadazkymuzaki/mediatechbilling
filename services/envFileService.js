@@ -123,23 +123,29 @@ function updatePaymentEnvVars(updates, options = {}) {
         const eol = originalContent.includes('\r\n') ? '\r\n' : '\n';
         const lines = originalContent.length > 0 ? originalContent.split(/\r?\n/) : [];
 
-        const keyLineIndex = new Map();
+        const keyLineIndices = new Map();
         lines.forEach((line, idx) => {
             const m = line.match(/^\s*(?:export\s+)?([A-Z0-9_]+)\s*=/);
-            if (m && !keyLineIndex.has(m[1])) {
-                keyLineIndex.set(m[1], idx);
+            if (m) {
+                if (!keyLineIndices.has(m[1])) keyLineIndices.set(m[1], []);
+                keyLineIndices.get(m[1]).push(idx);
             }
         });
 
         const updatedKeys = [];
+        const indicesToRemove = new Set();
         for (const [key, rawVal] of entries) {
             const valStr = (rawVal === null || rawVal === undefined) ? '' : String(rawVal).trim();
             const newLine = `${key}=${formatEnvValue(valStr)}`;
 
-            if (keyLineIndex.has(key)) {
-                const idx = keyLineIndex.get(key);
-                if (lines[idx] !== newLine) {
-                    lines[idx] = newLine;
+            const existingIndices = keyLineIndices.get(key);
+            if (existingIndices && existingIndices.length > 0) {
+                const firstIdx = existingIndices[0];
+                if (lines[firstIdx] !== newLine || existingIndices.length > 1) {
+                    lines[firstIdx] = newLine;
+                    for (let d = 1; d < existingIndices.length; d++) {
+                        indicesToRemove.add(existingIndices[d]);
+                    }
                     updatedKeys.push(key);
                 }
             } else {
@@ -148,12 +154,15 @@ function updatePaymentEnvVars(updates, options = {}) {
                     lines.pop();
                 }
                 lines.push(newLine);
-                keyLineIndex.set(key, lines.length - 1);
+                keyLineIndices.set(key, [lines.length - 1]);
                 updatedKeys.push(key);
             }
         }
 
-        const finalContent = lines.join(eol).replace(/(\r?\n)+$/, '') + eol;
+        const dedupedLines = indicesToRemove.size > 0
+            ? lines.filter((_, idx) => !indicesToRemove.has(idx))
+            : lines;
+        const finalContent = dedupedLines.join(eol).replace(/(\r?\n)+$/, '') + eol;
 
         // 3. Validate generated content parses cleanly & contains all expected values
         const parsedCheck = dotenv.parse(finalContent);
@@ -184,8 +193,17 @@ function updatePaymentEnvVars(updates, options = {}) {
                 }
             }
 
-            // Atomic swap
-            fs.renameSync(tmpPath, envPath);
+            // Atomic swap (fallback direct write jika .env adalah Docker bind-mount / file lock EBUSY/EXDEV/EPERM)
+            try {
+                fs.renameSync(tmpPath, envPath);
+            } catch (renameErr) {
+                if (renameErr && ['EBUSY', 'EXDEV', 'EPERM'].includes(renameErr.code)) {
+                    fs.writeFileSync(envPath, finalContent, { encoding: 'utf8', mode: 0o600 });
+                    try { fs.unlinkSync(tmpPath); } catch (_) {}
+                } else {
+                    throw renameErr;
+                }
+            }
             try { fs.chmodSync(envPath, 0o600); } catch (_) {}
         } catch (writeErr) {
             try { if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath); } catch (_) {}

@@ -108,7 +108,8 @@ function writeRawSettingsJson(obj, settingsPath = SETTINGS_PATH) {
 }
 
 /**
- * Read current .env values (disk + process.env overlay).
+ * Read current .env values (disk .env takes precedence over stale process.env
+ * so multi-worker / PM2 instances always see credentials newly saved from the web UI).
  */
 function readEnvValues(options = {}) {
     let diskEnv = {};
@@ -122,7 +123,9 @@ function readEnvValues(options = {}) {
     }
     const merged = { ...diskEnv };
     for (const key of envFileService.ALLOWED_PAYMENT_ENV_KEYS) {
-        if (process.env[key] !== undefined) {
+        if (Object.prototype.hasOwnProperty.call(diskEnv, key)) {
+            merged[key] = diskEnv[key];
+        } else if (process.env[key] !== undefined) {
             merged[key] = process.env[key];
         }
     }
@@ -504,6 +507,9 @@ async function testProviderConnection(providerId, options = {}) {
         throw err;
     }
 
+    // Pastikan membaca konfigurasi terbaru dari .env di disk sebelum test koneksi
+    try { reloadEnvFromDisk(options); } catch (_) {}
+
     const cfg = getProviderConfig(id, options);
     const validation = validateProviderConfig(id, cfg);
     const startedAt = Date.now();
@@ -542,12 +548,18 @@ async function testProviderConnection(providerId, options = {}) {
                 };
             } else {
                 const msg = resp.data?.message || `HTTP ${resp.status}`;
+                let hint = '';
+                if (cfg.production && /^DEV-/i.test(cfg.api_key)) {
+                    hint = ' (API Key diawali "DEV-" adalah kunci Sandbox, ubah Mode ke Sandbox atau gunakan API Key Production)';
+                } else if (!cfg.production && cfg.api_key && !/^DEV-/i.test(cfg.api_key)) {
+                    hint = ' (API Key tidak diawali "DEV-" — jika ini kunci Live, ubah Mode ke Production)';
+                }
                 result = {
                     success: false,
                     status: 'failed',
                     statusLabel: 'Connection Failed',
                     mode: cfg.mode,
-                    message: `Tripay menolak kredensial atau request (${msg}).`
+                    message: `Tripay menolak kredensial atau request (${msg}).${hint}`
                 };
             }
         } else if (id === 'midtrans') {
