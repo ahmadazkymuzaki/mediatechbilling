@@ -89,6 +89,18 @@ router.get('/mikrotik/api/users', adminAuth, async (req, res) => {
     }
 
     let filtered = allUsers.data;
+    // Tambahkan virtual_address otomatis jika router cabang memakai Netmap 1:1 WireGuard
+    try {
+        const wgHub = require('../services/wireguardHubService');
+        const netmapPairs = await wgHub.getNetmapPairsForRouter(routerConfig.id);
+        if (netmapPairs.length > 0) {
+            filtered = filtered.map((u) => ({
+                ...u,
+                virtual_address: u.address ? wgHub.translateToVirtualIp(u.address, netmapPairs) : null
+            }));
+        }
+    } catch (_) {}
+
     let searchVal = '';
     if (typeof search === 'string') {
         searchVal = search.trim().toLowerCase();

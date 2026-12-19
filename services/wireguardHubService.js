@@ -637,10 +637,52 @@ async function provisionClientDevice(input = {}) {
     };
 }
 
+/**
+ * Ambil pasangan Netmap 1:1 [{ virtualSubnet, localSubnet }] untuk satu router_id.
+ */
+async function getNetmapPairsForRouter(routerId) {
+    if (!routerId) return [];
+    await ensureTable();
+    const peer = await db.dbGet(
+        'SELECT virtual_subnet, remote_local_subnet FROM wireguard_peers WHERE router_id = ? ORDER BY id DESC LIMIT 1',
+        [Number(routerId)]
+    ).catch(() => null);
+    if (!peer || !peer.virtual_subnet || !peer.remote_local_subnet) return [];
+
+    const vList = String(peer.virtual_subnet).split(',').map((s) => s.trim()).filter(Boolean);
+    const lList = String(peer.remote_local_subnet).split(',').map((s) => s.trim()).filter(Boolean);
+    const pairs = [];
+    for (let i = 0; i < Math.min(vList.length, lList.length); i++) {
+        pairs.push({ virtualSubnet: vList[i], localSubnet: lList[i] });
+    }
+    return pairs;
+}
+
+/**
+ * Terjemahkan IP lokal cabang (mis. 10.20.20.45) ke IP virtual Netmap (mis. 10.200.2.45).
+ */
+function translateToVirtualIp(localIp, pairs = []) {
+    if (!localIp || !Array.isArray(pairs) || pairs.length === 0) return null;
+    const m = String(localIp).trim().match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.(\d{1,3})$/);
+    if (!m) return null;
+    const prefix = m[1];
+    const host = m[2];
+    for (const p of pairs) {
+        const lm = String(p.localSubnet || '').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\/24$/);
+        const vm = String(p.virtualSubnet || '').match(/^(\d{1,3}\.\d{1,3}\.\d{1,3})\.\d+\/24$/);
+        if (lm && vm && lm[1] === prefix) {
+            return `${vm[1]}.${host}`;
+        }
+    }
+    return null;
+}
+
 module.exports = {
     generateKeyPair,
     buildBranchScript,
     buildClientConf,
+    getNetmapPairsForRouter,
+    translateToVirtualIp,
     ensureTable,
     getHubConfig,
     saveHubConfig,
