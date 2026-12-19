@@ -23,14 +23,9 @@ router.post('/delete/:id', adminAuth, (req, res) => routerController.deleteRoute
 // POST: Test connection to a router (AJAX)
 router.post('/test-connection', adminAuth, (req, res) => routerController.testConnection(req, res));
 
-// GET: Check router status (AJAX)
-router.get('/:id/status', adminAuth, (req, res) => routerController.checkRouterStatus(req, res));
-
-// POST: Save global router settings (user_auth_mode)
-router.post('/settings', adminAuth, (req, res) => routerController.saveSettings(req, res));
-
 // ============================================================================
 // AUTO WIREGUARD HUB & BRANCH ROUTER PROVISIONING (RouterOS v7+)
+// (Ditempatkan SEBELUM /:id/status agar /wireguard/status tidak tertangkap :id)
 // ============================================================================
 
 // GET: Hub config + peer list + live handshake status from Central MikroTik
@@ -93,5 +88,11 @@ router.delete('/wireguard/peers/:id', adminAuth, async (req, res) => {
         res.status(500).json({ success: false, message: err.message });
     }
 });
+
+// GET: Check router status (AJAX)
+router.get('/:id/status', adminAuth, (req, res) => routerController.checkRouterStatus(req, res));
+
+// POST: Save global router settings (user_auth_mode)
+router.post('/settings', adminAuth, (req, res) => routerController.saveSettings(req, res));
 
 module.exports = router;
