@@ -553,4 +553,70 @@ router.post('/mikrotik/test-radius', adminAuth, async (req, res) => {
   }
 });
 
+// ============================================================================
+// DASHBOARD SERVER MIKROTIK (SNMP v2c Live Traffic: Metro, Backup, Ethernet)
+// ============================================================================
+const mikrotikSnmpMonitor = require('../services/mikrotikSnmpMonitorService');
+
+// GET: Halaman Dashboard Server MikroTik
+router.get('/mikrotik/dashboard', adminAuth, async (req, res) => {
+  try {
+    const routers = await mikrotikSnmpMonitor.getActiveRouters();
+    const settings = getSettingsWithCache();
+    res.render('admin/network/server-dashboard', {
+      title: 'Dashboard Server MikroTik',
+      routers,
+      settings,
+      appSettings: req.appSettings || settings,
+      page: 'mikrotik-dashboard',
+      versionInfo: getVersionInfo(),
+      versionBadge: getVersionBadge()
+    });
+  } catch (err) {
+    console.error('Error loading Dashboard Server MikroTik:', err);
+    res.status(500).render('error', {
+      message: 'Gagal memuat Dashboard Server MikroTik: ' + err.message,
+      error: err.message,
+      appSettings: req.appSettings || getSettingsWithCache()
+    });
+  }
+});
+
+// GET: Live SNMP snapshot semua router (Metro, Backup, Ethernet + CPU/RAM + Max Peak)
+router.get('/mikrotik/api/server-dashboard/live', adminAuth, async (req, res) => {
+  try {
+    const data = await mikrotikSnmpMonitor.getDashboardLiveSnapshot();
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// GET: Histori traffic tersimpan di SQLite (1H, 6H, 12H, 24H, 7D, 30D)
+router.get('/mikrotik/api/server-dashboard/history', adminAuth, async (req, res) => {
+  try {
+    const { router_id, interface_name, category, hours } = req.query;
+    const data = await mikrotikSnmpMonitor.getTrafficHistory({
+      routerId: router_id || null,
+      interfaceName: interface_name || null,
+      category: category || 'metro',
+      hours: Number(hours) || 24
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// POST: Reset rekor puncak (Max RX/TX) per router atau semua router
+router.post('/mikrotik/api/server-dashboard/reset-peaks', adminAuth, async (req, res) => {
+  try {
+    const routerId = req.body && req.body.router_id !== undefined ? req.body.router_id : null;
+    await mikrotikSnmpMonitor.resetPeaks(routerId);
+    res.json({ success: true, message: 'Rekor puncak traffic berhasil direset' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 module.exports = router;

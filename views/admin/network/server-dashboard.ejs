@@ -1,0 +1,599 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Server MikroTik - MediaTech Billing</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        :root {
+            --sd-bg: #f8fafc;
+            --sd-card: #ffffff;
+            --sd-border: rgba(226, 232, 240, 0.9);
+            --sd-text: #0f172a;
+            --sd-muted: #64748b;
+            --sd-subtle: #f1f5f9;
+            --sd-accent: #4f46e5;
+            --sd-green: #059669;
+            --sd-amber: #d97706;
+            --sd-red: #dc2626;
+            --sd-cyan: #0284c7;
+        }
+        [data-theme="dark"] {
+            --sd-bg: #0b1120;
+            --sd-card: #111827;
+            --sd-border: rgba(51, 65, 85, 0.7);
+            --sd-text: #f1f5f9;
+            --sd-muted: #94a3b8;
+            --sd-subtle: #1e293b;
+            --sd-accent: #818cf8;
+            --sd-green: #34d399;
+            --sd-amber: #fbbf24;
+            --sd-red: #f87171;
+            --sd-cyan: #38bdf8;
+        }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; }
+        .sd-mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace; font-variant-numeric: tabular-nums; }
+        .sd-wrap { max-width: 1520px; margin: 0 auto; padding-bottom: 2rem; }
+
+        /* Header */
+        .sd-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+        .sd-title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .sd-title { font-size: 1.35rem; font-weight: 700; color: var(--sd-text); letter-spacing: -0.02em; margin: 0; }
+        .sd-subtitle { font-size: 0.8rem; color: var(--sd-muted); margin-top: 2px; }
+        .sd-live-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; background: rgba(16,185,129,0.12); color: var(--sd-green); border: 1px solid rgba(16,185,129,0.25); }
+        .sd-live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--sd-green); animation: sdPulse 1.8s infinite; }
+        @keyframes sdPulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
+
+        .sd-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .sd-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; font-size: 0.8rem; font-weight: 600; border: 1px solid var(--sd-border); background: var(--sd-card); color: var(--sd-text); cursor: pointer; transition: all 0.15s; text-decoration: none; }
+        .sd-btn:hover { background: var(--sd-subtle); color: var(--sd-text); }
+        .sd-btn-primary { background: var(--sd-accent); color: #fff; border-color: var(--sd-accent); }
+        .sd-btn-primary:hover { opacity: 0.92; color: #fff; background: var(--sd-accent); }
+
+        /* KPI Grid */
+        .sd-kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+        .sd-kpi { background: var(--sd-card); border: 1px solid var(--sd-border); border-radius: 12px; padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; }
+        .sd-kpi-top { display: flex; align-items: center; justify-content: space-between; }
+        .sd-kpi-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sd-muted); }
+        .sd-kpi-icon { width: 32px; height: 32px; border-radius: 8px; display: flex; align-items: center; justify-content: center; font-size: 0.95rem; }
+        .sd-kpi-val { font-size: 1.45rem; font-weight: 700; color: var(--sd-text); line-height: 1.15; }
+        .sd-kpi-sub { font-size: 0.75rem; color: var(--sd-muted); border-top: 1px solid var(--sd-border); padding-top: 6px; margin-top: 2px; display: flex; justify-content: space-between; gap: 8px; }
+
+        /* Tabs */
+        .sd-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--sd-border); margin-bottom: 16px; overflow-x: auto; }
+        .sd-tab { padding: 9px 14px; font-size: 0.82rem; font-weight: 600; color: var(--sd-muted); background: transparent; border: none; border-bottom: 2px solid transparent; cursor: pointer; white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
+        .sd-tab:hover { color: var(--sd-text); }
+        .sd-tab.active { color: var(--sd-accent); border-bottom-color: var(--sd-accent); }
+
+        /* Cards & Tables */
+        .sd-card { background: var(--sd-card); border: 1px solid var(--sd-border); border-radius: 12px; overflow: hidden; margin-bottom: 16px; }
+        .sd-card-head { padding: 13px 16px; border-bottom: 1px solid var(--sd-border); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+        .sd-card-title { font-size: 0.92rem; font-weight: 700; color: var(--sd-text); display: flex; align-items: center; gap: 8px; margin: 0; }
+        .sd-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; }
+        .sd-badge-metro { background: rgba(79,70,229,0.12); color: var(--sd-accent); }
+        .sd-badge-backup { background: rgba(217,119,6,0.13); color: var(--sd-amber); }
+        .sd-badge-eth { background: rgba(100,116,139,0.13); color: var(--sd-muted); }
+        .sd-badge-up { background: rgba(16,185,129,0.12); color: var(--sd-green); }
+        .sd-badge-down { background: rgba(239,68,68,0.12); color: var(--sd-red); }
+
+        /* Router Metrics Strip */
+        .sd-sys-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; padding: 12px 16px; background: var(--sd-subtle); border-bottom: 1px solid var(--sd-border); }
+        .sd-sys-item { display: flex; flex-direction: column; gap: 4px; }
+        .sd-sys-lbl { font-size: 0.7rem; color: var(--sd-muted); font-weight: 600; display: flex; justify-content: space-between; }
+        .sd-bar { height: 6px; border-radius: 999px; background: rgba(148,163,184,0.22); overflow: hidden; }
+        .sd-bar-fill { height: 100%; border-radius: 999px; transition: width 0.35s ease; }
+
+        /* Interface Table */
+        .sd-table-wrap { overflow-x: auto; }
+        .sd-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+        .sd-table th { text-align: left; padding: 9px 14px; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--sd-muted); background: var(--sd-subtle); border-bottom: 1px solid var(--sd-border); white-space: nowrap; }
+        .sd-table td { padding: 10px 14px; border-bottom: 1px solid var(--sd-border); color: var(--sd-text); vertical-align: middle; white-space: nowrap; }
+        .sd-table tbody tr:last-child td { border-bottom: none; }
+        .sd-table tbody tr:hover { background: rgba(99,102,241,0.03); }
+        .sd-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 6px; }
+        .sd-dot.up { background: var(--sd-green); }
+        .sd-dot.down { background: var(--sd-red); }
+        .sd-mini-bar { width: 90px; height: 5px; border-radius: 999px; background: rgba(148,163,184,0.2); overflow: hidden; margin-top: 3px; }
+        .sd-mini-bar > div { height: 100%; border-radius: 999px; }
+
+        /* Filter pills & Segmented control */
+        .sd-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+        .sd-pill { padding: 4px 11px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; border: 1px solid var(--sd-border); background: transparent; color: var(--sd-muted); cursor: pointer; }
+        .sd-pill.active { background: var(--sd-accent); color: #fff; border-color: var(--sd-accent); }
+        .sd-seg { display: inline-flex; padding: 3px; border-radius: 8px; background: var(--sd-subtle); border: 1px solid var(--sd-border); gap: 2px; }
+        .sd-seg button { padding: 4px 10px; border: none; border-radius: 6px; background: transparent; color: var(--sd-muted); font-size: 0.75rem; font-weight: 600; cursor: pointer; }
+        .sd-seg button.active { background: var(--sd-card); color: var(--sd-text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+        .sd-hist-strip { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-bottom: 1px solid var(--sd-border); }
+        .sd-hist-cell { padding: 11px 14px; border-right: 1px solid var(--sd-border); }
+        .sd-hist-cell:last-child { border-right: none; }
+        .sd-select { padding: 5px 28px 5px 10px; border-radius: 8px; border: 1px solid var(--sd-border); background: var(--sd-card); color: var(--sd-text); font-size: 0.78rem; font-weight: 500; }
+
+        @media (max-width: 991.98px) {
+            .sd-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .sd-sys-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+            .sd-hist-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        @media (max-width: 575.98px) {
+            .sd-title { font-size: 1.15rem; }
+            .sd-kpi-val { font-size: 1.2rem; }
+            .sd-kpi { padding: 11px 12px; }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar') %>
+    <main class="main-content">
+        <div class="sd-wrap">
+            <!-- Header -->
+            <div class="sd-header">
+                <div>
+                    <div class="sd-title-row">
+                        <h1 class="sd-title">Dashboard Server MikroTik</h1>
+                        <span class="sd-live-pill"><span class="sd-live-dot"></span> Live SNMP v2c</span>
+                    </div>
+                    <div class="sd-subtitle">Monitoring real-time 64-bit traffic Metro, Backup & Ethernet/SFP via SNMP murni + histori SQLite</div>
+                </div>
+                <div class="sd-controls">
+                    <label class="sd-btn" style="user-select:none;">
+                        <input type="checkbox" id="chkLive" checked style="accent-color: var(--sd-accent);">
+                        <span>Live 5 dtk</span>
+                    </label>
+                    <span id="lblLastUpdate" class="sd-mono" style="font-size:0.75rem; color:var(--sd-muted);">Memuat...</span>
+                    <button class="sd-btn" id="btnRefresh" onclick="fetchLive(true)"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+                    <a href="/admin/routers" class="sd-btn sd-btn-primary"><i class="bi bi-router"></i> Kelola Router</a>
+                </div>
+            </div>
+
+            <!-- 4 Primary KPI Cards -->
+            <div class="sd-kpi-grid">
+                <div class="sd-kpi">
+                    <div class="sd-kpi-top">
+                        <span class="sd-kpi-label">Router Online</span>
+                        <span class="sd-kpi-icon" style="background:rgba(79,70,229,0.12); color:var(--sd-accent);"><i class="bi bi-hdd-network"></i></span>
+                    </div>
+                    <div class="sd-kpi-val sd-mono" id="kpiRouters">- / -</div>
+                    <div class="sd-kpi-sub"><span id="kpiRouterSub">SNMP v2c 64-bit</span><span id="kpiLatency" class="sd-mono">-</span></div>
+                </div>
+                <div class="sd-kpi">
+                    <div class="sd-kpi-top">
+                        <span class="sd-kpi-label">Traffic Metro (Download)</span>
+                        <span class="sd-kpi-icon" style="background:rgba(16,185,129,0.12); color:var(--sd-green);"><i class="bi bi-arrow-down-circle"></i></span>
+                    </div>
+                    <div class="sd-kpi-val sd-mono" style="color:var(--sd-green);" id="kpiMetroRx">0.00 Mbps</div>
+                    <div class="sd-kpi-sub"><span>Upload: <strong class="sd-mono" id="kpiMetroTx">0.00 Mbps</strong></span><span id="kpiMetroStatus" class="sd-mono">-</span></div>
+                </div>
+                <div class="sd-kpi">
+                    <div class="sd-kpi-top">
+                        <span class="sd-kpi-label">Traffic Backup (Download)</span>
+                        <span class="sd-kpi-icon" style="background:rgba(217,119,6,0.12); color:var(--sd-amber);"><i class="bi bi-shield-check"></i></span>
+                    </div>
+                    <div class="sd-kpi-val sd-mono" style="color:var(--sd-amber);" id="kpiBackupRx">0.00 Mbps</div>
+                    <div class="sd-kpi-sub"><span>Upload: <strong class="sd-mono" id="kpiBackupTx">0.00 Mbps</strong></span><span id="kpiBackupStatus" class="sd-mono">-</span></div>
+                </div>
+                <div class="sd-kpi">
+                    <div class="sd-kpi-top">
+                        <span class="sd-kpi-label">Total Ethernet / SFP</span>
+                        <span class="sd-kpi-icon" style="background:rgba(2,132,199,0.12); color:var(--sd-cyan);"><i class="bi bi-ethernet"></i></span>
+                    </div>
+                    <div class="sd-kpi-val sd-mono" style="color:var(--sd-cyan);" id="kpiEthTx">0.00 Mbps</div>
+                    <div class="sd-kpi-sub"><span>RX: <strong class="sd-mono" id="kpiEthRx">0.00 Mbps</strong></span><span id="kpiEthPorts" class="sd-mono">-</span></div>
+                </div>
+            </div>
+
+            <!-- Tabs -->
+            <div class="sd-tabs">
+                <button class="sd-tab active" data-tab="live" onclick="switchTab('live', this)"><i class="bi bi-activity"></i> Live Interface & Health</button>
+                <button class="sd-tab" data-tab="history" onclick="switchTab('history', this)"><i class="bi bi-graph-up"></i> Grafik Histori Traffic</button>
+            </div>
+
+            <!-- TAB 1: Live Interface & Router Health -->
+            <div id="tab-live">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                    <div class="sd-pills" id="catFilterPills">
+                        <button class="sd-pill active" onclick="setCatFilter('all', this)">Semua Interface</button>
+                        <button class="sd-pill" onclick="setCatFilter('metro', this)">Metro</button>
+                        <button class="sd-pill" onclick="setCatFilter('backup', this)">Backup</button>
+                        <button class="sd-pill" onclick="setCatFilter('ethernet', this)">Ethernet / SFP</button>
+                    </div>
+                    <button class="sd-btn" onclick="resetPeaks()"><i class="bi bi-arrow-counterclockwise"></i> Reset Max Peak</button>
+                </div>
+                <div id="routersContainer">
+                    <div class="sd-card p-5 text-center text-muted">
+                        <div class="spinner-border spinner-border-sm text-primary me-2"></div> Mengambil data SNMP dari router MikroTik...
+                    </div>
+                </div>
+            </div>
+
+            <!-- TAB 2: Traffic History Analytics -->
+            <div id="tab-history" style="display:none;">
+                <div class="sd-card">
+                    <div class="sd-card-head">
+                        <div class="sd-card-title"><i class="bi bi-graph-up-arrow text-primary"></i> Histori Traffic Server (SQLite)</div>
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <select id="histRouterSel" class="sd-select" onchange="onHistRouterChange()">
+                                <option value="all">Semua Router</option>
+                            </select>
+                            <select id="histIfaceSel" class="sd-select" onchange="loadHistory()">
+                                <option value="cat:metro">Kategori: Metro</option>
+                                <option value="cat:backup">Kategori: Backup</option>
+                                <option value="cat:ethernet">Kategori: Ethernet / SFP</option>
+                                <option value="cat:all">Semua Interface</option>
+                            </select>
+                            <div class="sd-seg" id="histRangeSeg">
+                                <button data-h="1" onclick="setHistHours(1, this)">1H</button>
+                                <button data-h="6" onclick="setHistHours(6, this)">6H</button>
+                                <button data-h="12" onclick="setHistHours(12, this)">12H</button>
+                                <button data-h="24" class="active" onclick="setHistHours(24, this)">24H</button>
+                                <button data-h="168" onclick="setHistHours(168, this)">7D</button>
+                                <button data-h="720" onclick="setHistHours(720, this)">30D</button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="sd-hist-strip">
+                        <div class="sd-hist-cell">
+                            <div class="sd-kpi-label">Max RX (In)</div>
+                            <div class="sd-mono fw-bold mt-1" style="font-size:1.05rem; color:var(--sd-green);" id="hMaxRx">0.00 Mbps</div>
+                        </div>
+                        <div class="sd-hist-cell">
+                            <div class="sd-kpi-label">Avg RX (In)</div>
+                            <div class="sd-mono fw-bold mt-1" style="font-size:1.05rem;" id="hAvgRx">0.00 Mbps</div>
+                        </div>
+                        <div class="sd-hist-cell">
+                            <div class="sd-kpi-label">Max TX (Out)</div>
+                            <div class="sd-mono fw-bold mt-1" style="font-size:1.05rem; color:var(--sd-cyan);" id="hMaxTx">0.00 Mbps</div>
+                        </div>
+                        <div class="sd-hist-cell">
+                            <div class="sd-kpi-label">Avg TX (Out)</div>
+                            <div class="sd-mono fw-bold mt-1" style="font-size:1.05rem;" id="hAvgTx">0.00 Mbps</div>
+                        </div>
+                        <div class="sd-hist-cell">
+                            <div class="sd-kpi-label">Waktu Peak</div>
+                            <div class="sd-mono fw-bold mt-1" style="font-size:0.9rem;" id="hPeakTime">-</div>
+                        </div>
+                    </div>
+                    <div class="p-3" style="height: 340px; position: relative;">
+                        <canvas id="serverTrafficChart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+        let liveTimer = null;
+        let lastSnapshot = null;
+        let activeCatFilter = 'all';
+        let activeHistHours = 24;
+        let trafficChart = null;
+        let histSelectPopulated = false;
+
+        function esc(s) {
+            return String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        }
+        function fmtRate(v) {
+            if (v === null || v === undefined || isNaN(v)) return '-';
+            const n = Number(v);
+            if (n >= 1000) return (n / 1000).toFixed(2) + ' Gbps';
+            if (n < 1 && n > 0) return Math.round(n * 1000) + ' Kbps';
+            return n.toFixed(2) + ' Mbps';
+        }
+        function fmtWib(iso) {
+            if (!iso) return '-';
+            try {
+                return new Date(iso).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' WIB';
+            } catch (_) { return iso; }
+        }
+        function barColor(pct) {
+            if (pct >= 85) return 'var(--sd-red)';
+            if (pct >= 70) return 'var(--sd-amber)';
+            return 'var(--sd-green)';
+        }
+
+        function switchTab(name, btn) {
+            document.querySelectorAll('.sd-tab').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            document.getElementById('tab-live').style.display = name === 'live' ? 'block' : 'none';
+            document.getElementById('tab-history').style.display = name === 'history' ? 'block' : 'none';
+            if (name === 'history') loadHistory();
+        }
+
+        function setCatFilter(cat, btn) {
+            activeCatFilter = cat;
+            document.querySelectorAll('#catFilterPills .sd-pill').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            if (lastSnapshot) renderRouters(lastSnapshot);
+        }
+
+        function setHistHours(h, btn) {
+            activeHistHours = h;
+            document.querySelectorAll('#histRangeSeg button').forEach(b => b.classList.remove('active'));
+            if (btn) btn.classList.add('active');
+            loadHistory();
+        }
+
+        function populateHistFilters(snap) {
+            if (histSelectPopulated || !snap || !snap.routers) return;
+            const rSel = document.getElementById('histRouterSel');
+            const iSel = document.getElementById('histIfaceSel');
+            rSel.innerHTML = '<option value="all">Semua Router</option>' + snap.routers.map(r =>
+                `<option value="${r.id}">${esc(r.name)} (${esc(r.ip_address)})</option>`
+            ).join('');
+
+            const seen = new Set();
+            let ifaceOpts = `
+                <optgroup label="Per Kategori">
+                    <option value="cat:metro">Kategori: Metro</option>
+                    <option value="cat:backup">Kategori: Backup</option>
+                    <option value="cat:ethernet">Kategori: Ethernet / SFP</option>
+                    <option value="cat:all">Semua Interface</option>
+                </optgroup>
+                <optgroup label="Per Interface">
+            `;
+            for (const r of snap.routers) {
+                for (const inf of (r.interfaces || [])) {
+                    if (seen.has(inf.name)) continue;
+                    seen.add(inf.name);
+                    ifaceOpts += `<option value="if:${esc(inf.name)}">${esc(inf.name)} [${inf.category.toUpperCase()}]</option>`;
+                }
+            }
+            ifaceOpts += '</optgroup>';
+            iSel.innerHTML = ifaceOpts;
+            histSelectPopulated = true;
+        }
+
+        function onHistRouterChange() { loadHistory(); }
+
+        function renderSnapshot(snap) {
+            lastSnapshot = snap;
+            populateHistFilters(snap);
+
+            document.getElementById('kpiRouters').textContent = `${snap.routers_online} / ${snap.routers_total}`;
+            const avgLat = snap.routers.filter(r => r.online).map(r => r.latency_ms);
+            document.getElementById('kpiLatency').textContent = avgLat.length ? `${Math.round(avgLat.reduce((a,b)=>a+b,0)/avgLat.length)} ms` : '-';
+
+            const g = snap.global || {};
+            document.getElementById('kpiMetroRx').textContent = fmtRate(g.metro?.rx_mbps || 0);
+            document.getElementById('kpiMetroTx').textContent = fmtRate(g.metro?.tx_mbps || 0);
+            document.getElementById('kpiMetroStatus').textContent = `${g.metro?.up || 0}/${g.metro?.count || 0} UP`;
+
+            document.getElementById('kpiBackupRx').textContent = fmtRate(g.backup?.rx_mbps || 0);
+            document.getElementById('kpiBackupTx').textContent = fmtRate(g.backup?.tx_mbps || 0);
+            document.getElementById('kpiBackupStatus').textContent = `${g.backup?.up || 0}/${g.backup?.count || 0} UP`;
+
+            document.getElementById('kpiEthTx').textContent = fmtRate(g.ethernet?.tx_mbps || 0);
+            document.getElementById('kpiEthRx').textContent = fmtRate(g.ethernet?.rx_mbps || 0);
+            document.getElementById('kpiEthPorts').textContent = `${g.ethernet?.up || 0}/${g.ethernet?.count || 0} UP`;
+
+            const nowStr = new Date().toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour12: false });
+            document.getElementById('lblLastUpdate').textContent = `${nowStr} WIB`;
+
+            renderRouters(snap);
+        }
+
+        function renderRouters(snap) {
+            const box = document.getElementById('routersContainer');
+            if (!snap.routers || snap.routers.length === 0) {
+                box.innerHTML = '<div class="sd-card p-4 text-center text-muted">Belum ada router MikroTik aktif di database.</div>';
+                return;
+            }
+
+            box.innerHTML = snap.routers.map(r => {
+                if (!r.online) {
+                    return `
+                        <div class="sd-card">
+                            <div class="sd-card-head">
+                                <div class="sd-card-title">
+                                    <i class="bi bi-router text-danger"></i> ${esc(r.name)}
+                                    <span class="sd-mono text-muted" style="font-size:0.78rem;">${esc(r.ip_address)}</span>
+                                </div>
+                                <span class="sd-badge sd-badge-down">SNMP Offline</span>
+                            </div>
+                            <div class="p-3 text-danger small"><i class="bi bi-exclamation-triangle me-1"></i>${esc(r.error || 'Router tidak merespons SNMP')}</div>
+                        </div>
+                    `;
+                }
+
+                const ifaces = (r.interfaces || []).filter(i => activeCatFilter === 'all' || i.category === activeCatFilter);
+                const maxScale = Math.max(100, ...ifaces.map(i => Math.max(i.rx_mbps || 0, i.tx_mbps || 0)));
+
+                const rowsHtml = ifaces.length === 0
+                    ? '<tr><td colspan="6" class="text-center text-muted py-4">Tidak ada interface untuk kategori ini.</td></tr>'
+                    : ifaces.map(inf => {
+                        const catBadge = inf.category === 'metro'
+                            ? '<span class="sd-badge sd-badge-metro">METRO</span>'
+                            : (inf.category === 'backup' ? '<span class="sd-badge sd-badge-backup">BACKUP</span>' : '<span class="sd-badge sd-badge-eth">ETHERNET</span>');
+                        const rxPct = Math.min(100, ((inf.rx_mbps || 0) / maxScale) * 100);
+                        const txPct = Math.min(100, ((inf.tx_mbps || 0) / maxScale) * 100);
+                        return `
+                            <tr>
+                                <td>
+                                    <span class="sd-dot ${inf.up ? 'up' : 'down'}"></span>
+                                    <span class="fw-semibold">${esc(inf.name)}</span>
+                                </td>
+                                <td>${catBadge}</td>
+                                <td>
+                                    <span class="sd-badge ${inf.up ? 'sd-badge-up' : 'sd-badge-down'}">${inf.up ? 'RUNNING' : 'DOWN'}</span>
+                                </td>
+                                <td>
+                                    <div class="sd-mono fw-semibold" style="color:var(--sd-green);">${fmtRate(inf.rx_mbps)}</div>
+                                    <div class="sd-mini-bar"><div style="width:${rxPct}%; background:var(--sd-green);"></div></div>
+                                </td>
+                                <td>
+                                    <div class="sd-mono fw-semibold" style="color:var(--sd-cyan);">${fmtRate(inf.tx_mbps)}</div>
+                                    <div class="sd-mini-bar"><div style="width:${txPct}%; background:var(--sd-cyan);"></div></div>
+                                </td>
+                                <td class="sd-mono" style="font-size:0.75rem;">
+                                    <div><span style="color:var(--sd-green);">↓</span> ${fmtRate(inf.max_rx_mbps)}</div>
+                                    <div><span style="color:var(--sd-cyan);">↑</span> ${fmtRate(inf.max_tx_mbps)}</div>
+                                </td>
+                            </tr>
+                        `;
+                    }).join('');
+
+                const cpuPct = r.cpu_percent ?? 0;
+                const ramPct = r.ram_percent ?? 0;
+                const extraHw = [r.temperature_c != null ? `${r.temperature_c}°C` : null, r.voltage_v != null ? `${r.voltage_v}V` : null].filter(Boolean).join(' · ');
+
+                return `
+                    <div class="sd-card">
+                        <div class="sd-card-head">
+                            <div class="sd-card-title">
+                                <i class="bi bi-router-fill" style="color:var(--sd-accent);"></i>
+                                <span>${esc(r.name)}</span>
+                                <span class="sd-badge sd-badge-metro">${esc(r.model || 'RouterOS')}${r.ros_version ? ' v' + esc(r.ros_version) : ''}</span>
+                                <span class="sd-mono text-muted" style="font-size:0.76rem;">${esc(r.ip_address)}</span>
+                            </div>
+                            <span class="sd-badge sd-badge-up"><span class="sd-dot up" style="margin-right:3px;"></span>Online · ${r.latency_ms}ms</span>
+                        </div>
+                        <div class="sd-sys-strip">
+                            <div class="sd-sys-item">
+                                <div class="sd-sys-lbl"><span>CPU (${r.cpu_cores || '-'} core)</span><span class="sd-mono fw-bold" style="color:var(--sd-text);">${r.cpu_percent != null ? cpuPct + '%' : 'N/A'}</span></div>
+                                <div class="sd-bar"><div class="sd-bar-fill" style="width:${cpuPct}%; background:${barColor(cpuPct)};"></div></div>
+                            </div>
+                            <div class="sd-sys-item">
+                                <div class="sd-sys-lbl"><span>RAM ${r.ram_used_mb != null ? `(${r.ram_used_mb}/${r.ram_total_mb} MB)` : ''}</span><span class="sd-mono fw-bold" style="color:var(--sd-text);">${r.ram_percent != null ? ramPct + '%' : 'N/A'}</span></div>
+                                <div class="sd-bar"><div class="sd-bar-fill" style="width:${ramPct}%; background:${barColor(ramPct)};"></div></div>
+                            </div>
+                            <div class="sd-sys-item">
+                                <div class="sd-sys-lbl"><span>Uptime</span></div>
+                                <div class="sd-mono fw-semibold" style="font-size:0.84rem; color:var(--sd-text);">${esc(r.uptime_text || '-')}</div>
+                            </div>
+                            <div class="sd-sys-item">
+                                <div class="sd-sys-lbl"><span>Identity / Hardware</span></div>
+                                <div class="sd-mono fw-semibold" style="font-size:0.8rem; color:var(--sd-text);">${esc(r.sys_name || '-')}${extraHw ? ' · ' + esc(extraHw) : ''}</div>
+                            </div>
+                        </div>
+                        <div class="sd-table-wrap">
+                            <table class="sd-table">
+                                <thead>
+                                    <tr>
+                                        <th>Interface</th>
+                                        <th>Kategori</th>
+                                        <th>Status</th>
+                                        <th>RX / Download (In)</th>
+                                        <th>TX / Upload (Out)</th>
+                                        <th>Max Peak (DB)</th>
+                                    </tr>
+                                </thead>
+                                <tbody>${rowsHtml}</tbody>
+                            </table>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        async function fetchLive(manual = false) {
+            try {
+                const res = await fetch('/admin/mikrotik/api/server-dashboard/live', { credentials: 'same-origin' });
+                const json = await res.json();
+                if (json.success && json.data) {
+                    renderSnapshot(json.data);
+                }
+            } catch (err) {
+                if (manual) console.error('Live SNMP fetch failed:', err);
+            }
+        }
+
+        async function loadHistory() {
+            const routerId = document.getElementById('histRouterSel').value;
+            const ifaceRaw = document.getElementById('histIfaceSel').value;
+            const qs = new URLSearchParams({ hours: String(activeHistHours) });
+            if (routerId && routerId !== 'all') qs.set('router_id', routerId);
+            if (ifaceRaw.startsWith('if:')) qs.set('interface_name', ifaceRaw.slice(3));
+            else if (ifaceRaw.startsWith('cat:')) qs.set('category', ifaceRaw.slice(4));
+
+            try {
+                const res = await fetch(`/admin/mikrotik/api/server-dashboard/history?${qs.toString()}`, { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success || !json.data) return;
+                const { series, summary } = json.data;
+                document.getElementById('hMaxRx').textContent = fmtRate(summary.max_rx_mbps);
+                document.getElementById('hAvgRx').textContent = fmtRate(summary.avg_rx_mbps);
+                document.getElementById('hMaxTx').textContent = fmtRate(summary.max_tx_mbps);
+                document.getElementById('hAvgTx').textContent = fmtRate(summary.avg_tx_mbps);
+                document.getElementById('hPeakTime').textContent = fmtWib(summary.peak_time);
+                renderChart(series);
+            } catch (err) {
+                console.error('History fetch error:', err);
+            }
+        }
+
+        function renderChart(series) {
+            const ctx = document.getElementById('serverTrafficChart').getContext('2d');
+            const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+            const gridColor = isDark ? 'rgba(148,163,184,0.12)' : 'rgba(148,163,184,0.22)';
+            const tickColor = isDark ? '#94a3b8' : '#64748b';
+
+            const labels = series.map(p => {
+                const d = new Date(p.time);
+                return activeHistHours > 24
+                    ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })
+                    : d.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', hour12: false });
+            });
+
+            const gradRx = ctx.createLinearGradient(0, 0, 0, 300);
+            gradRx.addColorStop(0, 'rgba(16, 185, 129, 0.28)');
+            gradRx.addColorStop(1, 'rgba(16, 185, 129, 0.0)');
+            const gradTx = ctx.createLinearGradient(0, 0, 0, 300);
+            gradTx.addColorStop(0, 'rgba(14, 165, 233, 0.22)');
+            gradTx.addColorStop(1, 'rgba(14, 165, 233, 0.0)');
+
+            if (trafficChart) trafficChart.destroy();
+            trafficChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels,
+                    datasets: [
+                        { label: 'RX / Download (Mbps)', data: series.map(p => p.rx_mbps), borderColor: '#10b981', backgroundColor: gradRx, borderWidth: 2, tension: 0.35, fill: true, pointRadius: 0, pointHoverRadius: 4 },
+                        { label: 'TX / Upload (Mbps)', data: series.map(p => p.tx_mbps), borderColor: '#0ea5e9', backgroundColor: gradTx, borderWidth: 2, tension: 0.35, fill: true, pointRadius: 0, pointHoverRadius: 4 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: { legend: { labels: { color: tickColor, usePointStyle: true, boxWidth: 8 } } },
+                    scales: {
+                        x: { grid: { display: false }, ticks: { color: tickColor, maxTicksLimit: 10, font: { size: 11 } } },
+                        y: { beginAtZero: true, grid: { color: gridColor, borderDash: [4, 4] }, ticks: { color: tickColor, font: { size: 11 }, callback: v => v + ' Mbps' } }
+                    }
+                }
+            });
+        }
+
+        async function resetPeaks() {
+            if (!confirm('Reset seluruh rekor Max RX/TX Peak di database?')) return;
+            await fetch('/admin/mikrotik/api/server-dashboard/reset-peaks', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'same-origin',
+                body: JSON.stringify({})
+            });
+            fetchLive(true);
+        }
+
+        function startLiveLoop() {
+            if (liveTimer) clearInterval(liveTimer);
+            liveTimer = setInterval(() => {
+                if (document.getElementById('chkLive').checked && !document.hidden) {
+                    fetchLive(false);
+                }
+            }, 5000);
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            fetchLive(true);
+            startLiveLoop();
+        });
+    </script>
+</body>
+</html>
