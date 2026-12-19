@@ -1399,9 +1399,12 @@ function startServer(portToUse) {
         require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
         // Pisahkan tabel log/histori besar ke data/logs.db (zero-loss, idempotent) sebelum sampler mulai
-        await require('./services/logDatabaseService').migrateLogTablesToLogsDb().catch((err) => logger.warn(`[LOGS-DB] ${err.message}`));
-        require('./services/oltTrafficStatsService').startBackgroundSampler();
-        require('./services/mikrotikSnmpMonitorService').startSampler(60000);
+        require('./services/logDatabaseService').migrateLogTablesToLogsDb()
+            .catch((err) => logger.warn(`[LOGS-DB] ${err.message}`))
+            .finally(() => {
+                require('./services/oltTrafficStatsService').startBackgroundSampler();
+                require('./services/mikrotikSnmpMonitorService').startSampler(60000);
+            });
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);
             logger.info(`ðŸŒ Web Portal tersedia di: http://localhost:${port}`);
