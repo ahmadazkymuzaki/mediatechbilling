@@ -143,11 +143,12 @@ async function defaultProbeRoutes(overrideCfg = null) {
     const targetRouterId = cfg.router_id || alertCfg.routerId || '';
     let routers = targetRouterId
         ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [targetRouterId])
-        : await dbAll('SELECT * FROM routers WHERE is_active = 1');
+        : await dbAll('SELECT * FROM routers WHERE is_active = 1 ORDER BY id ASC');
     if (!routers.length && targetRouterId) {
-        routers = await dbAll('SELECT * FROM routers WHERE is_active = 1');
+        routers = await dbAll('SELECT * FROM routers WHERE is_active = 1 ORDER BY id ASC');
     }
 
+    const wantedMetro = String(cfg.metro_interface || '').trim().toLowerCase();
     let reachable = false;
     let lastNormalRouter = '';
     for (const router of routers) {
@@ -156,17 +157,32 @@ async function defaultProbeRoutes(overrideCfg = null) {
             if (!conn) continue;
             reachable = true;
             const routes = await withTimeout(conn.write('/ip/route/print'), 3000);
+
+            // Jika router_id belum dikunci dan metro_interface diisi (mis. SFP3_INPUT METRO IFORTE),
+            // lewati router cabang (mis. Mikrotik Maos) yang memang tidak punya interface tersebut di tabel route-nya!
+            if (!targetRouterId && wantedMetro && Array.isArray(routes)) {
+                const hasMetroIface = routes.some((r) => {
+                    const gw = String(r.gateway || '').toLowerCase();
+                    const imm = String(r['immediate-gw'] || '').toLowerCase();
+                    return gw.includes(wantedMetro) || imm.includes(wantedMetro);
+                });
+                if (!hasMetroIface) continue;
+            }
+
             const res = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '', {
                 metroInterface: cfg.metro_interface,
                 backupInterfaces: cfg.backup_interfaces
             });
             if (res.aktif) {
+                const dedupGw = Array.from(new Set(
+                    String(res.gateway_aktif || '').split(',').map((s) => s.trim()).filter(Boolean)
+                )).join(', ');
                 return {
                     reachable: true,
                     state: res.jenis,
                     router: router.name,
                     jalur_utama: res.jalur_utama || cfg.metro_interface || '',
-                    gateway_aktif: res.gateway_aktif || ''
+                    gateway_aktif: dedupGw
                 };
             }
             if (!lastNormalRouter) lastNormalRouter = router.name;
