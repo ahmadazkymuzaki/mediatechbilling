@@ -1404,6 +1404,7 @@ function startServer(portToUse) {
             .finally(() => {
                 require('./services/oltTrafficStatsService').startBackgroundSampler();
                 require('./services/mikrotikSnmpMonitorService').startSampler(60000);
+                require('./services/apSnmpMonitorService').startSampler(60000);
             });
         const server = app.listen(port, () => {
             logger.info(`âœ… Server berhasil berjalan pada port ${port}`);

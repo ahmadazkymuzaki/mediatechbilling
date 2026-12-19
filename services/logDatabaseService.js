@@ -26,6 +26,7 @@ const LOG_TABLES = [
     'system_logs',
     'olt_traffic_history',
     'mikrotik_traffic_history',
+    'ap_snmp_history',
     // Secondary logs, events, audit trail & notifications
     'user_notifications',
     'admin_notifications',

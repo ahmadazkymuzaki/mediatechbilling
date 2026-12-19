@@ -1,22 +1,57 @@
 const express = require('express');
 const router = express.Router();
 const apService = require('../services/accessPointService');
+const apSnmpMonitor = require('../services/apSnmpMonitorService');
 const { createProxyMiddleware } = require('http-proxy-middleware');
 const { adminAuth } = require('./adminAuth');
 const logger = require('../config/logger');
 
-// GET all APs - Render View
+// GET all APs - Render Dashboard & Management View
 router.get('/', adminAuth, async (req, res) => {
     try {
         const aps = await apService.getAllAPs();
         res.render('admin/network/access-points/index', {
-            title: 'Manajemen Access Point',
+            title: 'Monitoring & Access Point',
             aps,
             page: 'ap_management'
         });
     } catch (error) {
         logger.error('[AP] Error fetching APs:', error);
         res.status(500).send('Terjadi kesalahan pada server');
+    }
+});
+
+// SNMP Monitoring API Routes (must come before /:id routes)
+router.get('/api/monitor/live', adminAuth, async (req, res) => {
+    try {
+        const force = req.query.force === '1' || req.query.force === 'true';
+        const data = await apSnmpMonitor.pollAllAps({ force });
+        res.json({ success: true, data });
+    } catch (error) {
+        logger.error('[AP-SNMP] live poll error:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.get('/api/monitor/history', adminAuth, async (req, res) => {
+    try {
+        const apId = req.query.ap_id ? Number(req.query.ap_id) : null;
+        const range = req.query.range || '24h';
+        const data = await apSnmpMonitor.getHistory({ apId, range });
+        res.json({ success: true, data });
+    } catch (error) {
+        logger.error('[AP-SNMP] history error:', error);
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+router.post('/api/monitor/reset-peaks', adminAuth, async (req, res) => {
+    try {
+        const apId = req.body && req.body.ap_id ? Number(req.body.ap_id) : null;
+        await apSnmpMonitor.resetPeaks(apId);
+        res.json({ success: true, message: 'Max Peak AP berhasil direset.' });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
     }
 });
 
