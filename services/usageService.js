@@ -55,9 +55,12 @@ class UsageService {
     async updateCustomerUsage(entry, year, month) {
         try {
             const { username, bytes_in, bytes_out } = entry;
+            const bIn = Number(bytes_in) || 0;
+            const bOut = Number(bytes_out) || 0;
+            const nowIso = new Date().toISOString();
             
-            // 1. Find customer
-            const customer = await dbGet('SELECT id FROM customers WHERE pppoe_username = ?', [username]);
+            // 1. Find customer (case-insensitive & trimmed)
+            const customer = await dbGet('SELECT id FROM customers WHERE LOWER(TRIM(pppoe_username)) = LOWER(TRIM(?))', [username]);
             if (!customer) return;
 
             await dbTransaction(async (db) => {
@@ -68,35 +71,43 @@ class UsageService {
                 );
 
                 if (!usage) {
-                    // Create new record
+                    // Seed langsung dengan pemakaian sesi aktif saat ini (bukan 0 MB!)
+                    const initDownMb = bOut / (1024 * 1024);
+                    const initUpMb = bIn / (1024 * 1024);
                     await db.run(
-                        'INSERT INTO customer_usage (customer_id, year, month, download_mb, upload_mb, last_session_bytes_down, last_session_bytes_up) VALUES (?, ?, ?, ?, ?, ?, ?)',
-                        [customer.id, year, month, 0, 0, bytes_out, bytes_in]
+                        'INSERT INTO customer_usage (customer_id, year, month, download_mb, upload_mb, last_session_bytes_down, last_session_bytes_up, last_updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                        [customer.id, year, month, initDownMb, initUpMb, bOut, bIn, nowIso]
                     );
                 } else {
                     // Calculate delta
                     let deltaDown = 0;
                     let deltaUp = 0;
 
-                    if (bytes_out >= usage.last_session_bytes_down) {
-                        deltaDown = bytes_out - usage.last_session_bytes_down;
+                    if (Number(usage.download_mb || 0) === 0 && Number(usage.upload_mb || 0) === 0 && (bOut > 0 || bIn > 0)) {
+                        // Pemulihan data lama yang sempat tersimpan 0 MB akibat bug insert pertama
+                        deltaDown = bOut;
+                        deltaUp = bIn;
                     } else {
-                        // Resumed or new session
-                        deltaDown = bytes_out;
-                    }
+                        if (bOut >= (usage.last_session_bytes_down || 0)) {
+                            deltaDown = bOut - (usage.last_session_bytes_down || 0);
+                        } else {
+                            // Resumed or new session
+                            deltaDown = bOut;
+                        }
 
-                    if (bytes_in >= usage.last_session_bytes_up) {
-                        deltaUp = bytes_in - usage.last_session_bytes_up;
-                    } else {
-                        deltaUp = bytes_in;
+                        if (bIn >= (usage.last_session_bytes_up || 0)) {
+                            deltaUp = bIn - (usage.last_session_bytes_up || 0);
+                        } else {
+                            deltaUp = bIn;
+                        }
                     }
 
                     const downMb = deltaDown / (1024 * 1024);
                     const upMb = deltaUp / (1024 * 1024);
 
                     await db.run(
-                        'UPDATE customer_usage SET download_mb = download_mb + ?, upload_mb = upload_mb + ?, last_session_bytes_down = ?, last_session_bytes_up = ?, last_updated = CURRENT_TIMESTAMP WHERE id = ?',
-                        [downMb, upMb, bytes_out, bytes_in, usage.id]
+                        'UPDATE customer_usage SET download_mb = download_mb + ?, upload_mb = upload_mb + ?, last_session_bytes_down = ?, last_session_bytes_up = ?, last_updated = ? WHERE id = ?',
+                        [downMb, upMb, bOut, bIn, nowIso, usage.id]
                     );
                 }
             });

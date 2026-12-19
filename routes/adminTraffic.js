@@ -64,11 +64,20 @@ router.get('/traffic/api/data', async (req, res) => {
             LEFT JOIN customer_usage cu ON c.id = cu.customer_id AND cu.year = ? AND cu.month = ?
             LEFT JOIN packages p ON c.package_id = p.id
             WHERE c.status != 'deleted' AND c.pppoe_username IS NOT NULL AND c.pppoe_username != ''
-            ORDER BY (cu.download_mb + cu.upload_mb) DESC
+            ORDER BY (COALESCE(cu.download_mb, 0) + COALESCE(cu.upload_mb, 0)) DESC
         `;
 
         const data = await dbAll(query, [year, month]);
         
+        const normalizeUtcIso = (ts) => {
+            if (!ts) return '-';
+            const s = String(ts).trim();
+            if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(s)) {
+                return s.replace(' ', 'T') + 'Z';
+            }
+            return s;
+        };
+
         // Transform the data slightly if needed
         const formattedData = data.map(item => ({
             id: item.id,
@@ -81,7 +90,7 @@ router.get('/traffic/api/data', async (req, res) => {
             download_formatted: item.download_mb ? (item.download_mb > 1024 ? (item.download_mb/1024).toFixed(2) + ' GB' : item.download_mb.toFixed(2) + ' MB') : '0 MB',
             upload_formatted: item.upload_mb ? (item.upload_mb > 1024 ? (item.upload_mb/1024).toFixed(2) + ' GB' : item.upload_mb.toFixed(2) + ' MB') : '0 MB',
             total_formatted: ((item.download_mb || 0) + (item.upload_mb || 0)) > 1024 ? (((item.download_mb || 0) + (item.upload_mb || 0))/1024).toFixed(2) + ' GB' : ((item.download_mb || 0) + (item.upload_mb || 0)).toFixed(2) + ' MB',
-            last_updated: item.last_updated || '-'
+            last_updated: normalizeUtcIso(item.last_updated)
         }));
 
         res.json({ data: formattedData });
