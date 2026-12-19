@@ -463,31 +463,17 @@ class HiosoSnmpService {
 
                 // Karena subtree walk membaca 100% ONU terdaftar di OLT, buang ONU lama yang sudah dihapus di OLT
                 const onus = buildEponOnus(cells, cached, { pruneMissing: statusWalk.ok });
-
-                // Perkaya penyebab offline (PwrDown / Dying_gasp vs Down / LOS) & Last-offtime:
-                // HiOSO SNMP (.3.2.1.39) & Telnet CLI tidak membedakan PwrDown vs Down,
-                // hanya halaman onuAllPonOnuList.asp (f[21]=1) yang melaporkan Dying_gasp.
-                // Cukup 1 request ringan (Connection: close) HANYA bila ada ONU offline; fallback ke Telnet bila web sibuk.
-                const hasOffline = onus.some((o) => !['up', 'online'].includes(String(o.status || '').toLowerCase()) && !o.stale_since);
-                let webEnriched = false;
-                if (hasOffline) {
-                    const webRes = await this.enrichOfflineOnusViaHiosoWeb(olt, onus);
-                    webEnriched = webRes.ok;
-                }
-                if (hasOffline && !webEnriched) {
-                    const telnetBudgetMs = Math.min(12000, Math.max(5000, 48000 - (Date.now() - started)));
-                    try {
-                        await hiosoTelnetService.enrichOfflineOnus(olt, onus, { budgetMs: telnetBudgetMs });
-                    } catch (telnetErr) {
-                        logger.warn(`[HIOSO] Telnet enrichment dilewati untuk ${olt.ip_address}: ${telnetErr.message}`);
-                    }
+                // Lengkapi Last-offtime / Last-uptime / OfflineEventCnt untuk ONU offline via 1 sesi Telnet CLI singkat (0 request Web UI)
+                const telnetBudgetMs = Math.min(12000, Math.max(5000, 48000 - (Date.now() - started)));
+                try {
+                    await hiosoTelnetService.enrichOfflineOnus(olt, onus, { budgetMs: telnetBudgetMs });
+                } catch (telnetErr) {
+                    logger.warn(`[HIOSO] Telnet enrichment dilewati untuk ${olt.ip_address}: ${telnetErr.message}`);
                 }
                 const elapsedSec = ((Date.now() - started) / 1000).toFixed(1);
                 const withRx = onus.filter((o) => o.rx_power && o.rx_power !== 'N/A').length;
                 const withLastOff = onus.filter((o) => !!o.last_offline).length;
-                const pwrDownCnt = onus.filter((o) => o.down_reason === 'power_down').length;
-                const losCnt = onus.filter((o) => o.down_reason === 'los').length;
-                logger.info(`[HIOSO] SNMP sync ${olt.ip_address} selesai dalam ${elapsedSec}s: ${onus.length} ONU (${withRx} RX, ${withLastOff} Last-offtime, ${pwrDownCnt} PwrDown, ${losCnt} LOS/Down)`);
+                logger.info(`[HIOSO] SNMP+Telnet sync ${olt.ip_address} selesai dalam ${elapsedSec}s: ${onus.length} ONU (${withRx} dengan RX power, ${withLastOff} dengan Last-offtime)`);
                 return onus;
             } finally {
                 try { session.close(); } catch (e) {}
@@ -692,69 +678,6 @@ class HiosoSnmpService {
                 reject(err);
             }
         });
-    }
-
-    /**
-     * Perkaya ONU offline HiOSO EPON dengan penyebab akurat (PwrDown / Dying_gasp vs Down / LOS)
-     * & Last-offtime menggunakan 1 HTTP GET ringan ke onuAllPonOnuList.asp (Connection: close).
-     * Aman terhadap "Too many connection": hanya dipanggil bila ada ONU offline & otomatis jeda 30 menit bila web sibuk.
-     */
-    async enrichOfflineOnusViaHiosoWeb(olt, onus) {
-        const busyKey = `${olt.ip_address}:${olt.web_port || 80}`;
-        const pausedUntil = webBusyUntil.get(busyKey);
-        if (pausedUntil && pausedUntil > Date.now()) {
-            return { ok: false, reason: 'busy_paused' };
-        }
-        try {
-            const baseUrl = `http://${olt.ip_address}:${olt.web_port || 80}`;
-            const auth = {
-                username: olt.username || 'admin',
-                password: olt.password || 'admin'
-            };
-            const reqOpts = {
-                auth,
-                timeout: 6000,
-                headers: { Referer: `${baseUrl}/`, Connection: 'close' }
-            };
-            let res;
-            try {
-                res = await axios.get(`${baseUrl}/onuAllPonOnuList.asp`, reqOpts);
-            } catch (err) {
-                if (!err.response || err.response.status !== 401) throw err;
-                res = await axios.get(`${baseUrl}/onuAllPonOnuList.asp`, reqOpts);
-            }
-            if (isWebBusyPage(res.data)) {
-                webBusyUntil.set(busyKey, Date.now() + WEB_BUSY_PAUSE_MS);
-                return { ok: false, reason: 'too_many_connection' };
-            }
-            if (res.status !== 200) return { ok: false, reason: `http_${res.status}` };
-            const webOnus = parseHiosoOnuTable(res.data);
-            if (!webOnus || !webOnus.length) return { ok: false, reason: 'empty_table' };
-
-            const byIdx = new Map(webOnus.map((w) => [String(w.index), w]));
-            let enriched = 0;
-            for (const onu of onus) {
-                const isUp = ['up', 'online'].includes(String(onu.status || '').toLowerCase());
-                if (isUp || onu.stale_since) continue;
-                const w = byIdx.get(String(onu.index));
-                if (!w) continue;
-                if (w.last_online) onu.last_online = w.last_online;
-                if (w.last_offline) onu.last_offline = w.last_offline;
-                if (w.offline_reason) onu.offline_reason = w.offline_reason;
-                if (w.offline_count != null) onu.offline_count = w.offline_count;
-                if (w.uptime) onu.uptime = w.uptime;
-                if (w.down_reason) onu.down_reason = w.down_reason;
-                if (w.down_evidence) onu.down_evidence = w.down_evidence;
-                enriched++;
-            }
-            return { ok: true, enriched };
-        } catch (err) {
-            if (err.response && isWebBusyPage(err.response.data)) {
-                webBusyUntil.set(busyKey, Date.now() + WEB_BUSY_PAUSE_MS);
-            }
-            logger.debug(`[HIOSO-WEB-ENRICH] ${olt.ip_address} dilewati (${err.message}), fallback ke Telnet`);
-            return { ok: false, reason: err.message };
-        }
     }
 
     /**
