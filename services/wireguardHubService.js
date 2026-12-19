@@ -239,6 +239,33 @@ async function allocateNextOctet(subnetPrefix, conn, interfaceName) {
 }
 
 /**
+ * Parse daftar subnet lokal cabang (dipisah koma atau baris baru, masing-masing CIDR /24).
+ */
+function parseRemoteSubnets(raw) {
+    if (!raw) return [];
+    const list = Array.isArray(raw)
+        ? raw
+        : String(raw).split(/[\n,;]+/);
+    const clean = [];
+    const seen = new Set();
+    for (const item of list) {
+        const s = String(item || '').trim();
+        if (!s) continue;
+        if (!/^\d{1,3}(\.\d{1,3}){3}\/24$/.test(s)) {
+            throw new Error(`Format subnet "${s}" harus CIDR /24 (contoh: 192.168.1.0/24).`);
+        }
+        if (!seen.has(s)) {
+            seen.add(s);
+            clean.push(s);
+        }
+    }
+    if (clean.length > 20) {
+        throw new Error('Maksimal 20 subnet lokal per router cabang.');
+    }
+    return clean;
+}
+
+/**
  * Generate script RouterOS v7 siap copy-paste untuk MikroTik Cabang.
  */
 function buildBranchScript({
@@ -253,11 +280,16 @@ function buildBranchScript({
     apiPort,
     apiUser,
     apiPass,
+    netmapPairs = [],
     virtualSubnet,
     remoteLocalSubnet
 }) {
     const safeName = sanitizeRosStr(branchName, 40);
     const safeIf = sanitizeRosStr(interfaceName, 32) || 'wg-billing';
+    const pairs = Array.isArray(netmapPairs) && netmapPairs.length > 0
+        ? netmapPairs
+        : (virtualSubnet && remoteLocalSubnet ? [{ virtualSubnet, localSubnet: remoteLocalSubnet }] : []);
+
     const lines = [
         `# ============================================================`,
         `# AUTO WIREGUARD SCRIPT — ${safeName}`,
@@ -277,15 +309,18 @@ function buildBranchScript({
         lines.push(`:if ([:len [/user find name="${sanitizeRosStr(apiUser, 32)}"]] = 0) do={ /user add name="${sanitizeRosStr(apiUser, 32)}" password="${sanitizeRosStr(apiPass, 64)}" group=full comment="MediaTech Billing" }`);
     }
 
-    if (virtualSubnet && remoteLocalSubnet) {
+    if (pairs.length > 0) {
         lines.push('');
         lines.push(`# ============================================================`);
-        lines.push(`# REMOTE MODEM / OLT ANTI-BENTROK (NETMAP 1:1)`);
-        lines.push(`# Akses dari Pusat/Billing: ${virtualSubnet} -> otomatis ke ${remoteLocalSubnet} di cabang`);
-        lines.push(`# Contoh: jika modem di cabang IP .10, akses dari pusat pakai IP virtual .10`);
+        lines.push(`# REMOTE MODEM / OLT ANTI-BENTROK (NETMAP 1:1 — ${pairs.length} SUBNET)`);
+        for (const p of pairs) {
+            lines.push(`# ${p.virtualSubnet} -> otomatis ke ${p.localSubnet} di cabang`);
+        }
         lines.push(`# ============================================================`);
-        lines.push(`/ip firewall nat add chain=dstnat in-interface="${safeIf}" dst-address=${virtualSubnet} action=netmap to-addresses=${remoteLocalSubnet} comment="MTBilling-WG Netmap Remote Modem"`);
-        lines.push(`/ip firewall nat add chain=srcnat src-address=${subnetPrefix}.0/24 dst-address=${remoteLocalSubnet} action=masquerade comment="MTBilling-WG Masq Remote Modem"`);
+        for (const p of pairs) {
+            lines.push(`/ip firewall nat add chain=dstnat in-interface="${safeIf}" dst-address=${p.virtualSubnet} action=netmap to-addresses=${p.localSubnet} comment="MTBilling-WG Netmap ${p.localSubnet}"`);
+            lines.push(`/ip firewall nat add chain=srcnat src-address=${subnetPrefix}.0/24 dst-address=${p.localSubnet} action=masquerade comment="MTBilling-WG Masq ${p.localSubnet}"`);
+        }
     }
 
     return lines.join('\n');
@@ -309,10 +344,7 @@ async function provisionBranchRouter(input = {}) {
     const apiPass = String(input.password || '').trim();
     if (!apiPass) throw new Error('Password API MikroTik cabang wajib diisi.');
 
-    const remoteLocalSubnet = String(input.remote_local_subnet || '').trim();
-    if (remoteLocalSubnet && !/^\d{1,3}(\.\d{1,3}){3}\/24$/.test(remoteLocalSubnet)) {
-        throw new Error('Format subnet lokal cabang harus CIDR /24 (contoh: 192.168.1.0/24).');
-    }
+    const remoteSubnets = parseRemoteSubnets(input.remote_local_subnet);
 
     const hub = await ensureHubInterface({
         hub_router_id: input.hub_router_id,
@@ -327,10 +359,17 @@ async function provisionBranchRouter(input = {}) {
 
     const octet = await allocateNextOctet(cfg.subnet_prefix, conn, cfg.interface_name);
     const tunnelIp = `${cfg.subnet_prefix}.${octet}`;
-    const virtualSubnet = remoteLocalSubnet ? `10.200.${octet}.0/24` : null;
+    const netmapPairs = remoteSubnets.map((localSubnet, idx) => ({
+        virtualSubnet: `10.${200 + idx}.${octet}.0/24`,
+        localSubnet
+    }));
+    const virtualSubnetStr = netmapPairs.length > 0 ? netmapPairs.map((p) => p.virtualSubnet).join(', ') : null;
+    const remoteLocalSubnetStr = netmapPairs.length > 0 ? netmapPairs.map((p) => p.localSubnet).join(', ') : null;
     const { privateKey: clientPrivateKey, publicKey: clientPublicKey } = generateKeyPair();
 
-    const allowedAddress = virtualSubnet ? `${tunnelIp}/32,${virtualSubnet}` : `${tunnelIp}/32`;
+    const allowedAddress = netmapPairs.length > 0
+        ? `${tunnelIp}/32,${netmapPairs.map((p) => p.virtualSubnet).join(',')}`
+        : `${tunnelIp}/32`;
 
     // 1. Tambah Peer di MikroTik Pusat
     await conn.write('/interface/wireguard/peers/add', [
@@ -345,19 +384,19 @@ async function provisionBranchRouter(input = {}) {
     const createdPeer = (peersAfter || []).find((p) => p['public-key'] === clientPublicKey);
     const hubPeerRosId = createdPeer ? createdPeer['.id'] : null;
 
-    // 2. Jika ada virtualSubnet, tambah static route di MikroTik Pusat agar server billing bisa langsung menjangkau 10.200.X.0/24
-    if (virtualSubnet) {
+    // 2. Jika ada virtualSubnets, tambah static route di MikroTik Pusat untuk setiap subnet
+    for (const pair of netmapPairs) {
         await conn.write('/ip/route/add', [
-            `=dst-address=${virtualSubnet}`,
+            `=dst-address=${pair.virtualSubnet}`,
             `=gateway=${tunnelIp}`,
-            `=comment=MTBilling-WG: ${branchName}`
-        ]).catch((e) => logger.warn(`[WG-HUB] Route add warning: ${e.message}`));
+            `=comment=MTBilling-WG: ${branchName} (${pair.localSubnet})`
+        ]).catch((e) => logger.warn(`[WG-HUB] Route add warning (${pair.virtualSubnet}): ${e.message}`));
     }
 
     // 3. Simpan router cabang ke tabel `routers`
     const desc = [
         'Auto WireGuard Tunnel',
-        virtualSubnet ? `Remote Modem: ${virtualSubnet} -> ${remoteLocalSubnet}` : null
+        netmapPairs.length > 0 ? `Netmap: ${netmapPairs.map((p) => `${p.virtualSubnet}->${p.localSubnet}`).join('; ')}` : null
     ].filter(Boolean).join(' | ');
 
     const routerInsert = await db.dbRun(
@@ -371,7 +410,7 @@ async function provisionBranchRouter(input = {}) {
     await db.dbRun(
         `INSERT INTO wireguard_peers (router_id, hub_router_id, peer_type, branch_name, tunnel_ip, client_public_key, hub_peer_ros_id, virtual_subnet, remote_local_subnet, api_port)
          VALUES (?, ?, 'router', ?, ?, ?, ?, ?, ?, ?)`,
-        [routerId, hubRouter.id, branchName, tunnelIp, clientPublicKey, hubPeerRosId, virtualSubnet, remoteLocalSubnet || null, apiPort]
+        [routerId, hubRouter.id, branchName, tunnelIp, clientPublicKey, hubPeerRosId, virtualSubnetStr, remoteLocalSubnetStr, apiPort]
     );
 
     const script = buildBranchScript({
@@ -386,16 +425,16 @@ async function provisionBranchRouter(input = {}) {
         apiPort,
         apiUser,
         apiPass,
-        virtualSubnet,
-        remoteLocalSubnet
+        netmapPairs
     });
 
     return {
         router_id: routerId,
         branch_name: branchName,
         tunnel_ip: tunnelIp,
-        virtual_subnet: virtualSubnet,
-        remote_local_subnet: remoteLocalSubnet || null,
+        virtual_subnet: virtualSubnetStr,
+        remote_local_subnet: remoteLocalSubnetStr,
+        netmap_pairs: netmapPairs,
         client_public_key: clientPublicKey,
         hub_endpoint: `${cfg.endpoint_host}:${cfg.listen_port}`,
         script
@@ -465,10 +504,13 @@ async function deletePeer(peerId) {
                 await conn.write('/interface/wireguard/peers/remove', [`=.id=${target['.id']}`]);
             }
             if (peer.virtual_subnet) {
-                const routes = await conn.write('/ip/route/print', [`?dst-address=${peer.virtual_subnet}`]).catch(() => []);
-                for (const rt of (routes || [])) {
-                    if (rt['.id'] && String(rt.comment || '').includes('MTBilling-WG')) {
-                        await conn.write('/ip/route/remove', [`=.id=${rt['.id']}`]).catch(() => {});
+                const vSubnets = String(peer.virtual_subnet).split(',').map((s) => s.trim()).filter(Boolean);
+                for (const vs of vSubnets) {
+                    const routes = await conn.write('/ip/route/print', [`?dst-address=${vs}`]).catch(() => []);
+                    for (const rt of (routes || [])) {
+                        if (rt['.id'] && String(rt.comment || '').includes('MTBilling-WG')) {
+                            await conn.write('/ip/route/remove', [`=.id=${rt['.id']}`]).catch(() => {});
+                        }
                     }
                 }
             }
