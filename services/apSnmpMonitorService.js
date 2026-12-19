@@ -290,6 +290,73 @@ function parseUbntStations(rows) {
     return Array.from(byKey.values());
 }
 
+function parseMikrotikAp(rows) {
+    // 1.3.6.1.4.1.14988.1.1.1.3.1.<col>.<ifIndex>
+    const out = {};
+    for (const { oid, value } of rows) {
+        const parts = oid.split('.');
+        const ifIdx = Number(parts[parts.length - 1]);
+        const col = Number(parts[parts.length - 2]);
+        if (!out.ifIndex && Number.isFinite(ifIdx)) out.ifIndex = ifIdx;
+        if (col === 2) out.tx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 3) out.rx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 4) out.ssid = cleanStr(value);
+        else if (col === 6) out.sta_count = Number(value);
+        else if (col === 7) out.frequency_mhz = Number(value);
+        else if (col === 8) out.band = cleanStr(value);
+        else if (col === 9) out.noise_dbm = Number(value);
+        else if (col === 10) out.ccq_pct = Number(value);
+    }
+    return out;
+}
+
+function parseMikrotikStat(rows) {
+    // 1.3.6.1.4.1.14988.1.1.1.1.1.<col>.<ifIndex>
+    const out = {};
+    for (const { oid, value } of rows) {
+        const parts = oid.split('.');
+        const ifIdx = Number(parts[parts.length - 1]);
+        const col = Number(parts[parts.length - 2]);
+        if (!out.ifIndex && Number.isFinite(ifIdx)) out.ifIndex = ifIdx;
+        if (col === 2) out.tx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 3) out.rx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 4) out.signal_dbm = Number(value);
+        else if (col === 5) out.ssid = cleanStr(value);
+        else if (col === 7) out.frequency_mhz = Number(value);
+        else if (col === 8) out.band = cleanStr(value);
+    }
+    return out;
+}
+
+function parseMikrotikRtab(rows) {
+    // 1.3.6.1.4.1.14988.1.1.1.2.1.<col>.<mac6>.<ifIndex>
+    const byKey = new Map();
+    const prefix = '1.3.6.1.4.1.14988.1.1.1.2.1.';
+    for (const { oid, value } of rows) {
+        if (!oid.startsWith(prefix)) continue;
+        const rest = oid.slice(prefix.length).split('.');
+        const col = Number(rest[0]);
+        const key = rest.slice(1).join('.');
+        if (!byKey.has(key)) {
+            const macOctets = rest.slice(1, 7).map((n) => Number(n).toString(16).padStart(2, '0')).join(':').toUpperCase();
+            byKey.set(key, { mac: rest.length >= 7 ? macOctets : '' });
+        }
+        const st = byKey.get(key);
+        if (col === 1) st.mac = bufferToMac(value);
+        else if (col === 3) st.signal_dbm = Number(value);
+        else if (col === 4) st.tx_bytes = snmpCounterToBigInt(value)?.toString() || null;
+        else if (col === 5) st.rx_bytes = snmpCounterToBigInt(value)?.toString() || null;
+        else if (col === 8) st.tx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 9) st.rx_rate_mbps = round2(Number(value) / 1e6);
+        else if (col === 12) {
+            const sec = Math.floor(Number(value) / 100);
+            st.conn_seconds = sec;
+            st.conn_time = formatUptime(sec);
+        } else if (col === 18) st.name = cleanStr(value);
+    }
+    return Array.from(byKey.values());
+}
+
 async function pollSingleAp(ap) {
     const apId = Number(ap.id);
     const base = {
@@ -368,8 +435,10 @@ async function pollSingleAp(ap) {
         const isUbnt = sysObjId.startsWith('1.3.6.1.4.1.41112')
             || String(ap.brand || '').toLowerCase().includes('ubnt')
             || String(ap.brand || '').toLowerCase().includes('ubiquiti');
+        const isMikrotik = sysObjId.startsWith('1.3.6.1.4.1.14988')
+            || String(ap.brand || '').toLowerCase().includes('mikrotik');
 
-        // 1. Wireless metrics (UBNT AirMAX MIB)
+        // 1. Wireless metrics (UBNT AirMAX MIB or MikroTik Wireless MIB)
         let primaryIfIndex = null;
         if (isUbnt) {
             const [radioRows, wlRows, airMaxRows, staRows] = await Promise.all([
@@ -405,30 +474,100 @@ async function pollSingleAp(ap) {
                 airmax_capacity: Number.isFinite(am.capacity_pct) ? am.capacity_pct : null
             };
             base.stations = stations;
+        } else if (isMikrotik) {
+            const [apRows, statRows, rtabRows] = await Promise.all([
+                snmpSubtree(session, '1.3.6.1.4.1.14988.1.1.1.3'),
+                snmpSubtree(session, '1.3.6.1.4.1.14988.1.1.1.1'),
+                snmpSubtree(session, '1.3.6.1.4.1.14988.1.1.1.2')
+            ]);
+            const mtAp = parseMikrotikAp(apRows);
+            const mtStat = parseMikrotikStat(statRows);
+            const stations = parseMikrotikRtab(rtabRows);
+            const isApMode = Boolean(mtAp.ssid || mtAp.frequency_mhz);
+
+            primaryIfIndex = mtAp.ifIndex || mtStat.ifIndex || null;
+            const signals = stations.map((s) => s.signal_dbm).filter((v) => Number.isFinite(v));
+            const avgSig = signals.length ? Math.round(signals.reduce((a, b) => a + b, 0) / signals.length) : null;
+
+            base.wireless = {
+                ssid: mtAp.ssid || mtStat.ssid || null,
+                mode: isApMode ? 'AP Bridge' : (mtStat.ssid ? 'Station' : null),
+                frequency_mhz: mtAp.frequency_mhz ?? mtStat.frequency_mhz ?? null,
+                channel_width_mhz: null,
+                tx_power_dbm: null,
+                distance_m: null,
+                antenna: mtAp.band || mtStat.band || null,
+                security: null,
+                signal_dbm: Number.isFinite(mtStat.signal_dbm) ? mtStat.signal_dbm : avgSig,
+                noise_dbm: Number.isFinite(mtAp.noise_dbm) ? mtAp.noise_dbm : null,
+                rssi: null,
+                ccq_pct: Number.isFinite(mtAp.ccq_pct) ? mtAp.ccq_pct : null,
+                tx_rate_mbps: mtAp.tx_rate_mbps ?? mtStat.tx_rate_mbps ?? (stations[0]?.tx_rate_mbps ?? null),
+                rx_rate_mbps: mtAp.rx_rate_mbps ?? mtStat.rx_rate_mbps ?? (stations[0]?.rx_rate_mbps ?? null),
+                sta_count: Number.isFinite(mtAp.sta_count) ? mtAp.sta_count : stations.length,
+                airmax_enabled: null,
+                airmax_quality: null,
+                airmax_capacity: null
+            };
+            base.stations = stations;
         }
 
-        // 2. CPU & RAM (Frogfoot MIB for airOS, fallback HOST-RESOURCES / UCD)
-        try {
-            const frogMap = await snmpGet(session, [
-                '1.3.6.1.4.1.10002.1.1.1.1.1.0', // memTotal KB
-                '1.3.6.1.4.1.10002.1.1.1.1.2.0', // memFree KB
-                '1.3.6.1.4.1.10002.1.1.1.1.3.0', // memBuffer KB
-                '1.3.6.1.4.1.10002.1.1.1.4.2.1.3.1' // load 1m (percentage-like)
-            ]);
-            const memTotal = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.1.0']);
-            const memFree = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.2.0']);
-            const memBuf = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.3.0']) || 0;
-            if (Number.isFinite(memTotal) && memTotal > 0 && Number.isFinite(memFree)) {
-                const usedKb = Math.max(0, memTotal - memFree - memBuf);
-                base.ram_total_mb = round2(memTotal / 1024);
-                base.ram_used_mb = round2(usedKb / 1024);
-                base.ram_pct = round2((usedKb / memTotal) * 100);
-            }
-            const load1 = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.4.2.1.3.1']);
-            if (Number.isFinite(load1) && load1 >= 0) {
-                base.cpu_pct = Math.min(100, Math.round(load1));
-            }
-        } catch (_) {}
+        // 2. CPU & RAM (Frogfoot MIB for airOS, fallback HOST-RESOURCES for MikroTik/Generic)
+        if (isUbnt) {
+            try {
+                const frogMap = await snmpGet(session, [
+                    '1.3.6.1.4.1.10002.1.1.1.1.1.0', // memTotal KB
+                    '1.3.6.1.4.1.10002.1.1.1.1.2.0', // memFree KB
+                    '1.3.6.1.4.1.10002.1.1.1.1.3.0', // memBuffer KB
+                    '1.3.6.1.4.1.10002.1.1.1.4.2.1.3.1' // load 1m (percentage-like)
+                ]);
+                const memTotal = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.1.0']);
+                const memFree = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.2.0']);
+                const memBuf = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.1.3.0']) || 0;
+                if (Number.isFinite(memTotal) && memTotal > 0 && Number.isFinite(memFree)) {
+                    const usedKb = Math.max(0, memTotal - memFree - memBuf);
+                    base.ram_total_mb = round2(memTotal / 1024);
+                    base.ram_used_mb = round2(usedKb / 1024);
+                    base.ram_pct = round2((usedKb / memTotal) * 100);
+                }
+                const load1 = Number(frogMap['1.3.6.1.4.1.10002.1.1.1.4.2.1.3.1']);
+                if (Number.isFinite(load1) && load1 >= 0) {
+                    base.cpu_pct = Math.min(100, Math.round(load1));
+                }
+            } catch (_) {}
+        }
+
+        if (base.cpu_pct === null || base.ram_pct === null) {
+            try {
+                const [cpuRows, storDescrRows, storUnitRows, storSizeRows, storUsedRows] = await Promise.all([
+                    snmpSubtree(session, '1.3.6.1.2.1.25.3.3.1.2'),
+                    snmpSubtree(session, '1.3.6.1.2.1.25.2.3.1.3'),
+                    snmpSubtree(session, '1.3.6.1.2.1.25.2.3.1.4'),
+                    snmpSubtree(session, '1.3.6.1.2.1.25.2.3.1.5'),
+                    snmpSubtree(session, '1.3.6.1.2.1.25.2.3.1.6')
+                ]);
+                if (base.cpu_pct === null && cpuRows.length) {
+                    const loads = cpuRows.map((r) => Number(r.value)).filter((v) => Number.isFinite(v));
+                    if (loads.length) {
+                        base.cpu_pct = Math.round(loads.reduce((a, b) => a + b, 0) / loads.length);
+                    }
+                }
+                if (base.ram_pct === null && storDescrRows.length) {
+                    const ramRow = storDescrRows.find((r) => /main\s*memory|ram|physical\s*memory/i.test(cleanStr(r.value)));
+                    if (ramRow) {
+                        const idx = ramRow.oid.split('.').pop();
+                        const unit = Number(storUnitRows.find((r) => r.oid.endsWith(`.${idx}`))?.value) || 1024;
+                        const size = Number(storSizeRows.find((r) => r.oid.endsWith(`.${idx}`))?.value);
+                        const used = Number(storUsedRows.find((r) => r.oid.endsWith(`.${idx}`))?.value);
+                        if (Number.isFinite(size) && size > 0 && Number.isFinite(used)) {
+                            base.ram_total_mb = round2((size * unit) / (1024 * 1024));
+                            base.ram_used_mb = round2((used * unit) / (1024 * 1024));
+                            base.ram_pct = round2((used / size) * 100);
+                        }
+                    }
+                }
+            } catch (_) {}
+        }
 
         // 3. Interface traffic counters (prefer wireless ath0/wlan, fallback eth0)
         const ifDescrRows = await snmpSubtree(session, '1.3.6.1.2.1.2.2.1.2');
