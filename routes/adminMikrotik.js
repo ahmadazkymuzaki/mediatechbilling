@@ -608,6 +608,17 @@ router.get('/mikrotik/api/server-dashboard/history', adminAuth, async (req, res)
   }
 });
 
+// POST: Ubah kategori interface per-router (metro / backup / ethernet)
+router.post('/mikrotik/api/server-dashboard/interface-role', adminAuth, async (req, res) => {
+  try {
+    const { router_id, interface_name, category } = req.body || {};
+    const data = await mikrotikSnmpMonitor.setInterfaceRole(router_id, interface_name, category);
+    res.json({ success: true, message: `Kategori ${interface_name} diubah ke ${String(category).toUpperCase()}`, data });
+  } catch (err) {
+    res.status(400).json({ success: false, message: err.message });
+  }
+});
+
 // POST: Reset rekor puncak (Max RX/TX) per router atau semua router
 router.post('/mikrotik/api/server-dashboard/reset-peaks', adminAuth, async (req, res) => {
   try {

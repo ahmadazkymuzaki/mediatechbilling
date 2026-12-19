@@ -112,6 +112,10 @@
         .sd-hist-cell { padding: 11px 14px; border-right: 1px solid var(--sd-border); }
         .sd-hist-cell:last-child { border-right: none; }
         .sd-select { padding: 5px 28px 5px 10px; border-radius: 8px; border: 1px solid var(--sd-border); background: var(--sd-card); color: var(--sd-text); font-size: 0.78rem; font-weight: 500; }
+        .sd-cat-select { padding: 3px 22px 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 700; border: 1px solid transparent; cursor: pointer; appearance: auto; }
+        .sd-cat-select.cat-metro { background: rgba(79,70,229,0.12); color: var(--sd-accent); border-color: rgba(79,70,229,0.25); }
+        .sd-cat-select.cat-backup { background: rgba(217,119,6,0.13); color: var(--sd-amber); border-color: rgba(217,119,6,0.28); }
+        .sd-cat-select.cat-ethernet { background: rgba(100,116,139,0.12); color: var(--sd-muted); border-color: var(--sd-border); }
 
         @media (max-width: 991.98px) {
             .sd-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -407,9 +411,15 @@
                 const rowsHtml = ifaces.length === 0
                     ? '<tr><td colspan="6" class="text-center text-muted py-4">Tidak ada interface untuk kategori ini.</td></tr>'
                     : ifaces.map(inf => {
-                        const catBadge = inf.category === 'metro'
-                            ? '<span class="sd-badge sd-badge-metro">METRO</span>'
-                            : (inf.category === 'backup' ? '<span class="sd-badge sd-badge-backup">BACKUP</span>' : '<span class="sd-badge sd-badge-eth">ETHERNET</span>');
+                        const catCls = inf.category === 'metro' ? 'cat-metro' : (inf.category === 'backup' ? 'cat-backup' : 'cat-ethernet');
+                        const catSelect = `
+                            <select class="sd-cat-select ${catCls}" title="Ubah jalur Metro / Backup / Ethernet"
+                                onchange="changeInterfaceRole(${r.id}, '${esc(inf.name).replace(/'/g, "\\'")}', this.value)">
+                                <option value="metro" ${inf.category === 'metro' ? 'selected' : ''}>METRO</option>
+                                <option value="backup" ${inf.category === 'backup' ? 'selected' : ''}>BACKUP</option>
+                                <option value="ethernet" ${inf.category === 'ethernet' ? 'selected' : ''}>ETHERNET</option>
+                            </select>
+                        `;
                         const rxPct = Math.min(100, ((inf.rx_mbps || 0) / maxScale) * 100);
                         const txPct = Math.min(100, ((inf.tx_mbps || 0) / maxScale) * 100);
                         return `
@@ -418,7 +428,7 @@
                                     <span class="sd-dot ${inf.up ? 'up' : 'down'}"></span>
                                     <span class="fw-semibold">${esc(inf.name)}</span>
                                 </td>
-                                <td>${catBadge}</td>
+                                <td>${catSelect}</td>
                                 <td>
                                     <span class="sd-badge ${inf.up ? 'sd-badge-up' : 'sd-badge-down'}">${inf.up ? 'RUNNING' : 'DOWN'}</span>
                                 </td>
@@ -568,6 +578,22 @@
                     }
                 }
             });
+        }
+
+        async function changeInterfaceRole(routerId, interfaceName, category) {
+            try {
+                const res = await fetch('/admin/mikrotik/api/server-dashboard/interface-role', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ router_id: routerId, interface_name: interfaceName, category })
+                });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'Gagal mengubah kategori');
+                fetchLive(true);
+            } catch (err) {
+                alert('Gagal mengubah kategori interface: ' + err.message);
+            }
         }
 
         async function resetPeaks() {

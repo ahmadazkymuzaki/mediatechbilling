@@ -7,8 +7,11 @@
 const snmp = require('net-snmp');
 const db = require('./dbService');
 const logger = require('../config/logger');
-const { getSetting } = require('../config/settingsManager');
+const { getSetting, setSetting } = require('../config/settingsManager');
 const metroMonitor = require('./metroMonitor');
+
+const ROLES_SETTING_KEY = 'mikrotik_interface_roles';
+const VALID_CATEGORIES = new Set(['metro', 'backup', 'ethernet']);
 
 const lastRouterCounters = new Map(); // routerKey -> { ts, useHc, inMap, outMap, lastRates }
 const lastHistoryInsert = new Map();  // routerId -> timestamp ms
@@ -48,16 +51,57 @@ function formatUptime(sec) {
     return parts.join(' ');
 }
 
-function classifyInterface(name, metroCfg = {}) {
+function getInterfaceRoles() {
+    const saved = getSetting(ROLES_SETTING_KEY, null);
+    return (saved && typeof saved === 'object' && !Array.isArray(saved)) ? saved : {};
+}
+
+async function setInterfaceRole(routerId, interfaceName, category) {
+    const cat = String(category || '').trim().toLowerCase();
+    const iface = String(interfaceName || '').trim();
+    const rId = Number(routerId);
+    if (!iface || !Number.isFinite(rId)) {
+        throw new Error('router_id dan interface_name wajib diisi.');
+    }
+    if (!VALID_CATEGORIES.has(cat)) {
+        throw new Error('Kategori harus metro, backup, atau ethernet.');
+    }
+    const roles = { ...getInterfaceRoles() };
+    roles[`${rId}:${iface}`] = cat;
+    setSetting(ROLES_SETTING_KEY, roles);
+
+    await ensureTables();
+    await db.dbRun(
+        'UPDATE mikrotik_interface_peaks SET category = ? WHERE router_id = ? AND interface_name = ?',
+        [cat, rId, iface]
+    ).catch(() => {});
+    return { router_id: rId, interface_name: iface, category: cat };
+}
+
+function classifyInterface(name, metroCfg = {}, routerId = null, customRoles = null) {
     const raw = String(name || '').trim();
     const low = raw.toLowerCase();
-    const cfgMetro = String(metroCfg.metro_interface || '').trim().toLowerCase();
-    const cfgBackups = Array.isArray(metroCfg.backup_interfaces)
-        ? metroCfg.backup_interfaces.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
-        : [];
 
-    if (cfgMetro && low === cfgMetro) return 'metro';
-    if (cfgBackups.includes(low)) return 'backup';
+    // 1. Prioritas utama: pilihan manual per-router dari Dashboard Server
+    if (routerId !== null && routerId !== undefined) {
+        const roles = customRoles || getInterfaceRoles();
+        const manual = roles[`${Number(routerId)}:${raw}`];
+        if (manual && VALID_CATEGORIES.has(manual)) return manual;
+    }
+
+    // 2. Pengaturan metro_monitor (hanya untuk router yang cocok atau bila router_id belum diset)
+    const cfgRouterId = metroCfg.router_id ? Number(metroCfg.router_id) : null;
+    const routerMatches = !cfgRouterId || routerId === null || Number(routerId) === cfgRouterId;
+    if (routerMatches) {
+        const cfgMetro = String(metroCfg.metro_interface || '').trim().toLowerCase();
+        const cfgBackups = Array.isArray(metroCfg.backup_interfaces)
+            ? metroCfg.backup_interfaces.map((s) => String(s || '').trim().toLowerCase()).filter(Boolean)
+            : [];
+        if (cfgMetro && low === cfgMetro) return 'metro';
+        if (cfgBackups.includes(low)) return 'backup';
+    }
+
+    // 3. Auto-detect dari nama interface
     if (/(metro|iforte|icon\+|moratel|biznet|myrep|isp[\s_-]?1|main[\s_-]?wan)/i.test(raw)) return 'metro';
     if (/(backup|starlink|indibiz|indihome|orbit|failover|isp[\s_-]?2)/i.test(raw)) return 'backup';
     return 'ethernet';
@@ -219,13 +263,19 @@ async function pollRouterSnmp(router) {
             }
         }
 
-        // 3. Filter hanya interface fisik Ethernet/SFP (ifType === 6) atau yang dikonfigurasi di metro_monitor
+        // 3. Filter hanya interface fisik Ethernet/SFP (ifType === 6) atau yang dikonfigurasi di metro_monitor / customRoles
         const metroCfg = metroMonitor.config();
+        const customRoles = getInterfaceRoles();
         const trackedNames = new Set(
             [metroCfg.metro_interface, ...(metroCfg.backup_interfaces || [])]
                 .map((s) => String(s || '').trim().toLowerCase())
                 .filter(Boolean)
         );
+        for (const key of Object.keys(customRoles)) {
+            if (key.startsWith(`${Number(router.id)}:`)) {
+                trackedNames.add(key.slice(key.indexOf(':') + 1).toLowerCase());
+            }
+        }
 
         const targetIndices = [];
         const ifaceMeta = {};
@@ -242,7 +292,7 @@ async function pollRouterSnmp(router) {
                     name,
                     type: ifType,
                     up: Number(ifOperMap[idx]) === 1,
-                    category: classifyInterface(name, metroCfg)
+                    category: classifyInterface(name, metroCfg, router.id, customRoles)
                 };
             }
         }
@@ -615,6 +665,8 @@ function startSampler(intervalMs = 60000) {
 
 module.exports = {
     classifyInterface,
+    getInterfaceRoles,
+    setInterfaceRole,
     ensureTables,
     getActiveRouters,
     pollRouterSnmp,
