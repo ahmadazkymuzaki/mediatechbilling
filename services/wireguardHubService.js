@@ -677,6 +677,100 @@ function translateToVirtualIp(localIp, pairs = []) {
     return null;
 }
 
+/**
+ * Tambah 1 atau lebih subnet lokal baru ke peer WireGuard cabang yang sudah ada
+ * (tanpa menghapus/mengulang tunnel). Otomatis update Hub Peer, Route Pusat, DB,
+ * dan kembalikan script NAT tambahan untuk di-paste di MikroTik cabang.
+ */
+async function addSubnetsToPeer(peerId, rawSubnets) {
+    await ensureTable();
+    const peer = await db.dbGet('SELECT * FROM wireguard_peers WHERE id = ?', [Number(peerId)]);
+    if (!peer) throw new Error('Peer WireGuard tidak ditemukan.');
+    if (peer.peer_type === 'client') throw new Error('Penambahan subnet Netmap hanya untuk peer Router Cabang.');
+
+    const incoming = parseRemoteSubnets(rawSubnets);
+    if (incoming.length === 0) throw new Error('Masukkan minimal 1 subnet CIDR /24 (contoh: 192.168.88.0/24).');
+
+    const existingVirt = String(peer.virtual_subnet || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const existingLocal = String(peer.remote_local_subnet || '').split(',').map((s) => s.trim()).filter(Boolean);
+    const existingLocalSet = new Set(existingLocal);
+
+    const toAddLocal = incoming.filter((s) => !existingLocalSet.has(s));
+    if (toAddLocal.length === 0) {
+        throw new Error('Semua subnet yang dimasukkan sudah terdaftar pada router cabang ini.');
+    }
+    if (existingLocal.length + toAddLocal.length > 20) {
+        throw new Error('Total subnet melebihi batas maksimal 20 subnet per router cabang.');
+    }
+
+    const octet = Number(String(peer.tunnel_ip).split('.')[3]);
+    const cfg = getHubConfig();
+    const hubRouter = await resolveHubRouter(peer.hub_router_id);
+    const conn = await mikrotik.getMikrotikConnection(hubRouter);
+    if (!conn) throw new Error('Gagal membuka koneksi API ke MikroTik Pusat.');
+
+    const usedSecondOctets = new Set(
+        existingVirt.map((v) => Number(String(v).split('.')[1])).filter((n) => Number.isFinite(n))
+    );
+    const addedPairs = [];
+    let nextSecond = 200;
+    for (const localSubnet of toAddLocal) {
+        while (usedSecondOctets.has(nextSecond) && nextSecond < 250) nextSecond++;
+        usedSecondOctets.add(nextSecond);
+        addedPairs.push({
+            virtualSubnet: `10.${nextSecond}.${octet}.0/24`,
+            localSubnet
+        });
+    }
+
+    const allVirt = [...existingVirt, ...addedPairs.map((p) => p.virtualSubnet)];
+    const allLocal = [...existingLocal, ...addedPairs.map((p) => p.localSubnet)];
+    const allowedAddress = `${peer.tunnel_ip}/32,${allVirt.join(',')}`;
+
+    // 1. Update allowed-address Peer di MikroTik Pusat
+    const rosPeers = await conn.write('/interface/wireguard/peers/print', [`?interface=${cfg.interface_name}`]).catch(() => []);
+    const target = (rosPeers || []).find((rp) => rp['public-key'] === peer.client_public_key);
+    if (target && target['.id']) {
+        await conn.write('/interface/wireguard/peers/set', [
+            `=.id=${target['.id']}`,
+            `=allowed-address=${allowedAddress}`
+        ]);
+    }
+
+    // 2. Tambah static route di MikroTik Pusat untuk setiap subnet baru
+    for (const p of addedPairs) {
+        await conn.write('/ip/route/add', [
+            `=dst-address=${p.virtualSubnet}`,
+            `=gateway=${peer.tunnel_ip}`,
+            `=comment=MTBilling-WG: ${peer.branch_name} (${p.localSubnet})`
+        ]).catch((e) => logger.warn(`[WG-HUB] Route add warning (${p.virtualSubnet}): ${e.message}`));
+    }
+
+    // 3. Simpan ke SQLite
+    await db.dbRun(
+        'UPDATE wireguard_peers SET virtual_subnet = ?, remote_local_subnet = ? WHERE id = ?',
+        [allVirt.join(', '), allLocal.join(', '), peer.id]
+    );
+
+    // 4. Generate script NAT tambahan khusus subnet baru untuk di-paste di MikroTik cabang
+    const safeIf = sanitizeRosStr(cfg.interface_name, 32) || 'wg-billing';
+    const scriptLines = [
+        `# Tambahan Netmap Remote Modem untuk ${peer.branch_name} (paste di Terminal cabang):`,
+        ...addedPairs.flatMap((p) => [
+            `# ${p.virtualSubnet} -> ${p.localSubnet}`,
+            `/ip firewall nat add chain=dstnat in-interface="${safeIf}" dst-address=${p.virtualSubnet} action=netmap to-addresses=${p.localSubnet} comment="MTBilling-WG Netmap ${p.localSubnet}"`,
+            `/ip firewall nat add chain=srcnat src-address=${cfg.subnet_prefix}.0/24 dst-address=${p.localSubnet} action=masquerade comment="MTBilling-WG Masq ${p.localSubnet}"`
+        ])
+    ];
+
+    return {
+        peer_id: peer.id,
+        branch_name: peer.branch_name,
+        added_pairs: addedPairs,
+        script: scriptLines.join('\n')
+    };
+}
+
 module.exports = {
     generateKeyPair,
     buildBranchScript,
@@ -689,6 +783,7 @@ module.exports = {
     ensureHubInterface,
     provisionBranchRouter,
     provisionClientDevice,
+    addSubnetsToPeer,
     listPeersWithLiveStatus,
     deletePeer
 };

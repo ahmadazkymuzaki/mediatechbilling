@@ -73,6 +73,17 @@ router.post('/wireguard/provision-client', adminAuth, async (req, res) => {
     }
 });
 
+// POST: Add more Netmap remote subnets to an existing branch WireGuard peer
+router.post('/wireguard/peers/:id/add-subnets', adminAuth, async (req, res) => {
+    try {
+        const rawSubnets = req.body && (req.body.subnets || req.body.remote_local_subnet);
+        const data = await wireguardHubService.addSubnetsToPeer(req.params.id, rawSubnets);
+        res.json({ success: true, message: `${data.added_pairs.length} subnet baru berhasil ditambahkan ke ${data.branch_name}.`, data });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+});
+
 // DELETE: Remove WireGuard peer from Central MikroTik & DB
 router.delete('/wireguard/peers/:id', adminAuth, async (req, res) => {
     try {
