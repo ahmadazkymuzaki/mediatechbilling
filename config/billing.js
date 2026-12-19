@@ -495,8 +495,8 @@ class BillingManager {
                 brand VARCHAR(50) DEFAULT 'HIOSO',
                 created_at DATETIME DEFAULT (datetime('now', '+7 hours'))
             )`,
-            // Tabel Login History
-            `CREATE TABLE IF NOT EXISTS login_history (
+            // Tabel Login History (disimpan di logs_db / logs.db)
+            `CREATE TABLE IF NOT EXISTS logs_db.login_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id TEXT,
                 user_type VARCHAR(50) NOT NULL,
@@ -1177,15 +1177,14 @@ class BillingManager {
             }
         });
 
-        // --- DOWNTIME TRACKER & SLA MONITORING ---
-        this.db.run(`CREATE TABLE IF NOT EXISTS downtime_logs (
+        // --- DOWNTIME TRACKER & SLA MONITORING (disimpan di logs_db / logs.db) ---
+        this.db.run(`CREATE TABLE IF NOT EXISTS logs_db.downtime_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             customer_id INTEGER,
             username TEXT, 
             disconnect_time DATETIME DEFAULT (datetime('now', '+7 hours')),
             reconnect_time DATETIME,
-            duration_minutes INTEGER,
-            FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE
+            duration_minutes INTEGER
         )`);
 
         this.db.run("ALTER TABLE customers ADD COLUMN is_online BOOLEAN DEFAULT 0", (err) => {

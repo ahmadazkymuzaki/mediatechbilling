@@ -19,12 +19,23 @@ const rawDb = require('./database');
 const logger = require('../config/logger');
 
 const LOG_TABLES = [
+    // Primary high-volume monitoring & traffic history tables
     'service_health_history',
     'monitor_logs',
     'noc_monitoring_snapshots',
     'system_logs',
     'olt_traffic_history',
-    'mikrotik_traffic_history'
+    'mikrotik_traffic_history',
+    // Secondary logs, events, audit trail & notifications
+    'user_notifications',
+    'admin_notifications',
+    'audit_logs',
+    'activity_logs',
+    'olt_onu_events',
+    'olt_system_events',
+    'login_history',
+    'downtime_logs',
+    'security_events'
 ];
 
 function qualifyCreateTable(sql, tableName) {

@@ -109,8 +109,8 @@ class AgentManager {
                 created_at DATETIME DEFAULT (datetime('now', '+7 hours')),
                 FOREIGN KEY (agent_id) REFERENCES agents(id) ON DELETE CASCADE
             )`,
-            // Tabel Notifikasi Admin
-            `CREATE TABLE IF NOT EXISTS admin_notifications (
+            // Tabel Notifikasi Admin (disimpan di logs_db / logs.db)
+            `CREATE TABLE IF NOT EXISTS logs_db.admin_notifications (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 type TEXT,
                 title TEXT,

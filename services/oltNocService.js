@@ -209,7 +209,7 @@ function ensureTables() {
         await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_alarm_key_status ON olt_alarm_events(alarm_key, status)');
 
         await dbService.dbRun(`
-            CREATE TABLE IF NOT EXISTS olt_system_events (
+            CREATE TABLE IF NOT EXISTS logs_db.olt_system_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 olt_id INTEGER,
                 olt_name TEXT,
@@ -220,8 +220,8 @@ function ensureTables() {
                 occurred_at TEXT NOT NULL
             )
         `);
-        await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_sys_events_time ON olt_system_events(occurred_at DESC)');
-        await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_sys_events_olt ON olt_system_events(olt_id, occurred_at DESC)');
+        await dbService.dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_olt_sys_events_time ON olt_system_events(occurred_at DESC)');
+        await dbService.dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_olt_sys_events_olt ON olt_system_events(olt_id, occurred_at DESC)');
     })().catch((err) => {
         tablesReady = null;
         throw err;

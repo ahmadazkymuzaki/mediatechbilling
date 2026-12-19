@@ -50,7 +50,7 @@ function ensureTables() {
         await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_onu_state_status ON olt_onu_state(olt_id, status)');
         await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_onu_state_pon ON olt_onu_state(olt_id, pon_port, status)');
         await dbService.dbRun(`
-            CREATE TABLE IF NOT EXISTS olt_onu_events (
+            CREATE TABLE IF NOT EXISTS logs_db.olt_onu_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 olt_id INTEGER NOT NULL,
                 onu_index TEXT NOT NULL,
@@ -63,8 +63,8 @@ function ensureTables() {
                 duration_seconds INTEGER,
                 occurred_at TEXT NOT NULL
             )`);
-        await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_onu_events_olt_time ON olt_onu_events(olt_id, occurred_at DESC)');
-        await dbService.dbRun('CREATE INDEX IF NOT EXISTS idx_olt_onu_events_onu ON olt_onu_events(olt_id, onu_index, occurred_at DESC)');
+        await dbService.dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_olt_onu_events_olt_time ON olt_onu_events(olt_id, occurred_at DESC)');
+        await dbService.dbRun('CREATE INDEX IF NOT EXISTS logs_db.idx_olt_onu_events_onu ON olt_onu_events(olt_id, onu_index, occurred_at DESC)');
         await dbService.dbRun(`
             CREATE TABLE IF NOT EXISTS olt_pon_events (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

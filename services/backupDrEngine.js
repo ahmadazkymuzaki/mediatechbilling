@@ -795,6 +795,57 @@ class BackupDrEngine {
                 dbResult.driveFileId = uploadedDb.id;
                 dbResult.driveFolderId = dbTargetFolderId;
 
+                // 2b. Also snapshot & upload separate logs.db to the same Google Drive DB folder
+                try {
+                    const logsDbPath = process.env.LOGS_DB_PATH
+                        ? path.resolve(process.env.LOGS_DB_PATH)
+                        : path.join(path.dirname(DB_PATH), 'logs.db');
+                    if (fs.existsSync(logsDbPath)) {
+                        const rawDb = require('./database');
+                        await new Promise((resolve) => rawDb.run('PRAGMA logs_db.wal_checkpoint(TRUNCATE)', () => resolve()));
+                        const logsCopyPath = path.join(jobWorkDir, `logs_${stamp.datePart}_${stamp.timePart}.db`);
+                        fs.copyFileSync(logsDbPath, logsCopyPath);
+                        const gzName = `logs_${stamp.datePart}_${stamp.timePart}.db.gz`;
+                        const gzPath = path.join(jobWorkDir, gzName);
+                        await new Promise((resolve, reject) => {
+                            const zlib = require('zlib');
+                            fs.createReadStream(logsCopyPath)
+                                .pipe(zlib.createGzip({ level: 6 }))
+                                .pipe(fs.createWriteStream(gzPath))
+                                .on('finish', resolve)
+                                .on('error', reject);
+                        });
+                        try { fs.unlinkSync(logsCopyPath); } catch (_) {}
+
+                        let logsUploadPath = gzPath;
+                        let logsFileName = gzName;
+                        if (passphrase) {
+                            logsFileName = `${gzName}.enc`;
+                            const encLogsPath = path.join(jobWorkDir, logsFileName);
+                            await encryptFileAesGcm(gzPath, encLogsPath, passphrase);
+                            try { fs.unlinkSync(gzPath); } catch (_) {}
+                            logsUploadPath = encLogsPath;
+                        }
+                        const logsSha = await computeFileSha256(logsUploadPath);
+                        const upLogs = await googleDriveService.uploadLocalFileVerified({
+                            localFilePath: logsUploadPath,
+                            fileName: logsFileName,
+                            parentFolderId: dbTargetFolderId,
+                            sha256: logsSha,
+                            appProperties: {
+                                mtb_backup_id: backupId,
+                                mtb_type: 'logs_database_snapshot',
+                                mtb_encrypted: passphrase ? '1' : '0'
+                            }
+                        });
+                        dbResult.logsDriveFileId = upLogs.id;
+                        dbResult.logsFileName = logsFileName;
+                        logger.info(`[BACKUP-DR] logs.db snapshot uploaded to Google Drive: ${logsFileName}`);
+                    }
+                } catch (logsUpErr) {
+                    logger.warn(`[BACKUP-DR] Optional logs.db upload skipped/failed: ${logsUpErr.message}`);
+                }
+
                 // System Configuration Snapshot (encrypted if passphrase present)
                 const settingsPath = path.join(PROJECT_ROOT, 'settings.json');
                 if (fs.existsSync(settingsPath)) {
