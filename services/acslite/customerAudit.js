@@ -14,6 +14,7 @@ const STATUSES = ['CONNECTED', 'NOT_REGISTERED', 'SERIAL_MISMATCH', 'DEVICE_UNMA
 const KEEP_RUNS = 500;
 
 const norm = (s) => String(s || '').trim().toUpperCase();
+const isEponMacFormat = (s) => /^[0-9A-F]{2}([:\-][0-9A-F]{2}){5}$/i.test(String(s || '').trim());
 const macOf = (s) => {
     const m = String(s || '').replace(/[^0-9a-fA-F]/g, '').toUpperCase();
     return m.length === 12 && !/^(0{12}|F{12})$/.test(m) ? m : '';
@@ -98,9 +99,15 @@ async function evaluate() {
             [...shared, ...live].forEach((sn) => shown.add(norm(sn)));
             continue;
         }
+        const gponSns = mine.filter((x) => !isEponMacFormat(x));
+        const hasEponMacOnly = mine.length > 0 && gponSns.length === 0;
+
         if (live.length) {
-            const match = !mine.length || live.some((sn) => mine.includes(norm(sn)));
-            put(key, match ? { ...base, status: 'CONNECTED', sn: live[0], candidates: live, reason: mine.length ? 'Serial number cocok.' : 'Terhubung; Billing belum mencatat serial number.' }
+            const match = !gponSns.length || live.some((sn) => gponSns.includes(norm(sn)));
+            const okReason = gponSns.length
+                ? 'Serial number cocok.'
+                : (hasEponMacOnly ? 'Terhubung (Billing mencatat MAC OLT EPON, ACS memakai SN TR-069).' : 'Terhubung; Billing belum mencatat serial number.');
+            put(key, match ? { ...base, status: 'CONNECTED', sn: live[0], candidates: live, reason: okReason }
                 : { ...base, status: 'SERIAL_MISMATCH', sn: live[0], candidates: live, reason: 'Serial number Billing berbeda dengan perangkat yang terhubung.' });
             live.forEach((sn) => shown.add(norm(sn)));
             continue;
@@ -111,7 +118,7 @@ async function evaluate() {
         }
         if (candidates.length) {
             const ambiguous = candidates.length > 1 || (via === 'username PPPoE' && (claimPppoe.get(norm(c.pppoe_username)) || new Set()).size > 1);
-            const differs = via === 'username PPPoE' && mine.length;
+            const differs = via === 'username PPPoE' && gponSns.length > 0;
             put(key, { ...base, status: differs ? 'SERIAL_MISMATCH' : 'UNKNOWN', sn: ambiguous ? '' : candidates[0], candidates,
                 reason: differs ? 'Perangkat dengan PPPoE yang sama punya serial number berbeda.'
                     : ambiguous ? `Lebih dari satu kandidat menurut ${via}; tentukan manual.`
@@ -185,7 +192,8 @@ async function connect(req, customerId, sn, { move = false, confirmMismatch = fa
     if (!c) throw fail('Pelanggan tidak ditemukan.', 404);
     const row = await dbService.dbGet('SELECT billing_sn FROM acsl_audit WHERE key = ?', ['c:' + id]);
     const mine = String((row && row.billing_sn) || c.onu_sn || '').split(',').map(norm).filter(Boolean);
-    if (mine.length && !mine.includes(norm(serial)) && !confirmMismatch) throw fail(`Serial number di Billing (${mine.join(', ')}) berbeda dengan ${serial}. Centang konfirmasi bila memang benar.`, 409);
+    const gponSns = mine.filter((x) => !isEponMacFormat(x));
+    if (gponSns.length && !gponSns.includes(norm(serial)) && !confirmMismatch) throw fail(`Serial number di Billing (${gponSns.join(', ')}) berbeda dengan ${serial}. Centang konfirmasi bila memang benar.`, 409);
     const result = await mapping.link(req, serial, id, { move: move === true });
     await run({ source: 'manual', actor: actorFromReq(req).name, touch: result.unchanged ? null : 'c:' + id });
     return result;
