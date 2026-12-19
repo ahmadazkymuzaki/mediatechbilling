@@ -508,8 +508,9 @@ class HiosoSnmpService {
                 return await this.fetchOnusViaHsgqWeb(olt);
             }
 
-            // HA7304 / HA7302 / Hioso EPON (.25355.4.x atau brand hioso non-GPON): hanya SNMP cepat
-            if (oidInfo.model.includes('.25355.4.') || (brand === 'hioso' && oidInfo.model.includes('.25355.') && !oidInfo.model.includes('.25355.3.3'))) {
+            // HA7304 / HA7302 / HA7302CST / Hioso EPON (.25355.4.x atau brand hioso non-GPON, termasuk yang sysObjectID .8072 Net-SNMP):
+            // langsung pakai SNMP EPON cepat (.25355.3.2.6.*)
+            if (oidInfo.model.includes('.25355.4.') || (brand === 'hioso' && !oidInfo.model.includes('.25355.3.3') && !oidInfo.model.includes('.50224.') && oidInfo.model !== 'unknown')) {
                 return await this.fetchOnusViaHiosoEponSnmp(olt);
             }
             if (brand === 'hioso' && oidInfo.model === 'unknown') {
@@ -1158,13 +1159,14 @@ class HiosoSnmpService {
         };
 
         try {
-            // 1. Scalar OIDs (sysName, sysUpTime, sysObjectID, RAM total/used)
+            // 1. Scalar OIDs (sysName, sysUpTime, sysObjectID, RAM total/used, sysDescr)
             const scalarOids = [
                 '1.3.6.1.2.1.1.5.0',       // 0: sysName
                 '1.3.6.1.2.1.1.3.0',       // 1: sysUpTime (centiseconds)
                 '1.3.6.1.2.1.1.2.0',       // 2: sysObjectID
                 '1.3.6.1.2.1.25.2.3.1.5.1',// 3: hrStorageSize.1 (KB)
-                '1.3.6.1.2.1.25.2.3.1.6.1' // 4: hrStorageUsed.1 (KB)
+                '1.3.6.1.2.1.25.2.3.1.6.1',// 4: hrStorageUsed.1 (KB)
+                '1.3.6.1.2.1.1.1.0'        // 5: sysDescr
             ];
             const vbs = await snmpGet(scalarOids);
             if (!vbs) {
@@ -1182,12 +1184,15 @@ class HiosoSnmpService {
             const uptimeTicks = Number(valAt(1));
             const uptimeSeconds = Number.isFinite(uptimeTicks) && uptimeTicks > 0 ? Math.floor(uptimeTicks / 100) : null;
             const sysObjId = cleanStr(valAt(2));
+            const sysDescr = cleanStr(valAt(5));
 
             let model = olt.brand ? olt.brand.toUpperCase() : 'OLT';
             if (sysObjId.includes('25355.4.3')) model = 'HA7304';
             else if (sysObjId.includes('25355.4.2')) model = 'HA7302';
             else if (sysObjId.includes('25355.4.1')) model = 'HA7301';
             else if (sysObjId.includes('25355.3.3')) model = 'HiOSO GPON';
+            else if (/2\s*pon|7302/i.test(sysDescr)) model = 'HA7302CST';
+            else if (/4\s*pon|7304/i.test(sysDescr)) model = 'HA7304';
             else if (sysObjId.includes('3902.1082.1001.300') || sysObjId.includes('3902.1012.300')) model = 'ZTE C300';
             else if (sysObjId.includes('3902.1082.1001.320') || sysObjId.includes('3902.1012.320')) model = 'ZTE C320';
             else if (sysObjId.includes('3902.')) model = 'ZTE OLT';
@@ -1397,6 +1402,33 @@ class HiosoSnmpService {
                         }
                     }
                 }
+
+                // HA7302CST / HiOSO Linux (IF-MIB hanya menampilkan eth0.x, tidak punya nama pon1/pon2):
+                // baca PON1..PON2 langsung dari tabel SFP EPON (.25355.3.2.6.14.1.1.*)
+                if (ponIndices.length === 0) {
+                    const maxPons = /2\s*pon|7302/i.test(`${model} ${sysDescr}`) ? 2 : 4;
+                    for (let ponNum = 1; ponNum <= maxPons; ponNum++) {
+                        const sfpVbs = await snmpGet([
+                            `${EPON_SNMP_BASE}14.1.1.3.1.${ponNum}`,
+                            `${EPON_SNMP_BASE}14.1.1.4.1.${ponNum}`,
+                            `${EPON_SNMP_BASE}14.1.1.5.1.${ponNum}`,
+                            `${EPON_SNMP_BASE}14.1.1.6.1.${ponNum}`
+                        ]);
+                        if (sfpVbs) {
+                            const tx = parseOptNum(sfpVbs[0]);
+                            const volt = parseOptNum(sfpVbs[1]);
+                            const bias = parseOptNum(sfpVbs[2]);
+                            const temp = parseOptNum(sfpVbs[3]);
+                            const synthIdx = String(900 + ponNum);
+                            portLabelMap[synthIdx] = `PON0/${ponNum}`;
+                            const hasSfp = (volt !== null && volt > 0) || (bias !== null && bias > 0) || (temp !== null && temp > 0);
+                            ifOperMap[synthIdx] = hasSfp ? 1 : 2;
+                            if (hasSfp) {
+                                ponSfpByIdx[synthIdx] = { tx_dbm: tx, voltage_v: volt, bias_ma: bias, temp_c: temp };
+                            }
+                        }
+                    }
+                }
             }
 
             // Pada ZTE multi-slot: sembunyikan slot GPON yang 100% kosong/offline (mis. slot 1/3 offline tanpa SFP)
@@ -1414,6 +1446,7 @@ class HiosoSnmpService {
                     const oper = Number(ifOperMap[idx]);
                     const isPon = /^(pon|gpon)/i.test(name);
                     if (isZte && /^mng|lo|null/i.test(name)) return null;
+                    if (!isZte && !isHsgq && /^eth0\.\d+$/i.test(name)) return null;
                     if (isZte && isPon) {
                         const m = name.match(/^gpon_(\d+\/\d+)\/\d+$/i);
                         if (m && activeSlots.size > 0 && !activeSlots.has(m[1])) return null;
