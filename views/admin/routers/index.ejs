@@ -62,7 +62,10 @@
                     <h3 class="fw-extrabold text-main mb-1">Manajemen Router MikroTik</h3>
                     <p class="text-secondary fw-medium mb-0">Kelola daftar router MikroTik yang terintegrasi dengan sistem</p>
                 </div>
-                <div class="mt-3 mt-md-0">
+                <div class="mt-3 mt-md-0 d-flex flex-wrap gap-2">
+                    <button class="btn btn-outline-success btn-sm px-3 shadow-sm rounded-pill fw-bold" data-bs-toggle="modal" data-bs-target="#wgHubModal" onclick="openWgHubModal()">
+                        <i class="bi bi-shield-shaded me-1"></i> Auto WireGuard
+                    </button>
                     <button class="btn btn-primary btn-sm px-4 shadow-sm rounded-pill fw-bold" data-bs-toggle="modal" data-bs-target="#routerModal" onclick="prepareAdd()">
                         <i class="bi bi-plus-lg me-2"></i> Tambah Router
                     </button>
@@ -401,6 +404,211 @@
             });
         });
     </script>
+    <!-- Modal Auto WireGuard Hub & Branch Provisioning -->
+    <div class="modal fade" id="wgHubModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow-lg" style="border-radius: 18px; background: var(--card-bg); color: var(--text-main);">
+                <div class="modal-header border-bottom px-4 py-3">
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0"><i class="bi bi-shield-shaded text-success me-2"></i>Auto WireGuard Hub (RouterOS v7+)</h5>
+                        <small class="text-secondary">Hubungkan MikroTik cabang tanpa IP Public ke Billing secara otomatis</small>
+                    </div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <ul class="nav nav-pills mb-3 gap-2" role="tablist">
+                        <li class="nav-item">
+                            <button class="nav-link active rounded-pill px-3 py-1 fw-semibold small" data-bs-toggle="pill" data-bs-target="#wgTabAdd" type="button">
+                                <i class="bi bi-plus-circle me-1"></i>Tambah Router Cabang
+                            </button>
+                        </li>
+                        <li class="nav-item">
+                            <button class="nav-link rounded-pill px-3 py-1 fw-semibold small" data-bs-toggle="pill" data-bs-target="#wgTabPeers" type="button" onclick="loadWgStatus()">
+                                <i class="bi bi-diagram-3 me-1"></i>Peer Aktif & Handshake
+                            </button>
+                        </li>
+                    </ul>
+
+                    <div class="tab-content">
+                        <!-- Tab 1: Provision Branch -->
+                        <div class="tab-pane fade show active" id="wgTabAdd">
+                            <form id="wgProvisionForm">
+                                <div class="p-3 rounded-3 mb-3" style="background: rgba(99,102,241,0.06); border: 1px solid var(--card-border);">
+                                    <div class="small fw-bold text-primary mb-2"><i class="bi bi-hdd-network me-1"></i>Pengaturan Hub (MikroTik Pusat)</div>
+                                    <div class="row g-2">
+                                        <div class="col-md-5">
+                                            <label class="form-label small fw-semibold mb-1">Router Pusat (Hub)</label>
+                                            <select class="form-select form-select-sm" id="wgHubRouterId" name="hub_router_id">
+                                                <% (routers || []).forEach(r => { %>
+                                                    <option value="<%= r.id %>" data-ip="<%= r.ip_address %>"><%= r.name %> (<%= r.ip_address %>)</option>
+                                                <% }) %>
+                                            </select>
+                                        </div>
+                                        <div class="col-md-4">
+                                            <label class="form-label small fw-semibold mb-1">Endpoint Public / Domain</label>
+                                            <input type="text" class="form-control form-control-sm" id="wgEndpointHost" name="endpoint_host" placeholder="223.25.110.134">
+                                        </div>
+                                        <div class="col-md-3">
+                                            <label class="form-label small fw-semibold mb-1">Port UDP WG</label>
+                                            <input type="number" class="form-control form-control-sm" id="wgListenPort" name="listen_port" value="51820">
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="row g-3">
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Nama Router Cabang <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" name="name" id="wgBranchName" required placeholder="Contoh: Cabang Maos">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">API Port Cabang</label>
+                                        <input type="number" class="form-control form-control-sm" name="api_port" value="8728">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Username API Cabang <span class="text-danger">*</span></label>
+                                        <input type="text" class="form-control form-control-sm" name="username" value="billing" required>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label small fw-semibold">Password API Cabang <span class="text-danger">*</span></label>
+                                        <input type="password" class="form-control form-control-sm" name="password" required placeholder="Password login API cabang">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label small fw-semibold">Subnet Modem/OLT Lokal Cabang (Opsional — Netmap 1:1 Anti-Bentrok)</label>
+                                        <input type="text" class="form-control form-control-sm font-monospace" name="remote_local_subnet" placeholder="Contoh: 192.168.1.0/24 (kosongkan jika tidak perlu remote modem)">
+                                        <div class="form-text small">Jika segmen IP cabang sama dengan pusat, sistem otomatis membuat subnet virtual <code>10.200.X.0/24</code> → Netmap 1:1 ke subnet cabang agar tidak bentrok.</div>
+                                    </div>
+                                </div>
+
+                                <div class="mt-3 d-flex justify-content-end">
+                                    <button type="submit" class="btn btn-success btn-sm rounded-pill px-4 fw-bold" id="btnWgProvision">
+                                        <i class="bi bi-magic me-1"></i> Buat Tunnel & Generate Script
+                                    </button>
+                                </div>
+                            </form>
+
+                            <div id="wgScriptResult" class="mt-4 d-none">
+                                <div class="alert alert-success rounded-3 py-2 px-3 small mb-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                                    <span id="wgScriptSummary" class="fw-semibold"></span>
+                                    <button type="button" class="btn btn-sm btn-dark rounded-pill px-3" onclick="copyWgScript()"><i class="bi bi-clipboard me-1"></i>Salin Script</button>
+                                </div>
+                                <pre id="wgScriptCode" class="p-3 rounded-3 bg-dark text-success font-monospace small mb-0" style="max-height: 280px; overflow-y: auto; white-space: pre-wrap;"></pre>
+                            </div>
+                        </div>
+
+                        <!-- Tab 2: Active Peers -->
+                        <div class="tab-pane fade" id="wgTabPeers">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <div id="wgHubBadge" class="small text-secondary">Memuat info Hub...</div>
+                                <button type="button" class="btn btn-outline-primary btn-sm rounded-pill px-3" onclick="loadWgStatus()"><i class="bi bi-arrow-clockwise me-1"></i>Refresh</button>
+                            </div>
+                            <div class="table-responsive">
+                                <table class="table table-sm align-middle small mb-0">
+                                    <thead>
+                                        <tr>
+                                            <th>Cabang</th>
+                                            <th>IP Tunnel</th>
+                                            <th>Netmap Modem</th>
+                                            <th>Handshake Live</th>
+                                            <th>Aksi</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="wgPeersBody">
+                                        <tr><td colspan="5" class="text-center text-muted py-3">Belum ada peer WireGuard.</td></tr>
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="/js/admin-main.js"></script>
+    <script>
+        function openWgHubModal() {
+            const sel = document.getElementById('wgHubRouterId');
+            const ep = document.getElementById('wgEndpointHost');
+            if (sel && ep && !ep.value && sel.selectedOptions[0]) {
+                ep.value = sel.selectedOptions[0].dataset.ip || '';
+            }
+            loadWgStatus();
+        }
+
+        async function loadWgStatus() {
+            try {
+                const res = await fetch('/admin/routers/wireguard/status', { credentials: 'same-origin' });
+                const json = await res.json();
+                if (!json.success || !json.data) return;
+                const { config, peers } = json.data;
+                if (config.endpoint_host) document.getElementById('wgEndpointHost').value = config.endpoint_host;
+                if (config.listen_port) document.getElementById('wgListenPort').value = config.listen_port;
+                if (config.hub_router_id) document.getElementById('wgHubRouterId').value = config.hub_router_id;
+
+                document.getElementById('wgHubBadge').innerHTML = config.hub_public_key
+                    ? `<span class="badge bg-success-subtle text-success me-1">Hub Aktif</span> <code>${config.interface_name}</code> · ${config.endpoint_host || '-'}:${config.listen_port}`
+                    : `<span class="badge bg-secondary-subtle text-secondary">Hub belum diinisialisasi (otomatis dibuat saat tambah cabang pertama)</span>`;
+
+                const tbody = document.getElementById('wgPeersBody');
+                if (!peers || peers.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="5" class="text-center text-muted py-3">Belum ada router cabang WireGuard.</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = peers.map(p => `
+                    <tr>
+                        <td class="fw-semibold">${p.branch_name}</td>
+                        <td><code>${p.tunnel_ip}</code></td>
+                        <td>${p.virtual_subnet ? `<code>${p.virtual_subnet}</code> → <code>${p.remote_local_subnet}</code>` : '<span class="text-muted">-</span>'}</td>
+                        <td>${p.live_handshake ? `<span class="badge bg-success-subtle text-success">${p.live_handshake}</span>` : '<span class="badge bg-warning-subtle text-warning-emphasis">Menunggu</span>'}</td>
+                        <td><button class="btn btn-outline-danger btn-sm py-0 px-2 rounded-pill" onclick="deleteWgPeer(${p.id}, '${p.branch_name.replace(/'/g, '')}')"><i class="bi bi-trash"></i></button></td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                console.error('WG status error:', e);
+            }
+        }
+
+        document.getElementById('wgProvisionForm')?.addEventListener('submit', async function(e) {
+            e.preventDefault();
+            const btn = document.getElementById('btnWgProvision');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Membuat Tunnel...';
+            try {
+                const payload = Object.fromEntries(new FormData(this).entries());
+                const res = await fetch('/admin/routers/wireguard/provision', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify(payload)
+                });
+                const json = await res.json();
+                if (!json.success) throw new Error(json.message || 'Gagal membuat tunnel WireGuard');
+                const d = json.data;
+                document.getElementById('wgScriptSummary').textContent = `Tunnel ${d.branch_name} (${d.tunnel_ip}) siap! Paste script ini di Terminal MikroTik Cabang:` + (d.virtual_subnet ? ` | Remote Modem: ${d.virtual_subnet}` : '');
+                document.getElementById('wgScriptCode').textContent = d.script;
+                document.getElementById('wgScriptResult').classList.remove('d-none');
+                loadWgStatus();
+            } catch (err) {
+                alert('❌ ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            }
+        });
+
+        function copyWgScript() {
+            const txt = document.getElementById('wgScriptCode').textContent;
+            navigator.clipboard.writeText(txt).then(() => alert('✅ Script WireGuard disalin! Tinggal paste di Terminal MikroTik cabang.'));
+        }
+
+        async function deleteWgPeer(id, name) {
+            if (!confirm(`Hapus peer WireGuard "${name}" dari MikroTik Pusat?`)) return;
+            const res = await fetch(`/admin/routers/wireguard/peers/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+            const json = await res.json();
+            if (json.success) loadWgStatus();
+            else alert('❌ ' + (json.message || 'Gagal menghapus peer'));
+        }
+    </script>
 </body>
 </html>
