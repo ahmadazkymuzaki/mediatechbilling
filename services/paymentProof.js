@@ -148,6 +148,17 @@ async function handle({ real, senderNumber, senderLid, download, caption }) {
         };
     }
 
+    // Ragu (AI gagal/timeout/tidak yakin) dan pelanggan tidak menyatakan ini bukti bayar: JANGAN membalas dan
+    // JANGAN mengubah tagihan. Gambar hanya diteruskan ke staf untuk dicek manual (bisa foto modem/keluhan).
+    const explicitIntent = PROOF_WORDS.test(String(caption || '')) || !!invoiceNoOf(caption);
+    if (!(ai && ai.bukti === true) && !explicitIntent) {
+        const who = customer ? `${customer.name} (ID ${customer.id})${customer.phone ? ` · ${customer.phone}` : ''}` : (senderNumber || senderLid || '-');
+        const lines = ['❓ *GAMBAR DARI PELANGGAN (BELUM PASTI BUKTI BAYAR)*', '', `Pengirim: ${who}`,
+            `Tindakan sistem: tidak ada balasan ke pelanggan dan status tagihan TIDAK diubah. ${ai ? 'AI tidak yakin isi gambar' : 'AI tidak bisa membaca gambar (gagal/limit)'}${ai && ai.ringkasan ? `: ${ai.ringkasan}` : ''}.`,
+            'Bila ini bukti pembayaran, proses manual dari halaman Konfirmasi Pembayaran.'];
+        return { reply: null, state: 'uncertain', notice: { text: lines.join('\n'), buffer, mime } };
+    }
+
     fs.writeFileSync(path.join(dir, filename), buffer);
     const invoices = customer
         ? await dbAll(`SELECT id, invoice_number, amount, due_date, status FROM invoices WHERE customer_id = ? AND LOWER(status) IN ('${OPEN_STATUS.join("','")}','pending_verification') ORDER BY due_date`, [customer.id])

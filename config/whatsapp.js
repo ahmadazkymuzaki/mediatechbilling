@@ -3455,7 +3455,7 @@ async function handleIncomingMessage(sock, message) {
                             download: () => downloadMediaMessage(message, 'buffer', {}, { logger, reuploadRequest: sock.updateMediaMessage })
                         });
                         if (out) {
-                            await sendFormattedMessage(remoteJid, out.reply);
+                            if (out.reply) await sendFormattedMessage(remoteJid, out.reply); // reply null = ragu: tidak dibalas
                             if (out.notice) {
                                 // Grup finance bila diatur (tidak ke nomor pribadi); bila belum diatur, ke nomor admin
                                 const destinations = proofService.targets({ group: getSetting('payment_proof_group_id', ''), admins: getSetting('admins', []) });

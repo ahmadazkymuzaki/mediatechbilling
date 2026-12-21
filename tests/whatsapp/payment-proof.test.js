@@ -34,9 +34,9 @@ test('gambar tanpa keterangan atau berkata bayar = bukti; keluhan bergambar buka
     assert.equal(proof.isProof({ documentMessage: { mimetype: 'application/pdf' } }, ''), false);
 });
 
-test('TANPA AI: tetap dibalas, tagihan jadi menunggu verifikasi, admin diberi tahu', async () => {
+test('TANPA AI tetapi pelanggan menyebut bukti bayar: dibalas, tagihan jadi menunggu verifikasi, admin diberi tahu', async () => {
     const calls = setup({ invoices: one });
-    const out = await run();
+    const out = await run({ caption: 'ini bukti transfernya kak' });
     assert.equal(out.state, 'attached');
     assert.match(out.reply, /Kak Sari/);
     assert.match(out.reply, /INV-1 \(Rp 165\.000\) sudah kami terima dan sedang diverifikasi/);
@@ -47,11 +47,33 @@ test('TANPA AI: tetap dibalas, tagihan jadi menunggu verifikasi, admin diberi ta
     assert.equal(fs.readdirSync(proof.deps.dir).length, 1, 'gambar tersimpan');
 });
 
-test('AI gagal/limit: balasan sama persis, tidak ada error', async () => {
+test('AI gagal/limit dengan keterangan bayar: tetap diproses tanpa error', async () => {
     setup({ invoices: one, ai: { plan: () => [{}], complete: async () => { throw new Error('HTTP 429'); } } });
-    const out = await run();
+    const out = await run({ caption: 'sudah bayar kak' });
     assert.equal(out.state, 'attached');
     assert.doesNotMatch(out.notice.text, /Dibaca AI/);
+});
+
+test('RAGU (AI gagal/limit/tidak yakin) tanpa keterangan: tidak dibalas, tagihan tidak diubah, tidak disimpan, staf diberi tahu', async () => {
+    const down = { plan: () => [{}], complete: async () => { throw new Error('HTTP 429'); } };
+    const unsure = { plan: () => [{}], complete: async () => ({ text: '{"bukti_pembayaran":null,"jenis":"lainnya","ringkasan":"gambar buram"}' }) };
+    for (const ai of [undefined, down, unsure]) {
+        const calls = setup({ invoices: one, ai });
+        const out = await run();
+        assert.equal(out.state, 'uncertain');
+        assert.equal(out.reply, null, 'pelanggan tidak dibalas');
+        assert.equal(calls.updates.length, 0, 'status tagihan tidak berubah');
+        assert.equal(fs.readdirSync(proof.deps.dir).length, 0, 'tidak disimpan sebagai bukti');
+        assert.match(out.notice.text, /BELUM PASTI BUKTI BAYAR/);
+        assert.match(out.notice.text, /tidak ada balasan ke pelanggan/);
+    }
+});
+
+test('AI memastikan bukti transfer tanpa keterangan: diproses seperti biasa', async () => {
+    const calls = setup({ invoices: one, ai: { plan: () => [{}], complete: async () => ({ text: '{"bukti_pembayaran":true,"jenis":"bukti_pembayaran","nominal":165000}' }) } });
+    const out = await run();
+    assert.equal(out.state, 'attached');
+    assert.equal(calls.updates.length, 1);
 });
 
 test('AI membaca nominal: hanya untuk admin, dengan peringatan cek manual', async () => {
@@ -75,7 +97,7 @@ test('AI menilai bukan bukti bayar: status tagihan tidak diubah, tidak jawab ter
 
 test('lebih dari satu tagihan: status tidak diubah, admin mencocokkan', async () => {
     const calls = setup({ invoices: [...one, { id: 12, invoice_number: 'INV-2', amount: 165000, due_date: '2026-11-01', status: 'overdue' }] });
-    const out = await run();
+    const out = await run({ caption: 'bukti bayar' });
     assert.equal(out.state, 'multiple');
     assert.equal(calls.updates.length, 0);
     assert.match(out.reply, /2 tagihan yang belum lunas \(INV-1, INV-2\)/);
@@ -83,11 +105,11 @@ test('lebih dari satu tagihan: status tidak diubah, admin mencocokkan', async ()
 
 test('sudah menunggu verifikasi, tanpa tagihan, dan nomor tidak dikenal', async () => {
     setup({ invoices: [{ id: 1, invoice_number: 'INV-9', amount: 1, status: 'pending_verification' }] });
-    assert.equal((await run()).state, 'already_pending');
+    assert.equal((await run({ caption: 'bukti bayar' })).state, 'already_pending');
     setup({ invoices: [] });
-    assert.equal((await run()).state, 'no_invoice');
+    assert.equal((await run({ caption: 'bukti bayar' })).state, 'no_invoice');
     const calls = setup({ found: null });
-    const out = await run();
+    const out = await run({ caption: 'bukti bayar' });
     assert.equal(out.state, 'unknown');
     assert.equal(calls.updates.length, 0);
     assert.match(out.reply, /belum terhubung ke akun pelanggan/);
