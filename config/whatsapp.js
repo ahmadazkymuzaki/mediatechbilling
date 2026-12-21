@@ -3387,6 +3387,11 @@ async function handleIncomingMessage(sock, message) {
         const isTechnician = await isTechnicianNumber(senderNumber);
         logger.debug(`Sender auth status`, { sender: senderNumber, isAdmin, isTechnician });
 
+        // Balasan admin atas pertanyaan NOC AI ("#<kasus> <penyebab>"); bukan kasus kami -> lanjut ke perintah admin biasa
+        if (isAdmin && /^\s*#\d{1,9}\s/.test(messageText)) {
+            try { if (await require('../services/aiNocAdminAsk').handleAdminReply({ senderNumber, text: messageText })) return; } catch (e) { logger.warn(`[NOC-AI] balasan admin: ${e.message}`); }
+        }
+
         // Cek apakah pengirim adalah kolektor
         if (!collectorCommands) {
             collectorCommands = new WhatsAppCollectorCommands(module.exports);

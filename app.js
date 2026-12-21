@@ -665,6 +665,7 @@ app.use('/admin/whatsapp/billing-broadcast', noCache, blockTechnicianAccess, adm
 app.use('/admin/push', noCache, blockTechnicianAccess, adminAuth, adminPushBroadcastRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, adminWhatsAppChatsRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminPppoeDowntime'));
+app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminNocAi'));
 
 // Import dan gunakan route Access Point management
 const adminAccessPointRouter = require('./routes/adminAccessPoint');
@@ -1398,6 +1399,7 @@ function startServer(portToUse) {
         require('./services/upstreamAlert').start();
         require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
+        require('./services/aiOutageWatcherService').start();
         // Pisahkan tabel log/histori besar ke data/logs.db (zero-loss, idempotent) sebelum sampler mulai
         require('./services/logDatabaseService').migrateLogTablesToLogsDb()
             .catch((err) => logger.warn(`[LOGS-DB] ${err.message}`))

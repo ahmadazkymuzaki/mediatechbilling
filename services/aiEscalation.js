@@ -20,13 +20,25 @@ function extract(reply) {
 }
 
 /** Syarat pasti: masalah terkonfirmasi sistem, pemandu langkah sudah berjalan, dan belum ada tiket aktif. */
+/** Vonis NOC + konfigurasi, hanya bila NOC AI aktif (hasil lengkap disimpan tak-enumerable oleh aiDiagnosis). */
+function nocOf(diagnosis) {
+    const noc = diagnosis && diagnosis._noc;
+    if (!noc || !noc.enabled) return { cfg: null, verdict: null, noc: null };
+    return { cfg: (deps.nocConfig || require('./nocAiConfig')).get(), verdict: noc.verdict || null, noc };
+}
+
 function eligible({ customer, diagnosis, history, now = Date.now() }) {
     if (!customer || !diagnosis) return { ok: false, why: 'tanpa diagnosis' };
+    const { cfg, verdict } = nocOf(diagnosis);
+    if (cfg && !cfg.actions.auto_create_ticket) return { ok: false, why: 'pembuatan tiket otomatis dimatikan' };
+    if (cfg && verdict && verdict.mass && cfg.actions.suppress_mass_tickets) return { ok: false, why: 'gangguan massal (NOC): tiket individu ditahan' };
+    // LOS fisik terkonfirmasi OLT pada 1 pelanggan (tetangga online): boleh tiket di chat pertama
+    const instant = !!(cfg && verdict && verdict.ticket_hint === 'instant' && cfg.actions.instant_los_ticket);
     const mk = diagnosis.mikrotik;
-    if (!mk || !mk.tersedia || mk.online || mk.nonaktif) return { ok: false, why: 'koneksi tidak terkonfirmasi offline' };
+    if (!instant && (!mk || !mk.tersedia || mk.online || mk.nonaktif)) return { ok: false, why: 'koneksi tidak terkonfirmasi offline' };
     if ((diagnosis.kesimpulan || []).some((k) => /DIISOLIR|NONAKTIF/.test(k))) return { ok: false, why: 'isolir/nonaktif' };
     if (diagnosis.gangguan_jaringan && diagnosis.gangguan_jaringan.aktif) return { ok: false, why: 'gangguan massal' };
-    if (!(history || []).some((h) => h.role === 'assistant')) return { ok: false, why: 'langkah awal belum dipandu' };
+    if (!instant && !(history || []).some((h) => h.role === 'assistant')) return { ok: false, why: 'langkah awal belum dipandu' };
     if ((customer.active_trouble_reports || []).some((r) => ACTIVE.includes(String(r.status).toLowerCase()))) return { ok: false, why: 'sudah ada tiket aktif' };
     if (now - (lastTicket.get(`gangguan:${customer.id}`) || 0) < COOLDOWN_MS) return { ok: false, why: 'tiket baru saja dibuat' };
     return { ok: true };
@@ -39,6 +51,15 @@ function describe({ customer, diagnosis, lastMessage }) {
     const m = diagnosis.modem;
     if (m && (m.redaman_dbm !== undefined && m.redaman_dbm !== null)) lines.push(`Redaman optik: ${m.redaman_dbm} dBm`);
     if (lastMessage) lines.push(`Pesan terakhir pelanggan: "${String(lastMessage).replace(/\s+/g, ' ').slice(0, 300)}"`);
+    const { verdict, noc } = nocOf(diagnosis);
+    if (noc && noc.topologi && noc.topologi.onu_tertaut) {
+        const t = noc.topologi, f = (v, unit = '') => (v === null || v === undefined ? '-' : `${v}${unit}`);
+        lines.push('', '[RINGKASAN TELEMETRI NOC]',
+            `OLT: ${f(t.olt)} | PON/ONU: ${f(t.onu_index)} | ODP: ${f(t.odp)}`,
+            `Vonis: ${verdict ? `${verdict.code} (lapis ${verdict.layer})` : 'tidak ada indikasi gangguan jaringan'}`,
+            `Redaman saat ini: ${f(t.rx_dbm, ' dBm')} | sebelum putus: ${f(t.rx_sebelum_putus_dbm, ' dBm')} | jarak: ${f(t.jarak_m, ' m')}`,
+            `Putus-nyambung 24 jam: ${f(t.putus_24j)} | tetangga satu ODP online: ${t.tetangga_total ? `${t.tetangga_online}/${t.tetangga_total}` : '-'}`);
+    }
     return lines.join('\n');
 }
 
@@ -55,7 +76,7 @@ function createTicket({ customer, diagnosis, lastMessage, now = Date.now() }) {
             location: customer.address || 'N/A',
             category: 'Internet Mati (AI)',
             description: describe({ customer, diagnosis, lastMessage }),
-            priority: 'medium'
+            priority: (nocOf(diagnosis).verdict || {}).ticket_hint === 'instant' ? 'high' : 'medium'
         });
         if (!report || !report.id) return null;
         lastTicket.set(`gangguan:${customer.id}`, now);

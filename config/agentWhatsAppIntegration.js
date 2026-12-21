@@ -212,6 +212,8 @@ class AgentWhatsAppIntegration {
             try {
                 const acs = require('../services/acslite/config').getConfig();
                 portalWifi = !!(acs.enabled && !acs.problem && acs.customerControl);
+                const nocCfg = require('../services/nocAiConfig').get();
+                if (nocCfg.enabled && !nocCfg.actions.wifi_portal_guide) portalWifi = false; // admin mematikan panduan portal
             } catch (_) { /* tanpa ACSLite: fitur dianggap tidak aktif */ }
             const portalUrl = `${String(getSetting('app_base_url', '') || '').replace(/\/$/, '')}/customer/login`;
 
@@ -240,6 +242,8 @@ class AgentWhatsAppIntegration {
                 if (customer) {
                     history = aiDiagnosis.buildHistory(await billingManager.getChatbotLogs(customer.id, 12), text);
                     diagnosis = await aiDiagnosis.diagnose(customer, text, history);
+                    // pengawas pemulihan + log keputusan NOC; tidak pernah menghambat balasan
+                    require('../services/aiNocActions').record({ customer, diagnosis, text }).catch((e) => console.error(`❌ [AI-NOC] ${e.message}`));
                 } else {
                     const notice = aiDiagnosis.upstreamNotice();
                     if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };

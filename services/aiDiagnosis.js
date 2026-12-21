@@ -511,9 +511,34 @@ async function diagnose(customer, text, history = []) {
             withTimeout((deps.checkUpstreamStatus || checkUpstreamStatus)(customer), 3500).catch(() => upstreamNotice())])
         : [null, null, upstreamNotice()];
     const upstream = liveUpstream || { aktif: false };
-    const verdict = (live || upstream.aktif || String(customer.status).toLowerCase() !== 'active')
+    let verdict = (live || upstream.aktif || String(customer.status).toLowerCase() !== 'active')
         ? conclude({ customer, tagihanBelumLunas: unpaid, mikrotik, modem, upstream }) : null;
-    return { dicek_langsung: live, mikrotik, modem, gangguan_jaringan: upstream, ...(verdict || {}) };
+    // Korelasi NOC 7-lapis (deterministik, hanya baca). Dilewati bila akun isolir/nonaktif atau NOC AI dimatikan;
+    // kegagalannya tidak boleh menggagalkan diagnosis dasar.
+    let noc = null;
+    const blocked = verdict && (verdict.kesimpulan || []).some((k) => /DIISOLIR|NONAKTIF/.test(k));
+    if (live && !blocked && String(customer.status).toLowerCase() === 'active') {
+        try {
+            const correlation = require('./aiNocCorrelationService');
+            noc = await withTimeout((deps.nocCorrelate || correlation.correlate)({ customer, mikrotik, modem, upstream }), 2500);
+            if (noc && noc.verdict && !/^METRO_/.test(noc.verdict.code)) {
+                let reason = null;
+                if (noc.verdict.mass) {
+                    try { const ask = require('./aiNocAdminAsk'); reason = await ask.reasonFor(ask.scopeKeyOf(noc.verdict, noc.topologi)); } catch (_) { reason = null; }
+                }
+                if (reason) noc.alasan_tim = reason;
+                verdict = require('./aiNocGuidance').apply(verdict, noc.verdict, require('./nocAiConfig').get(), reason);
+            }
+        } catch (error) {
+            require('../config/logger').warn(`[AI-NOC] korelasi dilewati: ${error.message}`);
+            noc = null;
+        }
+    }
+    const result = { dicek_langsung: live, mikrotik, modem, gangguan_jaringan: upstream, ...(verdict || {}) };
+    if (noc && noc.verdict) { result.noc = require('./aiNocCorrelationService').forAi(noc).noc; if (noc.alasan_tim) result.noc.alasan_tim = noc.alasan_tim; }
+    // hasil lengkap (termasuk topologi internal untuk tiket teknisi) TIDAK ikut ke LLM: properti tak-enumerable
+    if (noc && noc.enabled) Object.defineProperty(result, '_noc', { value: noc, enumerable: false });
+    return result;
 }
 
 /**

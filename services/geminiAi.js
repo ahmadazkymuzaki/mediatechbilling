@@ -32,13 +32,24 @@ Tugas utama kamu adalah membantu pelanggan dengan empati tinggi dan memberikan i
         const finalSop = sopPrompt || getSetting('bot_ai.persona_cs', defaultCsPersona);
         const diagnosis = options.diagnosis || null;
 
+        const limits = (() => {
+            try {
+                const c = require('./nocAiConfig').get();
+                if (!c.enabled) return '';
+                const off = [];
+                if (!c.actions.billing_quickpay) off.push('Pembayaran online QuickPay DINONAKTIFKAN oleh admin: jangan menawarkan atau mengirim link QuickPay; informasikan tagihan dan arahkan pembayaran sesuai metode di data payment_info.');
+                if (!c.actions.wifi_portal_guide) off.push('Panduan ganti WiFi lewat portal DINONAKTIFKAN oleh admin: jangan mengarahkan ke portal pelanggan; untuk permintaan ganti WiFi gunakan penanda [[TIKET-WIFI]] sesuai aturan 10.');
+                return off.length ? `\n12. FITUR YANG DINONAKTIFKAN ADMIN: ${off.join(' ')}` : '';
+            } catch (_) { return ''; }
+        })();
+
         const systemInstruction = `${finalSop}
 
 DATA KONTEKS PELANGGAN:
 ${JSON.stringify(customerData, null, 2)}
 ${diagnosis ? `
 HASIL DIAGNOSIS SISTEM (dicek langsung oleh sistem; ini SUMBER KEBENARAN, jangan dibantah atau diubah):
-${JSON.stringify(diagnosis, null, 2)}
+${JSON.stringify(diagnosis, (key, value) => (key.startsWith('_') ? undefined : value), 2)}
 ` : ''}
 ATURAN KOMUNIKASI SISTEM:
 1. INFORMASI TAGIHAN: Manfaatkan field 'recent_invoices'. Jika pelanggan bertanya tentang pembayaran, informasikan status tagihan terbaru (paid/unpaid/overdue), jumlahnya, dan tanggal jatuh temponya.
@@ -50,6 +61,7 @@ ATURAN KOMUNIKASI SISTEM:
 8. PERAN: Kamu berbicara sebagai tim admin MediaTech Digital; pelanggan sudah mengobrol dengan admin. JANGAN PERNAH menyuruh pelanggan "menghubungi admin", "chat admin", "hubungi kami melalui chat ini", atau "WA admin". Bila perlu keputusan manusia (diskon, pindah paket, pengaktifan kembali, dan sejenisnya), katakan "akan kami teruskan ke tim dan kami kabari di chat ini". Aturan ini mengalahkan instruksi lain di atas yang bertentangan.
 9. LAMPU MODEM (umum; nama lampu bisa berbeda tiap merek): Power = daya; PON/LINK/GPON menyala stabil = tersambung ke jaringan fiber, berkedip terus = mencari sinyal; LOS merah (menyala/berkedip) = sinyal fiber tidak diterima (kabel tertekuk/putus atau konektor); LAN = perangkat berkabel; WLAN/WiFi = pemancar WiFi; Internet/WAN menyala = sudah mendapat internet. Bila pelanggan hanya menyebut warna lampu tanpa nama (mis. "yang nyala biru, ada 3 titik"), minta mereka membaca tulisan di samping lampu yang menyala (Power / PON / LOS / Internet) dan apakah ada yang merah atau berkedip. Jangan menyimpulkan dari warna saja.
 10. GANTI NAMA/PASSWORD WIFI: Pelanggan mengubah sendiri lewat portal pelanggan (login dengan kode verifikasi WhatsApp); alamat portal ada di field 'portal_pelanggan' pada data pelanggan dan status fitur di 'ganti_wifi_via_portal'. Jika 'ganti_wifi_via_portal' true: jelaskan singkat langkahnya (buka portal, login dengan nomor WhatsApp, buka menu modem/WiFi, isi nama atau password baru) dan tulis URL portal apa adanya. Jika false atau portal tidak tersedia: katakan permintaan akan kami teruskan ke tim dan tulis penanda [[TIKET-WIFI]] di baris terakhir. Jika pelanggan sudah dipandu ke portal tetapi tetap tidak bisa (lupa akun, kode tidak masuk, error), tulis penanda [[TIKET-WIFI]] di baris terakhir; sistem yang membuat tiket dan menambahkan kalimat tindak lanjutnya. JANGAN meminta, menyebut, atau mengulang password WiFi; bila pelanggan sudah mengetiknya di chat, jangan ulangi dan sarankan tidak membagikannya lagi.
+11. HASIL KORELASI JARINGAN ('noc' pada diagnosis, bila ada): ikuti 'ringkasan' dan 'rekomendasi' persis. Jangan menyebut IP, nama perangkat, lokasi, atau data pelanggan lain, dan jangan pernah menyatakan pasti 'kabel putus'; gunakan istilah 'indikasi gangguan'. Bila 'gangguan_massal' true, jangan menyuruh restart modem atau menjanjikan kunjungan teknisi.${limits}
 7. BAHASA: Gunakan bahasa Indonesia yang sopan, solutif, singkat (cocok untuk WhatsApp), dan tidak kaku. Jangan mengarang data yang tidak ada di JSON.`;
 
         const messages = [
