@@ -37,6 +37,23 @@ router.get('/api/pppoe-downtime/detail', adminAuth, async (req, res) => {
     }
 });
 
+router.get('/api/pppoe-downtime/alert-settings', adminAuth, (req, res) => {
+    const a = require('../services/pppoeAlertService');
+    res.json({ success: true, config: a.config(), bounds: a.BOUNDS });
+});
+
+router.post('/api/pppoe-downtime/alert-settings', adminAuth, (req, res) => {
+    try {
+        const patch = req.body && typeof req.body.patch === 'object' && req.body.patch && !Array.isArray(req.body.patch) ? req.body.patch : null;
+        if (!patch || !Object.keys(patch).length) return res.status(400).json({ success: false, message: 'Tidak ada perubahan untuk disimpan' });
+        const r = require('../services/pppoeAlertService').save(patch);
+        if (!r.ok) return res.status(400).json({ success: false, message: r.errors.join('; ') });
+        res.json({ success: true, config: r.config });
+    } catch (error) {
+        res.status(500).json({ success: false, message: 'Gagal menyimpan pengaturan' });
+    }
+});
+
 router.post('/api/pppoe-downtime/run', adminAuth, async (req, res) => {
     try {
         const result = await downtime.tick();

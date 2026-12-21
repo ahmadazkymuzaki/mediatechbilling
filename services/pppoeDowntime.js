@@ -192,7 +192,7 @@ async function reconcile(snapshots, now = deps.now()) {
     }
     if (newlyDisconnected.length > 0) {
         const notifier = deps.notifyDisconnect
-            || (!deps.db ? require('./pppoeDisconnectPushService').notifyAssignedTechniciansOnDisconnect : null);
+            || (!deps.db && !require('./pppoeAlertService').isEnabled() ? require('./pppoeDisconnectPushService').notifyAssignedTechniciansOnDisconnect : null); // peringatan baru (masa tunggu, gabungan) menggantikan push per-logout
         if (typeof notifier === 'function') {
             Promise.resolve(notifier(newlyDisconnected)).catch((e) => {
                 logger.warn(`[PPPOE-DOWNTIME] Gagal kirim push disconnect teknisi: ${e.message}`);

@@ -500,6 +500,8 @@ function usesTechnicianGroup() {
 // Fungsi untuk mengirim notifikasi login PPPoE
 async function sendLoginNotification(connection) {
     try {
+        // Digantikan peringatan PPPoE baru (masa tunggu, gabungan massal, jam tenang); notifikasi per-login dimatikan
+        if (require('../services/pppoeAlertService').isEnabled()) return { success: true, skipped: 'pppoe_alert' };
         console.log('[PPPoE-NOTIFICATION] Mengirim notifikasi login untuk:', connection.name);
         
         // Dapatkan pengaturan notifikasi
@@ -568,6 +570,8 @@ async function sendLoginNotification(connection) {
 // Fungsi untuk mengirim notifikasi logout PPPoE
 async function sendLogoutNotification(connection) {
     try {
+        // Digantikan peringatan PPPoE baru: push Firebase dan pesan per-logout tidak lagi dikirim satu-satu
+        if (require('../services/pppoeAlertService').isEnabled()) return { success: true, skipped: 'pppoe_alert' };
         console.log('[PPPoE-NOTIFICATION] Mengirim notifikasi logout untuk:', connection.name);
         
         // Dapatkan pengaturan notifikasi

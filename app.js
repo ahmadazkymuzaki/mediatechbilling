@@ -1400,6 +1400,7 @@ function startServer(portToUse) {
         require('./services/metroMonitor').start();
         require('./services/pppoeDowntime').start();
         require('./services/aiOutageWatcherService').start();
+        require('./services/pppoeAlertService').start();
         // Pisahkan tabel log/histori besar ke data/logs.db (zero-loss, idempotent) sebelum sampler mulai
         require('./services/logDatabaseService').migrateLogTablesToLogsDb()
             .catch((err) => logger.warn(`[LOGS-DB] ${err.message}`))

@@ -1831,7 +1831,7 @@ async function monitorPPPoEConnections() {
                     });
                     // Kirim ke group WhatsApp
                     const technicianGroupId = getSetting('technician_group_id', '');
-                    if (sock && technicianGroupId) {
+                    if (sock && technicianGroupId && !require('../services/pppoeAlertService').isEnabled()) {
                         try {
                             await sock.sendMessage(technicianGroupId, { text: msg });
                             logger.info(`PPPoE login notification sent to group: ${technicianGroupId}`);
@@ -1846,12 +1846,13 @@ async function monitorPPPoEConnections() {
                 if (logoutUsers.length > 0) {
                     // Push Firebase (FCM) + In-App notifikasi khusus ke teknisi sesuai wilayah penugasan masing-masing
                     try {
+                        if (require('../services/pppoeAlertService').isEnabled()) throw new Error('digantikan pppoeAlertService');
                         const { notifyAssignedTechniciansOnDisconnect } = require('../services/pppoeDisconnectPushService');
                         notifyAssignedTechniciansOnDisconnect(logoutUsers).catch((fcmErr) => {
                             logger.warn(`[PPPoE-FCM] Non-fatal error: ${fcmErr.message}`);
                         });
                     } catch (e) {
-                        logger.warn(`[PPPoE-FCM] Module load warning: ${e.message}`);
+                        if (!/digantikan/.test(e.message)) logger.warn(`[PPPoE-FCM] Module load warning: ${e.message}`);
                     }
 
                     // Ambil detail user logout dari lastActivePPPoE (karena sudah tidak ada di connections.data)
@@ -1874,7 +1875,7 @@ async function monitorPPPoEConnections() {
                     });
                     // Kirim ke group WhatsApp
                     const technicianGroupId = getSetting('technician_group_id', '');
-                    if (sock && technicianGroupId) {
+                    if (sock && technicianGroupId && !require('../services/pppoeAlertService').isEnabled()) {
                         try {
                             await sock.sendMessage(technicianGroupId, { text: msg });
                             logger.info(`PPPoE logout notification sent to group: ${technicianGroupId}`);

@@ -42,7 +42,7 @@ test('PPPoE per-user: grup teknisi aktif = tidak ke nomor pribadi', async () => 
     const real = require(settingsPath);
     const mikrotikPath = require.resolve('../../config/mikrotik.js');
     require.cache[mikrotikPath] = { id: mikrotikPath, filename: mikrotikPath, loaded: true, exports: { getMikrotikConnection: async () => ({}) } };
-    const fake = { ...real, getSetting: (k, d) => (k === 'technician_group_id' ? fake.group : real.getSetting(k, d)), group: '' };
+    const fake = { ...real, getSetting: (k, d) => (k === 'technician_group_id' ? fake.group : (k === 'pppoe_alert.enabled' ? false : real.getSetting(k, d))), group: '' };
     fake.getBooleanSetting = () => true; // pengaturan lokal bisa mematikan notifikasi; tes ini menguji cabang grup
     require.cache[settingsPath].exports = fake;
     delete require.cache[require.resolve('../../config/pppoe-notifications.js')];

@@ -36,6 +36,27 @@
             </div>
         </div>
 
+        <div class="dt-card mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                <div><h6 class="fw-bold mb-0"><i class="bi bi-bell me-2"></i>Peringatan ke teknisi (push Firebase)</h6>
+                <div class="small text-secondary">Tidak lagi satu push per pelanggan putus. Ditunda dulu, digabung per area, dan diam saat jam tenang.</div></div>
+                <div class="form-check form-switch m-0"><input class="form-check-input" type="checkbox" id="alEnabled"></div>
+            </div>
+            <div class="row g-3" id="alFields">
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alGrace">Masa tunggu (menit)</label><input type="number" class="form-control form-control-sm" id="alGrace"></div>
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alMass">Ambang massal (pelanggan)</label><input type="number" class="form-control form-control-sm" id="alMass"></div>
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alBatch">Gabung tunggal tiap (menit)</label><input type="number" class="form-control form-control-sm" id="alBatch"></div>
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alUpdate">Jeda update massal (menit)</label><input type="number" class="form-control form-control-sm" id="alUpdate"></div>
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alQs">Jam tenang mulai (WIB)</label><input type="number" class="form-control form-control-sm" id="alQs" min="0" max="23"></div>
+                <div class="col-6 col-lg-2"><label class="form-label small mb-1" for="alQe">Jam tenang selesai (WIB)</label><input type="number" class="form-control form-control-sm" id="alQe" min="0" max="23"></div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
+                <div class="form-check m-0"><input class="form-check-input" type="checkbox" id="alQuiet"><label class="form-check-label small" for="alQuiet">Aktifkan jam tenang (hanya gangguan massal yang berbunyi)</label></div>
+                <button type="button" class="btn btn-sm btn-primary ms-auto" id="alSave">Simpan</button>
+                <span class="small" id="alMsg"></span>
+            </div>
+        </div>
+
         <div class="row g-3 mb-3" id="dtStats">
             <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stCust">-</div><div class="l">Pelanggan terdampak</div></div></div>
             <div class="col-6 col-lg-3"><div class="dt-stat"><div class="v" id="stOut">-</div><div class="l">Total kejadian putus</div></div></div>
@@ -74,6 +95,16 @@
             var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60);
             return d ? d + 'h ' + h + 'j ' + m + 'm' : (h ? h + 'j ' + m + 'm' : m + 'm');
         }
+        var AL = { enabled: 'alEnabled', grace_minutes: 'alGrace', mass_threshold: 'alMass', batch_minutes: 'alBatch', update_minutes: 'alUpdate', quiet_start: 'alQs', quiet_end: 'alQe', quiet_enabled: 'alQuiet' };
+        function alFill(c) { Object.keys(AL).forEach(function (k) { var el = $(AL[k]); if (el.type === 'checkbox') el.checked = !!c[k]; else el.value = c[k]; }); }
+        function alMsg(t, ok) { var m = $('alMsg'); m.textContent = t; m.className = 'small ' + (ok ? 'text-success' : 'text-danger'); }
+        fetch('/admin/api/pppoe-downtime/alert-settings', { credentials: 'same-origin' }).then(function (r) { return r.json(); }).then(function (j) { if (j.success) alFill(j.config); }).catch(function () { alMsg('Gagal memuat pengaturan', false); });
+        $('alSave').onclick = function () {
+            var patch = {}; Object.keys(AL).forEach(function (k) { var el = $(AL[k]); patch[k] = el.type === 'checkbox' ? el.checked : Number(el.value); });
+            fetch('/admin/api/pppoe-downtime/alert-settings', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ patch: patch }) })
+                .then(function (r) { return r.json(); }).then(function (j) { if (!j.success) throw new Error(j.message); alFill(j.config); alMsg('Tersimpan', true); })
+                .catch(function (e) { alMsg(e.message || 'Gagal menyimpan', false); });
+        };
         var REASON = { gangguan: 'Gangguan', isolir: 'Isolir', router_restart: 'Router restart' };
         function period() { return $('dtPeriod').value || '<%= currentPeriod %>'; }
 
