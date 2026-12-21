@@ -482,6 +482,14 @@ function startMockOlt({ hostname = 'zte-lab', password = 'pw-olt', outputs = {},
             if (line === 'gpon' || line === 'pon') { mode.push(line); sock.write(echo + prompt().slice(2)); return; }
             // Prompt asli C300: `sibango(gpon-onu-mng 1/2/7:75)#` — akhiran berisi spasi, '/', ':'
             if (/^pon-onu-mng gpon-onu_/.test(line)) { mode.push(`gpon-onu-mng ${line.replace(/^pon-onu-mng gpon-onu_/, '')}`); sock.write(echo + prompt().slice(2)); return; }
+            // Modul GPON sibuk: 'name FLAKY*' gagal sekali lalu berhasil; 'name GAGAL*' selalu ditolak
+            if (/^name (FLAKY|GAGAL)/.test(line)) {
+                state.flaky = state.flaky || {};
+                const n = (state.flaky[line] = (state.flaky[line] || 0) + 1);
+                const fail = /GAGAL/.test(line) || n === 1;
+                sock.write(echo + (fail ? '%Code 62504-GPONTM : GPON NP TM module return error.' : '') + prompt());
+                return;
+            }
             if (line === 'reboot' || line === 'restore factory') { pendingConfirm = 'confirm'; sock.write(`${echo}Confirm to reboot? [yes/no]:`); return; }
             // Simulasi prompt nyasar: OLT mengirim prompt SEBELUM echo & output perintah
             if (line === 'show stray') { sock.write(prompt()); setTimeout(() => sock.write(`${echo}DATA-OK baris1\r\nbaris2${prompt()}`), 40); return; }
@@ -564,6 +572,24 @@ describe('ZTE Center — ZteTelnetSessionManager (mock TCP)', () => {
         assert.ok(r.results[0].output.includes('halaman-1'));
         assert.ok(r.results[0].output.includes('halaman-2'));
         assert.ok(!/More/.test(r.results[0].output));
+        m.closeAll();
+    });
+
+    it('batch nama: error GPON sesaat dicoba ulang; ONU yang tetap ditolak dilewati, batch lanjut', async () => {
+        const m = mgr({ retryDelayMs: 5 });
+        mock.state.received.length = 0;
+        const p = S.batchNames([{ onu: '1/2/1:1', name: 'FLAKY_satu' }, { onu: '1/2/1:2', name: 'GAGAL_dua' }, { onu: '1/2/1:3', name: 'Normal_tiga' }]);
+        const r = await m.run(olt(), p.steps);
+        assert.equal(r.success, true);
+        assert.equal(r.failures.length, 1);
+        assert.equal(r.failures[0].group, '1/2/1:2');
+        assert.match(r.failures[0].line, /62504/);
+        const got = mock.state.received;
+        assert.equal(got.filter((x) => x === 'name FLAKY_satu').length, 2, 'dicoba ulang sekali');
+        assert.equal(got.filter((x) => x === 'name GAGAL_dua').length, 3, 'awal + 2 retry');
+        assert.ok(!got.includes('description GAGAL_dua'), 'sisa grup yang gagal dilewati');
+        assert.ok(got.includes('name Normal_tiga') && got.includes('description Normal_tiga'), 'ONU berikutnya tetap diproses');
+        assert.equal(got[got.length - 1], 'end');
         m.closeAll();
     });
 

@@ -438,7 +438,9 @@ function batchNames(items) {
     for (const it of items) {
         const o = G.onuAddress(it.onu);
         const nm = G.name(it.name, `Nama ${o.onu}`, 48);
-        cmds.push(`interface ${o.onuIface}`, `name ${nm}`, `description ${nm}`, 'exit');
+        // Per ONU satu grup: bila OLT tetap menolak (setelah retry), ONU ini dilewati dan batch lanjut.
+        const g = { group: o.onu, softFail: true, retryTransient: 2 };
+        cmds.push({ cmd: `interface ${o.onuIface}`, ...g }, { cmd: `name ${nm}`, ...g }, { cmd: `description ${nm}`, ...g }, { cmd: 'exit', group: o.onu, groupExit: true });
     }
     cmds.push('end');
     return plan('batch.names', `${items.length} ONU`, RISK.low, `Sinkron nama ${items.length} ONU dari billing`, cmds);

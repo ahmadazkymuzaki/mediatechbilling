@@ -27,6 +27,7 @@ const M = require('./zteCenter/mapping');
 
 // Akhiran mode bisa berisi spasi, '/', ':' — mis. `sibango(gpon-onu-mng 1/2/7:75)#` (diverifikasi di C300).
 const PROMPT_ANY = /(?:^|\n)\s*([A-Za-z0-9_.\-]+)(\([^()\r\n]{1,64}\))?#\s*$/;
+const TRANSIENT_RE = /^%Code 62\d{3}-GPON/i;
 const TERM_COLS = 400; // < 0xff00 dan byte-nya bukan 0xff (tidak perlu escape IAC)
 const TERM_ROWS = 100;
 const MORE_RE = /\s*-+\s*More\s*-+\s*$|--More--\s*$/i;
@@ -274,6 +275,7 @@ class ZteTelnetSessionManager {
         this.idleTtlMs = opts.idleTtlMs ?? 15000;
         this.loginTimeoutMs = opts.loginTimeoutMs ?? 30000;
         this.commandTimeoutMs = opts.commandTimeoutMs ?? 30000;
+        this.retryDelayMs = opts.retryDelayMs ?? Number(process.env.ZTE_CENTER_CMD_RETRY_MS || 2000);
         this.omciTimeoutMs = opts.omciTimeoutMs ?? 60000;
         this.omciIntervalMs = opts.omciIntervalMs ?? 3000;
         this.connectTimeoutMs = opts.connectTimeoutMs ?? 10000;
@@ -358,6 +360,7 @@ class ZteTelnetSessionManager {
         }
         let sess;
         const results = [];
+        const failures = [];
         try {
             sess = await this._session(olt);
             for (let i = 0; i < steps.length; i++) {
@@ -367,13 +370,31 @@ class ZteTelnetSessionManager {
                     await this._waitOmci(sess, st.waitOmci);
                     continue;
                 }
-                this.stats.commands += 1;
-                const r = await sess.exec(st.cmd, { timeoutMs: st.timeoutMs || this.commandTimeoutMs, confirm: st.confirm || null });
-                const err = r.refused
-                    ? { info: false, message: 'Perintah meminta konfirmasi dan dibatalkan otomatis', line: st.cmd }
-                    : G.detectCliError(r.output);
+                let r;
+                let err;
+                for (let attempt = 0; ; attempt++) {
+                    this.stats.commands += 1;
+                    r = await sess.exec(st.cmd, { timeoutMs: st.timeoutMs || this.commandTimeoutMs, confirm: st.confirm || null });
+                    err = r.refused
+                        ? { info: false, message: 'Perintah meminta konfirmasi dan dibatalkan otomatis', line: st.cmd }
+                        : G.detectCliError(r.output);
+                    // %Code 62xxx-GPON… = modul GPON OLT sedang sibuk; biasanya berhasil bila diulang sebentar lagi.
+                    if (err && !err.info && st.retryTransient && attempt < st.retryTransient && TRANSIENT_RE.test(err.line || '')) {
+                        await sleep(this.retryDelayMs);
+                        continue;
+                    }
+                    break;
+                }
                 const entry = { cmd: st.cmd, output: r.output, mode: r.mode, error: err && !err.info ? err : null, empty: !!(err && err.info) };
                 results.push(entry);
+                if (entry.error && st.softFail && st.group !== undefined) {
+                    failures.push({ group: st.group, cmd: st.cmd, message: entry.error.message, line: entry.error.line });
+                    // Lewati sisa grup ini, tapi tetap jalankan 'exit'-nya agar kembali ke mode config.
+                    let j = i + 1;
+                    while (j < steps.length && steps[j].group === st.group && !steps[j].groupExit) j += 1;
+                    i = j - 1;
+                    continue;
+                }
                 if (entry.error && stopOnError) {
                     await this._toExec(sess);
                     this._scheduleIdle(olt, sess);
@@ -382,7 +403,7 @@ class ZteTelnetSessionManager {
             }
             await this._toExec(sess);
             this._scheduleIdle(olt, sess);
-            return { success: true, hostname: sess.hostname, results };
+            return { success: true, hostname: sess.hostname, results, failures };
         } catch (e) {
             if (sess) {
                 sess.close();
@@ -1224,19 +1245,21 @@ async function execute(oltId, action, params, { admin, planHash: expected, confi
     } else if (executedConfig) {
         await markUnsaved(olt.id, admin?.username);
     }
+    const failures = result.failures || [];
     await audit({
         admin, olt, action: b.plan.action, target: b.plan.target, commands: commandsText,
-        status: result.success ? 'success' : 'failed',
+        status: !result.success ? 'failed' : (failures.length ? 'partial' : 'success'),
         output: joinOutput(result.results),
-        error: result.success ? null : `${result.error.message} — ${result.error.line}`,
+        error: !result.success ? `${result.error.message} — ${result.error.line}` : (failures.length ? failures.map((f) => `${f.group}: ${f.line}`).join('\n').slice(0, 1000) : null),
         secrets: b.plan.secrets, durationMs: Date.now() - t0
     });
     invalidate(olt.id);
 
     let post = null;
-    if (result.success) post = await postAction(olt, action, params).catch((e) => ({ warning: e.message }));
+    if (result.success) post = await postAction(olt, action, params, failures).catch((e) => ({ warning: e.message }));
     return {
         success: result.success,
+        failures: failures.map((f) => ({ ...f, cmd: G.maskSecrets(f.cmd, b.plan.secrets), line: G.maskSecrets(f.line, b.plan.secrets) })),
         summary: b.plan.summary,
         error: result.success ? null : { message: result.error.message, line: G.maskSecrets(result.error.line, b.plan.secrets), cmd: G.maskSecrets(result.error.cmd, b.plan.secrets) },
         output: G.maskSecrets(joinOutput(result.results), b.plan.secrets),
@@ -1249,7 +1272,7 @@ function joinOutput(results) {
 }
 
 /** Setelah sukses: tautkan pelanggan (provision) / perbarui onu_sn (swap/clone/migrate). */
-async function postAction(olt, action, params) {
+async function postAction(olt, action, params, failures = []) {
     const { dbRun } = db();
     if (action === 'provision' && params.customerId) {
         const o = G.onuAddress(`${String(params.pon).replace(/^gpon-olt_/, '')}:${params.onuId}`);
@@ -1259,10 +1282,12 @@ async function postAction(olt, action, params) {
     }
     if (action === 'batch.names' || action === 'onu.edit.name') {
         const items = action === 'batch.names' ? params.items || [] : [{ onu: params.onu, name: params.name }];
+        const failed = new Set(failures.map((f) => f.group));
         let n = 0;
         for (const it of items) {
             if (!it || !it.name) continue;
             const o = G.onuAddress(it.onu);
+            if (failed.has(o.onu)) continue;
             const nm = G.name(it.name, 'Nama', 48);
             n += (await dbRun('UPDATE olt_onus SET name = ? WHERE olt_id = ? AND (onu_index = ? OR onu_index = ?)', [nm, olt.id, o.onu, o.onuIface])).changes;
         }
