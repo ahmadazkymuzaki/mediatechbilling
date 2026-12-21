@@ -425,13 +425,20 @@ function startMockOlt({ hostname = 'zte-lab', password = 'pw-olt', outputs = {},
         let omciPolls = 0;
         const prompt = () => `\r\n${hostname}${mode.length ? `(${mode[mode.length - 1]})` : ''}#`;
         // Negosiasi telnet IAC lalu banner
-        sock.write(Buffer.from([0xff, 0xfb, 0x01, 0xff, 0xfb, 0x03]));
+        // Seperti C300 asli: WILL ECHO, WILL SGA, DO NAWS
+        sock.write(Buffer.from([0xff, 0xfb, 0x01, 0xff, 0xfb, 0x03, 0xff, 0xfd, 0x1f]));
         sock.write('\r\n****\r\nWelcome to ZXAN product C300 of ZTE Corporation\r\n****\r\n\r\nUsername:');
         sock.on('close', () => { state.closed += 1; });
         sock.on('error', () => {});
         sock.on('data', (d) => {
             const clean = [];
             for (let i = 0; i < d.length; i++) {
+                if (d[i] === 0xff && d[i + 1] === 0xfa) {
+                    const end = d.indexOf(0xf0, i);
+                    if (d[i + 2] === 0x1f) state.naws = { cols: d[i + 3] * 256 + d[i + 4], rows: d[i + 5] * 256 + d[i + 6] };
+                    i = end < 0 ? d.length : end;
+                    continue;
+                }
                 if (d[i] === 0xff) { i += 2; continue; }
                 clean.push(d[i]);
             }
@@ -558,6 +565,15 @@ describe('ZTE Center — ZteTelnetSessionManager (mock TCP)', () => {
         assert.ok(r.results[0].output.includes('halaman-2'));
         assert.ok(!/More/.test(r.results[0].output));
         m.closeAll();
+    });
+
+    it('NAWS: klien melaporkan layar lebar agar echo perintah panjang tidak digulung OLT', async () => {
+        const alt = await startMockOlt({ hostname: 'naws', outputs: {} });
+        const m = mgr();
+        await m.run({ id: 79, name: 'naws', ip_address: '127.0.0.1', web_port: alt.port, username: 'a', password: 'pw-olt' }, ['show clock']);
+        assert.deepEqual(alt.state.naws, { cols: 400, rows: 100 });
+        m.closeAll();
+        alt.server.close();
     });
 
     it('variasi hostname & prompt mode (config-if / gpon-onu-mng)', async () => {
@@ -806,6 +822,9 @@ describe('ZTE Center — route & API', () => {
         assert.equal(d.eth.length, 2);
         assert.equal(d.config.tcontProfile, '1G');
         assert.doesNotMatch(JSON.stringify(res.body), /rahasia-pppoe|pw-lama-123/);
+        assert.equal(d.notFound, false);
+        const gone = (await request(app).get(api('/1/onu/diagnostics?onu=1/2/9:99'))).body.data;
+        assert.equal(gone.notFound, true, 'ONU yang tidak ada di OLT ditandai');
     });
 
     it('GET optical summary & per PON, kandidat batch', async () => {

@@ -27,6 +27,8 @@ const M = require('./zteCenter/mapping');
 
 // Akhiran mode bisa berisi spasi, '/', ':' — mis. `sibango(gpon-onu-mng 1/2/7:75)#` (diverifikasi di C300).
 const PROMPT_ANY = /(?:^|\n)\s*([A-Za-z0-9_.\-]+)(\([^()\r\n]{1,64}\))?#\s*$/;
+const TERM_COLS = 400; // < 0xff00 dan byte-nya bukan 0xff (tidak perlu escape IAC)
+const TERM_ROWS = 100;
 const MORE_RE = /\s*-+\s*More\s*-+\s*$|--More--\s*$/i;
 const CONFIRM_YESNO = /\[yes\/no\]\s*:?\s*$|Confirm to[^\n]*$/i;
 const CONFIRM_YN = /\[y\/n\]\s*:?\s*$|\(y\/n\)\s*:?\s*$/i;
@@ -66,7 +68,14 @@ class ZteTelnetSession {
                 const cmd = chunk[i + 1];
                 if (cmd >= 0xfb && cmd <= 0xfe && i + 2 < chunk.length) {
                     const opt = chunk[i + 2];
-                    // Tolak semua opsi kecuali echo/suppress-go-ahead yang diminta server
+                    // NAWS (31): laporkan layar lebar. Tanpa ini OLT memakai ±80 kolom, echo perintah panjang
+                    // digulung ulang dengan '$' — perintah bisa terpotong dan sensor password tidak mengenali potongannya.
+                    if (cmd === 0xfd && opt === 0x1f) {
+                        this._raw(Buffer.from([0xff, 0xfb, 0x1f, 0xff, 0xfa, 0x1f, TERM_COLS >> 8, TERM_COLS & 0xff, 0x00, TERM_ROWS, 0xff, 0xf0]));
+                        i += 2;
+                        continue;
+                    }
+                    // Tolak opsi lain kecuali echo/suppress-go-ahead yang diminta server
                     if (cmd === 0xfd) this._raw(Buffer.from([0xff, 0xfc, opt]));
                     else if (cmd === 0xfb) this._raw(Buffer.from([0xff, opt === 0x01 || opt === 0x03 ? 0xfd : 0xfe, opt]));
                     i += 2;
@@ -952,10 +961,15 @@ async function onuDiagnostics(oltId, onu) {
     ];
     const r = await show(olt, cmds, { timeoutMs: 45000 });
     const errs = cmds.filter((c) => r.out[c]?.error).map((c) => ({ cmd: c, ...r.out[c].error }));
+    const detail = P.parseDetailInfo(outOf(r, cmds[0]));
+    // Tidak ada detail & running-config tanpa blok interface → ONU tidak terdaftar di indeks ini
+    // (dihapus / diregistrasi ulang di ONU ID lain), atau OLT sedang sibuk.
+    const notFound = !detail.phase && !detail.state && !new RegExp(`interface ${escapeRe(o.onuIface)}\\b`).test(outOf(r, cmds[6]));
     return {
         onu: o.onu,
         iface: o.onuIface,
-        detail: P.parseDetailInfo(outOf(r, cmds[0])),
+        notFound,
+        detail,
         power: P.parseAttenuation(outOf(r, cmds[1])),
         wan: P.parseWanIp(outOf(r, cmds[2])),
         eth: P.parseRemoteEth(outOf(r, cmds[3])),
