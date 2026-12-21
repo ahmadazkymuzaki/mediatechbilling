@@ -698,6 +698,10 @@ describe('ZTE Center — route & API', () => {
                 'show card': FX.card,
                 'show gpon onu state gpon-olt_1/2/1': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/1:1     enable       disable     LOS          1(GPON)\n1/2/1:2     enable       enable      working      1(GPON)\n1/2/1:5     enable       enable      working      1(GPON)\n1/2/1:7     enable       enable      working      1(GPON)\nONU Number: 3/4',
                 'show gpon onu state gpon-olt_1/2/4': FX.uncfgEmpty,
+                // Kasus produksi: jawaban untuk 1/2/5 ternyata isi port 1/2/11 (ringkasan cocok, port salah)
+                // Tabel terpotong saat OLT sibuk: 2 baris + ringkasan 2/2, padahal cache 8 ONU
+                'show gpon onu state gpon-olt_1/2/6': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/6:1     enable       enable      working      1(GPON)\n1/2/6:2     enable       enable      working      1(GPON)\nONU Number: 2/2',
+                'show gpon onu state gpon-olt_1/2/5': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/11:1    enable       enable      working      1(GPON)\nONU Number: 1/1',
                 'show mac gpon olt gpon-olt_1/2/1': 'Total mac address : 2\n\nMac address      Vlan  Type      Port                     Vc\n-------------------------------------------------------------------------------\n6458.ad00.0011   200   Dynamic   gpon-onu_1/2/1:2         vport 1\n6458.ad00.0099   200   Dynamic   gpon-onu_1/2/1:1         vport 1',
                 'show gpon onu state gpon-olt_1/2/14': FX.uncfgEmpty,
                 'show gpon onu state gpon-olt_1/2/3': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/3:5     enable       enable      working      1(GPON)\nONU Number: 1/1',
@@ -1029,6 +1033,7 @@ describe('ZTE Center — route & API', () => {
 
     it('status live menimpa cache basi; port tak terbaca tetap memakai cache', async () => {
         await db.dbRun("INSERT INTO olt_onus (olt_id, onu_index, name, sn, status) VALUES (1, '1/2/4:1', 'P4', 'CIOT00000044', 'DOWN')");
+        for (let k = 1; k <= 8; k++) await db.dbRun("INSERT INTO olt_onus (olt_id, onu_index, name, sn, status) VALUES (1, ?, 'P6', ?, 'UP')", [`1/2/6:${k}`, `CIOT0000006${k}`]);
         try {
         const before = (await request(app).get(api('/1/onus'))).body.data;
         assert.equal(before.stats.source, 'cache');
@@ -1047,6 +1052,10 @@ describe('ZTE Center — route & API', () => {
         assert.ok(job.result.failedPons.includes('1/2/2'));
         assert.equal(job.result.pons['1/2/4'].ok, false, '"No related information" padahal cache punya ONU → gagal, bukan 0');
         assert.match(job.result.pons['1/2/4'].error, /tidak ada data/);
+        assert.equal(job.result.pons['1/2/5'].ok, false, 'baris milik port lain → jawaban tertukar, bukan ONU hilang');
+        assert.match(job.result.pons['1/2/5'].error, /tertukar/);
+        assert.equal(job.result.pons['1/2/6'].ok, false, 'turun 8→2 dibanding cache → tidak dipercaya');
+        assert.match(job.result.pons['1/2/6'].error, /turun drastis/);
         assert.equal(job.result.pons['1/2/14'].ok, true, 'port memang kosong (cache 0) → 0 ONU');
         assert.equal(job.result.pons['1/2/14'].total, 0);
         assert.equal('phases' in job.result, false, 'hasil job ringkas');
@@ -1070,6 +1079,7 @@ describe('ZTE Center — route & API', () => {
         assert.equal(cacheOnly.stats.source, 'cache');
         } finally {
             await db.dbRun("DELETE FROM olt_onus WHERE onu_index = '1/2/4:1'");
+            await db.dbRun("DELETE FROM olt_onus WHERE onu_index LIKE '1/2/6:%'");
         }
     });
 
@@ -1148,6 +1158,34 @@ describe('ZTE Center — route & API', () => {
             await db.dbRun("UPDATE olt_onus SET customer_id = NULL, mac = NULL, name = 'CUST2' WHERE olt_id = 1 AND onu_index = '1/2/1:2'");
             await db.dbRun('DELETE FROM customers WHERE id = 11');
         }
+    });
+
+    it('status live per port: perintah admin lain diproses di sela-sela, bukan menunggu semua port', async () => {
+        mock.state.received.length = 0;
+        let liveDone = false;
+        const lp = zc.liveStatus(1, { retries: 0 }).then(() => { liveDone = true; });
+        for (let i = 0; i < 200 && !mock.state.received.some((x) => x.startsWith('show gpon onu state')); i++) await new Promise((r) => setTimeout(r, 5));
+        await zc.manager.run(await zc.getOlt(1), ['show clock']);
+        assert.equal(liveDone, false, 'detail/aksi admin tidak menunggu 16 port selesai');
+        await lp;
+        const idx = mock.state.received.indexOf('show clock');
+        assert.ok(mock.state.received.slice(idx + 1).some((x) => x.startsWith('show gpon onu state')), 'pembacaan port berlanjut setelahnya');
+    });
+
+    it('setelah aksi tulis, port yang terkena dibaca ulang agar status live tidak basi', async () => {
+        assert.deepEqual(zc.affectedPons({ pon: 'gpon-olt_1/2/3', onuId: 5 }), ['1/2/3']);
+        assert.deepEqual(zc.affectedPons({ items: [{ onu: '1/2/1:1' }, { onu: '1/2/1:2' }, { onu: '1/2/4:9' }] }), ['1/2/1', '1/2/4']);
+        await zc.liveStatus(1, { retries: 0 });
+        const olt = await zc.getOlt(1);
+        const live = (await request(app).get(api('/1/onus'))).body.data;
+        assert.equal(live.stats.source, 'live');
+        // Simulasikan data live basi: ONU 1/2/1:2 "belum ada" saat dibaca
+        const store = zc.getLive(1);
+        delete store.phases['1/2/1:2'];
+        const r = await zc.refreshLivePons(olt, ['1/2/1']);
+        assert.deepEqual(r, ['1/2/1']);
+        assert.equal(zc.getLive(1).phases['1/2/1:2'], 'working', 'port dibaca ulang dari OLT');
+        assert.equal(zc.getLive(1).pons['1/2/1'].ok, true);
     });
 
     it('GET audit dengan filter', async () => {

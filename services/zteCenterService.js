@@ -238,7 +238,10 @@ class ZteTelnetSession {
     /** Kirim satu perintah, tunggu prompt. Return { output, mode, refused }. */
     async exec(cmd, { timeoutMs = 30000, confirm = null } = {}) {
         this.buf = '';
-        const echoKey = String(cmd).trim().slice(0, 24);
+        // Echo harus unik per perintah: 24 karakter awal `show gpon onu state gpon` sama untuk semua port,
+        // sehingga jawaban port lain bisa dianggap jawaban perintah ini. Pakai perintah utuh (layar 400 kolom).
+        const full = String(cmd).trim();
+        const echoKey = full.length <= 200 ? full : full.slice(-60);
         const p = this._wait('cmd', timeoutMs, { confirm, confirmAnswered: false, refused: false, echoKey: echoKey || null, echoSeen: false });
         this._send(cmd);
         const r = await p;
@@ -808,6 +811,89 @@ async function nextFreeId(oltId, pon) {
 const LIVE_TTL_MS = 10 * 60000;
 const liveStore = new Map();
 
+/** Baca satu port. Timeout satu port = port gagal (lanjut port lain); koneksi/login gagal = berhenti. */
+async function readPonState(olt, pon, known) {
+    try {
+        const r = await manager.run(olt, [{ cmd: `show gpon onu state gpon-olt_${pon}`, timeoutMs: 60000 }], { stopOnError: false });
+        return evalPonState(pon, r.results[0], known);
+    } catch (e) {
+        if (/terhubung|Login|tertutup|ditutup/i.test(e.message)) throw e;
+        return { ok: false, error: e.message };
+    }
+}
+
+async function knownOnuCounts(oltId) {
+    const known = {};
+    (await db().dbAll('SELECT onu_index FROM olt_onus WHERE olt_id = ?', [oltId])).forEach((r) => {
+        const m = String(r.onu_index || '').match(/(\d+\/\d+\/\d+):\d+/);
+        if (m) known[m[1]] = (known[m[1]] || 0) + 1;
+    });
+    return known;
+}
+
+/** Port yang disentuh aksi tulis (provision, hapus, pindah, batch…). */
+function affectedPons(params = {}) {
+    const out = new Set();
+    const add = (v) => { const m = String(v || '').match(/(\d+\/\d+\/\d+)/); if (m) out.add(m[1]); };
+    add(params.pon); add(params.onu); add(params.targetPon);
+    (Array.isArray(params.items) ? params.items : []).forEach((it) => add(it && it.onu));
+    return [...out];
+}
+
+/**
+ * Setelah aksi tulis berhasil: baca ulang port yang terkena agar hasil live (TTL 10 menit) tidak basi —
+ * ONU baru tidak tampil "tidak ada di OLT", ONU yang dihapus tidak tampil masih ada.
+ * Bila pembacaan gagal, port itu dikembalikan ke cache (lebih aman daripada data live lama).
+ */
+async function refreshLivePons(olt, pons) {
+    const live = getLive(olt.id);
+    if (!live || !pons.length || pons.length > 4) {
+        if (live && pons.length > 4) liveStore.delete(olt.id);
+        return null;
+    }
+    const known = await knownOnuCounts(olt.id);
+    for (const pon of pons) {
+        if (!(pon in live.pons)) continue;
+        const pr = await readPonState(olt, pon, known);
+        Object.keys(live.phases).forEach((k) => { if (k.startsWith(`${pon}:`)) delete live.phases[k]; });
+        if (pr.ok) {
+            pr.rows.forEach((o) => { live.phases[o.onu] = o.phase; });
+            delete pr.rows;
+        }
+        live.pons[pon] = pr;
+    }
+    live.failedPons = Object.keys(live.pons).filter((k) => !live.pons[k].ok).sort(ponSort);
+    live.online = Object.values(live.pons).reduce((a, x) => a + (x.ok ? x.online : 0), 0);
+    live.total = Object.values(live.pons).reduce((a, x) => a + (x.ok ? x.total : 0), 0);
+    return pons;
+}
+
+/** Nilai satu jawaban `show gpon onu state gpon-olt_<pon>`: { ok, online, total, rows } atau { ok:false, error }. */
+function evalPonState(pon, x, known) {
+    const rows = P.parseOnuState(x.output);
+    const sum = String(x.output || '').match(/ONU Number:\s*(\d+)\/(\d+)/);
+    const foreign = rows.filter((o) => o.pon !== pon).length;
+    if (foreign) {
+        // Baris milik port lain = jawaban tertukar; jangan sampai ONU port ini dianggap hilang.
+        return { ok: false, error: `jawaban OLT tertukar (${foreign} baris milik port lain)` };
+    } else if (x.error) {
+        return { ok: false, error: x.error.message };
+    } else if (x.empty) {
+        return known[pon]
+            ? { ok: false, error: `OLT menjawab "tidak ada data" padahal cache mencatat ${known[pon]} ONU (OLT sibuk?)` }
+            : { ok: true, online: 0, total: 0, rows: [] };
+    } else if (!sum || rows.length !== Number(sum[2])) {
+        // Output tanpa ringkasan / jumlah baris tidak cocok = pembacaan tidak utuh: jangan dipercaya.
+        return { ok: false, error: sum ? `baris terbaca ${rows.length} dari ${sum[2]}` : 'output tidak lengkap' };
+    } else if (known[pon] && known[pon] - rows.length > Math.max(3, Math.ceil(known[pon] * 0.25))) {
+        // Saat modul GPON sibuk, C300 bisa menjawab tabel terpotong dengan ringkasan yang tetap "cocok"
+        // (mis. 4/4 padahal 45 ONU). Penurunan sebesar ini hampir pasti bukan ONU yang benar-benar hilang.
+        return { ok: false, error: `jumlah ONU turun drastis (${rows.length} dari ${known[pon]} di cache) — OLT sibuk?` };
+    } else {
+        return { ok: true, online: Number(sum[1]), total: Number(sum[2]), rows };
+    }
+}
+
 async function liveStatus(oltId, { retries = 2, retryDelayMs = Number(process.env.ZTE_CENTER_LIVE_RETRY_MS || 5000) } = {}) {
     const olt = await getOlt(oltId);
     const ch = await chassis(oltId);
@@ -818,31 +904,12 @@ async function liveStatus(oltId, { retries = 2, retryDelayMs = Number(process.en
     if (!pons.length) throw Object.assign(new G.ZteCliError('Tidak ada kartu PON aktif'), { status: 400 });
     // Jumlah ONU per port menurut cache: OLT ZTE kadang menjawab "No related information" saat sibuk,
     // sehingga jawaban kosong untuk port yang diketahui berisi ONU harus dibaca ulang, bukan dipercaya.
-    const known = {};
-    (await db().dbAll('SELECT onu_index FROM olt_onus WHERE olt_id = ?', [olt.id])).forEach((r) => {
-        const m = String(r.onu_index || '').match(/(\d+\/\d+\/\d+):\d+/);
-        if (m) known[m[1]] = (known[m[1]] || 0) + 1;
-    });
+    const known = await knownOnuCounts(olt.id);
     const res = { at: null, pons: {}, phases: {}, failedPons: [], online: 0, total: 0 };
+    // Satu port per giliran antrean: klik detail ONU / registrasi dari admin lain bisa diproses di sela-sela,
+    // tidak menunggu 16 port selesai (sesi Telnet yang sama dipakai ulang, tanpa login ulang).
     const readPons = async (list) => {
-        const r = await manager.run(olt, list.map((p) => ({ cmd: `show gpon onu state gpon-olt_${p}`, timeoutMs: 60000 })), { stopOnError: false });
-        r.results.forEach((x, i) => {
-            const pon = list[i];
-            const rows = P.parseOnuState(x.output);
-            const sum = String(x.output || '').match(/ONU Number:\s*(\d+)\/(\d+)/);
-            if (x.error) {
-                res.pons[pon] = { ok: false, error: x.error.message };
-            } else if (x.empty) {
-                res.pons[pon] = known[pon]
-                    ? { ok: false, error: `OLT menjawab "tidak ada data" padahal cache mencatat ${known[pon]} ONU (OLT sibuk?)` }
-                    : { ok: true, online: 0, total: 0, rows: [] };
-            } else if (!sum || rows.length !== Number(sum[2])) {
-                // Output tanpa ringkasan / jumlah baris tidak cocok = pembacaan tidak utuh: jangan dipercaya.
-                res.pons[pon] = { ok: false, error: sum ? `baris terbaca ${rows.length} dari ${sum[2]}` : 'output tidak lengkap' };
-            } else {
-                res.pons[pon] = { ok: true, online: Number(sum[1]), total: Number(sum[2]), rows };
-            }
-        });
+        for (const pon of list) res.pons[pon] = await readPonState(olt, pon, known);
     };
     await readPons(pons);
     for (let attempt = 0; attempt < retries; attempt++) {
@@ -1257,6 +1324,14 @@ async function execute(oltId, action, params, { admin, planHash: expected, confi
 
     let post = null;
     if (result.success) post = await postAction(olt, action, params, failures).catch((e) => ({ warning: e.message }));
+    if (executedConfig) {
+        try {
+            const refreshed = await refreshLivePons(olt, affectedPons(params));
+            if (refreshed && refreshed.length) post = { ...(post || {}), liveRefreshed: refreshed };
+        } catch (e) {
+            liveStore.delete(olt.id);
+        }
+    }
     return {
         success: result.success,
         failures: failures.map((f) => ({ ...f, cmd: G.maskSecrets(f.cmd, b.plan.secrets), line: G.maskSecrets(f.line, b.plan.secrets) })),
@@ -1357,7 +1432,9 @@ async function readOnuMacs(olt, pons, known) {
             const pon = list[i];
             const total = String(x.output || '').match(/Total mac address\s*:\s*(\d+)/i);
             const rows = P.parseMacTable(x.output).filter((e) => /^gpon-onu_/.test(e.port));
-            if (x.error) st[pon] = { ok: false, error: x.error.message };
+            const foreign = rows.filter((e) => !e.port.startsWith(`gpon-onu_${pon}:`)).length;
+            if (foreign) st[pon] = { ok: false, error: 'jawaban OLT tertukar dengan port lain' };
+            else if (x.error) st[pon] = { ok: false, error: x.error.message };
             else if (x.empty || (total && Number(total[1]) === 0)) st[pon] = known[pon] ? { ok: false, error: 'OLT menjawab tanpa data padahal port punya ONU online (OLT sibuk?)' } : { ok: true, rows: [] };
             else if (!total) st[pon] = { ok: false, error: 'output tidak lengkap' };
             else st[pon] = { ok: true, rows };
@@ -1644,6 +1721,9 @@ module.exports = {
     startJob,
     liveStatus,
     mappingScan,
+    refreshLivePons,
+    getLive,
+    affectedPons,
     lastMapping,
     saveMappings,
     mappingDeps,
