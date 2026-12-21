@@ -473,7 +473,8 @@ function startMockOlt({ hostname = 'zte-lab', password = 'pw-olt', outputs = {},
             if (/^interface /.test(line)) { mode.push('config-if'); sock.write(echo + prompt().slice(2)); return; }
             if (/^vlan \d+$/.test(line)) { mode.push('config-vlan'); sock.write(echo + prompt().slice(2)); return; }
             if (line === 'gpon' || line === 'pon') { mode.push(line); sock.write(echo + prompt().slice(2)); return; }
-            if (/^pon-onu-mng /.test(line)) { mode.push('gpon-onu-mng'); sock.write(echo + prompt().slice(2)); return; }
+            // Prompt asli C300: `sibango(gpon-onu-mng 1/2/7:75)#` — akhiran berisi spasi, '/', ':'
+            if (/^pon-onu-mng gpon-onu_/.test(line)) { mode.push(`gpon-onu-mng ${line.replace(/^pon-onu-mng gpon-onu_/, '')}`); sock.write(echo + prompt().slice(2)); return; }
             if (line === 'reboot' || line === 'restore factory') { pendingConfirm = 'confirm'; sock.write(`${echo}Confirm to reboot? [yes/no]:`); return; }
             // Simulasi prompt nyasar: OLT mengirim prompt SEBELUM echo & output perintah
             if (line === 'show stray') { sock.write(prompt()); setTimeout(() => sock.write(`${echo}DATA-OK baris1\r\nbaris2${prompt()}`), 40); return; }

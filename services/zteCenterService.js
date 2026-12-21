@@ -25,7 +25,8 @@ const M = require('./zteCenter/mapping');
 // ENGINE
 // ============================================================================
 
-const PROMPT_ANY = /(?:^|\n)\s*([A-Za-z0-9_.\-]+)(\([A-Za-z0-9\-_]+\))?#\s*$/;
+// Akhiran mode bisa berisi spasi, '/', ':' — mis. `sibango(gpon-onu-mng 1/2/7:75)#` (diverifikasi di C300).
+const PROMPT_ANY = /(?:^|\n)\s*([A-Za-z0-9_.\-]+)(\([^()\r\n]{1,64}\))?#\s*$/;
 const MORE_RE = /\s*-+\s*More\s*-+\s*$|--More--\s*$/i;
 const CONFIRM_YESNO = /\[yes\/no\]\s*:?\s*$|Confirm to[^\n]*$/i;
 const CONFIRM_YN = /\[y\/n\]\s*:?\s*$|\(y\/n\)\s*:?\s*$/i;
@@ -36,7 +37,8 @@ function escapeRe(s) {
 
 function modeFromSuffix(suffix) {
     if (!suffix) return 'exec';
-    return suffix.replace(/[()]/g, '');
+    // `(gpon-onu-mng 1/2/7:75)` → `gpon-onu-mng`
+    return suffix.replace(/[()]/g, '').trim().split(/\s+/)[0];
 }
 
 class ZteTelnetSession {
@@ -134,7 +136,7 @@ class ZteTelnetSession {
 
     _promptRe() {
         if (!this.hostname) return PROMPT_ANY;
-        return new RegExp(`(?:^|\\n)\\s*(${escapeRe(this.hostname)})(\\([A-Za-z0-9\\-_]+\\))?#\\s*$`);
+        return new RegExp(`(?:^|\\n)\\s*(${escapeRe(this.hostname)})(\\([^()\\r\\n]{1,64}\\))?#\\s*$`);
     }
 
     _loginStep(w) {
