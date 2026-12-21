@@ -922,60 +922,10 @@ router.post('/olt/api/push-names/:id', async (req, res) => {
 });
 
 // GET Unconfigured ONUs Discovery Page
-router.get('/unconfigured', async (req, res) => {
-    try {
-        const olts = await oltService.getAllOlts();
-        const zteOlts = olts.filter(o => o.brand && o.brand.toLowerCase() === 'zte');
-        const allOnus = await Promise.all(zteOlts.map(olt => zteService.findUnconfiguredOnus(olt)));
-        const flattenedOnus = allOnus.flat();
-
-        // Calculate next free ONU ID for each unconfigured ONU
-        const dbService = require('../services/dbService');
-        for (const onu of flattenedOnus) {
-            const portPath = `${onu.shelf}/${onu.slot}/${onu.port}`; // e.g. 1/2/11
-            
-            const registeredOnus = await dbService.dbAll(
-                `SELECT onu_index FROM olt_onus WHERE olt_id = ? AND onu_index LIKE ?`,
-                [onu.olt_id, `%${portPath}%`]
-            );
-            
-            const usedIds = [];
-            const escapedPortPath = portPath.replace(/\//g, '\\/');
-            const regex = new RegExp(`^(?:gpon-onu_)?${escapedPortPath}:(\\d+)$`);
-            
-            for (const o of registeredOnus) {
-                const match = o.onu_index.match(regex);
-                if (match) {
-                    usedIds.push(parseInt(match[1]));
-                }
-            }
-            
-            let freeOnuId = 1;
-            if (usedIds.length > 0) {
-                freeOnuId = Math.max(...usedIds) + 1;
-            }
-            
-            onu.free_onu_id = freeOnuId;
-            onu.port_path = portPath;
-        }
-
-        res.render('admin/network/unconfigured', {
-            title: 'Penemuan Modem',
-            onus: flattenedOnus,
-            page: 'modem_discovery',
-            isTechnician: req.technician ? true : false
-        });
-    } catch (error) {
-        logger.error('[OLT] Error discovery unconfigured ONUs:', error);
-        res.render('admin/network/unconfigured', {
-            title: 'Penemuan Modem',
-            onus: [],
-            page: 'modem_discovery',
-            error: 'Gagal melakukan scan OLT',
-            isTechnician: req.technician ? true : false
-        });
-    }
-});
+// Discovery Modem (admin) digantikan tab Auto-Discovery di ZTE Center (template provisioning,
+// ONU ID otomatis, Token Teknisi). URL lama tetap diarahkan agar bookmark/tautan tidak putus.
+// Portal teknisi (/technician/network/unconfigured) tidak terpengaruh.
+router.get('/unconfigured', (req, res) => res.redirect(302, '/admin/network/zte-center?tab=discovery'));
 
 // --- SIMPLE REVERTED PROXY (Manual Login) ---
 

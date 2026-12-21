@@ -1,0 +1,1389 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - NOC Monitoring</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        /* ZTE Center — token visual mengikuti NOC Dashboard OLT */
+        :root {
+            --zc-canvas: #f8fafc; --zc-surface: #ffffff; --zc-sub: #f8fafc; --zc-muted-bg: #f1f5f9;
+            --zc-border: rgba(226, 232, 240, 0.9); --zc-border-strong: #cbd5e1;
+            --zc-text: #0f172a; --zc-text-2: #475569; --zc-muted: #64748b;
+            --zc-accent: #4f46e5; --zc-accent-soft: rgba(79, 70, 229, 0.08); --zc-accent-border: rgba(79, 70, 229, 0.24);
+            --zc-ok: #059669; --zc-ok-soft: rgba(5, 150, 105, 0.1);
+            --zc-warn: #b45309; --zc-warn-soft: rgba(217, 119, 6, 0.12);
+            --zc-bad: #dc2626; --zc-bad-soft: rgba(220, 38, 38, 0.1);
+            --zc-thead: rgba(248, 250, 252, 0.9); --zc-row-hover: rgba(241, 245, 249, 0.75);
+            --zc-code-bg: #0f172a; --zc-code-text: #e2e8f0;
+        }
+        [data-theme="dark"] {
+            --zc-canvas: #0b1120; --zc-surface: #111827; --zc-sub: rgba(15, 23, 42, 0.55); --zc-muted-bg: rgba(30, 41, 59, 0.7);
+            --zc-border: rgba(148, 163, 184, 0.16); --zc-border-strong: rgba(148, 163, 184, 0.28);
+            --zc-text: #f1f5f9; --zc-text-2: #cbd5e1; --zc-muted: #94a3b8;
+            --zc-accent: #818cf8; --zc-accent-soft: rgba(99, 102, 241, 0.16); --zc-accent-border: rgba(129, 140, 248, 0.35);
+            --zc-ok: #34d399; --zc-ok-soft: rgba(52, 211, 153, 0.12);
+            --zc-warn: #fbbf24; --zc-warn-soft: rgba(251, 191, 36, 0.12);
+            --zc-bad: #f87171; --zc-bad-soft: rgba(248, 113, 113, 0.12);
+            --zc-thead: rgba(15, 23, 42, 0.65); --zc-row-hover: rgba(30, 41, 59, 0.45);
+            --zc-code-bg: #020617; --zc-code-text: #e2e8f0;
+        }
+        body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--zc-canvas); color: var(--zc-text); }
+        .zc-mono, .zc-mono * { font-family: 'JetBrains Mono', ui-monospace, monospace; font-variant-numeric: tabular-nums; }
+        .zc-surface { background: var(--zc-surface); border: 1px solid var(--zc-border); border-radius: 12px; box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03); }
+        .zc-sub { background: var(--zc-sub); border: 1px solid var(--zc-border); border-radius: 10px; }
+        .zc-title { color: var(--zc-text); font-weight: 700; letter-spacing: -0.02em; }
+        .zc-muted { color: var(--zc-muted) !important; }
+        .zc-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--zc-muted); font-weight: 600; }
+        .zc-val { font-weight: 700; color: var(--zc-text); }
+        .zc-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 0.7rem; font-weight: 600; border: 1px solid transparent; white-space: nowrap; }
+        .zc-badge.ok { background: var(--zc-ok-soft); color: var(--zc-ok); border-color: color-mix(in srgb, var(--zc-ok) 30%, transparent); }
+        .zc-badge.warn { background: var(--zc-warn-soft); color: var(--zc-warn); border-color: color-mix(in srgb, var(--zc-warn) 30%, transparent); }
+        .zc-badge.bad { background: var(--zc-bad-soft); color: var(--zc-bad); border-color: color-mix(in srgb, var(--zc-bad) 30%, transparent); }
+        .zc-badge.info { background: var(--zc-accent-soft); color: var(--zc-accent); border-color: var(--zc-accent-border); }
+        .zc-badge.mute { background: var(--zc-muted-bg); color: var(--zc-muted); border-color: var(--zc-border); }
+        .zc-btn { border: 1px solid var(--zc-border-strong); background: var(--zc-surface); color: var(--zc-text); font-weight: 600; font-size: 0.78rem; border-radius: 8px; }
+        .zc-btn:hover { background: var(--zc-muted-bg); color: var(--zc-text); }
+        .zc-btn-primary { background: var(--zc-accent); border: 1px solid var(--zc-accent); color: #fff; font-weight: 600; font-size: 0.78rem; border-radius: 8px; }
+        .zc-btn-primary:hover { filter: brightness(0.95); color: #fff; }
+        .zc-btn-danger { background: var(--zc-bad); border: 1px solid var(--zc-bad); color: #fff; font-weight: 600; font-size: 0.78rem; border-radius: 8px; }
+        .zc-btn-danger:hover { filter: brightness(0.95); color: #fff; }
+        .zc-tabs { border-bottom: 1px solid var(--zc-border); gap: 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+        .zc-tabs .nav-link { color: var(--zc-text-2); font-weight: 600; font-size: 0.8rem; border: none; border-bottom: 2px solid transparent; border-radius: 0; padding: 0.6rem 0.85rem; white-space: nowrap; background: transparent; }
+        .zc-tabs .nav-link.active { color: var(--zc-accent); border-bottom-color: var(--zc-accent); background: transparent; }
+        .zc-table { width: 100%; font-size: 0.8rem; color: var(--zc-text); margin: 0; }
+        .zc-table thead th { background: var(--zc-thead); color: var(--zc-muted); font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; padding: 0.55rem 0.7rem; border-bottom: 1px solid var(--zc-border); white-space: nowrap; position: sticky; top: 0; z-index: 1; }
+        .zc-table tbody td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--zc-border); vertical-align: middle; }
+        .zc-table tbody tr:hover { background: var(--zc-row-hover); }
+        .zc-table tbody tr.zc-click { cursor: pointer; }
+        .zc-scroll { max-height: 520px; overflow: auto; }
+        .zc-code { background: var(--zc-code-bg); color: var(--zc-code-text); border-radius: 10px; padding: 0.85rem 1rem; font-family: 'JetBrains Mono', monospace; font-size: 0.76rem; line-height: 1.55; white-space: pre-wrap; word-break: break-word; max-height: 440px; overflow: auto; margin: 0; }
+        .zc-slot { border: 1px solid var(--zc-border); border-radius: 10px; padding: 10px; background: var(--zc-sub); min-height: 118px; position: relative; }
+        .zc-slot.pon { border-left: 3px solid var(--zc-accent); }
+        .zc-slot.uplink { border-left: 3px solid #0ea5e9; }
+        .zc-slot.control { border-left: 3px solid #8b5cf6; }
+        .zc-slot.power { border-left: 3px solid #f59e0b; }
+        .zc-slot.off { opacity: 0.6; border-left-color: var(--zc-bad); }
+        .zc-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 6px; background: var(--zc-muted-bg); border: 1px solid var(--zc-border); font-size: 0.74rem; margin: 2px; }
+        .zc-chip button { border: 0; background: none; color: var(--zc-muted); padding: 0 0 0 2px; line-height: 1; }
+        .zc-chip button:hover { color: var(--zc-bad); }
+        .zc-cmd-chip { cursor: pointer; }
+        .zc-cmd-chip:hover { border-color: var(--zc-accent-border); color: var(--zc-accent); }
+        .zc-bar { height: 8px; background: var(--zc-muted-bg); border-radius: 99px; overflow: hidden; }
+        .zc-bar > span { display: block; height: 100%; background: var(--zc-accent); }
+        .zc-rx-good { color: var(--zc-ok); } .zc-rx-warn { color: var(--zc-warn); } .zc-rx-bad { color: var(--zc-bad); }
+        .zc-diff-add { background: rgba(16, 185, 129, 0.15); } .zc-diff-del { background: rgba(239, 68, 68, 0.15); }
+        .zc-empty { padding: 2rem 1rem; text-align: center; color: var(--zc-muted); font-size: 0.85rem; }
+        .zc-loading { padding: 1.5rem; text-align: center; color: var(--zc-muted); font-size: 0.85rem; }
+        .zc-err { padding: 0.75rem 1rem; border-radius: 10px; background: var(--zc-bad-soft); color: var(--zc-bad); font-size: 0.82rem; }
+        .zc-note { padding: 0.6rem 0.85rem; border-radius: 10px; background: var(--zc-warn-soft); color: var(--zc-warn); font-size: 0.78rem; }
+        .zc-kpi { padding: 10px 12px; }
+        .zc-kpi .v { font-size: 1.05rem; font-weight: 700; }
+        .form-control, .form-select { font-size: 0.82rem; background-color: var(--zc-surface); color: var(--zc-text); border-color: var(--zc-border-strong); }
+        .form-control:focus, .form-select:focus { border-color: var(--zc-accent); box-shadow: 0 0 0 3px var(--zc-accent-soft); background-color: var(--zc-surface); color: var(--zc-text); }
+        .form-label { font-size: 0.74rem; font-weight: 600; color: var(--zc-text-2); margin-bottom: 0.2rem; }
+        .modal-content, .offcanvas { background: var(--zc-surface); color: var(--zc-text); border-color: var(--zc-border); }
+        .offcanvas.zc-drawer { width: min(760px, 100vw) !important; }
+        /* Modal pratinjau bisa dibuka dari drawer ONU: harus di atas offcanvas (1045) */
+        #zcPreviewModal.modal { z-index: 1070 !important; }
+        .zc-subtabs .nav-link { font-size: 0.78rem; padding: 0.4rem 0.75rem; color: var(--zc-text-2); }
+        .zc-subtabs .nav-link.active { background: var(--zc-accent-soft); color: var(--zc-accent); }
+        .zc-hist-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+        @media (max-width: 768px) {
+            .zc-table { font-size: 0.74rem; }
+            .zc-table thead th, .zc-table tbody td { padding: 0.42rem 0.5rem; }
+            .zc-hide-sm { display: none !important; }
+        }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: 'zte_center' }) %>
+
+    <main class="main-content" id="zcRoot">
+        <script type="application/json" id="zcBoot"><%- JSON.stringify({ olts: olts, selectedOltId: selectedOltId, canWrite: canWrite, writeEnabled: writeEnabled }).replace(/</g, '\\u003c') %></script>
+
+        <!-- ===================== HEADER ===================== -->
+        <div class="d-flex flex-column flex-xl-row justify-content-between align-items-xl-center gap-2 mb-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <h4 class="zc-title mb-0" style="font-size:1.35rem;">ZTE Center</h4>
+                    <span class="zc-badge info"><i class="bi bi-hdd-network"></i> C300 / C320 · ZXAN</span>
+                    <% if (!writeEnabled) { %><span class="zc-badge mute" title="Setting zte_center_write_enabled belum aktif"><i class="bi bi-lock"></i> Mode baca saja</span><% } %>
+                    <% if (!canWrite) { %><span class="zc-badge mute"><i class="bi bi-eye"></i> Role hanya-lihat</span><% } %>
+                </div>
+                <div class="small zc-muted mt-1" style="font-size:0.8rem;">SNMP untuk monitoring cepat · Telnet ber-pool untuk konfigurasi, OMCI &amp; diagnostik</div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <select class="form-select form-select-sm w-auto" id="zcOltSelect" style="min-width:210px;max-width:320px;" aria-label="Pilih OLT ZTE">
+                    <% if (!olts.length) { %><option value="">Belum ada OLT ZTE</option><% } %>
+                    <% olts.forEach(function (o) { %><option value="<%= o.id %>" <%= o.id === selectedOltId ? 'selected' : '' %>><%= o.name %> — <%= o.ip_address %></option><% }) %>
+                </select>
+                <button type="button" class="btn btn-sm zc-btn" data-act="refresh-header"><i class="bi bi-arrow-clockwise"></i> Refresh</button>
+                <button type="button" class="btn btn-sm zc-btn" data-act="scan-uncfg"><i class="bi bi-search"></i> Scan Uncfg <span class="zc-badge info ms-1 zc-mono" id="zcUncfgCount">–</span></button>
+                <button type="button" class="btn btn-sm zc-btn-primary" data-act="write"><i class="bi bi-floppy"></i> Simpan ke Flash (write)</button>
+            </div>
+        </div>
+
+        <% if (!olts.length) { %>
+        <div class="zc-surface zc-empty">Belum ada OLT bermerek ZTE. Tambahkan di <a href="/admin/network/olt">Management OLT</a> dengan brand <b>ZTE</b>.</div>
+        <% } else { %>
+        <div class="zc-surface p-3 mb-3" id="zcHeader">
+            <div class="row g-2 align-items-stretch">
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">Hostname</div><div class="v zc-mono" id="zcHost">–</div><div class="small zc-muted zc-mono" id="zcModel">–</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">SNMP</div><div class="mt-1" id="zcSnmp"><span class="zc-badge mute">memeriksa…</span></div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">Telnet</div><div class="mt-1" id="zcTelnet"><span class="zc-badge mute">memeriksa…</span></div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">Uptime</div><div class="v zc-mono" id="zcUptime" style="font-size:0.9rem;">–</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">Suhu</div><div class="v zc-mono" id="zcTemp">–</div></div></div>
+                <div class="col-6 col-md-4 col-xl-2"><div class="zc-sub zc-kpi h-100"><div class="zc-label">Konfigurasi</div><div class="mt-1" id="zcSaved"><span class="zc-badge mute">–</span></div><div class="small zc-muted mt-1" id="zcSavedAt" style="font-size:0.68rem;"></div></div></div>
+            </div>
+        </div>
+
+        <ul class="nav zc-tabs mb-3" role="tablist" id="zcTabs">
+            <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#zcTab1" data-tab="chassis" type="button"><i class="bi bi-motherboard"></i> Chassis &amp; VLAN</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab2" data-tab="profiles" type="button"><i class="bi bi-sliders"></i> GPON Profiles</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab3" data-tab="discovery" type="button"><i class="bi bi-magic"></i> Auto-Discovery</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab4" data-tab="explorer" type="button"><i class="bi bi-diagram-3"></i> ONU Explorer</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab5" data-tab="optical" type="button"><i class="bi bi-lightning"></i> Optical &amp; Batch</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab6" data-tab="backup" type="button"><i class="bi bi-archive"></i> Backup &amp; Audit</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab7" data-tab="console" type="button"><i class="bi bi-terminal"></i> Web CLI</button></li>
+        </ul>
+
+        <div class="tab-content">
+            <!-- ===================== TAB 1 ===================== -->
+            <div class="tab-pane fade show active" id="zcTab1">
+                <div class="row g-3">
+                    <div class="col-12">
+                        <div class="zc-surface p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <div><div class="zc-title">Chassis &amp; Line Card</div><div class="small zc-muted">show card · show fan · show processor</div></div>
+                                <button class="btn btn-sm zc-btn" data-act="load-chassis" data-force="1"><i class="bi bi-arrow-clockwise"></i></button>
+                            </div>
+                            <div id="zcChassis"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-7">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <div><div class="zc-title">Port PON</div><div class="small zc-muted">Status &amp; jumlah ONU terdaftar per port</div></div>
+                                <button class="btn btn-sm zc-btn" data-act="load-pons" data-force="1"><i class="bi bi-arrow-clockwise"></i> Muat</button>
+                            </div>
+                            <div id="zcPons" class="zc-scroll" style="max-height:360px;"><div class="zc-empty">Klik "Muat" untuk membaca status port PON (±1 dtk/port).</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-5">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">VLAN Manager</div>
+                            <div class="small zc-muted mb-2">show vlan summary</div>
+                            <form class="d-flex gap-2 mb-2" data-form="vlan-create">
+                                <input class="form-control form-control-sm zc-mono" name="vlan" placeholder="VLAN ID" inputmode="numeric" required style="max-width:120px;">
+                                <input class="form-control form-control-sm" name="name" placeholder="Nama (opsional)" maxlength="31">
+                                <button class="btn btn-sm zc-btn-primary text-nowrap" type="submit"><i class="bi bi-plus"></i> Tambah</button>
+                            </form>
+                            <div id="zcVlans" class="zc-mono"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="zc-surface p-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <div><div class="zc-title">Port Uplink</div><div class="small zc-muted">gei_* / xgei_* dari kartu uplink — status, SFP, mode, VLAN tag</div></div>
+                                <button class="btn btn-sm zc-btn" data-act="load-uplinks" data-force="1"><i class="bi bi-arrow-clockwise"></i> Muat</button>
+                            </div>
+                            <div id="zcUplinks" class="table-responsive"><div class="zc-empty">Klik "Muat" untuk membaca port uplink.</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 2 ===================== -->
+            <div class="tab-pane fade" id="zcTab2">
+                <div class="d-flex justify-content-end mb-2"><button class="btn btn-sm zc-btn" data-act="load-profiles" data-force="1"><i class="bi bi-arrow-clockwise"></i> Muat ulang</button></div>
+                <div class="row g-3">
+                    <div class="col-12 col-xl-6">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">T-CONT (DBA)</div>
+                            <form class="row g-2 mb-2" data-form="tcont-create">
+                                <div class="col-6 col-md-3"><label class="form-label">Nama</label><input class="form-control form-control-sm zc-mono" name="name" required maxlength="32"></div>
+                                <div class="col-6 col-md-2"><label class="form-label">Tipe</label><select class="form-select form-select-sm" name="type"><option value="1">1 Fixed</option><option value="2">2 Assured</option><option value="3">3 Assured+Max</option><option value="4" selected>4 Max</option><option value="5">5 Mix</option></select></div>
+                                <div class="col-4 col-md-2"><label class="form-label">Fixed Mbps</label><input class="form-control form-control-sm zc-mono" name="fixedMbps" inputmode="decimal"></div>
+                                <div class="col-4 col-md-2"><label class="form-label">Assured Mbps</label><input class="form-control form-control-sm zc-mono" name="assuredMbps" inputmode="decimal"></div>
+                                <div class="col-4 col-md-2"><label class="form-label">Max Mbps</label><input class="form-control form-control-sm zc-mono" name="maxMbps" inputmode="decimal"></div>
+                                <div class="col-12 col-md-1 d-flex align-items-end"><button class="btn btn-sm zc-btn-primary w-100" type="submit"><i class="bi bi-plus"></i></button></div>
+                            </form>
+                            <div id="zcTcont"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">Traffic (SIR/PIR)</div>
+                            <form class="row g-2 mb-2" data-form="traffic-create">
+                                <div class="col-12 col-md-4"><label class="form-label">Nama</label><input class="form-control form-control-sm zc-mono" name="name" required maxlength="32"></div>
+                                <div class="col-5 col-md-3"><label class="form-label">SIR Mbps</label><input class="form-control form-control-sm zc-mono" name="sirMbps" inputmode="decimal" required></div>
+                                <div class="col-5 col-md-3"><label class="form-label">PIR Mbps</label><input class="form-control form-control-sm zc-mono" name="pirMbps" inputmode="decimal" required></div>
+                                <div class="col-2 col-md-2 d-flex align-items-end"><button class="btn btn-sm zc-btn-primary w-100" type="submit"><i class="bi bi-plus"></i></button></div>
+                            </form>
+                            <div id="zcTraffic"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">ONU VLAN Profile</div>
+                            <form class="row g-2 mb-2" data-form="vlanprofile-create">
+                                <div class="col-12 col-md-4"><label class="form-label">Nama</label><input class="form-control form-control-sm zc-mono" name="name" maxlength="32" placeholder="= VLAN ID"></div>
+                                <div class="col-5 col-md-3"><label class="form-label">CVLAN</label><input class="form-control form-control-sm zc-mono" name="cvlan" inputmode="numeric" required></div>
+                                <div class="col-5 col-md-3"><label class="form-label">Prioritas</label><input class="form-control form-control-sm zc-mono" name="prio" inputmode="numeric" placeholder="0–7"></div>
+                                <div class="col-2 col-md-2 d-flex align-items-end"><button class="btn btn-sm zc-btn-primary w-100" type="submit"><i class="bi bi-plus"></i></button></div>
+                            </form>
+                            <div id="zcVlanProfiles"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-6">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">ONU Type</div>
+                            <form class="row g-2 mb-2" data-form="onutype-create">
+                                <div class="col-12 col-md-3"><label class="form-label">Nama</label><input class="form-control form-control-sm zc-mono" name="name" required maxlength="32"></div>
+                                <div class="col-12 col-md-3"><label class="form-label">Deskripsi</label><input class="form-control form-control-sm" name="description" maxlength="32" placeholder="4ETH,WIFI"></div>
+                                <div class="col-4 col-md-2"><label class="form-label">ETH</label><input class="form-control form-control-sm zc-mono" name="eth" value="4" inputmode="numeric"></div>
+                                <div class="col-4 col-md-1"><label class="form-label">WiFi</label><input class="form-control form-control-sm zc-mono" name="wifi" value="1" inputmode="numeric"></div>
+                                <div class="col-4 col-md-1"><label class="form-label">POTS</label><input class="form-control form-control-sm zc-mono" name="pots" value="0" inputmode="numeric"></div>
+                                <div class="col-12 col-md-2 d-flex align-items-end"><button class="btn btn-sm zc-btn-primary w-100" type="submit"><i class="bi bi-plus"></i></button></div>
+                            </form>
+                            <div id="zcOnuTypes" class="zc-scroll" style="max-height:320px;"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 3 ===================== -->
+            <div class="tab-pane fade" id="zcTab3">
+                <div class="zc-surface p-3">
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div><div class="zc-title">ONU Belum Terdaftar</div><div class="small zc-muted">show gpon onu uncfg · ONU ID kosong dihitung dari running-config port PON</div></div>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <% if (canWrite) { %><button class="btn btn-sm zc-btn" data-act="tech-token" title="Token sekali pakai untuk registrasi modem oleh teknisi"><i class="bi bi-key"></i> Token Teknisi</button><% } %>
+                            <button class="btn btn-sm zc-btn" data-act="wizard-manual"><i class="bi bi-pencil-square"></i> Provision Manual</button>
+                            <button class="btn btn-sm zc-btn-primary" data-act="scan-uncfg"><i class="bi bi-search"></i> Scan Sekarang</button>
+                        </div>
+                    </div>
+                    <div class="zc-sub p-2 mb-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2">
+                            <span class="zc-label me-1">Template provisioning</span>
+                            <div id="zcTplChips" class="d-flex flex-wrap gap-1"><span class="small zc-muted">Memuat…</span></div>
+                        </div>
+                        <div class="small zc-muted mt-1" id="zcTplDesc"></div>
+                    </div>
+                    <div id="zcUncfg" class="table-responsive"><div class="zc-empty">Klik "Scan Sekarang" untuk mencari ONU baru.</div></div>
+                    <div class="small zc-muted mt-2"><i class="bi bi-info-circle"></i> Pilih template, klik <b>Provision</b> pada modem, lalu cukup cari nama pelanggan — kolom lain sudah terisi otomatis.</div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 4 ===================== -->
+            <div class="tab-pane fade" id="zcTab4">
+                <div class="zc-surface p-3">
+                    <div class="row g-2 align-items-end mb-2">
+                        <div class="col-6 col-md-2"><label class="form-label">Slot</label><select class="form-select form-select-sm" id="zcFSlot"><option value="">Semua</option></select></div>
+                        <div class="col-6 col-md-2"><label class="form-label">PON</label><select class="form-select form-select-sm zc-mono" id="zcFPon"><option value="">Semua</option></select></div>
+                        <div class="col-6 col-md-2"><label class="form-label">Status</label><select class="form-select form-select-sm" id="zcFStatus"><option value="">Semua</option><option value="online">Online</option><option value="offline">Offline</option><option value="critical">Redaman kritis</option></select></div>
+                        <div class="col-6 col-md-2"><label class="form-label">Batas kritis (dBm)</label><input class="form-control form-control-sm zc-mono" id="zcFCrit" value="-27" inputmode="decimal"></div>
+                        <div class="col-12 col-md-4"><label class="form-label">Cari</label><input class="form-control form-control-sm" id="zcFSearch" placeholder="ONU, nama, SN, pelanggan, PPPoE"></div>
+                    </div>
+                    <div class="d-flex flex-wrap gap-2 mb-2" id="zcExStats"></div>
+                    <div class="small zc-muted mb-2">Data dari cache SNMP (sinkron OLT). Klik baris untuk diagnostik live via Telnet.</div>
+                    <div class="zc-scroll" id="zcExplorer"><div class="zc-loading">Memuat…</div></div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 5 ===================== -->
+            <div class="tab-pane fade" id="zcTab5">
+                <div class="row g-3">
+                    <div class="col-12 col-xl-5">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">Distribusi Redaman ONU-RX</div>
+                            <div class="small zc-muted mb-2">Cache SNMP, seluruh OLT</div>
+                            <div id="zcDist"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-7">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">Ringkasan per PON</div>
+                            <div id="zcPonSummary" class="zc-scroll" style="max-height:300px;"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="zc-surface p-3">
+                            <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
+                                <div><div class="zc-title">PON Optical Matrix (live)</div><div class="small zc-muted">OLT-TX modul, ONU-RX vs OLT-RX — OLT membaca ±1,5 dtk per ONU</div></div>
+                                <div class="ms-auto d-flex gap-2">
+                                    <select class="form-select form-select-sm zc-mono" id="zcOptPon" style="min-width:130px;"></select>
+                                    <button class="btn btn-sm zc-btn-primary text-nowrap" data-act="load-optical"><i class="bi bi-activity"></i> Ukur</button>
+                                </div>
+                            </div>
+                            <div id="zcOptical"><div class="zc-empty">Pilih port PON lalu klik "Ukur".</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">Sinkron Nama dari Billing</div>
+                            <div class="small zc-muted mb-2">Nama ONU di OLT ≠ nama pelanggan (spasi → _)</div>
+                            <button class="btn btn-sm zc-btn mb-2" data-act="load-names"><i class="bi bi-arrow-repeat"></i> Cari selisih</button>
+                            <div id="zcBatchNames"></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">Migrasi VLAN Massal</div>
+                            <div class="small zc-muted mb-2">service-port + service OMCI ke VLAN baru</div>
+                            <form data-form="batch-vlan">
+                                <label class="form-label">Daftar ONU (satu per baris, mis. 1/2/1:5)</label>
+                                <textarea class="form-control form-control-sm zc-mono mb-2" name="items" rows="5" required></textarea>
+                                <div class="d-flex gap-2">
+                                    <input class="form-control form-control-sm zc-mono" name="vlan" placeholder="VLAN baru" inputmode="numeric" required>
+                                    <button class="btn btn-sm zc-btn-primary text-nowrap" type="submit">Lihat Script</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-4">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">Pembersih ONU Mati</div>
+                            <div class="small zc-muted mb-2">Offline lebih dari X hari (riwayat status ONU)</div>
+                            <div class="d-flex gap-2 mb-2">
+                                <input class="form-control form-control-sm zc-mono" id="zcDeadDays" value="60" inputmode="numeric" style="max-width:100px;">
+                                <button class="btn btn-sm zc-btn" data-act="load-dead">Cari</button>
+                            </div>
+                            <div id="zcBatchDead"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 6 ===================== -->
+            <div class="tab-pane fade" id="zcTab6">
+                <div class="row g-3">
+                    <div class="col-12 col-xl-5">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-1">Config Backup</div>
+                            <div class="small zc-muted mb-2">Snapshot show running-config (rahasia disensor) · simpan ke DB · unduh .cfg · diff</div>
+                            <div class="d-flex flex-wrap gap-2 mb-2">
+                                <input class="form-control form-control-sm" id="zcSnapNote" placeholder="Catatan snapshot" maxlength="200" style="max-width:220px;">
+                                <button class="btn btn-sm zc-btn-primary" data-act="snapshot"><i class="bi bi-camera"></i> Snapshot</button>
+                                <button class="btn btn-sm zc-btn" data-act="write"><i class="bi bi-floppy"></i> write</button>
+                            </div>
+                            <div id="zcSnaps" class="zc-scroll" style="max-height:320px;"><div class="zc-loading">Memuat…</div></div>
+                            <div class="d-flex gap-2 mt-2"><button class="btn btn-sm zc-btn" data-act="diff"><i class="bi bi-file-diff"></i> Bandingkan 2 terpilih</button></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-xl-7">
+                        <div class="zc-surface p-3 h-100">
+                            <div class="zc-title mb-2">Diff Snapshot</div>
+                            <div id="zcDiff"><div class="zc-empty">Centang dua snapshot lalu klik "Bandingkan".</div></div>
+                        </div>
+                    </div>
+                    <div class="col-12">
+                        <div class="zc-surface p-3">
+                            <div class="d-flex flex-wrap gap-2 align-items-end mb-2">
+                                <div class="me-auto"><div class="zc-title">Audit CLI</div><div class="small zc-muted">Semua aksi &amp; console, password tersensor</div></div>
+                                <input class="form-control form-control-sm" id="zcAuAction" placeholder="Aksi" style="max-width:140px;">
+                                <select class="form-select form-select-sm" id="zcAuStatus" style="max-width:130px;"><option value="">Semua status</option><option>success</option><option>failed</option><option>blocked</option></select>
+                                <input class="form-control form-control-sm" id="zcAuAdmin" placeholder="Admin" style="max-width:120px;">
+                                <input class="form-control form-control-sm" id="zcAuSearch" placeholder="Target/perintah" style="max-width:160px;">
+                                <button class="btn btn-sm zc-btn" data-act="load-audit"><i class="bi bi-funnel"></i> Filter</button>
+                            </div>
+                            <div id="zcAudit" class="zc-scroll"><div class="zc-loading">Memuat…</div></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB 7 ===================== -->
+            <div class="tab-pane fade" id="zcTab7">
+                <div class="zc-surface p-3">
+                    <div class="d-flex flex-wrap gap-1 mb-2" id="zcChips">
+                        <% ['show card', 'show gpon onu uncfg', 'show vlan summary', 'show gpon profile tcont', 'show gpon profile traffic', 'show onu-type gpon', 'show logging alarm', 'show system-group', 'show processor', 'show fan', 'show clock'].forEach(function (c) { %>
+                        <span class="zc-chip zc-cmd-chip zc-mono" data-cmd="<%= c %>"><%= c %></span>
+                        <% }) %>
+                    </div>
+                    <form class="d-flex gap-2 mb-2" data-form="console">
+                        <span class="zc-mono zc-muted align-self-center" id="zcConPrompt">#</span>
+                        <input class="form-control form-control-sm zc-mono" name="command" id="zcConInput" autocomplete="off" spellcheck="false" placeholder="show ..." maxlength="200">
+                        <button class="btn btn-sm zc-btn-primary text-nowrap" type="submit"><i class="bi bi-play-fill"></i> Jalankan</button>
+                    </form>
+                    <div class="small zc-muted mb-2">Diblokir: reload, erase, format, delete flash, no interface gpon-olt. Mode konfigurasi tidak tersedia di console — gunakan aksi berpratinjau. Semua perintah diaudit.</div>
+                    <pre class="zc-code" id="zcConOut" style="min-height:260px;">Siap.</pre>
+                </div>
+            </div>
+        </div>
+        <% } %>
+
+        <!-- ===================== MODAL PRATINJAU SCRIPT ===================== -->
+        <div class="modal fade" id="zcPreviewModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-lg modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header">
+                        <div>
+                            <h6 class="modal-title zc-title mb-0"><i class="bi bi-code-square"></i> Lihat Script CLI</h6>
+                            <div class="small zc-muted" id="zcPvSummary"></div>
+                        </div>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                    </div>
+                    <div class="modal-body">
+                        <div class="d-flex gap-2 mb-2 flex-wrap" id="zcPvBadges"></div>
+                        <pre class="zc-code" id="zcPvScript"></pre>
+                        <div id="zcPvConfirmWrap" class="mt-3 d-none">
+                            <label class="form-label">Aksi berisiko tinggi — ketik <code class="zc-mono" id="zcPvToken"></code> untuk konfirmasi</label>
+                            <input class="form-control form-control-sm zc-mono" id="zcPvConfirm" autocomplete="off">
+                        </div>
+                        <div id="zcPvResult" class="mt-3"></div>
+                    </div>
+                    <div class="modal-footer">
+                        <span class="small zc-muted me-auto" id="zcPvHint"></span>
+                        <button type="button" class="btn btn-sm zc-btn" data-bs-dismiss="modal">Tutup</button>
+                        <button type="button" class="btn btn-sm zc-btn-danger" id="zcPvExec"><i class="bi bi-play-fill"></i> Eksekusi</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================== MODAL VLAN TRUNK ===================== -->
+        <div class="modal fade" id="zcTrunkModal" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header"><h6 class="modal-title zc-title mb-0">VLAN Trunk <span class="zc-mono" id="zcTrunkPort"></span></h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body"><div class="small zc-muted mb-2">Centang VLAN yang di-tag pada port ini (switchport vlan &lt;list&gt; tag).</div><div id="zcTrunkList" class="d-flex flex-wrap gap-1 zc-mono"></div></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-sm zc-btn" data-bs-dismiss="modal">Batal</button><button type="button" class="btn btn-sm zc-btn-primary" data-act="trunk-preview">Lihat Script</button></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================== WIZARD PROVISIONING ===================== -->
+        <div class="modal fade" id="zcWizard" tabindex="-1" aria-hidden="true">
+            <div class="modal-dialog modal-xl modal-dialog-scrollable">
+                <div class="modal-content">
+                    <div class="modal-header"><div><h6 class="modal-title zc-title mb-0"><i class="bi bi-magic"></i> Smart Provisioning Wizard</h6><div class="small zc-muted" id="zcWzSub"></div></div><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+                    <div class="modal-body">
+                        <form id="zcWzForm" class="row g-3">
+                            <div class="col-12">
+                                <div class="d-flex flex-wrap align-items-end gap-2">
+                                    <div style="min-width:240px;"><label class="form-label">Template</label><select class="form-select form-select-sm" id="zcWzTpl"></select></div>
+                                    <div><label class="form-label">Nomor ONU ID</label><select class="form-select form-select-sm" name="idStrategy"><option value="last">Lanjut dari ONU terakhir</option><option value="gap">Isi nomor kosong pertama</option></select></div>
+                                    <div class="small zc-muted pb-1">Cukup cari pelanggan di bawah — nama ONU &amp; akun PPPoE terisi otomatis.</div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-lg-6">
+                                <div class="zc-sub p-3 h-100">
+                                    <div class="zc-label mb-2">1 · ONU &amp; Pelanggan</div>
+                                    <div class="row g-2">
+                                        <div class="col-6"><label class="form-label">Port PON</label><input class="form-control form-control-sm zc-mono" name="pon" placeholder="1/2/1" required></div>
+                                        <div class="col-6"><label class="form-label">ONU ID (1–128)</label><div class="input-group input-group-sm"><input class="form-control zc-mono" name="onuId" inputmode="numeric" required><button class="btn zc-btn" type="button" data-act="wz-nextid" title="Hitung ID kosong"><i class="bi bi-calculator"></i></button></div></div>
+                                        <div class="col-8"><label class="form-label">Serial Number</label><input class="form-control form-control-sm zc-mono text-uppercase" name="sn" required maxlength="16"></div>
+                                        <div class="col-4"><label class="form-label">Vendor</label><input class="form-control form-control-sm" name="vendor" readonly></div>
+                                        <div class="col-12 position-relative"><label class="form-label">Cari pelanggan billing</label><input class="form-control form-control-sm" id="zcWzCust" placeholder="Nama, username, PPPoE, telepon" autocomplete="off"><div id="zcWzCustList" class="list-group position-absolute w-100 shadow-sm" style="z-index:10;"></div><input type="hidden" name="customerId"></div>
+                                        <div class="col-12"><label class="form-label">Nama ONU (spasi → _)</label><input class="form-control form-control-sm zc-mono" name="name" maxlength="48"></div>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12 col-lg-6">
+                                <div class="zc-sub p-3 h-100">
+                                    <div class="zc-label mb-2">2 · Profil</div>
+                                    <div class="row g-2">
+                                        <div class="col-6"><label class="form-label">ONU Type</label><select class="form-select form-select-sm zc-mono" name="onuType"></select></div>
+                                        <div class="col-6"><label class="form-label">T-CONT</label><select class="form-select form-select-sm zc-mono" name="tcont"></select></div>
+                                        <div class="col-6"><label class="form-label">Traffic Up</label><select class="form-select form-select-sm zc-mono" name="trafficUp"></select></div>
+                                        <div class="col-6"><label class="form-label">Traffic Down</label><select class="form-select form-select-sm zc-mono" name="trafficDown"></select></div>
+                                        <div class="col-4"><label class="form-label">VLAN</label><input class="form-control form-control-sm zc-mono" name="vlan" inputmode="numeric" required></div>
+                                        <div class="col-4"><label class="form-label">VLAN profile</label><input class="form-control form-control-sm zc-mono" name="vlanProfile" list="zcVpList" placeholder="= VLAN"></div>
+                                        <div class="col-4 d-flex align-items-end"><div class="form-check small"><input class="form-check-input" type="checkbox" name="ensureVlanProfile" id="zcWzEnsure"><label class="form-check-label" for="zcWzEnsure">Buat profil otomatis</label></div></div>
+                                        <datalist id="zcVpList"></datalist>
+                                    </div>
+                                </div>
+                            </div>
+                            <div class="col-12">
+                                <div class="zc-sub p-3">
+                                    <div class="zc-label mb-2">3 · Mode Layanan</div>
+                                    <div class="btn-group btn-group-sm flex-wrap mb-3" role="group">
+                                        <input type="radio" class="btn-check" name="mode" id="zcM1" value="pppoe" checked><label class="btn zc-btn" for="zcM1">WAN PPPoE</label>
+                                        <input type="radio" class="btn-check" name="mode" id="zcM2" value="bridge"><label class="btn zc-btn" for="zcM2">Bridge</label>
+                                        <input type="radio" class="btn-check" name="mode" id="zcM3" value="dhcp"><label class="btn zc-btn" for="zcM3">WAN DHCP</label>
+                                        <input type="radio" class="btn-check" name="mode" id="zcM4" value="static"><label class="btn zc-btn" for="zcM4">WAN Static</label>
+                                        <input type="radio" class="btn-check" name="mode" id="zcM5" value="dual"><label class="btn zc-btn" for="zcM5">Dual-Service</label>
+                                    </div>
+                                    <div class="row g-2">
+                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Username PPPoE</label><input class="form-control form-control-sm zc-mono" name="pppoeUser" autocomplete="off"></div>
+                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Password PPPoE</label><input class="form-control form-control-sm zc-mono" name="pppoePass" type="password" autocomplete="new-password"></div>
+                                        <div class="col-6 col-md-3" data-modes="static"><label class="form-label">IP</label><input class="form-control form-control-sm zc-mono" name="staticIp"></div>
+                                        <div class="col-6 col-md-3" data-modes="static"><label class="form-label">Netmask</label><input class="form-control form-control-sm zc-mono" name="staticMask" value="255.255.255.0"></div>
+                                        <div class="col-6 col-md-3" data-modes="static"><label class="form-label">Gateway</label><input class="form-control form-control-sm zc-mono" name="staticGw"></div>
+                                        <div class="col-6 col-md-3" data-modes="static"><label class="form-label">DNS</label><input class="form-control form-control-sm zc-mono" name="staticDns"></div>
+                                        <div class="col-12" data-modes="static"><div class="zc-note">Sintaks WAN static belum diverifikasi di OLT produksi — periksa pratinjau, OLT akan menolak bila tidak cocok.</div></div>
+                                        <div class="col-12 col-md-4" data-modes="bridge"><label class="form-label">Target bridge</label><select class="form-select form-select-sm" name="bridgeTarget"><option value="veip">VEIP trunk</option><option value="eth">Port LAN (tag VLAN)</option></select></div>
+                                        <div class="col-12 col-md-8" data-modes="bridge"><label class="form-label">Port LAN</label><input class="form-control form-control-sm zc-mono" name="bridgePorts" value="eth_0/1"></div>
+                                        <div class="col-6 col-md-3" data-modes="dual"><label class="form-label">VLAN hotspot</label><input class="form-control form-control-sm zc-mono" name="dualVlan" inputmode="numeric"></div>
+                                        <div class="col-6 col-md-3" data-modes="dual"><label class="form-label">Target hotspot</label><select class="form-select form-select-sm" name="dualTarget"><option value="eth">eth_0/3–4</option><option value="ssid">SSID kedua</option></select></div>
+                                        <div class="col-6 col-md-3" data-modes="dual"><label class="form-label">SSID hotspot</label><input class="form-control form-control-sm zc-mono" name="dualSsid"></div>
+                                        <div class="col-6 col-md-3" data-modes="dual"><label class="form-label">Password SSID hotspot</label><input class="form-control form-control-sm zc-mono" name="dualPass" type="password" autocomplete="new-password"></div>
+                                        <div class="col-12 col-md-3" data-modes="pppoe dhcp static dual"><div class="form-check small mt-4"><input class="form-check-input" type="checkbox" name="webRemote" id="zcWzWeb"><label class="form-check-label" for="zcWzWeb">Web remote (security-mgmt)</label></div></div>
+                                        <div class="col-6 col-md-3" data-modes="pppoe dhcp static dual"><label class="form-label">SSID (opsional)</label><input class="form-control form-control-sm zc-mono" name="wifiSsid"></div>
+                                        <div class="col-6 col-md-3" data-modes="pppoe dhcp static dual"><label class="form-label">Password WPA2</label><input class="form-control form-control-sm zc-mono" name="wifiPass" type="password" autocomplete="new-password"></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="modal-footer">
+                        <span class="small zc-muted me-auto">Setelah registrasi, sistem menunggu ONU siap OMCI sebelum mengirim blok pon-onu-mng.</span>
+                        <button type="button" class="btn btn-sm zc-btn" data-bs-dismiss="modal">Batal</button>
+                        <% if (canWrite) { %><button type="button" class="btn btn-sm zc-btn" data-act="tpl-save" title="Simpan mode, profil, VLAN & opsi di atas sebagai template (tanpa password)"><i class="bi bi-bookmark-plus"></i> Simpan sebagai template</button><% } %>
+                        <button type="button" class="btn btn-sm zc-btn-primary" data-act="wz-preview"><i class="bi bi-code-square"></i> Lihat Script CLI</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- ===================== DRAWER ONU ===================== -->
+        <div class="offcanvas offcanvas-end zc-drawer" tabindex="-1" id="zcDrawer" aria-labelledby="zcDrTitle">
+            <div class="offcanvas-header border-bottom" style="border-color:var(--zc-border)!important;">
+                <div>
+                    <h6 class="offcanvas-title zc-title mb-0 zc-mono" id="zcDrTitle">ONU</h6>
+                    <div class="small zc-muted" id="zcDrSub"></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Tutup"></button>
+            </div>
+            <div class="offcanvas-body">
+                <ul class="nav nav-pills zc-subtabs mb-3">
+                    <li class="nav-item"><button class="nav-link active" data-bs-toggle="pill" data-bs-target="#zcDrA" type="button">A · Diagnostik</button></li>
+                    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#zcDrB" type="button">B · Edit</button></li>
+                    <li class="nav-item"><button class="nav-link" data-bs-toggle="pill" data-bs-target="#zcDrC" type="button">C · Perawatan</button></li>
+                </ul>
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="zcDrA"><div id="zcDiag"></div></div>
+                    <div class="tab-pane fade" id="zcDrB">
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">Nama &amp; deskripsi</div>
+                            <form class="row g-2" data-form="edit-name"><div class="col-6"><input class="form-control form-control-sm zc-mono" name="name" placeholder="Nama" maxlength="48"></div><div class="col-4"><input class="form-control form-control-sm zc-mono" name="description" placeholder="Deskripsi" maxlength="64"></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">WAN PPPoE</div>
+                            <form class="row g-2" data-form="edit-wan"><div class="col-4"><input class="form-control form-control-sm zc-mono" name="user" placeholder="Username" required></div><div class="col-3"><input class="form-control form-control-sm zc-mono" name="pass" type="password" placeholder="Password" autocomplete="new-password" required></div><div class="col-3"><input class="form-control form-control-sm zc-mono" name="vlanProfile" placeholder="VLAN profile" required></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">VLAN &amp; bandwidth</div>
+                            <form class="row g-2" data-form="edit-vlan"><div class="col-3"><input class="form-control form-control-sm zc-mono" name="vlan" placeholder="VLAN" inputmode="numeric"></div><div class="col-3"><select class="form-select form-select-sm zc-mono" name="tcont" data-fill="tcont"></select></div><div class="col-2"><select class="form-select form-select-sm zc-mono" name="trafficUp" data-fill="traffic"></select></div><div class="col-2"><select class="form-select form-select-sm zc-mono" name="trafficDown" data-fill="traffic"></select></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">WiFi (OMCI)</div>
+                            <form class="row g-2" data-form="edit-wifi"><div class="col-3"><select class="form-select form-select-sm zc-mono" name="port"><option>wifi_0/1</option><option>wifi_0/2</option><option>wifi_0/3</option><option>wifi_0/4</option></select></div><div class="col-4"><input class="form-control form-control-sm zc-mono" name="ssid" placeholder="SSID" required></div><div class="col-3"><input class="form-control form-control-sm zc-mono" name="password" type="password" placeholder="WPA2 (≥8)" autocomplete="new-password"></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">Web remote &amp; ACS TR-069</div>
+                            <div class="d-flex gap-2 mb-2"><button class="btn btn-sm zc-btn" data-act="edit-security" data-enable="true">Aktifkan web remote</button><button class="btn btn-sm zc-btn" data-act="edit-security" data-enable="false">Matikan web remote</button></div>
+                            <form class="row g-2" data-form="edit-tr069"><div class="col-5"><input class="form-control form-control-sm zc-mono" name="acsUrl" placeholder="http://acs:7547" required></div><div class="col-2"><input class="form-control form-control-sm zc-mono" name="user" placeholder="User"></div><div class="col-3"><input class="form-control form-control-sm zc-mono" name="pass" type="password" placeholder="Password" autocomplete="new-password"></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3">
+                            <div class="zc-label mb-2">Mode VLAN port LAN</div>
+                            <form class="row g-2" data-form="edit-lan"><div class="col-3"><select class="form-select form-select-sm zc-mono" name="port"><option>eth_0/1</option><option>eth_0/2</option><option>eth_0/3</option><option>eth_0/4</option></select></div><div class="col-3"><select class="form-select form-select-sm" name="mode"><option value="tag">tag</option><option value="transparent">transparent</option><option value="trunk">trunk</option></select></div><div class="col-4"><input class="form-control form-control-sm zc-mono" name="vlan" placeholder="VLAN (mode tag)"></div><div class="col-2"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                        </div>
+                    </div>
+                    <div class="tab-pane fade" id="zcDrC">
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">Ganti modem — swap SN (slot sama)</div>
+                            <form class="row g-2" data-form="swap-sn"><div class="col-8"><input class="form-control form-control-sm zc-mono text-uppercase" name="newSn" placeholder="SN baru" required maxlength="16"></div><div class="col-4"><button class="btn btn-sm zc-btn w-100">Script</button></div></form>
+                            <div class="small zc-muted mt-1">Memakai registration-method sn. onu_sn pelanggan diperbarui setelah sukses.</div>
+                        </div>
+                        <div class="zc-sub p-3 mb-2">
+                            <div class="zc-label mb-2">Clone / Migrasi konfigurasi (dari show run)</div>
+                            <form class="row g-2" data-form="clone"><div class="col-6 col-md-3"><input class="form-control form-control-sm zc-mono" name="targetPon" placeholder="PON tujuan 1/2/3" required></div><div class="col-6 col-md-2"><input class="form-control form-control-sm zc-mono" name="targetOnuId" placeholder="ID" required></div><div class="col-6 col-md-3"><input class="form-control form-control-sm zc-mono text-uppercase" name="sn" placeholder="SN" required></div><div class="col-6 col-md-2"><select class="form-select form-select-sm zc-mono" name="onuType" data-fill="onutype"></select></div><div class="col-12 col-md-2"><select class="form-select form-select-sm" name="mode"><option value="onu.clone">Clone</option><option value="onu.migrate">Migrasi</option></select></div><div class="col-12"><button class="btn btn-sm zc-btn">Lihat Script</button></div></form>
+                        </div>
+                        <div class="zc-sub p-3">
+                            <div class="zc-label mb-2">Aksi ONU</div>
+                            <div class="d-flex flex-wrap gap-2">
+                                <button class="btn btn-sm zc-btn" data-act="onu-simple" data-action="onu.reboot"><i class="bi bi-arrow-repeat"></i> Reboot ONU</button>
+                                <button class="btn btn-sm zc-btn" data-act="onu-simple" data-action="onu.restore-factory"><i class="bi bi-arrow-counterclockwise"></i> Restore factory</button>
+                                <button class="btn btn-sm zc-btn-danger" data-act="onu-simple" data-action="onu.deregister"><i class="bi bi-trash"></i> Deregister</button>
+                            </div>
+                            <div class="small zc-muted mt-2">Nonaktif sementara belum tersedia — sintaks perlu diverifikasi di OLT.</div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/js/admin-main.js"></script>
+    <script>
+    (function () {
+        'use strict';
+        var root = document.getElementById('zcRoot');
+        var bootEl = document.getElementById('zcBoot');
+        if (!root || !bootEl) return;
+        var BOOT = JSON.parse(bootEl.textContent || '{}');
+        var S = { oltId: BOOT.selectedOltId, header: null, profiles: null, chassis: null, explorer: null, onu: null, uplinks: [], trunkPort: null, pv: null, loaded: {}, conHist: [], conIdx: -1 };
+        var BASE = '/admin/network/zte-center/api';
+
+        function $(sel, el) { return (el || root).querySelector(sel); }
+        function $$(sel, el) { return Array.prototype.slice.call((el || root).querySelectorAll(sel)); }
+        function esc(v) { return String(v === undefined || v === null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+        function num(v, d) { return v === null || v === undefined || v === '' || isNaN(Number(v)) ? '–' : Number(v).toFixed(d === undefined ? 2 : d); }
+        function rxCls(v) { if (v === null || v === undefined) return 'zc-muted'; return v > -24 ? 'zc-rx-good' : (v > -27 ? 'zc-rx-warn' : 'zc-rx-bad'); }
+        function loading(id, text) { var el = document.getElementById(id); if (el) el.innerHTML = '<div class="zc-loading"><span class="spinner-border spinner-border-sm me-2"></span>' + esc(text || 'Memuat…') + '</div>'; }
+        function errBox(id, e) { var el = document.getElementById(id); if (el) el.innerHTML = '<div class="zc-err"><i class="bi bi-exclamation-triangle"></i> ' + esc(e && e.message ? e.message : e) + '</div>'; }
+        function badge(cls, text, icon) { return '<span class="zc-badge ' + cls + '">' + (icon ? '<i class="bi ' + icon + '"></i>' : '') + esc(text) + '</span>'; }
+        function fmtUptime(sec) { if (!sec && sec !== 0) return '–'; var d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return d + 'h ' + h + 'j ' + m + 'm'; }
+        function formData(form) { var o = {}; new FormData(form).forEach(function (v, k) { o[k] = typeof v === 'string' ? v.trim() : v; }); return o; }
+
+        function api(path, opts) {
+            opts = opts || {};
+            var init = { method: opts.method || 'GET', headers: { 'Accept': 'application/json' }, credentials: 'same-origin' };
+            if (opts.body !== undefined) { init.headers['Content-Type'] = 'application/json'; init.body = JSON.stringify(opts.body); }
+            return fetch(BASE + path, init).then(function (r) {
+                return r.json().catch(function () { return { success: false, message: 'Respons server tidak valid (' + r.status + ')' }; }).then(function (j) {
+                    if (!r.ok || !j.success) { var e = new Error(j.message || ('HTTP ' + r.status)); e.status = r.status; throw e; }
+                    return j.data;
+                });
+            });
+        }
+        function oltApi(path, opts) { return api('/' + encodeURIComponent(S.oltId) + path, opts); }
+
+        /** Jalankan operasi lama sebagai job server lalu poll statusnya (aman dari timeout proxy). */
+        function runJob(kind, params, progressId, progressText) {
+            var t0 = Date.now();
+            return oltApi('/jobs', { method: 'POST', body: { kind: kind, params: params || {} } }).then(function (job) {
+                return new Promise(function (resolve, reject) {
+                    (function poll(j) {
+                        if (j.status === 'done') return resolve(j.result);
+                        if (j.status === 'failed') return reject(new Error(j.error || 'Job gagal'));
+                        if (progressId) loading(progressId, (progressText || 'Memproses…') + ' ' + Math.round((Date.now() - t0) / 1000) + ' dtk');
+                        setTimeout(function () {
+                            if (!document.body.contains(root)) return reject(new Error('Halaman ditinggalkan'));
+                            api('/jobs/' + encodeURIComponent(j.id)).then(poll).catch(reject);
+                        }, 3000);
+                    })(job);
+                });
+            });
+        }
+
+        // ------------------------------------------------------------ header
+        function loadHeader(force) {
+            if (!S.oltId) return;
+            oltApi('/header' + (force ? '?force=1' : '')).then(function (h) {
+                S.header = h;
+                $('#zcHost').textContent = h.hostname || '–';
+                $('#zcModel').textContent = [h.model, h.version].filter(Boolean).join(' · ') || '–';
+                $('#zcSnmp').innerHTML = h.snmp && h.snmp.ok ? badge('ok', 'Online', 'bi-check-circle') : badge('bad', 'Tidak merespons', 'bi-x-circle');
+                $('#zcTelnet').innerHTML = h.telnet && h.telnet.ok ? badge('ok', 'Login OK', 'bi-check-circle') : '<span class="zc-badge bad" title="' + esc(h.telnet && h.telnet.error) + '"><i class="bi bi-x-circle"></i>Gagal</span>';
+                $('#zcUptime').textContent = h.uptime || fmtUptime(h.uptimeSeconds);
+                $('#zcTemp').innerHTML = h.temperature !== null && h.temperature !== undefined ? esc(h.temperature) + ' °C' + (h.fanTemperature ? ' <span class="small zc-muted">fan ' + esc(h.fanTemperature) + '°</span>' : '') : '–';
+                $('#zcSaved').innerHTML = h.unsaved ? badge('warn', 'Ada Perubahan Belum Di-Save', 'bi-exclamation-circle') : badge('ok', 'Tersimpan', 'bi-check2-circle');
+                $('#zcSavedAt').textContent = h.lastWriteAt ? 'write terakhir ' + h.lastWriteAt : '';
+                var c = $('#zcUncfgCount'); c.textContent = h.uncfgCount; c.className = 'zc-badge ms-1 zc-mono ' + (h.uncfgCount ? 'warn' : 'info');
+                var p = document.getElementById('zcConPrompt'); if (p && h.hostname) p.textContent = h.hostname + '#';
+            }).catch(function (e) {
+                $('#zcTelnet').innerHTML = badge('bad', e.message, 'bi-x-circle');
+            });
+        }
+
+        // ------------------------------------------------------------ preview / execute
+        function preview(action, params, onDone) {
+            var modalEl = document.getElementById('zcPreviewModal');
+            var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+            $('#zcPvScript', modalEl).textContent = 'Menyusun script…';
+            $('#zcPvResult', modalEl).innerHTML = '';
+            $('#zcPvSummary', modalEl).textContent = '';
+            $('#zcPvBadges', modalEl).innerHTML = '';
+            $('#zcPvConfirmWrap', modalEl).classList.add('d-none');
+            $('#zcPvConfirm', modalEl).value = '';
+            var execBtn = document.getElementById('zcPvExec');
+            execBtn.disabled = true;
+            modal.show();
+            oltApi('/dry-run', { method: 'POST', body: { action: action, params: params } }).then(function (d) {
+                S.pv = { action: action, params: params, plan: d, onDone: onDone };
+                $('#zcPvSummary', modalEl).textContent = d.summary;
+                $('#zcPvScript', modalEl).textContent = d.script;
+                var risk = { low: ['ok', 'Risiko rendah'], medium: ['warn', 'Risiko sedang'], high: ['bad', 'Risiko tinggi'] }[d.risk] || ['mute', d.risk];
+                $('#zcPvBadges', modalEl).innerHTML = badge(risk[0], risk[1], 'bi-shield') + badge('mute', d.action) + badge('info', d.target);
+                if (d.confirmToken) { $('#zcPvConfirmWrap', modalEl).classList.remove('d-none'); $('#zcPvToken', modalEl).textContent = d.confirmToken; }
+                var hint = !BOOT.canWrite ? 'Role Anda hanya bisa melihat script.' : (!d.writeEnabled ? 'Mode baca saja: aktifkan setting zte_center_write_enabled untuk eksekusi.' : 'Perintah dikirim berurutan; berhenti pada error pertama.');
+                $('#zcPvHint', modalEl).textContent = hint;
+                execBtn.disabled = !(BOOT.canWrite && d.writeEnabled);
+            }).catch(function (e) {
+                $('#zcPvScript', modalEl).textContent = '';
+                $('#zcPvResult', modalEl).innerHTML = '<div class="zc-err">' + esc(e.message) + '</div>';
+            });
+        }
+
+        function execute() {
+            if (!S.pv) return;
+            var btn = document.getElementById('zcPvExec');
+            var box = document.getElementById('zcPvResult');
+            btn.disabled = true;
+            box.innerHTML = '<div class="zc-loading"><span class="spinner-border spinner-border-sm me-2"></span>Mengirim ke OLT…</div>';
+            oltApi('/execute', { method: 'POST', body: { action: S.pv.action, params: S.pv.params, planHash: S.pv.plan.planHash, confirmText: document.getElementById('zcPvConfirm').value } }).then(function (r) {
+                if (r.success) {
+                    box.innerHTML = '<div class="zc-badge ok mb-2"><i class="bi bi-check-circle"></i>Berhasil</div>' + (r.post && r.post.linkedCustomer ? '<div class="small mb-2">Pelanggan #' + esc(r.post.linkedCustomer) + ' ditautkan.</div>' : '') + '<pre class="zc-code">' + esc(r.output || 'OK') + '</pre>';
+                    if (S.pv.onDone) S.pv.onDone(r);
+                } else {
+                    box.innerHTML = '<div class="zc-err mb-2"><b>' + esc(r.error.message) + '</b><br><span class="zc-mono">' + esc(r.error.cmd) + '</span><br><span class="zc-mono">' + esc(r.error.line) + '</span></div><pre class="zc-code">' + esc(r.output || '') + '</pre>';
+                    btn.disabled = false;
+                }
+                loadHeader(true);
+            }).catch(function (e) {
+                box.innerHTML = '<div class="zc-err">' + esc(e.message) + '</div>';
+                btn.disabled = false;
+            });
+        }
+
+        // ------------------------------------------------------------ tab 1
+        function loadChassis(force) {
+            loading('zcChassis');
+            oltApi('/chassis' + (force ? '?force=1' : '')).then(function (c) {
+                S.chassis = c;
+                var cards = c.cards.map(function (k) {
+                    var cpu = k.cpu ? '<div class="small mt-1">CPU <b class="zc-mono">' + k.cpu.cpu5s + '%</b> · Mem <b class="zc-mono">' + k.cpu.memUsage + '%</b></div>' : '';
+                    return '<div class="col-6 col-md-4 col-xl-2"><div class="zc-slot ' + esc(k.role) + (k.online ? '' : ' off') + '">' +
+                        '<div class="d-flex justify-content-between"><span class="zc-label">Slot ' + esc(k.slot) + '</span>' + badge(k.online ? (k.status === 'STANDBY' ? 'info' : 'ok') : 'bad', k.status) + '</div>' +
+                        '<div class="zc-val zc-mono mt-1">' + esc(k.realType || k.cfgType || '—') + '</div>' +
+                        '<div class="small zc-muted zc-mono">' + esc(k.port ? k.port + ' port' : '') + (k.softVer ? ' · ' + esc(k.softVer) : '') + '</div>' + cpu + '</div></div>';
+                }).join('');
+                var f = c.fan || {};
+                var fans = (f.fans || []).map(function (x) { return '<span class="zc-chip zc-mono">Fan ' + x.id + ' · ' + x.rpm + ' rpm</span>'; }).join('');
+                document.getElementById('zcChassis').innerHTML = '<div class="row g-2 mb-2">' + cards + '</div>' +
+                    '<div class="d-flex flex-wrap gap-2 align-items-center small"><span class="zc-label">Lingkungan</span><span class="zc-chip zc-mono">Env ' + num(f.envTemperature, 0) + ' °C</span><span class="zc-chip zc-mono">Fan ' + num(f.fanTemperature, 0) + ' °C</span><span class="zc-chip">' + esc(f.powerMode || '') + '</span>' + fans + '</div>' +
+                    '<div class="small zc-muted mt-2">Reset slot belum tersedia: sintaks perintah reset kartu perlu diverifikasi di OLT sebelum diaktifkan.</div>';
+                renderVlans(c.vlans);
+                fillPonSelects(c.cards);
+            }).catch(function (e) { errBox('zcChassis', e); errBox('zcVlans', e); });
+        }
+
+        function renderVlans(v) {
+            var el = document.getElementById('zcVlans');
+            if (!v || !v.vlans.length) { el.innerHTML = '<div class="zc-empty">Tidak ada VLAN.</div>'; return; }
+            el.innerHTML = '<div class="small zc-muted mb-1">' + v.count + ' VLAN</div>' + v.vlans.map(function (id) {
+                return '<span class="zc-chip">' + id + (id === 1 ? '' : '<button type="button" data-act="vlan-delete" data-vlan="' + id + '" title="Hapus VLAN ' + id + '">&times;</button>') + '</span>';
+            }).join('');
+        }
+
+        function fillPonSelects(cards) {
+            var pons = [];
+            (cards || []).filter(function (k) { return k.role === 'pon' && k.online && k.port; }).forEach(function (k) { for (var p = 1; p <= k.port; p++) pons.push(k.shelf + '/' + k.slot + '/' + p); });
+            var opt = document.getElementById('zcOptPon');
+            if (opt && !opt.options.length) opt.innerHTML = pons.map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('');
+        }
+
+        function loadPons(force) {
+            loading('zcPons', 'Membaca status port PON…');
+            runJob('pons', { force: !!force }, 'zcPons', 'Membaca status port PON…').then(function (list) {
+                if (!list.length) { document.getElementById('zcPons').innerHTML = '<div class="zc-empty">Tidak ada kartu PON aktif.</div>'; return; }
+                document.getElementById('zcPons').innerHTML = '<table class="zc-table"><thead><tr><th>Port</th><th>Status</th><th>ONU</th><th class="zc-hide-sm">Util in/out</th><th></th></tr></thead><tbody>' + list.map(function (p) {
+                    var up = p.up;
+                    return '<tr><td class="zc-mono">gpon-olt_' + esc(p.pon) + '</td><td>' + badge(up ? 'ok' : 'bad', up ? 'aktif' : (p.admin || 'down')) + '</td><td class="zc-mono">' + esc(p.onuRegistered === null ? '–' : p.onuRegistered) + '/' + esc(p.onuCapacity || 128) + '</td><td class="zc-mono zc-hide-sm">' + num(p.utilIn) + ' / ' + num(p.utilOut) + '</td>' +
+                        '<td class="text-end"><button class="btn btn-sm zc-btn" data-act="pon-toggle" data-pon="' + esc(p.pon) + '" data-shutdown="' + (up ? 'true' : 'false') + '">' + (up ? 'shutdown' : 'no shutdown') + '</button></td></tr>';
+                }).join('') + '</tbody></table>';
+            }).catch(function (e) { errBox('zcPons', e); });
+        }
+
+        function loadUplinks(force) {
+            loading('zcUplinks', 'Membaca status, konfigurasi & SFP port uplink…');
+            runJob('uplinks', { force: !!force }, 'zcUplinks', 'Membaca status, konfigurasi & SFP port uplink…').then(function (list) {
+                S.uplinks = list;
+                if (!list.length) { document.getElementById('zcUplinks').innerHTML = '<div class="zc-empty">Tidak ada kartu uplink aktif.</div>'; return; }
+                document.getElementById('zcUplinks').innerHTML = '<table class="zc-table"><thead><tr><th>Port</th><th>Status</th><th>Mode</th><th>PVID</th><th>VLAN tag</th><th class="zc-hide-sm">SFP RX/TX (dBm)</th><th class="zc-hide-sm">Suhu</th><th class="zc-hide-sm">Util</th><th></th></tr></thead><tbody>' + list.map(function (u, i) {
+                    var st = u.status || {}; var o = u.optical || {};
+                    return '<tr><td class="zc-mono fw-semibold">' + esc(u.name) + '</td><td>' + badge(st.up ? 'ok' : (u.shutdown ? 'mute' : 'bad'), st.up ? 'up' : (u.shutdown ? 'shutdown' : 'down')) + '</td><td>' + esc(u.mode || '–') + '</td><td class="zc-mono">' + esc(u.pvid || '–') + '</td>' +
+                        '<td class="zc-mono" style="max-width:260px;">' + esc(u.taggedVlans.length ? u.taggedVlans.join(',') : '–') + '</td><td class="zc-mono zc-hide-sm"><span class="' + rxCls(o.rxPower) + '">' + num(o.rxPower) + '</span> / ' + num(o.txPower) + '</td><td class="zc-mono zc-hide-sm">' + num(o.temperature, 1) + '</td><td class="zc-mono zc-hide-sm">' + num(st.utilIn) + '% / ' + num(st.utilOut) + '%</td>' +
+                        '<td class="text-end"><button class="btn btn-sm zc-btn" data-act="trunk-open" data-idx="' + i + '">VLAN</button></td></tr>';
+                }).join('') + '</tbody></table>';
+            }).catch(function (e) { errBox('zcUplinks', e); });
+        }
+
+        function openTrunk(idx) {
+            var u = S.uplinks[idx]; if (!u) return;
+            S.trunkPort = u;
+            var all = (S.chassis && S.chassis.vlans && S.chassis.vlans.vlans) || [];
+            document.getElementById('zcTrunkPort').textContent = u.name;
+            document.getElementById('zcTrunkList').innerHTML = all.map(function (v) {
+                var on = u.taggedVlans.indexOf(v) >= 0;
+                return '<label class="zc-chip"><input type="checkbox" class="form-check-input me-1" value="' + v + '"' + (on ? ' checked' : '') + '>' + v + '</label>';
+            }).join('') || '<div class="zc-empty">Muat chassis untuk daftar VLAN.</div>';
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('zcTrunkModal')).show();
+        }
+
+        function trunkPreview() {
+            var u = S.trunkPort; if (!u) return;
+            var checked = $$('#zcTrunkList input', document).filter(function (i) { return i.checked; }).map(function (i) { return Number(i.value); });
+            var add = checked.filter(function (v) { return u.taggedVlans.indexOf(v) < 0; });
+            var rem = u.taggedVlans.filter(function (v) { return checked.indexOf(v) < 0; });
+            if (!add.length && !rem.length) { alert('Tidak ada perubahan VLAN'); return; }
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('zcTrunkModal')).hide();
+            preview('uplink.vlan', { iface: u.name, add: add.join(','), remove: rem.join(',') }, function () { loadUplinks(true); });
+        }
+
+        // ------------------------------------------------------------ tab 2
+        function loadProfiles(force) {
+            ['zcTcont', 'zcTraffic', 'zcVlanProfiles', 'zcOnuTypes'].forEach(function (id) { loading(id); });
+            return oltApi('/profiles' + (force ? '?force=1' : '')).then(function (p) {
+                S.profiles = p;
+                var del = function (kind, name) { return name === 'default' ? '' : '<button class="btn btn-sm zc-btn py-0" data-act="profile-delete" data-kind="' + kind + '" data-name="' + esc(name) + '" title="Hapus"><i class="bi bi-trash"></i></button>'; };
+                document.getElementById('zcTcont').innerHTML = table(['Nama', 'Tipe', 'Fixed', 'Assured', 'Max (kbps)', ''], p.tcont.map(function (t) { return ['<b class="zc-mono">' + esc(t.name) + '</b>', t.type, mono(t.fixedKbps), mono(t.assuredKbps), mono(t.maxKbps), del('tcont', t.name)]; }));
+                document.getElementById('zcTraffic').innerHTML = table(['Nama', 'SIR (kbps)', 'PIR (kbps)', ''], p.traffic.map(function (t) { return ['<b class="zc-mono">' + esc(t.name) + '</b>', mono(t.sirKbps), mono(t.pirKbps), del('traffic', t.name)]; }));
+                document.getElementById('zcVlanProfiles').innerHTML = table(['Nama', 'Tag mode', 'CVLAN', 'Prio', ''], p.vlanProfiles.map(function (t) { return ['<b class="zc-mono">' + esc(t.name) + '</b>', esc(t.tagMode), mono(t.cvlan), mono(t.cvlanPrio), del('vlan', t.name)]; }));
+                document.getElementById('zcOnuTypes').innerHTML = table(['Nama', 'Deskripsi', 'Max T-CONT', ''], p.onuTypes.map(function (t) { return ['<b class="zc-mono">' + esc(t.name) + '</b>', esc(t.description), mono(t.maxTcont), del('onutype', t.name)]; }));
+                fillProfileSelects();
+                return p;
+            }).catch(function (e) { ['zcTcont', 'zcTraffic', 'zcVlanProfiles', 'zcOnuTypes'].forEach(function (id) { errBox(id, e); }); });
+        }
+        function mono(v) { return '<span class="zc-mono">' + esc(v === null || v === undefined ? '–' : v) + '</span>'; }
+        function table(head, rows) {
+            if (!rows.length) return '<div class="zc-empty">Belum ada data.</div>';
+            return '<div class="table-responsive"><table class="zc-table"><thead><tr>' + head.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + c + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div>';
+        }
+        function bestTcont(list) {
+            var big = list.filter(function (t) { return t.maxKbps >= 1000000; })[0];
+            return (big || list.filter(function (t) { return t.name !== 'default'; })[0] || list[0] || {}).name;
+        }
+        function fillProfileSelects() {
+            var p = S.profiles; if (!p) return;
+            var opts = function (list, sel) { return list.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + esc(x) + '</option>'; }).join(''); };
+            var tc = p.tcont.map(function (t) { return t.name; });
+            var tr = p.traffic.map(function (t) { return t.name; });
+            var ty = p.onuTypes.map(function (t) { return t.name; });
+            var defT = bestTcont(p.tcont);
+            var defTr = tr.indexOf(defT) >= 0 ? defT : (tr.filter(function (x) { return x !== 'default'; })[0] || 'default');
+            var f = document.getElementById('zcWzForm');
+            if (f) {
+                f.elements.onuType.innerHTML = opts(ty, ty.indexOf('XPON') >= 0 ? 'XPON' : ty[0]);
+                f.elements.tcont.innerHTML = opts(tc, defT);
+                f.elements.trafficUp.innerHTML = opts(tr, defTr);
+                f.elements.trafficDown.innerHTML = opts(tr, defTr);
+                document.getElementById('zcVpList').innerHTML = p.vlanProfiles.map(function (v) { return '<option value="' + esc(v.name) + '">cvlan ' + esc(v.cvlan) + '</option>'; }).join('');
+            }
+            $$('[data-fill]', document).forEach(function (s) {
+                var kind = s.getAttribute('data-fill');
+                var list = kind === 'tcont' ? tc : (kind === 'traffic' ? tr : ty);
+                s.innerHTML = '<option value="">' + (kind === 'onutype' ? 'Type' : '(tetap)') + '</option>' + opts(list, null);
+            });
+        }
+
+        // ------------------------------------------------------------ tab 3
+        function scanUncfg() {
+            activateTab('discovery');
+            loading('zcUncfg', 'Membaca show gpon onu uncfg…');
+            oltApi('/uncfg').then(function (list) {
+                var c = $('#zcUncfgCount'); c.textContent = list.length; c.className = 'zc-badge ms-1 zc-mono ' + (list.length ? 'warn' : 'info');
+                S.uncfg = list;
+                renderUncfg();
+            }).catch(function (e) { errBox('zcUncfg', e); });
+        }
+
+        function idFor(item, strategy) { return strategy === 'gap' ? item.nextFreeId : (item.nextAfterLast || item.nextFreeId); }
+
+        function renderUncfg() {
+            var list = S.uncfg || [];
+            var el = document.getElementById('zcUncfg');
+            if (!list.length) { el.innerHTML = '<div class="zc-empty"><i class="bi bi-check2-circle"></i> Tidak ada ONU baru yang menunggu registrasi.</div>'; return; }
+            var tpl = currentTemplate();
+            var strategy = tpl && tpl.params.idStrategy;
+            el.innerHTML = '<table class="zc-table"><thead><tr><th>Port</th><th>SN</th><th>Vendor</th><th>State</th><th>ONU ID</th><th></th></tr></thead><tbody>' + list.map(function (x, i) {
+                return '<tr><td class="zc-mono">gpon-olt_' + esc(x.pon) + '</td><td class="zc-mono fw-semibold">' + esc(x.sn) + '</td><td>' + esc(x.vendor) + '</td><td>' + esc(x.state || '–') + '</td><td class="zc-mono">' + esc(idFor(x, strategy) || 'penuh') + '</td>' +
+                    '<td class="text-end"><button class="btn btn-sm zc-btn-primary" data-act="wizard-open" data-idx="' + i + '"><i class="bi bi-magic"></i> Provision' + (tpl ? ' · ' + esc(tpl.name) : '') + '</button></td></tr>';
+            }).join('') + '</tbody></table>';
+        }
+
+        // ------------------------------------------------------------ template provisioning
+        function currentTemplate() {
+            var t = S.templates || [];
+            return t.filter(function (x) { return x.id === S.tplId; })[0] || t.filter(function (x) { return x.isDefault; })[0] || t[0] || null;
+        }
+
+        function describeTemplate(t) {
+            if (!t) return '';
+            var p = t.params;
+            var modeName = { pppoe: 'WAN PPPoE', bridge: 'Bridge', dhcp: 'WAN DHCP', static: 'WAN Static', dual: 'Dual-Service' }[p.mode] || p.mode;
+            return [modeName, 'VLAN ' + (p.vlan || '–'), 'ONU type ' + (p.onuType || '–'), 'T-CONT ' + (p.tcont || '–'), 'traffic ' + (p.trafficUp || '–') + '/' + (p.trafficDown || '–'), p.webRemote ? 'web remote aktif' : null, p.idStrategy === 'gap' ? 'ID: nomor kosong' : 'ID: lanjut terakhir'].filter(Boolean).join(' · ');
+        }
+
+        function loadTemplates() {
+            return oltApi('/templates').then(function (list) {
+                S.templates = list;
+                if (!list.some(function (t) { return t.id === S.tplId; })) S.tplId = (currentTemplate() || {}).id;
+                renderTemplates();
+                return list;
+            }).catch(function (e) { document.getElementById('zcTplChips').innerHTML = '<span class="zc-rx-bad small">' + esc(e.message) + '</span>'; });
+        }
+
+        function renderTemplates() {
+            var list = S.templates || [];
+            var cur = currentTemplate();
+            document.getElementById('zcTplChips').innerHTML = list.map(function (t) {
+                var on = cur && t.id === cur.id;
+                return '<span class="zc-chip' + (on ? ' zc-tpl-on' : '') + '" style="cursor:pointer;' + (on ? 'border-color:var(--zc-accent);color:var(--zc-accent);background:var(--zc-accent-soft);' : '') + '" data-act="tpl-pick" data-id="' + t.id + '" title="' + esc(describeTemplate(t)) + '">' +
+                    (t.isDefault ? '<i class="bi bi-star-fill" style="font-size:0.65rem;"></i>' : '') + esc(t.name) +
+                    (BOOT.canWrite && list.length > 1 ? '<button type="button" data-act="tpl-delete" data-id="' + t.id + '" title="Hapus template">&times;</button>' : '') + '</span>';
+            }).join('');
+            document.getElementById('zcTplDesc').textContent = describeTemplate(cur);
+            var sel = document.getElementById('zcWzTpl');
+            if (sel) sel.innerHTML = list.map(function (t) { return '<option value="' + t.id + '"' + (cur && t.id === cur.id ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('');
+            renderUncfg();
+        }
+
+        function setSelect(sel, value) {
+            if (!sel || value === undefined || value === null || value === '') return;
+            var has = Array.prototype.some.call(sel.options, function (o) { return o.value === String(value); });
+            if (!has) { var o = document.createElement('option'); o.value = value; o.textContent = value + ' (belum ada di OLT)'; sel.appendChild(o); }
+            sel.value = String(value);
+        }
+
+        function applyTemplate(t) {
+            var f = document.getElementById('zcWzForm');
+            if (!t || !f) return;
+            var p = t.params || {};
+            var radio = f.querySelector('input[name="mode"][value="' + (p.mode || 'pppoe') + '"]'); if (radio) radio.checked = true;
+            setSelect(f.elements.onuType, p.onuType);
+            setSelect(f.elements.tcont, p.tcont);
+            setSelect(f.elements.trafficUp, p.trafficUp);
+            setSelect(f.elements.trafficDown, p.trafficDown);
+            if (p.vlan) f.elements.vlan.value = p.vlan;
+            f.elements.vlanProfile.value = p.vlanProfile || (p.vlan ? String(p.vlan) : '');
+            f.elements.ensureVlanProfile.checked = !!p.ensureVlanProfile;
+            f.elements.webRemote.checked = !!p.webRemote;
+            f.elements.idStrategy.value = p.idStrategy === 'gap' ? 'gap' : 'last';
+            if (p.bridgeTarget) f.elements.bridgeTarget.value = p.bridgeTarget;
+            if (p.bridgePorts) f.elements.bridgePorts.value = p.bridgePorts;
+            if (p.dualVlan) f.elements.dualVlan.value = p.dualVlan;
+            if (p.dualTarget) f.elements.dualTarget.value = p.dualTarget;
+            if (S.wzItem) f.elements.onuId.value = idFor(S.wzItem, f.elements.idStrategy.value) || '';
+            syncModes();
+        }
+
+        function templateFromWizard() {
+            var f = document.getElementById('zcWzForm');
+            var d = formData(f);
+            return {
+                mode: d.mode, onuType: d.onuType, tcont: d.tcont, trafficUp: d.trafficUp, trafficDown: d.trafficDown, vlan: d.vlan, vlanProfile: d.vlanProfile,
+                ensureVlanProfile: !!f.elements.ensureVlanProfile.checked, webRemote: !!f.elements.webRemote.checked, idStrategy: d.idStrategy,
+                bridgeTarget: d.mode === 'bridge' ? d.bridgeTarget : undefined, bridgePorts: d.mode === 'bridge' ? d.bridgePorts : undefined,
+                dualVlan: d.mode === 'dual' ? d.dualVlan : undefined, dualTarget: d.mode === 'dual' ? d.dualTarget : undefined
+            };
+        }
+
+        function saveTemplate() {
+            var cur = currentTemplate();
+            var name = window.prompt('Nama template (contoh: PPPoE VLAN 200, Bridge VLAN 300)', cur ? cur.name : '');
+            if (!name) return;
+            var same = (S.templates || []).filter(function (t) { return t.name === name.trim(); })[0];
+            if (same && !window.confirm('Template "' + same.name + '" sudah ada. Timpa dengan pengaturan ini?')) return;
+            var asDefault = window.confirm('Jadikan template ini bawaan (otomatis terpilih)?');
+            oltApi('/templates', { method: 'POST', body: { id: same ? same.id : undefined, name: name.trim(), isDefault: asDefault, params: templateFromWizard() } }).then(function (t) {
+                S.tplId = t.id;
+                return loadTemplates();
+            }).then(function () { alert('Template disimpan.'); }).catch(function (e) { alert(e.message); });
+        }
+
+        function deleteTemplate(id) {
+            var t = (S.templates || []).filter(function (x) { return x.id === id; })[0];
+            if (!t || !window.confirm('Hapus template "' + t.name + '"?')) return;
+            api('/templates/' + encodeURIComponent(id), { method: 'DELETE' }).then(loadTemplates).catch(function (e) { alert(e.message); });
+        }
+
+        function techToken() {
+            fetch('/admin/network/olt/api/generate-token', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' }, credentials: 'same-origin' })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (!j.success) throw new Error(j.message || 'Gagal membuat token');
+                    if (navigator.clipboard) navigator.clipboard.writeText(j.token).catch(function () {});
+                    alert('Token registrasi teknisi: ' + j.token + '\n\nSudah disalin. Berikan ke teknisi untuk registrasi modem dari portal teknisi (sekali pakai).');
+                }).catch(function (e) { alert(e.message); });
+        }
+
+        function openWizard(item) {
+            var f = document.getElementById('zcWzForm');
+            f.reset();
+            f.elements.customerId.value = '';
+            document.getElementById('zcWzCust').value = '';
+            document.getElementById('zcWzCustList').innerHTML = '';
+            S.wzItem = item || null;
+            var ready = Promise.all([S.profiles ? Promise.resolve() : loadProfiles(false), S.templates ? Promise.resolve() : loadTemplates()]);
+            ready.then(function () {
+                fillProfileSelects();
+                if (item) {
+                    f.elements.pon.value = item.pon;
+                    f.elements.sn.value = item.sn;
+                    f.elements.vendor.value = item.vendor || '';
+                    f.elements.name.value = 'ONU_' + item.sn;
+                }
+                applyTemplate(currentTemplate());
+                document.getElementById('zcWzSub').textContent = item ? ('SN ' + item.sn + ' di gpon-olt_' + item.pon) : 'Provision manual';
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('zcWizard')).show();
+                setTimeout(function () { var c = document.getElementById('zcWzCust'); if (c) c.focus(); }, 400);
+            });
+        }
+
+        function syncModes() {
+            var f = document.getElementById('zcWzForm');
+            var mode = (f.querySelector('input[name="mode"]:checked') || {}).value || 'pppoe';
+            $$('[data-modes]', f).forEach(function (el) { el.style.display = el.getAttribute('data-modes').split(' ').indexOf(mode) >= 0 ? '' : 'none'; });
+        }
+
+        function wizardParams() {
+            var f = document.getElementById('zcWzForm');
+            var d = formData(f);
+            var vlanProfiles = (S.profiles && S.profiles.vlanProfiles) || [];
+            var vp = d.vlanProfile || d.vlan;
+            var p = {
+                pon: d.pon, onuId: d.onuId, sn: d.sn, onuType: d.onuType, name: d.name, tcont: d.tcont, trafficUp: d.trafficUp, trafficDown: d.trafficDown,
+                vlan: d.vlan, vlanProfile: vp, mode: d.mode, customerId: d.customerId || undefined,
+                ensureVlanProfile: !!f.elements.ensureVlanProfile.checked || !vlanProfiles.some(function (x) { return x.name === vp; }),
+                webRemote: !!f.elements.webRemote.checked
+            };
+            if (d.mode === 'pppoe' || d.mode === 'dual') { p.pppoeUser = d.pppoeUser; p.pppoePass = d.pppoePass; }
+            if (d.mode === 'static') p.static = { ip: d.staticIp, mask: d.staticMask, gateway: d.staticGw, dns: d.staticDns };
+            if (d.mode === 'bridge') p.bridge = { target: d.bridgeTarget, ports: String(d.bridgePorts || '').split(/[\s,]+/).filter(Boolean) };
+            if (d.mode === 'dual') p.dual = { vlan: d.dualVlan, target: d.dualTarget, ssid: d.dualSsid, password: d.dualPass };
+            if (d.mode !== 'bridge' && d.wifiSsid) p.wifi = { ssid: d.wifiSsid, password: d.wifiPass };
+            return p;
+        }
+
+        var custTimer = null;
+        function searchCustomer(q) {
+            clearTimeout(custTimer);
+            var list = document.getElementById('zcWzCustList');
+            if (q.length < 2) { list.innerHTML = ''; return; }
+            custTimer = setTimeout(function () {
+                api('/customers/search?q=' + encodeURIComponent(q)).then(function (rows) {
+                    list.innerHTML = rows.map(function (c) {
+                        return '<button type="button" class="list-group-item list-group-item-action small" data-act="wz-pick" data-id="' + c.id + '" data-name="' + esc(c.name) + '" data-pppoe="' + esc(c.pppoe_username || '') + '"><b>' + esc(c.name) + '</b> <span class="zc-muted zc-mono">' + esc(c.pppoe_username || c.username || '') + '</span>' + (c.onu_sn ? ' <span class="zc-badge mute zc-mono">' + esc(c.onu_sn) + '</span>' : '') + '</button>';
+                    }).join('') || '<div class="list-group-item small zc-muted">Tidak ditemukan</div>';
+                }).catch(function () { list.innerHTML = ''; });
+            }, 250);
+        }
+
+        function pickCustomer(btn) {
+            var f = document.getElementById('zcWzForm');
+            f.elements.customerId.value = btn.getAttribute('data-id');
+            f.elements.name.value = String(btn.getAttribute('data-name') || '').trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_.\-]/g, '').slice(0, 48);
+            f.elements.pppoeUser.value = btn.getAttribute('data-pppoe') || '';
+            document.getElementById('zcWzCust').value = btn.getAttribute('data-name');
+            document.getElementById('zcWzCustList').innerHTML = '';
+            if (BOOT.canWrite) {
+                api('/customers/' + encodeURIComponent(btn.getAttribute('data-id')) + '/credentials').then(function (c) {
+                    if (c.pppoe_username) f.elements.pppoeUser.value = c.pppoe_username;
+                    if (c.pppoe_password) f.elements.pppoePass.value = c.pppoe_password;
+                }).catch(function () {});
+            }
+        }
+
+        // ------------------------------------------------------------ tab 4
+        var exTimer = null;
+        function loadExplorer() {
+            var q = '?slot=' + encodeURIComponent($('#zcFSlot').value) + '&pon=' + encodeURIComponent($('#zcFPon').value) + '&status=' + encodeURIComponent($('#zcFStatus').value) + '&critical=' + encodeURIComponent($('#zcFCrit').value) + '&search=' + encodeURIComponent($('#zcFSearch').value);
+            if (!S.explorer) loading('zcExplorer');
+            oltApi('/onus' + q).then(function (d) {
+                S.explorer = d;
+                var st = d.stats;
+                $('#zcExStats').innerHTML = badge('info', st.total + ' ONU', 'bi-diagram-3') + badge('ok', st.online + ' online') + badge('bad', st.offline + ' offline') + badge('warn', st.critical + ' redaman kritis');
+                var slotSel = $('#zcFSlot'); var ponSel = $('#zcFPon');
+                if (slotSel.options.length <= 1) {
+                    var slots = []; st.pons.forEach(function (p) { var s = p.split('/')[1]; if (slots.indexOf(s) < 0) slots.push(s); });
+                    slotSel.innerHTML = '<option value="">Semua</option>' + slots.map(function (s) { return '<option>' + esc(s) + '</option>'; }).join('');
+                    ponSel.innerHTML = '<option value="">Semua</option>' + st.pons.map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('');
+                    var opt = document.getElementById('zcOptPon'); if (opt && !opt.options.length) opt.innerHTML = st.pons.map(function (p) { return '<option>' + esc(p) + '</option>'; }).join('');
+                }
+                if (!d.onus.length) { document.getElementById('zcExplorer').innerHTML = '<div class="zc-empty">Tidak ada ONU sesuai filter.</div>'; return; }
+                var rows = d.onus.slice(0, 1000).map(function (o, i) {
+                    return '<tr class="zc-click" data-act="onu-open" data-idx="' + i + '"><td class="zc-mono fw-semibold">' + esc(o.onu) + '</td><td>' + esc(o.name || '–') + '</td><td class="zc-mono zc-hide-sm">' + esc(o.sn || '') + '</td><td class="zc-hide-sm">' + (o.customer ? esc(o.customer.name) : '<span class="zc-muted">–</span>') + '</td><td>' + badge(o.status === 'online' ? 'ok' : 'bad', o.status) + '</td><td class="zc-mono ' + rxCls(o.rx) + '">' + num(o.rx) + '</td><td class="zc-mono zc-hide-sm">' + esc(o.distanceM ? o.distanceM + ' m' : '–') + '</td></tr>';
+                }).join('');
+                document.getElementById('zcExplorer').innerHTML = '<table class="zc-table"><thead><tr><th>ONU</th><th>Nama</th><th class="zc-hide-sm">SN</th><th class="zc-hide-sm">Pelanggan</th><th>Status</th><th>RX (dBm)</th><th class="zc-hide-sm">Jarak</th></tr></thead><tbody>' + rows + '</tbody></table>' + (d.onus.length > 1000 ? '<div class="small zc-muted p-2">Menampilkan 1000 dari ' + d.onus.length + ' — persempit filter.</div>' : '');
+            }).catch(function (e) { errBox('zcExplorer', e); });
+        }
+
+        function openOnu(idx) {
+            var o = S.explorer && S.explorer.onus[idx]; if (!o) return;
+            S.onu = o;
+            document.getElementById('zcDrTitle').textContent = 'gpon-onu_' + o.onu;
+            document.getElementById('zcDrSub').textContent = [o.name, o.sn, o.customer ? o.customer.name : ''].filter(Boolean).join(' · ');
+            var nf = $('[data-form="edit-name"]', document); nf.elements.name.value = o.name || ''; nf.elements.description.value = '';
+            var cf = $('[data-form="clone"]', document); cf.elements.targetPon.value = o.pon || '';
+            if (!S.profiles) loadProfiles(false);
+            bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('zcDrawer')).show();
+            loadDiag();
+        }
+
+        function loadDiag() {
+            var o = S.onu; if (!o) return;
+            var el = document.getElementById('zcDiag');
+            el.innerHTML = '<div class="zc-loading"><span class="spinner-border spinner-border-sm me-2"></span>Membaca 8 perintah diagnostik via Telnet (±20–40 dtk)…</div>';
+            oltApi('/onu/diagnostics?onu=' + encodeURIComponent(o.onu)).then(function (d) {
+                var det = d.detail || {}; var pw = d.power || {}; var up = pw.up || {}; var dn = pw.down || {};
+                var kv = function (k, v) { return '<div class="col-6 col-md-4"><div class="zc-label">' + esc(k) + '</div><div class="zc-mono small fw-semibold">' + esc(v === null || v === undefined || v === '' ? '–' : v) + '</div></div>'; };
+                var hist = (det.history || []).slice().reverse().map(function (h) {
+                    var cls = !h.offline ? 'ok' : (/dying/i.test(h.cause) ? 'warn' : 'bad');
+                    return '<tr><td class="zc-mono">' + esc(h.online) + '</td><td class="zc-mono">' + esc(h.offline || 'masih online') + '</td><td>' + badge(cls, h.cause || 'online') + '</td></tr>';
+                }).join('');
+                var wan = (d.wan || []).map(function (w) { return '<tr><td>' + esc(w.mode) + '</td><td class="zc-mono">' + esc(w.username || '–') + '</td><td>' + badge(/connected/i.test(w.status) && !/connecting/i.test(w.status) ? 'ok' : 'warn', w.status || '–') + '</td><td class="zc-mono">' + esc(w.ip) + '</td><td class="zc-mono">' + esc(w.cvlan) + '</td><td class="zc-mono zc-hide-sm">' + esc(w.mac) + '</td></tr>'; }).join('');
+                var eth = (d.eth || []).map(function (p) { return '<span class="zc-chip zc-mono">' + esc(p.port) + ' ' + badge(p.linkUp ? 'ok' : 'mute', p.linkUp ? 'link' : 'down') + ' <span class="zc-muted">' + esc(p.speed) + '</span></span>'; }).join('');
+                var macs = (d.macs || []).map(function (m) { return '<span class="zc-chip zc-mono">' + esc(m.mac) + ' · v' + esc(m.vlan) + '</span>'; }).join('');
+                var cfg = d.config || {};
+                var errs = (d.errors || []).map(function (e) { return '<div class="small zc-muted">⚠ ' + esc(e.cmd) + ': ' + esc(e.message) + '</div>'; }).join('');
+                el.innerHTML =
+                    '<div class="row g-2 mb-3">' + kv('Phase', det.phase) + kv('State', det.state) + kv('Online', det.onlineDuration) + kv('Jarak', det.distanceM ? det.distanceM + ' m' : null) + kv('Type', det.type) + kv('Firmware', d.equip && [d.equip.model, d.equip.version].filter(Boolean).join(' ')) + '</div>' +
+                    '<div class="zc-label mb-1">Redaman dua arah</div><div class="table-responsive mb-3"><table class="zc-table"><thead><tr><th>Arah</th><th>TX (dBm)</th><th>RX (dBm)</th><th>Attenuation (dB)</th></tr></thead><tbody>' +
+                    '<tr><td>Upstream (ONU→OLT)</td><td class="zc-mono">' + num(up.onuTx) + '</td><td class="zc-mono ' + rxCls(up.oltRx === null || up.oltRx === undefined ? null : up.oltRx + 5) + '">' + num(up.oltRx) + '</td><td class="zc-mono">' + num(up.attenuation) + '</td></tr>' +
+                    '<tr><td>Downstream (OLT→ONU)</td><td class="zc-mono">' + num(dn.oltTx) + '</td><td class="zc-mono ' + rxCls(dn.onuRx) + '">' + num(dn.onuRx) + '</td><td class="zc-mono">' + num(dn.attenuation) + '</td></tr></tbody></table></div>' +
+                    '<div class="zc-label mb-1">WAN / PPPoE live</div>' + (wan ? '<div class="table-responsive mb-3"><table class="zc-table"><thead><tr><th>Mode</th><th>User</th><th>Status</th><th>IP</th><th>VLAN</th><th class="zc-hide-sm">MAC</th></tr></thead><tbody>' + wan + '</tbody></table></div>' : '<div class="small zc-muted mb-3">Tidak ada WAN.</div>') +
+                    '<div class="zc-label mb-1">Port LAN</div><div class="mb-3">' + (eth || '<span class="small zc-muted">–</span>') + '</div>' +
+                    '<div class="zc-label mb-1">MAC address</div><div class="mb-3">' + (macs || '<span class="small zc-muted">–</span>') + '</div>' +
+                    '<div class="zc-label mb-1">10 riwayat online/offline</div><div class="table-responsive mb-3"><table class="zc-table"><thead><tr><th>Online</th><th>Offline</th><th>Sebab</th></tr></thead><tbody>' + (hist || '<tr><td colspan="3" class="zc-muted">–</td></tr>') + '</tbody></table></div>' +
+                    '<div class="zc-label mb-1">Konfigurasi (running-config)</div><pre class="zc-code mb-2">' + esc((cfg.ifaceLines || []).join('\n') + '\n!\n' + (cfg.mngLines || []).join('\n')) + '</pre>' + errs +
+                    '<button class="btn btn-sm zc-btn mt-2" data-act="diag-reload"><i class="bi bi-arrow-clockwise"></i> Muat ulang</button>';
+                var wf = $('[data-form="edit-wan"]', document); if (cfg.pppoeUser) wf.elements.user.value = cfg.pppoeUser; if (cfg.vlanProfile) wf.elements.vlanProfile.value = cfg.vlanProfile;
+                var vf = $('[data-form="edit-vlan"]', document); if (cfg.servicePort) vf.elements.vlan.value = cfg.servicePort.vlan;
+                var nf = $('[data-form="edit-name"]', document); if (cfg.description) nf.elements.description.value = cfg.description;
+                var cf = $('[data-form="clone"]', document); if (det.type && cf.elements.onuType) cf.elements.onuType.value = det.type;
+            }).catch(function (e) { errBox('zcDiag', e); });
+        }
+
+        // ------------------------------------------------------------ tab 5
+        function loadOpticalSummary() {
+            loading('zcDist'); loading('zcPonSummary');
+            oltApi('/optical/summary').then(function (d) {
+                var max = Math.max.apply(null, d.distribution.map(function (b) { return b.count; }).concat([1]));
+                var colors = ['#059669', '#10b981', '#f59e0b', '#ef4444', '#991b1b'];
+                document.getElementById('zcDist').innerHTML = d.distribution.map(function (b, i) {
+                    return '<div class="mb-2"><div class="d-flex justify-content-between small"><span class="zc-mono">' + esc(b.label) + ' dBm</span><b class="zc-mono">' + b.count + '</b></div><div class="zc-bar"><span style="width:' + Math.round((b.count / max) * 100) + '%;background:' + colors[i] + '"></span></div></div>';
+                }).join('');
+                document.getElementById('zcPonSummary').innerHTML = table(['PON', 'ONU', 'Online', 'Kritis', 'Rata RX', 'Terburuk'], d.pons.map(function (p) {
+                    return ['<span class="zc-mono">' + esc(p.pon) + '</span>', mono(p.total), mono(p.online), p.critical ? badge('warn', p.critical) : mono(0), '<span class="zc-mono ' + rxCls(p.avgRx) + '">' + num(p.avgRx) + '</span>', '<span class="zc-mono ' + rxCls(p.worstRx) + '">' + num(p.worstRx) + '</span>'];
+                }));
+                var opt = document.getElementById('zcOptPon');
+                if (opt && !opt.options.length) opt.innerHTML = d.pons.map(function (p) { return '<option>' + esc(p.pon) + '</option>'; }).join('');
+            }).catch(function (e) { errBox('zcDist', e); errBox('zcPonSummary', e); });
+        }
+
+        function loadOptical() {
+            var pon = document.getElementById('zcOptPon').value; if (!pon) return;
+            loading('zcOptical', 'Mengukur OLT-RX & ONU-RX gpon-olt_' + pon + ' (bisa 1–2 menit)…');
+            runJob('optical', { pon: pon }, 'zcOptical', 'Mengukur OLT-RX & ONU-RX gpon-olt_' + pon + ' (bisa 1–2 menit)…').then(function (d) {
+                var m = d.module || {};
+                document.getElementById('zcOptical').innerHTML =
+                    '<div class="d-flex flex-wrap gap-2 mb-2">' + badge('info', 'OLT-TX ' + num(m.txPower) + ' dBm') + badge('mute', (m.vendor || '') + ' ' + (m.partNo || '')) + badge('mute', 'Suhu ' + num(m.temperature, 1) + ' °C') + badge('mute', 'Bias ' + num(m.biasMa, 1) + ' mA') + '</div>' +
+                    table(['ONU', 'ONU-RX (dBm)', 'OLT-RX (dBm)', 'Selisih'], d.rows.map(function (r) {
+                        var diff = r.onuRx !== null && r.oltRx !== null ? (r.onuRx - r.oltRx) : null;
+                        return ['<span class="zc-mono">' + esc(r.onu) + '</span>', '<span class="zc-mono ' + rxCls(r.onuRx) + '">' + num(r.onuRx) + '</span>', '<span class="zc-mono">' + num(r.oltRx) + '</span>', '<span class="zc-mono">' + num(diff) + '</span>'];
+                    }));
+            }).catch(function (e) { errBox('zcOptical', e); });
+        }
+
+        function loadNames() {
+            loading('zcBatchNames');
+            oltApi('/batch/name-candidates').then(function (list) {
+                S.names = list;
+                if (!list.length) { document.getElementById('zcBatchNames').innerHTML = '<div class="zc-empty">Semua nama sudah sesuai billing.</div>'; return; }
+                document.getElementById('zcBatchNames').innerHTML = '<div class="zc-scroll" style="max-height:260px;">' + table(['', 'ONU', 'Sekarang', 'Billing'], list.map(function (x, i) {
+                    return ['<input type="checkbox" class="form-check-input" data-name-idx="' + i + '" checked>', '<span class="zc-mono">' + esc(x.onu) + '</span>', esc(x.current || '–'), '<span class="zc-mono">' + esc(x.target) + '</span>'];
+                })) + '</div><button class="btn btn-sm zc-btn-primary mt-2" data-act="names-preview">Lihat Script</button>';
+            }).catch(function (e) { errBox('zcBatchNames', e); });
+        }
+
+        function loadDead() {
+            loading('zcBatchDead');
+            oltApi('/batch/dead-candidates?days=' + encodeURIComponent(document.getElementById('zcDeadDays').value)).then(function (list) {
+                S.dead = list;
+                if (!list.length) { document.getElementById('zcBatchDead').innerHTML = '<div class="zc-empty">Tidak ada ONU mati melewati batas.</div>'; return; }
+                document.getElementById('zcBatchDead').innerHTML = '<div class="zc-scroll" style="max-height:260px;">' + table(['', 'ONU', 'Nama', 'Sejak'], list.map(function (x, i) {
+                    return ['<input type="checkbox" class="form-check-input" data-dead-idx="' + i + '">', '<span class="zc-mono">' + esc(x.onu) + '</span>', esc(x.name || '–'), '<span class="zc-mono small">' + esc(x.since) + '</span>'];
+                })) + '</div><button class="btn btn-sm zc-btn-danger mt-2" data-act="dead-preview">Lihat Script Hapus</button>';
+            }).catch(function (e) { errBox('zcBatchDead', e); });
+        }
+
+        // ------------------------------------------------------------ tab 6
+        function loadSnaps() {
+            loading('zcSnaps');
+            oltApi('/snapshots').then(function (list) {
+                if (!list.length) { document.getElementById('zcSnaps').innerHTML = '<div class="zc-empty">Belum ada snapshot.</div>'; return; }
+                document.getElementById('zcSnaps').innerHTML = table(['', 'Waktu', 'Oleh', 'Baris', 'Catatan', ''], list.map(function (s) {
+                    return ['<input type="checkbox" class="form-check-input" data-snap="' + s.id + '">', '<span class="zc-mono small">' + esc(s.created_at) + '</span>', esc(s.created_by || ''), mono(s.line_count), esc(s.note || ''), '<a class="btn btn-sm zc-btn py-0" href="' + BASE + '/' + encodeURIComponent(S.oltId) + '/snapshots/' + s.id + '/download"><i class="bi bi-download"></i> .cfg</a>'];
+                }));
+            }).catch(function (e) { errBox('zcSnaps', e); });
+        }
+
+        function diffSnaps() {
+            var ids = $$('[data-snap]', document).filter(function (c) { return c.checked; }).map(function (c) { return c.getAttribute('data-snap'); });
+            if (ids.length !== 2) { alert('Pilih tepat dua snapshot'); return; }
+            ids.sort(function (a, b) { return a - b; });
+            loading('zcDiff');
+            oltApi('/snapshots/diff?a=' + ids[0] + '&b=' + ids[1]).then(function (d) {
+                var lines = d.changes.filter(function (c, i, arr) { return c.op !== ' ' || (arr[i - 1] && arr[i - 1].op !== ' ') || (arr[i + 1] && arr[i + 1].op !== ' '); });
+                document.getElementById('zcDiff').innerHTML = '<div class="d-flex gap-2 mb-2">' + badge('ok', '+' + d.added) + badge('bad', '−' + d.removed) + badge('mute', '#' + d.a.id + ' → #' + d.b.id) + '</div>' +
+                    (lines.length ? '<pre class="zc-code" style="background:var(--zc-sub);color:var(--zc-text);">' + lines.map(function (c) { return '<div class="' + (c.op === '+' ? 'zc-diff-add' : (c.op === '-' ? 'zc-diff-del' : '')) + '">' + esc(c.op + ' ' + c.line) + '</div>'; }).join('') + '</pre>' : '<div class="zc-empty">Konfigurasi identik.</div>');
+            }).catch(function (e) { errBox('zcDiff', e); });
+        }
+
+        function loadAudit() {
+            loading('zcAudit');
+            var q = '?oltId=' + encodeURIComponent(S.oltId) + '&action=' + encodeURIComponent($('#zcAuAction').value) + '&status=' + encodeURIComponent($('#zcAuStatus').value) + '&admin=' + encodeURIComponent($('#zcAuAdmin').value) + '&search=' + encodeURIComponent($('#zcAuSearch').value);
+            api('/audit' + q).then(function (rows) {
+                if (!rows.length) { document.getElementById('zcAudit').innerHTML = '<div class="zc-empty">Belum ada catatan.</div>'; return; }
+                document.getElementById('zcAudit').innerHTML = table(['Waktu', 'Admin', 'Aksi', 'Target', 'Status', 'Perintah / Output'], rows.map(function (r) {
+                    var cls = r.status === 'success' ? 'ok' : (r.status === 'blocked' ? 'warn' : 'bad');
+                    return ['<span class="zc-mono small">' + esc(r.created_at) + '</span>', esc(r.admin_username || ''), '<span class="zc-mono small">' + esc(r.action) + '</span>', '<span class="zc-mono small">' + esc(r.target || '') + '</span>', badge(cls, r.status), '<details><summary class="small">' + esc(String(r.commands || '').split('\n')[0]) + (r.error ? ' — <span class="zc-rx-bad">' + esc(r.error) + '</span>' : '') + '</summary><pre class="zc-code mt-1">' + esc((r.commands || '') + (r.output ? '\n\n' + r.output : '')) + '</pre></details>'];
+                }));
+            }).catch(function (e) { errBox('zcAudit', e); });
+        }
+
+        // ------------------------------------------------------------ tab 7
+        function runConsole(cmd) {
+            cmd = String(cmd || '').trim(); if (!cmd) return;
+            var out = document.getElementById('zcConOut');
+            S.conHist.push(cmd); S.conIdx = S.conHist.length;
+            out.textContent = (S.header && S.header.hostname ? S.header.hostname : '') + '# ' + cmd + '\n… menunggu OLT';
+            oltApi('/console', { method: 'POST', body: { command: cmd } }).then(function (r) {
+                out.textContent = (r.hostname || '') + '# ' + cmd + '\n' + (r.output || (r.empty ? '(tidak ada data)' : '')) + (r.error ? '\n\n⚠ ' + r.error.message : '');
+            }).catch(function (e) { out.textContent = '# ' + cmd + '\n\n✖ ' + e.message; });
+        }
+
+        // ------------------------------------------------------------ tabs
+        function activateTab(name) {
+            var btn = $('[data-tab="' + name + '"]');
+            if (btn && !btn.classList.contains('active')) bootstrap.Tab.getOrCreateInstance(btn).show();
+        }
+        function onTab(name) {
+            if (S.loaded[name]) return;
+            S.loaded[name] = true;
+            if (name === 'chassis') loadChassis(false);
+            if (name === 'discovery') loadTemplates();
+            if (name === 'profiles') loadProfiles(false);
+            if (name === 'explorer') loadExplorer();
+            if (name === 'optical') loadOpticalSummary();
+            if (name === 'backup') { loadSnaps(); loadAudit(); }
+        }
+
+        // ------------------------------------------------------------ events
+        function onu() { return S.onu ? S.onu.onu : null; }
+        var FORMS = {
+            'vlan-create': function (d) { preview('vlan.create', d, function () { loadChassis(true); }); },
+            'tcont-create': function (d) { preview('profile.tcont.create', d, function () { loadProfiles(true); }); },
+            'traffic-create': function (d) { preview('profile.traffic.create', d, function () { loadProfiles(true); }); },
+            'vlanprofile-create': function (d) { preview('profile.vlan.create', d, function () { loadProfiles(true); }); },
+            'onutype-create': function (d) { preview('profile.onutype.create', d, function () { loadProfiles(true); }); },
+            'edit-name': function (d) { d.onu = onu(); preview('onu.edit.name', d); },
+            'edit-wan': function (d) { d.onu = onu(); preview('onu.edit.wan', d); },
+            'edit-vlan': function (d) { d.onu = onu(); preview('onu.edit.vlan', d); },
+            'edit-wifi': function (d) { d.onu = onu(); preview('onu.edit.wifi', d); },
+            'edit-tr069': function (d) { d.onu = onu(); preview('onu.edit.tr069', d); },
+            'edit-lan': function (d) { d.onu = onu(); preview('onu.edit.lan', d); },
+            'swap-sn': function (d) { preview('onu.swap-sn', { onu: onu(), newSn: d.newSn, oldSn: S.onu && S.onu.sn }); },
+            clone: function (d) { var a = d.mode; delete d.mode; d.sourceOnu = onu(); if (S.onu && S.onu.customer) d.customerId = S.onu.customer.id; preview(a, d); },
+            'batch-vlan': function (d) { var items = String(d.items || '').split(/[\s,]+/).filter(Boolean).map(function (x) { return { onu: x }; }); preview('batch.vlan', { items: items, vlan: d.vlan }); },
+            console: function (d) { runConsole(d.command); }
+        };
+
+        root.addEventListener('submit', function (ev) {
+            var form = ev.target.closest('[data-form]'); if (!form) return;
+            ev.preventDefault();
+            var fn = FORMS[form.getAttribute('data-form')]; if (fn) fn(formData(form));
+        });
+
+        root.addEventListener('click', function (ev) {
+            var chip = ev.target.closest('[data-cmd]');
+            if (chip) { document.getElementById('zcConInput').value = chip.getAttribute('data-cmd'); runConsole(chip.getAttribute('data-cmd')); return; }
+            var el = ev.target.closest('[data-act]'); if (!el) return;
+            var act = el.getAttribute('data-act');
+            var force = el.getAttribute('data-force') === '1';
+            switch (act) {
+                case 'refresh-header': loadHeader(true); break;
+                case 'scan-uncfg': scanUncfg(); break;
+                case 'write': preview('config.write', {}, function () { loadHeader(true); }); break;
+                case 'load-chassis': loadChassis(force); break;
+                case 'load-pons': loadPons(force); break;
+                case 'load-uplinks': loadUplinks(force); break;
+                case 'load-profiles': loadProfiles(force); break;
+                case 'vlan-delete': preview('vlan.delete', { vlan: el.getAttribute('data-vlan') }, function () { loadChassis(true); }); break;
+                case 'pon-toggle': preview('pon.shutdown', { pon: el.getAttribute('data-pon'), shutdown: el.getAttribute('data-shutdown') === 'true' }, function () { loadPons(true); }); break;
+                case 'trunk-open': openTrunk(Number(el.getAttribute('data-idx'))); break;
+                case 'trunk-preview': trunkPreview(); break;
+                case 'profile-delete': preview('profile.delete', { kind: el.getAttribute('data-kind'), name: el.getAttribute('data-name') }, function () { loadProfiles(true); }); break;
+                case 'wizard-open': openWizard(S.uncfg[Number(el.getAttribute('data-idx'))]); break;
+                case 'wizard-manual': openWizard(null); break;
+                case 'tpl-pick': S.tplId = Number(el.getAttribute('data-id')); renderTemplates(); break;
+                case 'tpl-delete': ev.stopPropagation(); deleteTemplate(Number(el.getAttribute('data-id'))); break;
+                case 'tpl-save': saveTemplate(); break;
+                case 'tech-token': techToken(); break;
+                case 'wz-pick': pickCustomer(el); break;
+                case 'wz-nextid': (function () {
+                    var f = document.getElementById('zcWzForm');
+                    oltApi('/next-onu-id?pon=' + encodeURIComponent(f.elements.pon.value)).then(function (r) { f.elements.onuId.value = (f.elements.idStrategy.value === 'gap' ? r.nextFreeId : r.nextAfterLast) || ''; if (!r.nextFreeId) alert('Port PON penuh (128 ONU)'); }).catch(function (e) { alert(e.message); });
+                })(); break;
+                case 'wz-preview': bootstrap.Modal.getOrCreateInstance(document.getElementById('zcWizard')).hide(); preview('provision', wizardParams(), function () { loadHeader(true); }); break;
+                case 'onu-open': openOnu(Number(el.getAttribute('data-idx'))); break;
+                case 'diag-reload': loadDiag(); break;
+                case 'edit-security': preview('onu.edit.security', { onu: onu(), enable: el.getAttribute('data-enable') === 'true' }); break;
+                case 'onu-simple': preview(el.getAttribute('data-action'), { onu: onu() }); break;
+                case 'load-optical': loadOptical(); break;
+                case 'load-names': loadNames(); break;
+                case 'names-preview': (function () {
+                    var items = $$('[data-name-idx]', document).filter(function (c) { return c.checked; }).map(function (c) { var x = S.names[Number(c.getAttribute('data-name-idx'))]; return { onu: x.onu, name: x.target }; });
+                    if (!items.length) return;
+                    preview('batch.names', { items: items }, loadNames);
+                })(); break;
+                case 'load-dead': loadDead(); break;
+                case 'dead-preview': (function () {
+                    var items = $$('[data-dead-idx]', document).filter(function (c) { return c.checked; }).map(function (c) { return { onu: S.dead[Number(c.getAttribute('data-dead-idx'))].onu }; });
+                    if (!items.length) { alert('Centang ONU yang akan dihapus'); return; }
+                    preview('batch.deregister', { items: items }, loadDead);
+                })(); break;
+                case 'snapshot': (function () {
+                    el.disabled = true;
+                    runJob('snapshot', { note: document.getElementById('zcSnapNote').value }, 'zcSnaps', 'Membaca show running-config (OLT besar bisa beberapa menit)…')
+                        .then(function () { loadSnaps(); }).catch(function (e) { errBox('zcSnaps', e); }).then(function () { el.disabled = false; });
+                })(); break;
+                case 'diff': diffSnaps(); break;
+                case 'load-audit': loadAudit(); break;
+                default: break;
+            }
+        });
+
+        // Modal & drawer berada di dalam .main-content agar ikut dibersihkan persistent-nav
+        document.getElementById('zcPvExec').addEventListener('click', execute);
+        function f2Id(strategy) { var f = document.getElementById('zcWzForm'); f.elements.onuId.value = idFor(S.wzItem, strategy) || ''; }
+        var wzForm = document.getElementById('zcWzForm');
+        if (wzForm) {
+            wzForm.addEventListener('change', function (ev) {
+                if (ev.target.name === 'mode') syncModes();
+                if (ev.target.id === 'zcWzTpl') { S.tplId = Number(ev.target.value); applyTemplate(currentTemplate()); renderTemplates(); }
+                if (ev.target.name === 'idStrategy' && S.wzItem) f2Id(ev.target.value);
+                if (ev.target.name === 'sn') ev.target.value = ev.target.value.toUpperCase();
+            });
+            document.getElementById('zcWzCust').addEventListener('input', function (ev) { searchCustomer(ev.target.value.trim()); });
+        }
+        $$('#zcTabs [data-tab]').forEach(function (b) { b.addEventListener('shown.bs.tab', function () { onTab(b.getAttribute('data-tab')); }); });
+        ['zcFSlot', 'zcFPon', 'zcFStatus'].forEach(function (id) { var e = document.getElementById(id); if (e) e.addEventListener('change', loadExplorer); });
+        ['zcFSearch', 'zcFCrit'].forEach(function (id) { var e = document.getElementById(id); if (e) e.addEventListener('input', function () { clearTimeout(exTimer); exTimer = setTimeout(loadExplorer, 300); }); });
+        var conInput = document.getElementById('zcConInput');
+        if (conInput) conInput.addEventListener('keydown', function (ev) {
+            if (ev.key === 'ArrowUp' && S.conIdx > 0) { S.conIdx -= 1; conInput.value = S.conHist[S.conIdx]; ev.preventDefault(); }
+            if (ev.key === 'ArrowDown' && S.conIdx < S.conHist.length - 1) { S.conIdx += 1; conInput.value = S.conHist[S.conIdx]; ev.preventDefault(); }
+        });
+        var sel = document.getElementById('zcOltSelect');
+        if (sel) sel.addEventListener('change', function () { if (sel.value) window.location.href = '/admin/network/zte-center?olt=' + encodeURIComponent(sel.value); });
+
+        if (S.oltId) {
+            loadHeader(false);
+            onTab('chassis');
+            var wantTab = new URLSearchParams(window.location.search).get('tab');
+            if (wantTab === 'discovery') { activateTab('discovery'); scanUncfg(); }
+            var hb = setInterval(function () { if (!document.hidden) loadHeader(false); }, 60000);
+            if (typeof window.mtbRegisterPageCleanup === 'function') {
+                window.mtbRegisterPageCleanup(function () {
+                    clearInterval(hb);
+                    ['zcPreviewModal', 'zcTrunkModal', 'zcWizard'].forEach(function (id) { var m = document.getElementById(id); var inst = m && bootstrap.Modal.getInstance(m); if (inst) inst.dispose(); });
+                    var d = document.getElementById('zcDrawer'); var oc = d && bootstrap.Offcanvas.getInstance(d); if (oc) oc.dispose();
+                });
+            }
+        }
+    })();
+    </script>
+</body>
+</html>

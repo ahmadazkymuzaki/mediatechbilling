@@ -395,7 +395,7 @@ app.use((req, res, next) => {
             '/admin/network/ap': 'ap_management',
             '/admin/network/olt': 'olt_management',
             '/admin/network/olt/all-onus': 'olt_all_onus',
-            '/admin/network/unconfigured': 'olt_discovery',
+            '/admin/network/zte-center': 'zte_center',
             '/admin/acslite/audit': 'acslite_audit',
             '/admin/acslite': 'acslite',
             '/admin/hris/attendances': 'hris_attendances',
@@ -661,6 +661,7 @@ const adminPushBroadcastRouter = require('./routes/adminPushBroadcast');
 const adminTrafficRouter = require('./routes/adminTraffic');
 app.use('/admin/network', blockTechnicianAccess, adminAuth, adminOltRouter);
 app.use('/admin/network', blockTechnicianAccess, adminAuth, adminTrafficRouter);
+app.use('/admin/network', blockTechnicianAccess, adminAuth, require('./routes/adminZteCenter'));
 app.use('/admin/whatsapp/billing-broadcast', noCache, blockTechnicianAccess, adminAuth, adminWhatsAppBroadcastRouter);
 app.use('/admin/push', noCache, blockTechnicianAccess, adminAuth, adminPushBroadcastRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, adminWhatsAppChatsRouter);
