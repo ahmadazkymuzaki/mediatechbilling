@@ -13,12 +13,14 @@ const path = require('node:path');
 const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'zte-center-'));
 process.env.DB_PATH = path.join(tmpDir, 'billing.db');
 process.env.LOGS_DB_PATH = path.join(tmpDir, 'logs.db');
+process.env.ZTE_CENTER_LIVE_RETRY_MS = '10';
 process.env.ZTE_CENTER_SNMP_TIMEOUT_MS = '300';
 
 const G = require('../../services/zteCenter/cliGuard');
 const P = require('../../services/zteCenter/parsers');
 const S = require('../../services/zteCenter/scripts');
 const zc = require('../../services/zteCenterService');
+const MAP = require('../../services/zteCenter/mapping');
 
 // ============================================================================ fixtures
 
@@ -242,6 +244,64 @@ describe('ZTE Center — parser', () => {
 
 // ============================================================================ guard & generator
 
+describe('ZTE Center — pencocokan ONU ↔ pelanggan', () => {
+    const customers = [
+        { id: 1, name: 'Siti Aminah', pppoe: '8-SitiAminah' },
+        { id: 2, name: 'Joko Susilo', pppoe: 'joko' },
+        { id: 3, name: 'Karso', pppoe: '8-KarsoKrgtrLor' },
+        { id: 4, name: 'Darsih', pppoe: 'darsih1' }
+    ];
+
+    it('normalisasi MAC dari berbagai format', () => {
+        assert.equal(MAP.mac12('6458.ad14.50b0'), '6458ad1450b0');
+        assert.equal(MAP.mac12('64:58:AD:14:50:B0'), '6458ad1450b0');
+        assert.equal(MAP.mac12('64-58-ad-14-50-b0'), '6458ad1450b0');
+        assert.equal(MAP.mac12('00:00:00:00:00:00'), null);
+        assert.equal(MAP.mac12('-'), null);
+        assert.equal(MAP.prettyMac('6458.ad14.50b0'), '64:58:AD:14:50:B0');
+    });
+
+    it('MAC persis > MAC berdekatan > nama; caller-id PPPoE diutamakan; konflik & tertaut ditandai', () => {
+        const rows = MAP.matchMappings({
+            onus: [
+                { onu: '1/2/4:1', name: 'ONU_CIOT1', status: 'online' },
+                { onu: '1/2/4:2', name: 'ONU_CIOT2', status: 'online' },
+                { onu: '1/2/4:3', name: '8-KarsoKrgtrLor', status: 'offline' },
+                { onu: '1/2/4:4', name: 'acak', status: 'online' },
+                { onu: '1/2/4:5', name: 'x', status: 'online', customerId: 4 },
+                { onu: '1/2/4:6', name: 'y', status: 'online' }
+            ],
+            macsByOnu: { '1/2/4:1': ['6458.ad00.0011'], '1/2/4:2': ['6458.ad00.0024'], '1/2/4:6': ['aaaa.bbbb.0001'] },
+            candidates: [
+                { mac: '64:58:AD:00:00:11', customerId: 2, source: 'customer_mac' },
+                { mac: '64:58:AD:00:00:11', customerId: 1, source: 'pppoe' },
+                { mac: '64:58:AD:00:00:22', customerId: 2, source: 'pppoe' },
+                { mac: 'AA:BB:BB:BB:00:01', customerId: 4, source: 'acs' },
+                { mac: 'AA:AA:BB:BB:00:01', customerId: 4, source: 'acs' }
+            ],
+            customers
+        });
+        const by = Object.fromEntries(rows.map((r) => [r.onu, r]));
+        assert.equal(by['1/2/4:1'].suggestion.customerId, 1, 'caller-id PPPoE menang atas MAC billing');
+        assert.equal(by['1/2/4:1'].suggestion.confidence, 'pasti');
+        assert.equal(by['1/2/4:1'].macs[0], '64:58:AD:00:00:11');
+        assert.equal(by['1/2/4:2'].suggestion.customerId, 2);
+        assert.equal(by['1/2/4:2'].suggestion.confidence, 'mungkin', 'selisih 2 pada OUI sama');
+        assert.equal(by['1/2/4:3'].suggestion.customerId, 3);
+        assert.equal(by['1/2/4:3'].suggestion.confidence, 'nama');
+        assert.equal(by['1/2/4:4'].suggestion, null);
+        assert.equal(by['1/2/4:5'].linked, 4);
+        assert.equal(by['1/2/4:5'].linkedCustomer.name, 'Darsih');
+        assert.equal(by['1/2/4:6'].suggestion.customerId, 4);
+        assert.match(by['1/2/4:6'].conflict, /sudah tertaut/);
+    });
+
+    it('nama yang cocok ke lebih dari satu pelanggan tidak diusulkan', () => {
+        const rows = MAP.matchMappings({ onus: [{ onu: '1/2/1:1', name: 'SitiAminahJoko' }], customers: [{ id: 1, name: 'Siti Aminah' }, { id: 2, name: 'Aminah' }] });
+        assert.equal(rows[0].suggestion, null);
+    });
+});
+
 describe('ZTE Center — guard & generator script', () => {
     it('menolak injeksi CLI di semua input', () => {
         const bad = ['abc\nreload', 'abc\rx', 'a;b', 'a|b', 'a\x07b', 'a\x1bb'];
@@ -415,18 +475,20 @@ function startMockOlt({ hostname = 'zte-lab', password = 'pw-olt', outputs = {},
             if (line === 'gpon' || line === 'pon') { mode.push(line); sock.write(echo + prompt().slice(2)); return; }
             if (/^pon-onu-mng /.test(line)) { mode.push('gpon-onu-mng'); sock.write(echo + prompt().slice(2)); return; }
             if (line === 'reboot' || line === 'restore factory') { pendingConfirm = 'confirm'; sock.write(`${echo}Confirm to reboot? [yes/no]:`); return; }
+            // Simulasi prompt nyasar: OLT mengirim prompt SEBELUM echo & output perintah
+            if (line === 'show stray') { sock.write(prompt()); setTimeout(() => sock.write(`${echo}DATA-OK baris1\r\nbaris2${prompt()}`), 40); return; }
             if (line === 'show long' && more.length) { pendingConfirm = 'more'; sock.write(`${echo}${more[0]}\r\n --More-- `); return; }
-            if (/^show gpon onu state gpon-olt_/.test(line)) {
-                omciPolls += 1;
-                const ph = omciPolls > omciAfter ? 'working' : 'syncMib';
-                sock.write(`${echo}OnuIndex   Admin State  OMCC State  Phase State  Channel\r\n1/2/1:5     enable       enable      ${ph}      1(GPON)${prompt()}`);
-                return;
-            }
             if (Object.prototype.hasOwnProperty.call(outputs, line)) {
                 const out = typeof outputs[line] === 'function' ? outputs[line]() : outputs[line];
                 const delay = out && out.delay ? out.delay : 0;
                 const text = out && out.text !== undefined ? out.text : out;
                 setTimeout(() => sock.write(`${echo}${String(text).replace(/\n/g, '\r\n')}${prompt()}`), delay);
+                return;
+            }
+            if (/^show gpon onu state gpon-olt_/.test(line)) {
+                omciPolls += 1;
+                const ph = omciPolls > omciAfter ? 'working' : 'syncMib';
+                sock.write(`${echo}OnuIndex   Admin State  OMCC State  Phase State  Channel\r\n1/2/1:5     enable       enable      ${ph}      1(GPON)${prompt()}`);
                 return;
             }
             if (/^(show|ping)/.test(line) || mode.length === 0) {
@@ -478,6 +540,14 @@ describe('ZTE Center — ZteTelnetSessionManager (mock TCP)', () => {
         await new Promise((r) => setTimeout(r, 400));
         assert.equal(m.sessions.size, 0);
         assert.equal(mock.state.received[mock.state.received.length - 1], 'exit');
+    });
+
+    it('prompt nyasar sebelum echo tidak membuat output kosong/terpotong', async () => {
+        const m = mgr();
+        const r = await m.run(olt(), ['show stray', 'show card'], { stopOnError: false });
+        assert.match(r.results[0].output, /DATA-OK baris1\nbaris2/);
+        assert.ok(r.results[1].output.length > 0, 'perintah berikutnya tetap mendapat output sendiri');
+        assert.doesNotMatch(r.results[1].output, /DATA-OK/);
     });
 
     it('--More-- ditangani dan dibuang dari output', async () => {
@@ -583,6 +653,11 @@ describe('ZTE Center — route & API', () => {
                 'show fan': FX.fan,
                 'show gpon onu uncfg': FX.uncfg,
                 'show card': FX.card,
+                'show gpon onu state gpon-olt_1/2/1': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/1:1     enable       disable     LOS          1(GPON)\n1/2/1:2     enable       enable      working      1(GPON)\n1/2/1:5     enable       enable      working      1(GPON)\n1/2/1:7     enable       enable      working      1(GPON)\nONU Number: 3/4',
+                'show gpon onu state gpon-olt_1/2/4': FX.uncfgEmpty,
+                'show mac gpon olt gpon-olt_1/2/1': 'Total mac address : 2\n\nMac address      Vlan  Type      Port                     Vc\n-------------------------------------------------------------------------------\n6458.ad00.0011   200   Dynamic   gpon-onu_1/2/1:2         vport 1\n6458.ad00.0099   200   Dynamic   gpon-onu_1/2/1:1         vport 1',
+                'show gpon onu state gpon-olt_1/2/14': FX.uncfgEmpty,
+                'show gpon onu state gpon-olt_1/2/3': 'OnuIndex   Admin State  OMCC State  Phase State  Channel\n--------------------------------------------------------------\n1/2/3:5     enable       enable      working      1(GPON)\nONU Number: 1/1',
                 'show processor': FX.processor,
                 'show vlan summary': FX.vlanSummary,
                 'show gpon profile tcont': FX.tcont,
@@ -904,6 +979,129 @@ describe('ZTE Center — route & API', () => {
         assert.match(r.text, /id="zcWzTpl"/);
         assert.match(r.text, /data-act="tech-token"/);
         assert.match(r.text, /data-act="tpl-save"/);
+    });
+
+    it('status live menimpa cache basi; port tak terbaca tetap memakai cache', async () => {
+        await db.dbRun("INSERT INTO olt_onus (olt_id, onu_index, name, sn, status) VALUES (1, '1/2/4:1', 'P4', 'CIOT00000044', 'DOWN')");
+        try {
+        const before = (await request(app).get(api('/1/onus'))).body.data;
+        assert.equal(before.stats.source, 'cache');
+        assert.ok('cacheAt' in before.stats);
+
+        const st = await request(app).post(api('/1/jobs')).send({ kind: 'livestatus' });
+        assert.equal(st.status, 200, JSON.stringify(st.body));
+        let job = st.body.data;
+        for (let i = 0; i < 100 && job.status === 'running'; i++) {
+            await new Promise((r) => setTimeout(r, 50));
+            job = (await request(app).get(api('/jobs/' + job.id))).body.data;
+        }
+        assert.equal(job.status, 'done', job.error);
+        assert.equal(job.result.pons['1/2/1'].ok, true);
+        assert.equal(job.result.pons['1/2/2'].ok, false, 'output tanpa ringkasan ONU Number dianggap gagal, bukan 0 ONU');
+        assert.ok(job.result.failedPons.includes('1/2/2'));
+        assert.equal(job.result.pons['1/2/4'].ok, false, '"No related information" padahal cache punya ONU → gagal, bukan 0');
+        assert.match(job.result.pons['1/2/4'].error, /tidak ada data/);
+        assert.equal(job.result.pons['1/2/14'].ok, true, 'port memang kosong (cache 0) → 0 ONU');
+        assert.equal(job.result.pons['1/2/14'].total, 0);
+        assert.equal('phases' in job.result, false, 'hasil job ringkas');
+
+
+        const d = (await request(app).get(api('/1/onus'))).body.data;
+        const by = Object.fromEntries(d.onus.map((o) => [o.onu, o]));
+        assert.equal(d.stats.source, 'live');
+        assert.equal(by['1/2/1:1'].status, 'offline', 'cache UP tapi live LOS');
+        assert.equal(by['1/2/1:1'].livePhase, 'LOS');
+        assert.equal(by['1/2/1:1'].rx, null);
+        assert.equal(by['1/2/1:2'].status, 'online', 'cache DOWN tapi live working');
+        assert.equal(by['1/2/1:7'].notInCache, true);
+        assert.equal(by['1/2/3:4'].status, 'hilang', 'ada di cache, tidak ada di OLT');
+        assert.equal(d.stats.missing, 1);
+        assert.equal(by['1/2/4:1'].status, 'offline', 'port gagal dibaca → status dari cache');
+        assert.equal(by['1/2/4:1'].livePhase, undefined);
+        const onlyMissing = (await request(app).get(api('/1/onus?status=hilang'))).body.data.onus;
+        assert.deepEqual(onlyMissing.map((o) => o.onu), ['1/2/3:4']);
+        const cacheOnly = (await request(app).get(api('/1/onus?live=0'))).body.data;
+        assert.equal(cacheOnly.stats.source, 'cache');
+        } finally {
+            await db.dbRun("DELETE FROM olt_onus WHERE onu_index = '1/2/4:1'");
+        }
+    });
+
+    it('pemetaan: scan MAC OLT + caller-id → usulan, simpan ke billing, konflik, lepas, rename memperbarui cache', async () => {
+        for (const sql of ['ALTER TABLE olt_onus ADD COLUMN mac TEXT', 'ALTER TABLE customers ADD COLUMN mac_address TEXT']) { try { await db.dbRun(sql); } catch (_) { /* sudah ada */ } }
+        await db.dbRun("INSERT INTO customers (id, name, pppoe_username) VALUES (11, 'Siti Aminah', '8-SitiAminah')");
+        const orig = { ...zc.mappingDeps };
+        zc.mappingDeps.routers = async () => [{ id: 3, name: 'UTAMA', is_active: 1 }, { id: 4, name: 'ZTE-PPPOE', is_active: 0 }, { id: 5, name: 'MATI', is_active: 0 }];
+        zc.mappingDeps.pppoeSessions = async (r) => {
+            if (r.id === 3) return [{ name: 'tidak-ada', 'caller-id': '64:58:AD:00:00:77' }];
+            if (r.id === 4) return [{ name: '8-sitiaminah', 'caller-id': '64:58:AD:00:00:11' }];
+            throw new Error('timeout');
+        };
+        try {
+            const st = (await request(app).post(api('/1/jobs')).send({ kind: 'mapping' })).body.data;
+            let job = st;
+            for (let i = 0; i < 100 && job.status === 'running'; i++) {
+                await new Promise((r) => setTimeout(r, 50));
+                job = (await request(app).get(api('/jobs/' + st.id))).body.data;
+            }
+            assert.equal(job.status, 'done', job.error);
+            assert.equal(job.result.sources.pppoe.ok, true);
+            assert.equal(job.result.sources.pppoe.matched, 1);
+            const rs = Object.fromEntries(job.result.sources.pppoe.routers.map((r) => [r.name, r]));
+            assert.equal(rs['ZTE-PPPOE'].matched, 1, 'router nonaktif tetap dibaca sebagai sumber caller-id');
+            assert.equal(rs['ZTE-PPPOE'].active, false);
+            assert.equal(rs.MATI.ok, false);
+            assert.equal(rs.UTAMA.sessions, 1);
+            assert.ok(job.result.sources.failedPons.some((x) => x.pon === '1/2/3'), 'port berisi ONU tapi MAC tak terbaca dilaporkan');
+
+            const m = (await request(app).get(api('/1/mapping'))).body.data;
+            const by = Object.fromEntries(m.rows.map((r) => [r.onu, r]));
+            assert.equal(by['1/2/1:2'].suggestion.customerId, 11);
+            assert.equal(by['1/2/1:2'].suggestion.confidence, 'pasti');
+            assert.deepEqual(by['1/2/1:1'].macs, ['64:58:AD:00:00:99']);
+            assert.equal(by['1/2/1:1'].suggestion, null, 'MAC tanpa pasangan caller-id → belum ketemu');
+
+            session.adminRole = 'noc';
+            assert.equal((await request(app).post(api('/1/mapping')).send({ items: [{ onu: '1/2/1:2', customerId: 11 }] })).status, 403);
+            session.adminRole = 'super_admin';
+
+            const sv = await request(app).post(api('/1/mapping')).send({ items: [{ onu: '1/2/1:2', customerId: 11, mac: '6458.ad00.0011' }, { onu: '1/2/9:9', customerId: 11 }, { onu: '1/2/1:2;reload', customerId: 11 }] });
+            assert.equal(sv.status, 200, JSON.stringify(sv.body));
+            assert.equal(sv.body.data.saved, 1);
+            assert.equal(sv.body.data.skipped.length, 2);
+            const row = await db.dbGet("SELECT customer_id, mac FROM olt_onus WHERE olt_id = 1 AND onu_index = '1/2/1:2'");
+            assert.equal(row.customer_id, 11);
+            assert.equal(row.mac, '64:58:AD:00:00:11');
+
+            const dup = (await request(app).post(api('/1/mapping')).send({ items: [{ onu: '1/2/3:4', customerId: 11 }] })).body.data;
+            assert.equal(dup.saved, 0);
+            assert.match(dup.skipped[0].reason, /sudah tertaut/);
+
+            const names = (await request(app).get(api('/1/batch/name-candidates'))).body.data;
+            const siti = names.find((x) => x.onu === '1/2/1:2');
+            assert.equal(siti.target, 'Siti_Aminah');
+            assert.equal(siti.current, 'CUST2');
+
+            process.env.ZTE_CENTER_WRITE_ENABLED = 'true';
+            const items = [{ onu: '1/2/1:2', name: 'Siti_Aminah' }];
+            const dr = (await request(app).post(api('/1/dry-run')).send({ action: 'batch.names', params: { items } })).body.data;
+            assert.match(dr.script, /interface gpon-onu_1\/2\/1:2\nname Siti_Aminah\ndescription Siti_Aminah/);
+            const ex = await request(app).post(api('/1/execute')).send({ action: 'batch.names', params: { items }, planHash: dr.planHash });
+            assert.equal(ex.body.data.success, true, JSON.stringify(ex.body));
+            assert.equal((await db.dbGet("SELECT name FROM olt_onus WHERE olt_id = 1 AND onu_index = '1/2/1:2'")).name, 'Siti_Aminah', 'cache nama ikut diperbarui');
+            const after = (await request(app).get(api('/1/batch/name-candidates'))).body.data;
+            assert.equal(after.some((x) => x.onu === '1/2/1:2'), false, 'tidak muncul lagi setelah rename');
+
+            const un = (await request(app).post(api('/1/mapping')).send({ items: [{ onu: '1/2/1:2', customerId: null }] })).body.data;
+            assert.equal(un.saved, 1);
+            assert.equal((await db.dbGet("SELECT customer_id FROM olt_onus WHERE olt_id = 1 AND onu_index = '1/2/1:2'")).customer_id, null);
+            const logs = (await request(app).get(api('/audit?oltId=1&action=mapping.save'))).body.data;
+            assert.ok(logs.length >= 2);
+        } finally {
+            Object.assign(zc.mappingDeps, orig);
+            await db.dbRun("UPDATE olt_onus SET customer_id = NULL, mac = NULL, name = 'CUST2' WHERE olt_id = 1 AND onu_index = '1/2/1:2'");
+            await db.dbRun('DELETE FROM customers WHERE id = 11');
+        }
     });
 
     it('GET audit dengan filter', async () => {

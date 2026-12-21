@@ -107,6 +107,10 @@ router.get(`${BASE}/api/:oltId/profiles`, handle(async (req) => zc.profiles(oltI
 router.get(`${BASE}/api/:oltId/uncfg`, handle(async (req) => zc.uncfg(oltId(req))));
 router.get(`${BASE}/api/:oltId/next-onu-id`, handle(async (req) => zc.nextFreeId(oltId(req), req.query.pon)));
 
+// Pemetaan ONU ↔ pelanggan: scan lewat job 'mapping', hasil terakhir dibaca di sini. Simpan hanya ke billing.
+router.get(`${BASE}/api/:oltId/mapping`, handle(async (req) => zc.lastMapping(oltId(req))));
+router.post(`${BASE}/api/:oltId/mapping`, requireWriteRole, rateLimit('mapping', 20, 60000), handle(async (req) => zc.saveMappings(oltId(req), (req.body || {}).items, adminOf(req))));
+
 // Template provisioning (nilai bawaan wizard; tanpa rahasia). Ubah/hapus hanya role tulis.
 router.get(`${BASE}/api/:oltId/templates`, handle(async (req) => zc.listTemplates(oltId(req))));
 router.post(`${BASE}/api/:oltId/templates`, requireWriteRole, handle(async (req) => zc.saveTemplate(oltId(req), req.body || {}, adminOf(req))));

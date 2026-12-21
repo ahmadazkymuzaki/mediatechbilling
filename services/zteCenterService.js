@@ -19,6 +19,7 @@ const logger = require('../config/logger');
 const G = require('./zteCenter/cliGuard');
 const P = require('./zteCenter/parsers');
 const S = require('./zteCenter/scripts');
+const M = require('./zteCenter/mapping');
 
 // ============================================================================
 // ENGINE
@@ -117,6 +118,12 @@ class ZteTelnetSession {
             return;
         }
         const m = tail.match(this._promptRe());
+        if (m && w.echoKey && !w.echoSeen) {
+            // Prompt muncul sebelum echo perintah ini = prompt nyasar (sisa perintah sebelumnya /
+            // balasan baris kosong). Jangan dianggap selesai — itu yang membuat output kosong/terpotong.
+            if (this.buf.includes(w.echoKey)) w.echoSeen = true;
+            else { this.buf = ''; return; }
+        }
         if (m) {
             const out = this.buf;
             this.buf = '';
@@ -219,7 +226,8 @@ class ZteTelnetSession {
     /** Kirim satu perintah, tunggu prompt. Return { output, mode, refused }. */
     async exec(cmd, { timeoutMs = 30000, confirm = null } = {}) {
         this.buf = '';
-        const p = this._wait('cmd', timeoutMs, { confirm, confirmAnswered: false, refused: false });
+        const echoKey = String(cmd).trim().slice(0, 24);
+        const p = this._wait('cmd', timeoutMs, { confirm, confirmAnswered: false, refused: false, echoKey: echoKey || null, echoSeen: false });
         this._send(cmd);
         const r = await p;
         return { output: cleanOutput(r.raw, cmd, this.hostname), mode: r.mode, refused: r.refused };
@@ -669,7 +677,9 @@ const JOB_KINDS = {
     snapshot: (oltId, p, admin) => snapshot(oltId, admin, p.note),
     optical: (oltId, p) => opticalPon(oltId, p.pon),
     uplinks: (oltId, p) => uplinks(oltId, { force: !!p.force }),
-    pons: (oltId, p) => ponPorts(oltId, { force: !!p.force })
+    pons: (oltId, p) => ponPorts(oltId, { force: !!p.force }),
+    mapping: (oltId) => mappingScan(oltId).then((r) => ({ at: r.at, summary: r.summary, sources: r.sources })),
+    livestatus: (oltId) => liveStatus(oltId).then((r) => ({ at: r.at, online: r.online, total: r.total, failedPons: r.failedPons, pons: r.pons }))
 };
 
 async function startJob(oltId, kind, params = {}, admin = null) {
@@ -759,6 +769,83 @@ async function nextFreeId(oltId, pon) {
     return { pon: G.ponAddress(pon).pon, used, nextFreeId: P.nextFreeOnuId(used), nextAfterLast: P.nextAfterLastOnuId(used) };
 }
 
+// ------------------------------------------------------------------ status ONU live (Telnet)
+// Cache SNMP (olt_onus) bisa basi bila sinkron berhenti. Status live dibaca dari
+// `show gpon onu state` per port PON dan disimpan di memori (tidak menimpa olt_onus).
+
+const LIVE_TTL_MS = 10 * 60000;
+const liveStore = new Map();
+
+async function liveStatus(oltId, { retries = 2, retryDelayMs = Number(process.env.ZTE_CENTER_LIVE_RETRY_MS || 5000) } = {}) {
+    const olt = await getOlt(oltId);
+    const ch = await chassis(oltId);
+    const pons = [];
+    ch.cards.filter((c) => c.role === 'pon' && c.online && c.port).forEach((c) => {
+        for (let i = 1; i <= c.port; i++) pons.push(`${c.shelf}/${c.slot}/${i}`);
+    });
+    if (!pons.length) throw Object.assign(new G.ZteCliError('Tidak ada kartu PON aktif'), { status: 400 });
+    // Jumlah ONU per port menurut cache: OLT ZTE kadang menjawab "No related information" saat sibuk,
+    // sehingga jawaban kosong untuk port yang diketahui berisi ONU harus dibaca ulang, bukan dipercaya.
+    const known = {};
+    (await db().dbAll('SELECT onu_index FROM olt_onus WHERE olt_id = ?', [olt.id])).forEach((r) => {
+        const m = String(r.onu_index || '').match(/(\d+\/\d+\/\d+):\d+/);
+        if (m) known[m[1]] = (known[m[1]] || 0) + 1;
+    });
+    const res = { at: null, pons: {}, phases: {}, failedPons: [], online: 0, total: 0 };
+    const readPons = async (list) => {
+        const r = await manager.run(olt, list.map((p) => ({ cmd: `show gpon onu state gpon-olt_${p}`, timeoutMs: 60000 })), { stopOnError: false });
+        r.results.forEach((x, i) => {
+            const pon = list[i];
+            const rows = P.parseOnuState(x.output);
+            const sum = String(x.output || '').match(/ONU Number:\s*(\d+)\/(\d+)/);
+            if (x.error) {
+                res.pons[pon] = { ok: false, error: x.error.message };
+            } else if (x.empty) {
+                res.pons[pon] = known[pon]
+                    ? { ok: false, error: `OLT menjawab "tidak ada data" padahal cache mencatat ${known[pon]} ONU (OLT sibuk?)` }
+                    : { ok: true, online: 0, total: 0, rows: [] };
+            } else if (!sum || rows.length !== Number(sum[2])) {
+                // Output tanpa ringkasan / jumlah baris tidak cocok = pembacaan tidak utuh: jangan dipercaya.
+                res.pons[pon] = { ok: false, error: sum ? `baris terbaca ${rows.length} dari ${sum[2]}` : 'output tidak lengkap' };
+            } else {
+                res.pons[pon] = { ok: true, online: Number(sum[1]), total: Number(sum[2]), rows };
+            }
+        });
+    };
+    await readPons(pons);
+    for (let attempt = 0; attempt < retries; attempt++) {
+        const bad = pons.filter((p) => !res.pons[p].ok);
+        if (!bad.length) break;
+        await sleep(retryDelayMs);
+        await readPons(bad);
+    }
+    pons.forEach((pon) => {
+        const pr = res.pons[pon];
+        if (pr.ok) {
+            pr.rows.forEach((o) => { res.phases[o.onu] = o.phase; });
+            delete pr.rows;
+            res.online += pr.online;
+            res.total += pr.total;
+        } else {
+            res.failedPons.push(pon);
+        }
+    });
+    res.at = new Date().toISOString();
+    // Jangan ganti hasil live sebelumnya yang utuh dengan hasil yang semuanya gagal
+    if (res.failedPons.length === pons.length) {
+        throw new G.ZteCliError(`OLT tidak memberi data status untuk semua port (${res.pons[pons[0]].error}). Coba lagi beberapa saat.`);
+    }
+    liveStore.set(olt.id, res);
+    return res;
+}
+
+function getLive(oltId) {
+    const v = liveStore.get(Number(oltId));
+    if (!v) return null;
+    if (Date.now() - Date.parse(v.at) > LIVE_TTL_MS) { liveStore.delete(Number(oltId)); return null; }
+    return v;
+}
+
 /** Explorer dari cache SNMP (olt_onus) + data pelanggan billing. */
 async function explorer(oltId, q = {}) {
     const olt = await getOlt(oltId);
@@ -768,6 +855,8 @@ async function explorer(oltId, q = {}) {
         FROM olt_onus o
         LEFT JOIN customers c ON c.id = o.customer_id OR (o.customer_id IS NULL AND c.onu_sn IS NOT NULL AND c.onu_sn <> '' AND UPPER(c.onu_sn) = UPPER(o.sn))
         WHERE o.olt_id = ?`, [olt.id]);
+    const cacheAt = rows.reduce((m, r) => (r.last_updated && (!m || r.last_updated > m) ? r.last_updated : m), null);
+    const live = q.live === '0' ? null : getLive(olt.id);
     const crit = Number(q.critical ?? -27);
     let list = rows.map((r) => {
         const m = String(r.onu_index || '').match(/(\d+)\/(\d+)\/(\d+):(\d+)/);
@@ -779,6 +868,8 @@ async function explorer(oltId, q = {}) {
             slot: m ? Number(m[2]) : null,
             onuId: m ? Number(m[4]) : null,
             name: r.custom_name || r.name,
+            oltName: r.name,
+            customerId: r.customer_id || null,
             sn: r.sn,
             status: up ? 'online' : 'offline',
             rx: up ? rx : null,
@@ -790,16 +881,43 @@ async function explorer(oltId, q = {}) {
             customer: r.customer_id ? { id: r.customer_id, name: r.customer_name, pppoe: r.pppoe_username } : null
         };
     });
+    if (live) {
+        const seen = new Set();
+        list.forEach((x) => {
+            const pl = x.pon && live.pons[x.pon];
+            if (!pl || !pl.ok) return;
+            const ph = live.phases[x.onu];
+            seen.add(x.onu);
+            if (ph === undefined) { x.status = 'hilang'; x.livePhase = null; x.rx = null; x.critical = false; return; }
+            const wasUp = x.status === 'online';
+            x.livePhase = ph;
+            x.status = /^working$/i.test(ph) ? 'online' : 'offline';
+            if (x.status !== 'online' || !wasUp) { x.rx = null; x.critical = false; }
+        });
+        // ONU yang ada di OLT tapi belum masuk cache
+        Object.keys(live.phases).forEach((onu) => {
+            if (seen.has(onu)) return;
+            const m = onu.match(/^(\d+)\/(\d+)\/(\d+):(\d+)$/);
+            list.push({ onu, pon: `${m[1]}/${m[2]}/${m[3]}`, slot: Number(m[2]), onuId: Number(m[4]), name: null, sn: null,
+                status: /^working$/i.test(live.phases[onu]) ? 'online' : 'offline', livePhase: live.phases[onu], rx: null, critical: false,
+                distanceM: null, offlineReason: null, lastOffline: null, updatedAt: null, customer: null, notInCache: true });
+        });
+    }
     const stats = {
         total: list.length,
         online: list.filter((x) => x.status === 'online').length,
         offline: list.filter((x) => x.status === 'offline').length,
         critical: list.filter((x) => x.critical).length,
+        missing: list.filter((x) => x.status === 'hilang').length,
+        source: live ? 'live' : 'cache',
+        cacheAt,
+        liveAt: live ? live.at : null,
+        failedPons: live ? live.failedPons : [],
         pons: [...new Set(list.map((x) => x.pon).filter(Boolean))].sort(ponSort)
     };
     if (q.slot) list = list.filter((x) => String(x.slot) === String(q.slot));
     if (q.pon) list = list.filter((x) => x.pon === q.pon);
-    if (q.status === 'online' || q.status === 'offline') list = list.filter((x) => x.status === q.status);
+    if (q.status === 'online' || q.status === 'offline' || q.status === 'hilang') list = list.filter((x) => x.status === q.status);
     if (q.status === 'critical') list = list.filter((x) => x.critical);
     if (q.search) {
         const s = String(q.search).toLowerCase();
@@ -901,7 +1019,7 @@ async function nameCandidates(oltId) {
     const ex = await explorer(oltId, {});
     return ex.onus.filter((x) => x.customer && x.customer.name).map((x) => {
         const want = String(x.customer.name).trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_.\-]/g, '').slice(0, 48);
-        return { onu: x.onu, sn: x.sn, current: x.name, target: want, customer: x.customer };
+        return { onu: x.onu, sn: x.sn, current: x.oltName || x.name, target: want, customer: x.customer };
     }).filter((x) => x.target && x.target !== x.current);
 }
 
@@ -1123,6 +1241,18 @@ async function postAction(olt, action, params) {
             [olt.id, String(params.sn).toUpperCase(), o.shelf, o.slot, o.port, o.onu, Number(params.customerId)]);
         return { linkedCustomer: Number(params.customerId) };
     }
+    if (action === 'batch.names' || action === 'onu.edit.name') {
+        const items = action === 'batch.names' ? params.items || [] : [{ onu: params.onu, name: params.name }];
+        let n = 0;
+        for (const it of items) {
+            if (!it || !it.name) continue;
+            const o = G.onuAddress(it.onu);
+            const nm = G.name(it.name, 'Nama', 48);
+            n += (await dbRun('UPDATE olt_onus SET name = ? WHERE olt_id = ? AND (onu_index = ? OR onu_index = ?)', [nm, olt.id, o.onu, o.onuIface])).changes;
+        }
+        invalidate(olt.id);
+        return { renamedInCache: n };
+    }
     if (action === 'onu.swap-sn' && params.newSn) {
         const o = G.onuAddress(params.onu);
         const r = await dbRun(`UPDATE customers SET onu_sn = ? WHERE olt_id = ? AND (onu_index = ? OR (? <> '' AND UPPER(onu_sn) = UPPER(?)))`,
@@ -1170,6 +1300,186 @@ async function consoleExec(oltId, command, { admin } = {}) {
     }
 }
 
+
+// ------------------------------------------------------------------ pemetaan ONU ↔ pelanggan
+// MAC WAN tiap ONU dibaca dari tabel MAC OLT, lalu dicocokkan dengan caller-id sesi PPPoE
+// (MikroTik/RADIUS), MAC di billing, dan ACS Lite. Hasilnya USULAN — disimpan ke billing hanya
+// setelah admin konfirmasi. Tidak ada perintah tulis ke OLT di sini.
+
+async function readOnuMacs(olt, pons, known) {
+    const macsByOnu = {};
+    const failedPons = [];
+    const st = {};
+    const readList = async (list) => {
+        const r = await manager.run(olt, list.map((p) => ({ cmd: `show mac gpon olt gpon-olt_${p}`, timeoutMs: 60000 })), { stopOnError: false });
+        r.results.forEach((x, i) => {
+            const pon = list[i];
+            const total = String(x.output || '').match(/Total mac address\s*:\s*(\d+)/i);
+            const rows = P.parseMacTable(x.output).filter((e) => /^gpon-onu_/.test(e.port));
+            if (x.error) st[pon] = { ok: false, error: x.error.message };
+            else if (x.empty || (total && Number(total[1]) === 0)) st[pon] = known[pon] ? { ok: false, error: 'OLT menjawab tanpa data padahal port punya ONU online (OLT sibuk?)' } : { ok: true, rows: [] };
+            else if (!total) st[pon] = { ok: false, error: 'output tidak lengkap' };
+            else st[pon] = { ok: true, rows };
+        });
+    };
+    await readList(pons);
+    for (let i = 0; i < 2; i++) {
+        const bad = pons.filter((p) => !st[p].ok);
+        if (!bad.length) break;
+        await sleep(Number(process.env.ZTE_CENTER_LIVE_RETRY_MS || 5000));
+        await readList(bad);
+    }
+    pons.forEach((p) => {
+        if (!st[p].ok) { failedPons.push({ pon: p, error: st[p].error }); return; }
+        st[p].rows.forEach((e) => {
+            const onu = e.port.replace(/^gpon-onu_/, '');
+            (macsByOnu[onu] = macsByOnu[onu] || []).push(e.mac);
+        });
+    });
+    return { macsByOnu, failedPons };
+}
+
+async function mappingCandidates() {
+    const { dbAll } = db();
+    const customers = (await dbAll('SELECT id, name, pppoe_username, mac_address FROM customers')).map((c) => ({ id: c.id, name: c.name, pppoe: c.pppoe_username, mac: c.mac_address }));
+    const byPppoe = new Map(customers.filter((c) => c.pppoe).map((c) => [String(c.pppoe).trim().toLowerCase(), c.id]));
+    const candidates = [];
+    customers.forEach((c) => { if (c.mac) candidates.push({ mac: c.mac, customerId: c.id, source: 'customer_mac' }); });
+    try {
+        const acs = await dbAll(`SELECT n.mac AS mac, COALESCE(l.customer_id, c.id) AS customer_id
+            FROM acsl_device d
+            LEFT JOIN acsl_net n ON n.sn = d.sn
+            LEFT JOIN acsl_link l ON l.sn = d.sn
+            LEFT JOIN customers c ON LOWER(TRIM(c.pppoe_username)) = LOWER(TRIM(d.pppoe)) AND d.pppoe IS NOT NULL AND TRIM(d.pppoe) <> ''
+            WHERE COALESCE(l.customer_id, c.id) IS NOT NULL`);
+        acs.forEach((r) => candidates.push({ mac: r.mac, customerId: r.customer_id, source: 'acs' }));
+    } catch (_) { /* ACS Lite opsional */ }
+    const pppoe = { ok: false, sessions: 0, matched: 0, error: null, routers: [] };
+    let routers = [];
+    try { routers = await mappingDeps.routers(); } catch (e) { pppoe.error = e.message; }
+    // Semua router terdaftar — termasuk yang nonaktif. Router nonaktif diabaikan cron/monitor lain, tapi
+    // tetap bisa jadi sumber caller-id di sini (baca saja), misalnya router PPPoE pelanggan OLT ZTE.
+    const results = await Promise.all(routers.map(async (r) => {
+        const info = { id: r.id, name: r.name, active: !!r.is_active, ok: false, sessions: 0, matched: 0, error: null };
+        try {
+            const sessions = await mappingDeps.pppoeSessions(r);
+            info.ok = true;
+            info.sessions = sessions.length;
+            sessions.forEach((x) => {
+                const id = byPppoe.get(String(x.name || '').trim().toLowerCase());
+                if (id && M.mac12(x['caller-id'])) { candidates.push({ mac: x['caller-id'], customerId: id, source: 'pppoe' }); info.matched += 1; }
+            });
+        } catch (e) {
+            info.error = e.message;
+        }
+        return info;
+    }));
+    pppoe.routers = results;
+    pppoe.ok = results.some((r) => r.ok);
+    pppoe.sessions = results.reduce((a, r) => a + r.sessions, 0);
+    pppoe.matched = results.reduce((a, r) => a + r.matched, 0);
+    if (!pppoe.ok && !pppoe.error) pppoe.error = results.length ? results.map((r) => `${r.name}: ${r.error}`).join('; ') : 'Belum ada router terdaftar';
+    return { customers, candidates, pppoe };
+}
+
+/** Diganti di test. Sesi PPPoE aktif dari integrasi MikroTik/RADIUS yang sudah ada, per router. */
+const mappingDeps = {
+    async routers() {
+        return db().dbAll('SELECT * FROM routers ORDER BY is_active DESC, name ASC');
+    },
+    async pppoeSessions(router) {
+        const { getActivePPPoEConnections } = require('../config/mikrotik');
+        const res = await Promise.race([
+            getActivePPPoEConnections(router),
+            new Promise((_, rej) => setTimeout(() => rej(new Error('router tidak merespons dalam 15 dtk')), 15000))
+        ]);
+        if (!res || res.success === false) throw new Error((res && res.message) || 'Gagal membaca sesi PPPoE');
+        return Array.isArray(res.data) ? res.data : [];
+    }
+};
+
+const mappingStore = new Map();
+
+async function mappingScan(oltId) {
+    const olt = await getOlt(oltId);
+    const ex = await explorer(olt.id, { live: '0' });
+    const live = getLive(olt.id);
+    const onus = ex.onus.map((o) => ({ onu: o.onu, pon: o.pon, name: o.oltName || o.name, sn: o.sn, status: live && live.phases[o.onu] ? (/^working$/i.test(live.phases[o.onu]) ? 'online' : 'offline') : o.status, customerId: o.customerId }));
+    // Port tanpa ONU online wajar tidak punya MAC — hanya port dengan ONU online yang dianggap gagal bila kosong.
+    const known = {};
+    onus.forEach((o) => { if (o.pon && o.status === 'online') known[o.pon] = (known[o.pon] || 0) + 1; });
+    const ch = await chassis(olt.id);
+    const pons = [];
+    ch.cards.filter((c) => c.role === 'pon' && c.online && c.port).forEach((c) => { for (let i = 1; i <= c.port; i++) pons.push(`${c.shelf}/${c.slot}/${i}`); });
+    const [{ macsByOnu, failedPons }, cand] = await Promise.all([readOnuMacs(olt, pons, known), mappingCandidates()]);
+    const rows = M.matchMappings({ onus, macsByOnu, candidates: cand.candidates, customers: cand.customers });
+    const summary = {
+        total: rows.length,
+        linked: rows.filter((r) => r.linked).length,
+        pasti: rows.filter((r) => r.suggestion && r.suggestion.confidence === 'pasti').length,
+        mungkin: rows.filter((r) => r.suggestion && r.suggestion.confidence === 'mungkin').length,
+        nama: rows.filter((r) => r.suggestion && r.suggestion.confidence === 'nama').length,
+        none: rows.filter((r) => !r.linked && !r.suggestion).length,
+        withMac: rows.filter((r) => r.macs.length).length,
+        conflicts: rows.filter((r) => r.conflict).length
+    };
+    const res = { at: new Date().toISOString(), summary, sources: { pppoe: cand.pppoe, macCandidates: cand.candidates.length, failedPons }, rows };
+    mappingStore.set(olt.id, res);
+    return res;
+}
+
+function lastMapping(oltId) {
+    return mappingStore.get(Number(oltId)) || null;
+}
+
+/**
+ * Simpan pemetaan yang dikonfirmasi admin ke billing:
+ * olt_onus.customer_id (+ mac bila kosong) lalu sinkron ke customers lewat oltService (non-destruktif
+ * untuk onu_sn / mac_address yang sudah terisi). items: [{onu, customerId|null, mac?, replace?}]
+ */
+async function saveMappings(oltId, items, admin = null) {
+    const olt = await getOlt(oltId);
+    if (!Array.isArray(items) || !items.length) throw Object.assign(new G.ZteCliError('Tidak ada pemetaan yang dipilih'), { status: 400 });
+    if (items.length > 1000) throw Object.assign(new G.ZteCliError('Maksimal 1000 pemetaan sekali simpan'), { status: 400 });
+    const { dbGet, dbRun } = db();
+    const done = [];
+    const skipped = [];
+    for (const it of items) {
+        let o;
+        try { o = G.onuAddress(it.onu); } catch (e) { skipped.push({ onu: String(it.onu), reason: e.message }); continue; }
+        const row = await dbGet('SELECT id, customer_id, mac FROM olt_onus WHERE olt_id = ? AND (onu_index = ? OR onu_index = ?)', [olt.id, o.onu, o.onuIface]);
+        if (!row) { skipped.push({ onu: o.onu, reason: 'ONU belum ada di cache OLT (tunggu sinkron SNMP)' }); continue; }
+        if (it.customerId === null || it.customerId === '' || it.customerId === undefined) {
+            await dbRun('UPDATE olt_onus SET customer_id = NULL WHERE id = ?', [row.id]);
+            done.push({ onu: o.onu, customerId: null });
+            continue;
+        }
+        const cid = Number(it.customerId);
+        const cust = Number.isInteger(cid) && cid > 0 ? await dbGet('SELECT id, name FROM customers WHERE id = ?', [cid]) : null;
+        if (!cust) { skipped.push({ onu: o.onu, reason: 'Pelanggan tidak ditemukan' }); continue; }
+        const other = await dbGet('SELECT olt_id, onu_index FROM olt_onus WHERE customer_id = ? AND id <> ?', [cid, row.id]);
+        if (other && !it.replace) { skipped.push({ onu: o.onu, reason: `${cust.name} sudah tertaut ke ONU ${other.onu_index} (OLT #${other.olt_id})` }); continue; }
+        if (other && it.replace) await dbRun('UPDATE olt_onus SET customer_id = NULL WHERE customer_id = ? AND id <> ?', [cid, row.id]);
+        const mac = M.prettyMac(it.mac);
+        await dbRun("UPDATE olt_onus SET customer_id = ?, mac = CASE WHEN mac IS NULL OR TRIM(mac) = '' OR mac = 'N/A' THEN ? ELSE mac END WHERE id = ?", [cid, mac, row.id]);
+        done.push({ onu: o.onu, customerId: cid, customer: cust.name });
+    }
+    let syncedCustomers = 0;
+    if (done.some((d) => d.customerId)) {
+        try { syncedCustomers = await require('./oltService').syncMappedOnusToCustomers(olt.id); } catch (e) { logger.warn(`[ZteCenter] sinkron pemetaan ke customers gagal: ${e.message}`); }
+    }
+    invalidate(olt.id);
+    const m = mappingStore.get(olt.id);
+    if (m) {
+        done.forEach((d) => { const r = m.rows.find((x) => x.onu === d.onu); if (r) { r.linked = d.customerId; r.linkedCustomer = d.customerId ? { id: d.customerId, name: d.customer } : null; } });
+    }
+    await audit({
+        admin, olt, action: 'mapping.save', target: `${done.length} ONU`, status: 'success',
+        commands: done.map((d) => `${d.onu} -> ${d.customerId ? `#${d.customerId} ${d.customer}` : '(lepas)'}`).join('\n').slice(0, 20000),
+        output: skipped.length ? `Dilewati:\n${skipped.map((x) => `${x.onu}: ${x.reason}`).join('\n')}` : null
+    });
+    return { saved: done.length, skipped, syncedCustomers };
+}
 
 // ------------------------------------------------------------------ template provisioning
 // Template = nilai bawaan wizard (mode, profil, VLAN, strategi ONU ID). Admin cukup pilih
@@ -1291,6 +1601,11 @@ module.exports = {
     execute,
     consoleExec,
     startJob,
+    liveStatus,
+    mappingScan,
+    lastMapping,
+    saveMappings,
+    mappingDeps,
     listTemplates,
     saveTemplate,
     deleteTemplate,

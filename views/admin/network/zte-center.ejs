@@ -147,6 +147,7 @@
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab2" data-tab="profiles" type="button"><i class="bi bi-sliders"></i> GPON Profiles</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab3" data-tab="discovery" type="button"><i class="bi bi-magic"></i> Auto-Discovery</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab4" data-tab="explorer" type="button"><i class="bi bi-diagram-3"></i> ONU Explorer</button></li>
+            <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTabMap" data-tab="mapping" type="button"><i class="bi bi-link-45deg"></i> Pemetaan Pelanggan</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab5" data-tab="optical" type="button"><i class="bi bi-lightning"></i> Optical &amp; Batch</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab6" data-tab="backup" type="button"><i class="bi bi-archive"></i> Backup &amp; Audit</button></li>
             <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#zcTab7" data-tab="console" type="button"><i class="bi bi-terminal"></i> Web CLI</button></li>
@@ -286,13 +287,53 @@
                     <div class="row g-2 align-items-end mb-2">
                         <div class="col-6 col-md-2"><label class="form-label">Slot</label><select class="form-select form-select-sm" id="zcFSlot"><option value="">Semua</option></select></div>
                         <div class="col-6 col-md-2"><label class="form-label">PON</label><select class="form-select form-select-sm zc-mono" id="zcFPon"><option value="">Semua</option></select></div>
-                        <div class="col-6 col-md-2"><label class="form-label">Status</label><select class="form-select form-select-sm" id="zcFStatus"><option value="">Semua</option><option value="online">Online</option><option value="offline">Offline</option><option value="critical">Redaman kritis</option></select></div>
+                        <div class="col-6 col-md-2"><label class="form-label">Status</label><select class="form-select form-select-sm" id="zcFStatus"><option value="">Semua</option><option value="online">Online</option><option value="offline">Offline</option><option value="critical">Redaman kritis</option><option value="hilang">Tidak ada di OLT</option></select></div>
                         <div class="col-6 col-md-2"><label class="form-label">Batas kritis (dBm)</label><input class="form-control form-control-sm zc-mono" id="zcFCrit" value="-27" inputmode="decimal"></div>
                         <div class="col-12 col-md-4"><label class="form-label">Cari</label><input class="form-control form-control-sm" id="zcFSearch" placeholder="ONU, nama, SN, pelanggan, PPPoE"></div>
                     </div>
                     <div class="d-flex flex-wrap gap-2 mb-2" id="zcExStats"></div>
-                    <div class="small zc-muted mb-2">Data dari cache SNMP (sinkron OLT). Klik baris untuk diagnostik live via Telnet.</div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                        <div class="small" id="zcExSource"><span class="zc-muted">Sumber data: –</span></div>
+                        <button class="btn btn-sm zc-btn ms-auto" data-act="live-status" title="Baca show gpon onu state semua port PON (±10–30 dtk)"><i class="bi bi-broadcast"></i> Status live</button>
+                    </div>
+                    <div class="small zc-muted mb-2">Klik baris untuk diagnostik live via Telnet.</div>
                     <div class="zc-scroll" id="zcExplorer"><div class="zc-loading">Memuat…</div></div>
+                </div>
+            </div>
+
+            <!-- ===================== TAB PEMETAAN ===================== -->
+            <div class="tab-pane fade" id="zcTabMap">
+                <div class="zc-surface p-3 mb-3">
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-2">
+                        <div>
+                            <div class="zc-title">Pemetaan ONU ↔ Pelanggan</div>
+                            <div class="small zc-muted">MAC modem dibaca dari tabel MAC OLT, dicocokkan dengan caller-id sesi PPPoE dari <b>semua router terdaftar</b> (termasuk yang nonaktif), MAC di billing &amp; ACS Lite. Router PPPoE pelanggan OLT ini belum terdaftar? Tambahkan di menu Router dengan status <b>nonaktif</b> — cukup untuk pemetaan dan tidak ikut dipantau/diproses cron. Cadangan: kemiripan nama. Hasil = usulan; disimpan ke billing setelah Anda konfirmasi — OLT tidak diubah.</div>
+                        </div>
+                        <button class="btn btn-sm zc-btn-primary text-nowrap" data-act="map-scan"><i class="bi bi-search"></i> Cari kecocokan</button>
+                    </div>
+                    <div id="zcMapSources" class="d-flex flex-wrap gap-2 small"></div>
+                </div>
+                <div class="zc-surface p-3">
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-2" id="zcMapFilters">
+                        <span class="zc-label me-1">Tampilkan</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="todo">Perlu dipetakan</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="pasti">Pasti (MAC)</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="mungkin">Mungkin</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="nama">Dari nama</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="none">Belum ketemu</span>
+                        <span class="zc-chip" style="cursor:pointer" data-act="map-filter" data-f="linked">Sudah tertaut</span>
+                        <input class="form-control form-control-sm ms-auto" id="zcMapSearch" placeholder="Cari ONU / nama / MAC / pelanggan" style="max-width:260px;">
+                    </div>
+                    <div id="zcMapTable" class="zc-scroll"><div class="zc-empty">Klik <b>Cari kecocokan</b> untuk membaca MAC dari OLT (±10–40 dtk).</div></div>
+                    <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                        <span class="small zc-muted" id="zcMapSel">0 dipilih</span>
+                        <button class="btn btn-sm zc-btn" data-act="map-select-pasti">Pilih semua "Pasti"</button>
+                        <% if (canWrite) { %>
+                        <button class="btn btn-sm zc-btn-primary" data-act="map-save"><i class="bi bi-check2-all"></i> Simpan pemetaan terpilih</button>
+                        <button class="btn btn-sm zc-btn ms-auto" data-act="map-rename" title="Ganti nama ONU di OLT jadi nama pelanggan lewat CLI (pratinjau script dulu)"><i class="bi bi-terminal"></i> Update nama ke OLT</button>
+                        <% } %>
+                    </div>
+                    <div class="small zc-muted mt-1">Konflik (satu pelanggan untuk beberapa ONU, atau sudah tertaut ke ONU lain) tidak dicentang otomatis. Update nama ke OLT memakai <span class="zc-mono">name</span> + <span class="zc-mono">description</span> per ONU, maksimal 128 ONU per script.</div>
                 </div>
             </div>
 
@@ -1077,13 +1118,52 @@
 
         // ------------------------------------------------------------ tab 4
         var exTimer = null;
+        function fmtAge(ts) {
+            if (!ts) return '';
+            var t = Date.parse(String(ts).replace(' ', 'T'));
+            if (isNaN(t)) return '';
+            var m = Math.round((Date.now() - t) / 60000);
+            if (m < 1) return 'baru saja';
+            if (m < 60) return m + ' menit lalu';
+            if (m < 1440) return Math.round(m / 60) + ' jam lalu';
+            return Math.round(m / 1440) + ' hari lalu';
+        }
+
+        function statusBadge(o) {
+            if (o.status === 'hilang') return '<span class="zc-badge mute" title="ONU ada di cache tetapi tidak terdaftar lagi di OLT">tidak ada di OLT</span>';
+            var phase = o.livePhase && !/^working$/i.test(o.livePhase) ? ' · ' + o.livePhase : '';
+            return badge(o.status === 'online' ? 'ok' : 'bad', o.status + phase);
+        }
+
+        function renderSource(st) {
+            var el = document.getElementById('zcExSource');
+            var staleMin = st.cacheAt ? (Date.now() - Date.parse(String(st.cacheAt).replace(' ', 'T'))) / 60000 : null;
+            var cache = 'cache SNMP per <b class="zc-mono">' + esc(st.cacheAt || '–') + '</b>' + (st.cacheAt ? ' (' + esc(fmtAge(st.cacheAt)) + ')' : '');
+            if (st.source === 'live') {
+                el.innerHTML = badge('ok', 'Status live', 'bi-broadcast') + ' <span class="zc-muted">dibaca dari OLT ' + esc(fmtAge(st.liveAt)) + '; nama/RX/jarak dari ' + cache + '</span>' +
+                    (st.failedPons.length ? ' ' + badge('warn', st.failedPons.length + ' port gagal dibaca: ' + st.failedPons.join(', '), 'bi-exclamation-triangle') + ' <span class="zc-muted">(status port itu dari cache)</span>' : '');
+            } else {
+                el.innerHTML = (staleMin !== null && staleMin > 60 ? badge('warn', 'Cache basi', 'bi-clock-history') + ' ' : '') + '<span class="zc-muted">Status dari ' + cache + '. Klik <b>Status live</b> untuk kondisi terkini.</span>';
+            }
+        }
+
+        function liveStatus(btn) {
+            if (btn) btn.disabled = true;
+            var src = document.getElementById('zcExSource');
+            src.innerHTML = '<span class="zc-muted"><span class="spinner-border spinner-border-sm me-1"></span>Membaca status semua port PON dari OLT…</span>';
+            runJob('livestatus', {}, null).then(function () { loadExplorer(); })
+                .catch(function (e) { src.innerHTML = '<span class="zc-rx-bad"><i class="bi bi-x-circle"></i> ' + esc(e.message) + '</span>'; })
+                .then(function () { if (btn) btn.disabled = false; });
+        }
+
         function loadExplorer() {
             var q = '?slot=' + encodeURIComponent($('#zcFSlot').value) + '&pon=' + encodeURIComponent($('#zcFPon').value) + '&status=' + encodeURIComponent($('#zcFStatus').value) + '&critical=' + encodeURIComponent($('#zcFCrit').value) + '&search=' + encodeURIComponent($('#zcFSearch').value);
             if (!S.explorer) loading('zcExplorer');
             oltApi('/onus' + q).then(function (d) {
                 S.explorer = d;
                 var st = d.stats;
-                $('#zcExStats').innerHTML = badge('info', st.total + ' ONU', 'bi-diagram-3') + badge('ok', st.online + ' online') + badge('bad', st.offline + ' offline') + badge('warn', st.critical + ' redaman kritis');
+                $('#zcExStats').innerHTML = badge('info', st.total + ' ONU', 'bi-diagram-3') + badge('ok', st.online + ' online') + badge('bad', st.offline + ' offline') + badge('warn', st.critical + ' redaman kritis') + (st.missing ? badge('mute', st.missing + ' tidak ada di OLT') : '');
+                renderSource(st);
                 var slotSel = $('#zcFSlot'); var ponSel = $('#zcFPon');
                 if (slotSel.options.length <= 1) {
                     var slots = []; st.pons.forEach(function (p) { var s = p.split('/')[1]; if (slots.indexOf(s) < 0) slots.push(s); });
@@ -1093,7 +1173,7 @@
                 }
                 if (!d.onus.length) { document.getElementById('zcExplorer').innerHTML = '<div class="zc-empty">Tidak ada ONU sesuai filter.</div>'; return; }
                 var rows = d.onus.slice(0, 1000).map(function (o, i) {
-                    return '<tr class="zc-click" data-act="onu-open" data-idx="' + i + '"><td class="zc-mono fw-semibold">' + esc(o.onu) + '</td><td>' + esc(o.name || '–') + '</td><td class="zc-mono zc-hide-sm">' + esc(o.sn || '') + '</td><td class="zc-hide-sm">' + (o.customer ? esc(o.customer.name) : '<span class="zc-muted">–</span>') + '</td><td>' + badge(o.status === 'online' ? 'ok' : 'bad', o.status) + '</td><td class="zc-mono ' + rxCls(o.rx) + '">' + num(o.rx) + '</td><td class="zc-mono zc-hide-sm">' + esc(o.distanceM ? o.distanceM + ' m' : '–') + '</td></tr>';
+                    return '<tr class="zc-click" data-act="onu-open" data-idx="' + i + '"><td class="zc-mono fw-semibold">' + esc(o.onu) + '</td><td>' + (o.notInCache ? '<span class="zc-muted">(belum tersinkron)</span>' : esc(o.name || '–')) + '</td><td class="zc-mono zc-hide-sm">' + esc(o.sn || '') + '</td><td class="zc-hide-sm">' + (o.customer ? esc(o.customer.name) : '<span class="zc-muted">–</span>') + '</td><td>' + statusBadge(o) + '</td><td class="zc-mono ' + rxCls(o.rx) + '">' + num(o.rx) + '</td><td class="zc-mono zc-hide-sm">' + esc(o.distanceM ? o.distanceM + ' m' : '–') + '</td></tr>';
                 }).join('');
                 document.getElementById('zcExplorer').innerHTML = '<table class="zc-table"><thead><tr><th>ONU</th><th>Nama</th><th class="zc-hide-sm">SN</th><th class="zc-hide-sm">Pelanggan</th><th>Status</th><th>RX (dBm)</th><th class="zc-hide-sm">Jarak</th></tr></thead><tbody>' + rows + '</tbody></table>' + (d.onus.length > 1000 ? '<div class="small zc-muted p-2">Menampilkan 1000 dari ' + d.onus.length + ' — persempit filter.</div>' : '');
             }).catch(function (e) { errBox('zcExplorer', e); });
@@ -1143,6 +1223,166 @@
                 var nf = $('[data-form="edit-name"]', document); if (cfg.description) nf.elements.description.value = cfg.description;
                 var cf = $('[data-form="clone"]', document); if (det.type && cf.elements.onuType) cf.elements.onuType.value = det.type;
             }).catch(function (e) { errBox('zcDiag', e); });
+        }
+
+        // ------------------------------------------------------------ pemetaan pelanggan
+        S.mapFilter = 'todo';
+        S.mapSel = {};
+        S.mapManual = {};
+
+        function confBadge(r) {
+            if (r.linked) return badge('info', 'tertaut', 'bi-link-45deg');
+            var sg = r.suggestion;
+            if (!sg) return badge('mute', 'belum ketemu');
+            var cls = sg.confidence === 'pasti' ? 'ok' : (sg.confidence === 'mungkin' ? 'warn' : 'mute');
+            var label = sg.confidence === 'pasti' ? 'pasti' : (sg.confidence === 'mungkin' ? 'mungkin' : 'dari nama');
+            return '<span class="zc-badge ' + cls + '" title="' + esc(sg.detail || '') + '">' + label + '</span>';
+        }
+
+        function mapRowCustomer(r) {
+            var man = S.mapManual[r.onu];
+            if (man) return { id: man.id, name: man.name, pppoe: man.pppoe, manual: true };
+            return r.suggestion && r.suggestion.customer ? r.suggestion.customer : null;
+        }
+
+        function renderMapSources(m) {
+            var el = document.getElementById('zcMapSources');
+            if (!m) { el.innerHTML = ''; return; }
+            var s = m.summary, src = m.sources;
+            var p = src.pppoe;
+            el.innerHTML = badge('info', s.total + ' ONU') + badge('mute', s.withMac + ' ONU ber-MAC') + badge('ok', s.pasti + ' pasti') + badge('warn', s.mungkin + ' mungkin') + badge('mute', s.nama + ' dari nama') + badge('bad', s.none + ' belum ketemu') + badge('info', s.linked + ' sudah tertaut') +
+                (s.conflicts ? badge('warn', s.conflicts + ' konflik', 'bi-exclamation-triangle') : '') +
+                ((p.routers || []).length ? p.routers.map(function (r) { return r.ok ? badge('ok', r.name + (r.active ? '' : ' (nonaktif)') + ': ' + r.sessions + ' sesi, ' + r.matched + ' cocok', 'bi-router') : '<span class="zc-badge bad" title="' + esc(r.error || '') + '"><i class="bi bi-router"></i>' + esc(r.name) + ': tidak terbaca</span>'; }).join('') : '<span class="zc-badge bad" title="' + esc(p.error || '') + '"><i class="bi bi-router"></i>Tidak ada router terbaca — hanya MAC billing/ACS &amp; nama</span>') +
+                (src.failedPons.length ? badge('warn', 'MAC gagal dibaca: ' + src.failedPons.map(function (x) { return x.pon; }).join(', '), 'bi-exclamation-triangle') : '') +
+                '<span class="zc-muted">dipindai ' + esc(fmtAge(m.at)) + '</span>';
+        }
+
+        function renderMapping() {
+            var m = S.mapping;
+            $$('[data-act="map-filter"]').forEach(function (c) {
+                var on = c.getAttribute('data-f') === S.mapFilter;
+                c.style.borderColor = on ? 'var(--zc-accent)' : ''; c.style.color = on ? 'var(--zc-accent)' : ''; c.style.background = on ? 'var(--zc-accent-soft)' : '';
+            });
+            if (!m) return;
+            var q = String(document.getElementById('zcMapSearch').value || '').toLowerCase();
+            var rows = m.rows.filter(function (r) {
+                var f = S.mapFilter;
+                if (f === 'linked' && !r.linked) return false;
+                if (f === 'todo' && r.linked) return false;
+                if (f === 'none' && (r.linked || r.suggestion || S.mapManual[r.onu])) return false;
+                if ((f === 'pasti' || f === 'mungkin' || f === 'nama') && (r.linked || !r.suggestion || r.suggestion.confidence !== f)) return false;
+                if (q) {
+                    var c = mapRowCustomer(r) || r.linkedCustomer || {};
+                    if (![r.onu, r.name, r.sn, r.macs.join(' '), c.name, c.pppoe].some(function (v) { return String(v || '').toLowerCase().indexOf(q) >= 0; })) return false;
+                }
+                return true;
+            });
+            var el = document.getElementById('zcMapTable');
+            if (!rows.length) { el.innerHTML = '<div class="zc-empty">Tidak ada ONU pada filter ini.</div>'; updateMapSel(); return; }
+            el.innerHTML = '<table class="zc-table"><thead><tr><th></th><th>ONU</th><th>Nama di OLT</th><th class="zc-hide-sm">MAC (OLT)</th><th>Status</th><th>Pelanggan</th><th>Keyakinan</th><th></th></tr></thead><tbody>' + rows.slice(0, 800).map(function (r) {
+                var c = mapRowCustomer(r);
+                var cust = r.linked ? (r.linkedCustomer ? '<b>' + esc(r.linkedCustomer.name) + '</b>' : '#' + esc(r.linked)) : (c ? '<b>' + esc(c.name) + '</b> <span class="zc-mono zc-muted small">' + esc(c.pppoe || '') + '</span>' + (c.manual ? ' ' + badge('info', 'manual') : '') : '<span class="zc-muted">–</span>');
+                var canSel = !r.linked && !!c;
+                var checked = canSel && S.mapSel[r.onu] ? ' checked' : '';
+                return '<tr' + (r.conflict && !S.mapManual[r.onu] ? ' style="background:var(--zc-warn-soft)"' : '') + '><td>' + (canSel ? '<input type="checkbox" class="form-check-input" data-map-sel="' + esc(r.onu) + '"' + checked + '>' : '') + '</td>' +
+                    '<td class="zc-mono fw-semibold">' + esc(r.onu) + '</td><td class="small">' + esc(r.name || '–') + '</td><td class="zc-mono small zc-hide-sm">' + esc(r.macs.join(', ') || '–') + '</td>' +
+                    '<td>' + badge(r.status === 'online' ? 'ok' : 'bad', r.status || '–') + '</td><td>' + cust + (r.conflict && !S.mapManual[r.onu] ? '<div class="small zc-rx-warn">' + esc(r.conflict) + '</div>' : '') + '</td>' +
+                    '<td>' + (S.mapManual[r.onu] ? badge('info', 'manual') : confBadge(r)) + '</td>' +
+                    '<td class="text-end text-nowrap">' + (BOOT.canWrite ? (r.linked ? '<button class="btn btn-sm zc-btn py-0" data-act="map-unlink" data-onu="' + esc(r.onu) + '" title="Lepas tautan">Lepas</button>' : '<button class="btn btn-sm zc-btn py-0" data-act="map-edit" data-onu="' + esc(r.onu) + '"><i class="bi bi-pencil"></i> Pilih</button>') : '') + '</td></tr>' +
+                    '<tr class="d-none" data-map-edit-row="' + esc(r.onu) + '"><td></td><td colspan="7"><div class="position-relative" style="max-width:420px;"><input class="form-control form-control-sm" placeholder="Cari pelanggan: nama, PPPoE, telepon" data-map-search="' + esc(r.onu) + '" autocomplete="off"><div class="list-group position-absolute w-100 shadow-sm" style="z-index:10;" data-map-list="' + esc(r.onu) + '"></div></div></td></tr>';
+            }).join('') + '</tbody></table>' + (rows.length > 800 ? '<div class="small zc-muted p-2">Menampilkan 800 dari ' + rows.length + ' — persempit dengan pencarian.</div>' : '');
+            updateMapSel();
+        }
+
+        function updateMapSel() {
+            var n = Object.keys(S.mapSel).filter(function (k) { return S.mapSel[k]; }).length;
+            var el = document.getElementById('zcMapSel'); if (el) el.textContent = n + ' dipilih';
+        }
+
+        function loadMapping() {
+            oltApi('/mapping').then(function (m) {
+                if (!m) return;
+                S.mapping = m; S.mapSel = {}; S.mapManual = {};
+                m.rows.forEach(function (r) { if (!r.linked && r.suggestion && r.suggestion.confidence === 'pasti' && !r.conflict) S.mapSel[r.onu] = true; });
+                renderMapSources(m); renderMapping();
+            }).catch(function (e) { errBox('zcMapTable', e); });
+        }
+
+        function mapScan(btn) {
+            btn.disabled = true;
+            runJob('mapping', {}, 'zcMapTable', 'Membaca tabel MAC semua port PON & sesi PPPoE…').then(loadMapping)
+                .catch(function (e) { errBox('zcMapTable', e); }).then(function () { btn.disabled = false; });
+        }
+
+        function mapSelectPasti() {
+            if (!S.mapping) return;
+            S.mapping.rows.forEach(function (r) { if (!r.linked && r.suggestion && r.suggestion.confidence === 'pasti' && !r.conflict) S.mapSel[r.onu] = true; });
+            renderMapping();
+        }
+
+        function mapEdit(onuId) {
+            var row = document.querySelector('[data-map-edit-row="' + onuId + '"]');
+            if (!row) return;
+            row.classList.toggle('d-none');
+            var inp = row.querySelector('[data-map-search]'); if (inp && !row.classList.contains('d-none')) inp.focus();
+        }
+
+        var mapTimer = null;
+        function mapSearch(inp) {
+            clearTimeout(mapTimer);
+            var onuId = inp.getAttribute('data-map-search');
+            var list = document.querySelector('[data-map-list="' + onuId + '"]');
+            var q = inp.value.trim();
+            if (q.length < 2) { list.innerHTML = ''; return; }
+            mapTimer = setTimeout(function () {
+                api('/customers/search?q=' + encodeURIComponent(q)).then(function (rows) {
+                    list.innerHTML = rows.map(function (c) {
+                        return '<button type="button" class="list-group-item list-group-item-action small" data-act="map-pick" data-onu="' + esc(onuId) + '" data-id="' + c.id + '" data-name="' + esc(c.name) + '" data-pppoe="' + esc(c.pppoe_username || '') + '"><b>' + esc(c.name) + '</b> <span class="zc-muted zc-mono">' + esc(c.pppoe_username || '') + '</span></button>';
+                    }).join('') || '<div class="list-group-item small zc-muted">Tidak ditemukan</div>';
+                }).catch(function () { list.innerHTML = ''; });
+            }, 250);
+        }
+
+        function mapPick(btn) {
+            var onuId = btn.getAttribute('data-onu');
+            S.mapManual[onuId] = { id: Number(btn.getAttribute('data-id')), name: btn.getAttribute('data-name'), pppoe: btn.getAttribute('data-pppoe') };
+            S.mapSel[onuId] = true;
+            renderMapping();
+        }
+
+        function mapItems() {
+            return Object.keys(S.mapSel).filter(function (k) { return S.mapSel[k]; }).map(function (onuId) {
+                var r = S.mapping.rows.filter(function (x) { return x.onu === onuId; })[0];
+                var c = r && mapRowCustomer(r);
+                return c ? { onu: onuId, customerId: c.id, mac: r.macs[0] || null } : null;
+            }).filter(Boolean);
+        }
+
+        function mapSave(btn) {
+            var items = mapItems();
+            if (!items.length) { alert('Belum ada pemetaan yang dipilih'); return; }
+            if (!window.confirm('Simpan ' + items.length + ' pemetaan ONU ↔ pelanggan ke billing? (OLT tidak diubah)')) return;
+            btn.disabled = true;
+            oltApi('/mapping', { method: 'POST', body: { items: items } }).then(function (r) {
+                var msg = r.saved + ' pemetaan disimpan.' + (r.skipped.length ? '\n\n' + r.skipped.length + ' dilewati:\n' + r.skipped.slice(0, 15).map(function (x) { return x.onu + ': ' + x.reason; }).join('\n') : '');
+                alert(msg);
+                S.explorer = null;
+                loadMapping();
+            }).catch(function (e) { alert(e.message); }).then(function () { btn.disabled = false; });
+        }
+
+        function mapUnlink(onuId) {
+            if (!window.confirm('Lepas tautan pelanggan dari ONU ' + onuId + '?')) return;
+            oltApi('/mapping', { method: 'POST', body: { items: [{ onu: onuId, customerId: null }] } }).then(loadMapping).catch(function (e) { alert(e.message); });
+        }
+
+        function mapRename() {
+            oltApi('/batch/name-candidates').then(function (list) {
+                if (!list.length) { alert('Semua ONU yang tertaut sudah bernama sesuai pelanggan.'); return; }
+                var items = list.slice(0, 128).map(function (x) { return { onu: x.onu, name: x.target }; });
+                if (list.length > 128) alert(list.length + ' ONU perlu diganti namanya. Script ini memuat 128 pertama; jalankan lagi untuk sisanya.');
+                preview('batch.names', { items: items }, function () { S.explorer = null; });
+            }).catch(function (e) { alert(e.message); });
         }
 
         // ------------------------------------------------------------ tab 5
@@ -1258,6 +1498,7 @@
             if (name === 'explorer') loadExplorer();
             if (name === 'optical') loadOpticalSummary();
             if (name === 'backup') { loadSnaps(); loadAudit(); }
+            if (name === 'mapping') loadMapping();
         }
 
         // ------------------------------------------------------------ events
@@ -1322,6 +1563,15 @@
                 case 'edit-security': preview('onu.edit.security', { onu: onu(), enable: el.getAttribute('data-enable') === 'true' }); break;
                 case 'onu-simple': preview(el.getAttribute('data-action'), { onu: onu() }); break;
                 case 'load-optical': loadOptical(); break;
+                case 'live-status': liveStatus(el); break;
+                case 'map-scan': mapScan(el); break;
+                case 'map-filter': S.mapFilter = el.getAttribute('data-f'); renderMapping(); break;
+                case 'map-select-pasti': mapSelectPasti(); break;
+                case 'map-save': mapSave(el); break;
+                case 'map-rename': mapRename(); break;
+                case 'map-pick': mapPick(el); break;
+                case 'map-edit': mapEdit(el.getAttribute('data-onu')); break;
+                case 'map-unlink': mapUnlink(el.getAttribute('data-onu')); break;
                 case 'load-names': loadNames(); break;
                 case 'names-preview': (function () {
                     var items = $$('[data-name-idx]', document).filter(function (c) { return c.checked; }).map(function (c) { var x = S.names[Number(c.getAttribute('data-name-idx'))]; return { onu: x.onu, name: x.target }; });
@@ -1360,6 +1610,14 @@
         }
         $$('#zcTabs [data-tab]').forEach(function (b) { b.addEventListener('shown.bs.tab', function () { onTab(b.getAttribute('data-tab')); }); });
         ['zcFSlot', 'zcFPon', 'zcFStatus'].forEach(function (id) { var e = document.getElementById(id); if (e) e.addEventListener('change', loadExplorer); });
+        root.addEventListener('change', function (ev) {
+            var cb = ev.target.closest('[data-map-sel]');
+            if (cb) { S.mapSel[cb.getAttribute('data-map-sel')] = cb.checked; updateMapSel(); }
+        });
+        root.addEventListener('input', function (ev) {
+            if (ev.target.matches('[data-map-search]')) mapSearch(ev.target);
+            if (ev.target.id === 'zcMapSearch') { clearTimeout(mapTimer); mapTimer = setTimeout(renderMapping, 250); }
+        });
         ['zcFSearch', 'zcFCrit'].forEach(function (id) { var e = document.getElementById(id); if (e) e.addEventListener('input', function () { clearTimeout(exTimer); exTimer = setTimeout(loadExplorer, 300); }); });
         var conInput = document.getElementById('zcConInput');
         if (conInput) conInput.addEventListener('keydown', function (ev) {
