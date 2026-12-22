@@ -10,6 +10,7 @@ const paymentGateway = new PaymentGatewayManager();
 const { getSetting } = require('../config/settingsManager');
 const logger = require('../config/logger');
 const invoiceBalance = require('../services/invoiceBalance');
+const tripayPrefs = require('../services/tripayChannelPrefs');
 const { publicApiRateLimit } = require('../middleware/security');
 const { toWhatsAppJid } = require('../utils/phone');
 const { resolveTrustedClientIp } = require('../utils/ipSecurityUtils');
@@ -372,7 +373,9 @@ router.get('/direct/:invoice_number', async (req, res) => {
 
                 // Transaksi lama dipakai lagi hanya bila nominalnya masih sama
                 const expected = await invoiceBalance.payable(billingManager.db, invoice);
-                if (hoursOld < 23 && Number(latestTx.amount) === expected) {
+                // ...dan channelnya masih channel QuickPay yang dipilih admin
+                const sameMethod = String(latestTx.payment_type || '').toUpperCase() === tripayPrefs.quickpayMethod();
+                if (hoursOld < 23 && Number(latestTx.amount) === expected && sameMethod) {
                     logger.info(`[QUICKPAY-DIRECT] Using existing transaction for ${invoice_number} (${Math.round(hoursOld)}h old)`);
                     
                     // If we have payment_data, render our local checkout page
@@ -381,7 +384,7 @@ router.get('/direct/:invoice_number', async (req, res) => {
                         return res.render('public/tripay-checkout', {
                             invoice: invoice,
                             transaction: latestTx,
-                            paymentData: JSON.parse(latestTx.payment_data),
+                            paymentData: tripayPrefs.relabel(JSON.parse(latestTx.payment_data)),
                             appSettings: getSettingsWithCache()
                         });
                     }
@@ -404,7 +407,7 @@ router.get('/direct/:invoice_number', async (req, res) => {
             const result = await billingManager.createOnlinePaymentWithMethod(
                 invoice.id, 
                 'tripay', 
-                'QRIS', 
+                tripayPrefs.quickpayMethod(), 
                 'invoice', 
                 null, 
                 customRef
@@ -419,7 +422,7 @@ router.get('/direct/:invoice_number', async (req, res) => {
                     return res.render('public/tripay-checkout', {
                         invoice: invoice,
                         transaction: result,
-                        paymentData: result.payment_data,
+                        paymentData: tripayPrefs.relabel(result.payment_data),
                         appSettings: getSettingsWithCache()
                     });
                 }

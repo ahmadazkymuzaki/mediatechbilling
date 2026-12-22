@@ -125,6 +125,30 @@
 
             <!-- Gateway Cards Grid -->
             <div class="row g-4" id="gatewayCardsGrid"></div>
+            <!-- Channel QRIS QuickPay & nama tampilan Tripay -->
+            <div class="pg-card mt-4 p-4" id="tripayChannelCard">
+                <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                    <div>
+                        <div class="fw-bold text-main"><i class="bi bi-qr-code me-1 text-primary"></i>Channel QRIS untuk QuickPay &amp; Nama Tampilan</div>
+                        <div class="text-muted small">Pilih QRIS yang dipakai link bayar cepat (<code>/pay/direct/&lt;invoice&gt;</code>), dan nama channel yang dilihat pelanggan.</div>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" id="btnSaveTripayChannels" disabled><i class="bi bi-save me-1"></i>Simpan</button>
+                </div>
+                <div id="tripayChannelMsg" class="small text-muted mb-2">Memuat channel Tripay...</div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold" for="tcQuickpay">QRIS untuk link QuickPay</label>
+                        <select class="form-select form-select-sm" id="tcQuickpay"></select>
+                    </div>
+                </div>
+                <div class="table-responsive">
+                    <table class="table table-sm align-middle mb-0">
+                        <thead><tr class="small text-muted"><th>Kode</th><th>Nama dari Tripay</th><th>Nama yang dilihat pelanggan</th></tr></thead>
+                        <tbody id="tcRows"></tbody>
+                    </table>
+                </div>
+                <div class="small text-muted mt-2">Kosongkan nama untuk memakai nama dari Tripay. QRIS Custom (<code>QRISC</code>) tanpa nama otomatis memakai nama perusahaan.</div>
+            </div>
         </div>
     </main>
 
@@ -534,6 +558,57 @@
         }
 
         document.addEventListener('DOMContentLoaded', renderGatewayCards);
+    </script>
+    <script>
+    (function () {
+        var sel = document.getElementById('tcQuickpay');
+        var rows = document.getElementById('tcRows');
+        var msg = document.getElementById('tripayChannelMsg');
+        var btn = document.getElementById('btnSaveTripayChannels');
+        if (!sel || !rows) return;
+        function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+        function load() {
+            fetch('/admin/billing/payment-settings/tripay-channels', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+                .then(function (r) { return r.json(); })
+                .then(function (j) {
+                    if (!j.success) throw new Error(j.message || 'Gagal memuat');
+                    var list = j.channels || [];
+                    var qris = list.filter(function (c) { return /QRIS/i.test(c.code); });
+                    var opts = qris.length ? qris : [{ code: j.quickpay_method, name: j.quickpay_method, label: j.quickpay_method }];
+                    if (!opts.some(function (c) { return c.code === j.quickpay_method; })) opts.unshift({ code: j.quickpay_method, name: j.quickpay_method + ' (tidak aktif di Tripay)', label: j.quickpay_method });
+                    sel.innerHTML = opts.map(function (c) {
+                        return '<option value="' + esc(c.code) + '"' + (c.code === j.quickpay_method ? ' selected' : '') + '>' + esc(c.label) + ' — ' + esc(c.code) + ' (' + esc(c.name) + ')</option>';
+                    }).join('');
+                    var labels = j.labels || {};
+                    rows.innerHTML = list.length ? list.map(function (c) {
+                        return '<tr><td><code>' + esc(c.code) + '</code></td><td class="small">' + esc(c.name) + '</td>' +
+                            '<td><input type="text" maxlength="40" class="form-control form-control-sm tc-label" data-code="' + esc(c.code) + '" value="' + esc(labels[c.code] || '') + '" placeholder="' + esc(c.label) + '"></td></tr>';
+                    }).join('') : '<tr><td colspan="3" class="small text-muted">Tidak ada channel Tripay aktif.</td></tr>';
+                    msg.textContent = j.warning || ('Channel QuickPay sekarang: ' + j.quickpay_method);
+                    msg.className = 'small mb-2 ' + (j.warning ? 'text-danger' : 'text-muted');
+                    btn.disabled = false;
+                })
+                .catch(function (e) { msg.textContent = e.message; msg.className = 'small mb-2 text-danger'; });
+        }
+        btn.addEventListener('click', function () {
+            var labels = {};
+            rows.querySelectorAll('.tc-label').forEach(function (i) { if (i.value.trim()) labels[i.dataset.code] = i.value.trim(); });
+            btn.disabled = true;
+            fetch('/admin/billing/payment-settings/tripay-channels', {
+                method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+                body: JSON.stringify({ quickpay_method: sel.value, labels: labels })
+            }).then(function (r) { return r.json(); }).then(function (j) {
+                if (!j.success) throw new Error(j.message || 'Gagal menyimpan');
+                if (window.Swal) Swal.fire({ icon: 'success', title: 'Tersimpan', text: j.message, timer: 1600, showConfirmButton: false });
+                load();
+            }).catch(function (e) {
+                btn.disabled = false;
+                if (window.Swal) Swal.fire({ icon: 'error', title: 'Gagal', text: e.message }); else alert(e.message);
+            });
+        });
+        load();
+    })();
     </script>
 </body>
 </html>

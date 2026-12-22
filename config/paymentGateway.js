@@ -642,7 +642,8 @@ class TripayGateway {
                         methods.push({
                             gateway: 'tripay',
                             method: channel.code,
-                            name: channel.name,
+                            name: require('../services/tripayChannelPrefs').label(channel.code, channel.name),
+                            original_name: channel.name,
                             icon: icon,
                             color: color,
                             type: channel.type,

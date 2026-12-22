@@ -1027,7 +1027,7 @@ router.get('/checkout/:ref', ensureCustomerSession, getAppSettings, async (req, 
         return res.render('public/tripay-checkout', {
             invoice,
             transaction: tx,
-            paymentData,
+            paymentData: require('../services/tripayChannelPrefs').relabel(paymentData),
             appSettings: req.appSettings,
             backUrl: `/customer/billing/invoices/${invoice.id}`,
             backLabel: 'Kembali ke Detail Tagihan',

@@ -2879,6 +2879,38 @@ router.post('/payment-settings/test/:gateway', requirePaymentConfigRole, payment
 });
 
 // POST: Save per-gateway configuration (Secrets -> atomic .env, Non-secret -> settings.json)
+// Pilihan channel QRIS untuk link QuickPay + nama tampilan channel Tripay (bukan rahasia; settings.json)
+router.get('/payment-settings/tripay-channels', requirePaymentConfigRole, async (req, res) => {
+    const prefs = require('../services/tripayChannelPrefs');
+    let channels = [];
+    let warning = null;
+    try {
+        const all = await billingManager.paymentGateway.getAvailablePaymentMethods();
+        channels = all.filter((m) => m.gateway === 'tripay').map((m) => ({
+            code: m.method,
+            name: m.original_name || m.name,
+            label: m.name,
+            type: m.type || null
+        }));
+    } catch (error) {
+        warning = 'Daftar channel Tripay gagal dimuat.';
+        logger.warn('[PAYMENT-GW] tripay-channels:', error.message);
+    }
+    return res.json({ success: true, quickpay_method: prefs.quickpayMethod(), labels: prefs.labels(), channels, warning });
+});
+
+router.post('/payment-settings/tripay-channels', requirePaymentConfigRole, async (req, res) => {
+    const prefs = require('../services/tripayChannelPrefs');
+    try {
+        const saved = prefs.save({ quickpay_method: req.body?.quickpay_method, labels: req.body?.labels });
+        await auditService.logAdminAction(req, 'UPDATE', 'CONFIGURATION', 'PG:tripay-channels',
+            `Channel QuickPay: ${saved.quickpay_method}`, { afterData: saved });
+        return res.json({ success: true, message: 'Pengaturan channel Tripay disimpan.', ...saved });
+    } catch (error) {
+        return res.status(400).json({ success: false, message: error.message });
+    }
+});
+
 router.post('/payment-settings/:gateway', requirePaymentConfigRole, async (req, res) => {
     try {
         const gateway = String(req.params.gateway || '').toLowerCase();
