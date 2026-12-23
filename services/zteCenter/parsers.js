@@ -246,9 +246,11 @@ function parseVlanProfiles(text) {
 // --------------------------------------------------------------------- ONU
 
 const SN_VENDORS = {
-    ZTEG: 'ZTE', ZTEN: 'ZTE', HWTC: 'Huawei', HWTT: 'Huawei', FHTT: 'FiberHome', ALCL: 'Nokia',
+    ZTEG: 'ZTE', ZTEN: 'ZTE', F663: 'ZTE (F663)', F660: 'ZTE (F660)', F670: 'ZTE (F670)', L663: 'ZTE/OEM', TF62: 'ZTE/OEM',
+    HWTC: 'Huawei', HWTT: 'Huawei', FHTT: 'FiberHome', ALCL: 'Nokia',
     CIOT: 'CIOT', ZICG: 'ZICG', GMTK: 'GM', TPLG: 'TP-Link', SKYW: 'Skyworth', HALN: 'Hioso',
-    ZNTS: 'ZTE/Generic', BDCM: 'Broadcom', RTKG: 'Realtek', YHTC: 'Youhua', DDSN: 'DDSN', NOKG: 'Nokia',
+    ZNTS: 'ZTE/Generic', BDCM: 'Broadcom', RTKG: 'Realtek', RTEG: 'RTEG', CMHI: 'CMHI', GGCL: 'GGCL',
+    YHTC: 'Youhua', DDSN: 'DDSN', NOKG: 'Nokia',
     KEXN: 'Kexun', VSOL: 'V-SOL', GPON: 'Generic', XPON: 'Generic', ELTX: 'Eltex', CDTC: 'C-Data', TWCS: 'Twinsun'
 };
 

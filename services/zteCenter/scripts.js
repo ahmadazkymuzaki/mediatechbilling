@@ -237,13 +237,20 @@ function provision(input) {
     }
     cmds.push('exit', { waitOmci: o.onuIface }, `pon-onu-mng ${o.onuIface}`, `service 1 gemport 1 vlan ${p.vlan}`);
 
+    let hasWanIp = false;
     if (p.mode === 'pppoe' || p.mode === 'dual') {
-        const user = G.assertSafeArg(input.pppoeUser, 'Username PPPoE', { pattern: G.PATTERNS.username, maxLen: 64 });
-        const pass = G.secret(input.pppoePass, 'Password PPPoE');
-        secrets.push(pass);
-        cmds.push(`wan-ip 1 mode pppoe username ${user} password ${pass} vlan-profile ${p.vlanProfile} host 1`);
+        const rawUser = String(input.pppoeUser ?? '').trim();
+        const rawPass = String(input.pppoePass ?? '');
+        if (rawUser || rawPass) {
+            const user = G.assertSafeArg(rawUser, 'Username PPPoE', { pattern: G.PATTERNS.username, maxLen: 64 });
+            const pass = G.secret(rawPass, 'Password PPPoE');
+            secrets.push(pass);
+            cmds.push(`wan-ip 1 mode pppoe username ${user} password ${pass} vlan-profile ${p.vlanProfile} host 1`);
+            hasWanIp = true;
+        }
     } else if (p.mode === 'dhcp') {
         cmds.push(`wan-ip 1 mode dhcp vlan-profile ${p.vlanProfile} host 1`);
+        hasWanIp = true;
     } else if (p.mode === 'static') {
         const s = input.static || {};
         const ip = G.assertSafeArg(s.ip, 'IP statis', { pattern: G.PATTERNS.ip, maxLen: 15 });
@@ -251,6 +258,7 @@ function provision(input) {
         const gw = G.assertSafeArg(s.gateway, 'Gateway', { pattern: G.PATTERNS.ip, maxLen: 15 });
         const dns = s.dns ? G.assertSafeArg(s.dns, 'DNS', { pattern: G.PATTERNS.ip, maxLen: 15 }) : gw;
         cmds.push(`wan-ip 1 mode static ip-address ${ip} mask ${mask} gateway ${gw} primary-dns ${dns} vlan-profile ${p.vlanProfile} host 1`);
+        hasWanIp = true;
     }
 
     if (p.mode === 'bridge') {
@@ -266,7 +274,7 @@ function provision(input) {
     }
 
     if (p.mode !== 'bridge') {
-        cmds.push('wan-ip 1 ping-response enable traceroute-response enable');
+        if (hasWanIp) cmds.push('wan-ip 1 ping-response enable traceroute-response enable');
         if (input.webRemote) cmds.push('security-mgmt 1 state enable mode forward protocol web');
         cmds.push(...wifiCommands(input.wifi, 'wifi_0/1', secrets));
     }

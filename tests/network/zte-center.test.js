@@ -374,7 +374,13 @@ describe('ZTE Center — guard & generator script', () => {
         const dualSsid = S.provision({ ...base, mode: 'dual', pppoeUser: 'budi', pppoePass: 'Rahasia123', dual: { vlan: 300, target: 'ssid', ssid: 'Hotspot', password: 'hotspot123' } }).steps.map((s) => s.cmd);
         assert.ok(dualSsid.includes('ssid ctrl wifi_0/2 name Hotspot'));
         assert.ok(dualSsid.includes('vlan port wifi_0/2 mode tag vlan 300'));
-        assert.throws(() => S.provision({ ...base, mode: 'pppoe' }), /Username PPPoE/);
+        const noPppoe = S.provision({ ...base, mode: 'pppoe', webRemote: true }).steps.map((s) => s.cmd);
+        assert.ok(noPppoe.includes('service 1 gemport 1 vlan 200'));
+        assert.ok(noPppoe.includes('vlan port veip_1 mode trunk'));
+        assert.ok(noPppoe.includes('security-mgmt 1 state enable mode forward protocol web'));
+        assert.ok(!noPppoe.some((c) => /wan-ip/.test(c || '')));
+        assert.throws(() => S.provision({ ...base, mode: 'pppoe', pppoeUser: 'budi' }), /Password PPPoE/);
+        assert.throws(() => S.provision({ ...base, mode: 'pppoe', pppoePass: 'Rahasia123' }), /Username PPPoE/);
     });
 
     it('edit WAN, VLAN/bandwidth, swap SN, clone dari show run', () => {

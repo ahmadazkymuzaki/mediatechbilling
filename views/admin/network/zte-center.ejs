@@ -552,8 +552,8 @@
                                         <input type="radio" class="btn-check" name="mode" id="zcM5" value="dual"><label class="btn zc-btn" for="zcM5">Dual-Service</label>
                                     </div>
                                     <div class="row g-2">
-                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Username PPPoE</label><input class="form-control form-control-sm zc-mono" name="pppoeUser" autocomplete="off"></div>
-                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Password PPPoE</label><input class="form-control form-control-sm zc-mono" name="pppoePass" type="password" autocomplete="new-password"></div>
+                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Username PPPoE <span class="zc-muted">(opsional)</span></label><input class="form-control form-control-sm zc-mono" name="pppoeUser" autocomplete="off" placeholder="Kosongkan jika diset di modem"></div>
+                                        <div class="col-6 col-md-3" data-modes="pppoe dual"><label class="form-label">Password PPPoE <span class="zc-muted">(opsional)</span></label><input class="form-control form-control-sm zc-mono" name="pppoePass" type="password" autocomplete="new-password" placeholder="Kosongkan jika diset di modem"></div>
                                         <div class="col-6 col-md-3" data-modes="static"><label class="form-label">IP</label><input class="form-control form-control-sm zc-mono" name="staticIp"></div>
                                         <div class="col-6 col-md-3" data-modes="static"><label class="form-label">Netmask</label><input class="form-control form-control-sm zc-mono" name="staticMask" value="255.255.255.0"></div>
                                         <div class="col-6 col-md-3" data-modes="static"><label class="form-label">Gateway</label><input class="form-control form-control-sm zc-mono" name="staticGw"></div>
@@ -728,7 +728,7 @@
         }
 
         // ------------------------------------------------------------ preview / execute
-        function preview(action, params, onDone) {
+        function preview(action, params, onDone, reopenModalId) {
             var modalEl = document.getElementById('zcPreviewModal');
             var modal = bootstrap.Modal.getOrCreateInstance(modalEl);
             $('#zcPvScript', modalEl).textContent = 'Menyusun script…';
@@ -739,6 +739,17 @@
             $('#zcPvConfirm', modalEl).value = '';
             var execBtn = document.getElementById('zcPvExec');
             execBtn.disabled = true;
+            var hadDryRunError = false;
+            modalEl.onhidden = null;
+            if (reopenModalId) {
+                modalEl.addEventListener('hidden.bs.modal', function onHideOnce() {
+                    modalEl.removeEventListener('hidden.bs.modal', onHideOnce);
+                    if (hadDryRunError) {
+                        var backEl = document.getElementById(reopenModalId);
+                        if (backEl) bootstrap.Modal.getOrCreateInstance(backEl).show();
+                    }
+                });
+            }
             modal.show();
             oltApi('/dry-run', { method: 'POST', body: { action: action, params: params } }).then(function (d) {
                 S.pv = { action: action, params: params, plan: d, onDone: onDone };
@@ -751,6 +762,7 @@
                 $('#zcPvHint', modalEl).textContent = hint;
                 execBtn.disabled = !(BOOT.canWrite && d.writeEnabled);
             }).catch(function (e) {
+                hadDryRunError = true;
                 $('#zcPvScript', modalEl).textContent = '';
                 $('#zcPvResult', modalEl).innerHTML = '<div class="zc-err">' + esc(e.message) + '</div>';
             });
@@ -1558,7 +1570,7 @@
                     var f = document.getElementById('zcWzForm');
                     oltApi('/next-onu-id?pon=' + encodeURIComponent(f.elements.pon.value)).then(function (r) { f.elements.onuId.value = (f.elements.idStrategy.value === 'gap' ? r.nextFreeId : r.nextAfterLast) || ''; if (!r.nextFreeId) alert('Port PON penuh (128 ONU)'); }).catch(function (e) { alert(e.message); });
                 })(); break;
-                case 'wz-preview': bootstrap.Modal.getOrCreateInstance(document.getElementById('zcWizard')).hide(); preview('provision', wizardParams(), function () { loadHeader(true); }); break;
+                case 'wz-preview': bootstrap.Modal.getOrCreateInstance(document.getElementById('zcWizard')).hide(); preview('provision', wizardParams(), function () { loadHeader(true); }, 'zcWizard'); break;
                 case 'onu-open': openOnu(Number(el.getAttribute('data-idx'))); break;
                 case 'diag-reload': loadDiag(); break;
                 case 'edit-security': preview('onu.edit.security', { onu: onu(), enable: el.getAttribute('data-enable') === 'true' }); break;
