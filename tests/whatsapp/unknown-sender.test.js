@@ -120,3 +120,111 @@ test('nomor lain: invoice tidak ada, sudah lunas, atau sudah berbukti tidak diub
     assert.equal(out.state, 'unknown');
     assert.deepEqual(st.updates, []);
 });
+
+test('AI CS nomor belum terdaftar: punya ingatan chat (history), tidak menodong ID Pelanggan berulang, dan meneruskan [[TERUSKAN-ADMIN]]', async () => {
+    const AgentWhatsAppIntegration = require('../../config/agentWhatsAppIntegration');
+    const billingManager = require('../../config/billing');
+    const geminiAi = require('../../services/geminiAi');
+    const settingsManager = require('../../config/settingsManager');
+
+    // 1. Uji pembersih penanda [[TERUSKAN-ADMIN]]
+    const parsed = AgentWhatsAppIntegration.extractGuestHandoff('Baik Kak, data atas nama Pak Budi di Maos kami teruskan ke tim ya.\n[[TERUSKAN-ADMIN]]');
+    assert.equal(parsed.wantsHandoff, true);
+    assert.equal(parsed.text.includes('[['), false);
+    assert.match(parsed.text, /Pak Budi di Maos/);
+
+    // 2. Simulasi percakapan 2 giliran dari nomor luar yang bingung ("Maksudnya apa?") lalu memberi nama & alamat
+    const origGetByPhone = billingManager.getCustomerByPhone;
+    const origGetByLid = billingManager.getCustomerByWhatsAppLid;
+    const origLogChat = billingManager.logChatbotMessage;
+    const origGetLogsByPhone = billingManager.getChatbotLogsByPhone;
+    const origGetPublicPkgs = billingManager.getPublicPackages;
+    const origWebSettings = billingManager.getWebSettings;
+    const origGenerateCs = geminiAi.generateCsResponse;
+    const origGetSetting = settingsManager.getSetting;
+
+    const chatStore = [];
+    const sentMessages = [];
+    const capturedCalls = [];
+
+    try {
+        AgentWhatsAppIntegration.resetGuestForwardCooldown();
+        settingsManager.getSetting = (k, d) => {
+            if (k === 'admins') return ['085225849110'];
+            if (k === 'app_base_url') return 'https://sibango.net';
+            return d;
+        };
+        billingManager.getWebSettings = async () => ({ ai_sop_prompt: '' });
+        billingManager.getCustomerByPhone = async () => null;
+        billingManager.getCustomerByWhatsAppLid = async () => null;
+        billingManager.getPublicPackages = async () => ([
+            { id: 50, name: 'Paket Up To 20 Mbps', speed: '20 Mbps', price: 165000, description: 'Unlimited Rumahan' }
+        ]);
+        billingManager.logChatbotMessage = async (customerId, phone, sender, message) => {
+            chatStore.unshift({
+                id: chatStore.length + 1,
+                customer_id: customerId,
+                phone,
+                sender,
+                message,
+                created_at: new Date().toISOString().slice(0, 19).replace('T', ' ')
+            });
+            return { id: chatStore.length };
+        };
+        billingManager.getChatbotLogsByPhone = async (phone, limit = 12) => chatStore.filter((r) => r.phone === phone).slice(0, limit);
+
+        geminiAi.generateCsResponse = async (customerContext, userMessage, _sop, opts = {}) => {
+            capturedCalls.push({ customerContext, userMessage, history: opts.history || [] });
+            if (capturedCalls.length === 1) {
+                return 'Halo Kak! Karena nomor WA ini belum tercatat di sistem kami, boleh infokan atas nama siapa WiFi di rumah terdaftar dan di desa mana?';
+            }
+            if (capturedCalls.length === 2) {
+                return 'Maksudnya nama pemilik WiFi yang didaftarkan waktu pasang dan alamat rumahnya Kak, supaya kami tidak salah cek data 😊 Atau Kakak mau tanya pemasangan WiFi baru?';
+            }
+            return 'Terima kasih Kak, untuk akun atas nama Pak Budi di Desa Maos segera kami cek dan kabari kembali di chat ini ya.\n[[TERUSKAN-ADMIN]]';
+        };
+
+        const fakeGateway = {
+            getSock: () => ({
+                sendMessage: async (jid, payload) => {
+                    sentMessages.push({ jid, text: payload.text });
+                }
+            })
+        };
+        const integration = new AgentWhatsAppIntegration(fakeGateway);
+        integration.commands.handleMessage = async () => null;
+
+        // Giliran 1: tanya tagihan dari nomor luar
+        await integration.handleIncomingMessage({ key: { remoteJid: '6289900011122@s.whatsapp.net' } }, '6289900011122@s.whatsapp.net', 'Min mau cek tagihan wifi', '6289900011122');
+        assert.equal(capturedCalls[0].customerContext.terdaftar, false);
+        assert.equal(capturedCalls[0].customerContext.sudah_tanya_identitas_di_chat_sebelumnya, false);
+        assert.equal(capturedCalls[0].customerContext.daftar_paket_publik.length, 1);
+
+        // Giliran 2: pelanggan bingung menjawab "Maksudnya apa?" -> AI sekarang menerima history giliran 1 & flag sudah_tanya_identitas_di_chat_sebelumnya = true!
+        await integration.handleIncomingMessage({ key: { remoteJid: '6289900011122@s.whatsapp.net' } }, '6289900011122@s.whatsapp.net', 'Maksudnya apa?', '6289900011122');
+        assert.equal(capturedCalls[1].history.length, 2, 'riwayat chat nomor luar harus terbaca oleh AI');
+        assert.equal(capturedCalls[1].customerContext.sudah_tanya_identitas_di_chat_sebelumnya, true, 'flag anti-ngulang identitas harus aktif');
+
+        // Giliran 3: pelanggan menyebut nama & desa -> [[TERUSKAN-ADMIN]] dibersihkan & diteruskan ke WA Admin
+        await integration.handleIncomingMessage({ key: { remoteJid: '6289900011122@s.whatsapp.net' } }, '6289900011122@s.whatsapp.net', 'Atas nama Pak Budi di Desa Maos', '6289900011122');
+        await new Promise((r) => setTimeout(r, 30));
+
+        const replyToGuest = sentMessages.filter((m) => m.jid === '6289900011122@s.whatsapp.net');
+        assert.equal(replyToGuest.length, 3);
+        assert.equal(replyToGuest[2].text.includes('TERUSKAN-ADMIN'), false, 'penanda internal tidak boleh bocor ke pelanggan');
+
+        const noticeToAdmin = sentMessages.filter((m) => m.jid === '6285225849110@s.whatsapp.net');
+        assert.equal(noticeToAdmin.length, 1, 'notifikasi ringkas diteruskan ke admin sekali');
+        assert.match(noticeToAdmin[0].text, /TINDAK LANJUT CS \(NOMOR BELUM TERDAFTAR\)/);
+        assert.match(noticeToAdmin[0].text, /Pak Budi di Desa Maos/);
+    } finally {
+        billingManager.getCustomerByPhone = origGetByPhone;
+        billingManager.getCustomerByWhatsAppLid = origGetByLid;
+        billingManager.logChatbotMessage = origLogChat;
+        billingManager.getChatbotLogsByPhone = origGetLogsByPhone;
+        billingManager.getPublicPackages = origGetPublicPkgs;
+        billingManager.getWebSettings = origWebSettings;
+        geminiAi.generateCsResponse = origGenerateCs;
+        settingsManager.getSetting = origGetSetting;
+    }
+});

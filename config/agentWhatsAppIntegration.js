@@ -5,6 +5,17 @@ const troubleReport = require('./troubleReport');
 const aiDiagnosis = require('../services/aiDiagnosis');
 const { getSetting } = require('./settingsManager');
 
+const GUEST_FORWARD_COOLDOWN_MS = 30 * 60 * 1000;
+const guestForwardCooldown = new Map(); // senderKey -> timestamp
+const ADMIN_HANDOFF_MARKER = /\s*\[\[\s*TERUSKAN-ADMIN\s*\]\]\s*/gi;
+
+function extractGuestHandoff(reply) {
+    const raw = String(reply || '');
+    const wantsHandoff = /\[\[\s*TERUSKAN-ADMIN\s*\]\]/i.test(raw);
+    const cleanText = raw.replace(ADMIN_HANDOFF_MARKER, '\n').trim();
+    return { text: cleanText, wantsHandoff };
+}
+
 class AgentWhatsAppIntegration {
     constructor(whatsappGateway) {
         this.commands = new AgentWhatsAppCommands();
@@ -138,10 +149,11 @@ class AgentWhatsAppIntegration {
             // Unknown/unlinked senders must contact admin to verify and bind their phone/LID manually.
 
             // 3. Log user message to chatbot_logs
-            if (customer || senderNumber) {
+            const logPhoneKey = senderNumber || phoneNumber || (customer ? customer.phone : null) || from;
+            if (customer || logPhoneKey) {
                 await billingManager.logChatbotMessage(
                     customer ? customer.id : null,
-                    senderNumber || (customer ? customer.phone : null),
+                    logPhoneKey,
                     'user',
                     text
                 ).catch(err => console.error(`❌ [LOG] Failed to log user chat: ${err.message}`));
@@ -215,25 +227,9 @@ class AgentWhatsAppIntegration {
                 const nocCfg = require('../services/nocAiConfig').get();
                 if (nocCfg.enabled && !nocCfg.actions.wifi_portal_guide) portalWifi = false; // admin mematikan panduan portal
             } catch (_) { /* tanpa ACSLite: fitur dianggap tidak aktif */ }
-            const portalUrl = `${String(getSetting('app_base_url', '') || '').replace(/\/$/, '')}/customer/login`;
-
-            // 3. Prepare data for Gemini (RAG)
-            const customerContext = customer ? {
-                id: customer.id,
-                name: customer.name,
-                username: customer.username,
-                package: customer.package_name,
-                status: customer.status,
-                payment_status: ({ overdue: 'Belum dibayar dan lewat jatuh tempo', unpaid: 'Belum dibayar', paid: 'Lunas', no_invoice: 'Belum ada tagihan' })[customer.payment_status] || 'Tidak diketahui',
-                is_online: customer.is_online ? "Online" : "Offline",
-                last_seen: customer.last_seen,
-                address: customer.address,
-                portal_pelanggan: portalUrl,
-                ganti_wifi_via_portal: portalWifi,
-                recent_invoices: customer.recent_invoices || [],
-                active_trouble_reports: customer.active_trouble_reports || [],
-                payment_info: customer.payment_info || {}
-            } : null;
+            const baseUrl = String(getSetting('app_base_url', '') || '').replace(/\/$/, '');
+            const portalUrl = baseUrl ? `${baseUrl}/customer/login` : '/customer/login';
+            const registerUrl = baseUrl ? `${baseUrl}/register` : '';
 
             // Diagnosis (tagihan, status PPPoE di MikroTik, redaman ACS, gangguan jaringan) dan riwayat chat
             let diagnosis = null;
@@ -245,6 +241,10 @@ class AgentWhatsAppIntegration {
                     // pengawas pemulihan + log keputusan NOC; tidak pernah menghambat balasan
                     require('../services/aiNocActions').record({ customer, diagnosis, text }).catch((e) => console.error(`❌ [AI-NOC] ${e.message}`));
                 } else {
+                    if (typeof billingManager.getChatbotLogsByPhone === 'function') {
+                        const rawGuestLogs = await billingManager.getChatbotLogsByPhone(logPhoneKey, 12).catch(() => []);
+                        history = aiDiagnosis.buildHistory(rawGuestLogs, text);
+                    }
                     const notice = aiDiagnosis.fastUpstreamNotice ? aiDiagnosis.fastUpstreamNotice() : aiDiagnosis.upstreamNotice();
                     if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };
                 }
@@ -252,10 +252,57 @@ class AgentWhatsAppIntegration {
                 console.error(`❌ [AI-DIAG] ${diagErr.message}`);
             }
 
+            // 3. Prepare data for Gemini (RAG) — termasuk konteks publik & status percakapan untuk nomor belum terdaftar
+            let customerContext = null;
+            if (customer) {
+                customerContext = {
+                    terdaftar: true,
+                    id: customer.id,
+                    name: customer.name,
+                    username: customer.username,
+                    package: customer.package_name,
+                    status: customer.status,
+                    payment_status: ({ overdue: 'Belum dibayar dan lewat jatuh tempo', unpaid: 'Belum dibayar', paid: 'Lunas', no_invoice: 'Belum ada tagihan' })[customer.payment_status] || 'Tidak diketahui',
+                    is_online: customer.is_online ? "Online" : "Offline",
+                    last_seen: customer.last_seen,
+                    address: customer.address,
+                    portal_pelanggan: portalUrl,
+                    ganti_wifi_via_portal: portalWifi,
+                    recent_invoices: customer.recent_invoices || [],
+                    active_trouble_reports: customer.active_trouble_reports || [],
+                    payment_info: customer.payment_info || {}
+                };
+            } else {
+                let publicPackages = [];
+                try {
+                    if (typeof billingManager.getPublicPackages === 'function') {
+                        const pkgs = await billingManager.getPublicPackages();
+                        publicPackages = (Array.isArray(pkgs) ? pkgs : []).slice(0, 10).map((p) => ({
+                            nama: p.name,
+                            kecepatan: p.speed || '',
+                            harga_bulanan: `Rp ${Math.round(Number(p.price) || 0).toLocaleString('id-ID')}`,
+                            keterangan: p.description || undefined
+                        }));
+                    }
+                } catch (_) {}
+
+                const askedIdentityBefore = history.some(
+                    (h) => h.role === 'assistant' && /(id\s*pelanggan|nama\s*(akun|lengkap|pemilik|terdaftar)|atas\s*nama\s*siapa|belum\s*terdaftar|belum\s*tercatat)/i.test(String(h.content || ''))
+                );
+
+                customerContext = {
+                    terdaftar: false,
+                    status_pengirim: 'Nomor WhatsApp ini belum terdaftar di database pelanggan (bisa calon pelanggan baru atau pelanggan lama yang chat memakai nomor HP lain).',
+                    sudah_tanya_identitas_di_chat_sebelumnya: askedIdentityBefore,
+                    link_pendaftaran_baru: registerUrl || undefined,
+                    daftar_paket_publik: publicPackages.length ? publicPackages : undefined
+                };
+            }
+
             // 5. Generate response (dengan fallback deterministik NOC bila seluruh API LLM timeout saat Metro failover/down)
             let aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
             if (!aiResponse && diagnosis && typeof aiDiagnosis.buildDeterministicFallbackReply === 'function') {
-                aiResponse = aiDiagnosis.buildDeterministicFallbackReply(customerContext || customer, diagnosis);
+                aiResponse = aiDiagnosis.buildDeterministicFallbackReply(customer || null, diagnosis);
                 if (aiResponse) {
                     console.warn(`🛟 [AI-FALLBACK] Semua model LLM tidak merespons, mengirim balasan deterministik NOC untuk ${senderNumber}`);
                 }
@@ -263,21 +310,31 @@ class AgentWhatsAppIntegration {
 
             // 6. Log bot response and send
             let finalReply = aiResponse;
+            let wantsGuestHandoff = false;
             if (aiResponse) {
+                const handoff = extractGuestHandoff(aiResponse);
+                wantsGuestHandoff = handoff.wantsHandoff;
                 // penanda [[TIKET]] dari AI: tiket dibuat hanya bila syarat pasti terpenuhi; penanda tidak pernah sampai ke pelanggan
-                const out = require('../services/aiEscalation').finalize({ reply: aiResponse, customer, diagnosis, history, lastMessage: text, portalWifi });
-                finalReply = out.text || aiResponse;
+                const out = require('../services/aiEscalation').finalize({ reply: handoff.text, customer, diagnosis, history, lastMessage: text, portalWifi });
+                finalReply = extractGuestHandoff(out.text || handoff.text).text;
                 if (out.ticket) console.log(`🎫 [AI-TIKET] Tiket ${out.ticket.id} dibuat untuk ${customer.name}`);
             }
             if (finalReply) {
                 await billingManager.logChatbotMessage(
                     customer ? customer.id : null,
-                    senderNumber || (customer ? customer.phone : null),
+                    logPhoneKey,
                     'bot',
                     finalReply
                 ).catch(err => console.error(`❌ [LOG] Failed to log bot response: ${err.message}`));
 
                 await this.sendMessage(from, finalReply);
+
+                if (!customer && wantsGuestHandoff) {
+                    this.forwardGuestToAdmins({ senderKey: logPhoneKey, senderNumber: senderNumber || phoneNumber, text, history, adminNumbers }).catch((e) => {
+                        console.warn(`⚠️ [AI-GUEST-HANDOFF] Gagal meneruskan ke admin: ${e.message}`);
+                    });
+                }
+
                 message._agentProcessed = true;
                 return true;
             }
@@ -290,6 +347,48 @@ class AgentWhatsAppIntegration {
             console.error('Error processing agent WhatsApp message:', error);
             return false;
         }
+    }
+
+    async forwardGuestToAdmins({ senderKey, senderNumber, text, history = [], adminNumbers = [] }) {
+        const key = String(senderKey || senderNumber || '').trim();
+        if (!key) return false;
+        const now = Date.now();
+        const lastAt = guestForwardCooldown.get(key) || 0;
+        if (now - lastAt < GUEST_FORWARD_COOLDOWN_MS) return false;
+
+        const targets = Array.from(new Set((adminNumbers || []).map((n) => String(n || '').replace(/\D/g, '')).filter((d) => d.length >= 8)));
+        if (!targets.length) return false;
+
+        guestForwardCooldown.set(key, now);
+        if (guestForwardCooldown.size > 1000) {
+            for (const [k, ts] of guestForwardCooldown) {
+                if (now - ts > GUEST_FORWARD_COOLDOWN_MS) guestForwardCooldown.delete(k);
+            }
+        }
+
+        const cleanDigits = String(senderNumber || '').replace(/\D/g, '');
+        const waLink = cleanDigits.length >= 8 ? ` (wa.me/${cleanDigits})` : '';
+        const prevUsers = (history || [])
+            .filter((h) => h.role === 'user' && h.content)
+            .slice(-2)
+            .map((h) => String(h.content).replace(/\s+/g, ' ').slice(0, 160));
+        const lines = [
+            '🆕 *TINDAK LANJUT CS (NOMOR BELUM TERDAFTAR)*',
+            '',
+            `• *Pengirim:* ${cleanDigits ? `+${cleanDigits}` : key}${waLink}`,
+            prevUsers.length ? `• *Chat Sebelumnya:* "${prevUsers.join(' | ')}"` : null,
+            `• *Pesan Terakhir:* "${String(text || '').replace(/\s+/g, ' ').slice(0, 300)}"`,
+            '',
+            '_Asisten AI CS telah menerima info dari pengirim dan meneruskannya agar dapat dicek/ditindaklanjuti oleh Admin._'
+        ].filter(Boolean);
+        const summary = lines.join('\n');
+
+        let sent = 0;
+        for (const adminPhone of targets) {
+            const ok = await this.sendMessage(`${adminPhone}@s.whatsapp.net`, summary);
+            if (ok) sent += 1;
+        }
+        return sent > 0;
     }
 
     // Send message via WhatsApp gateway (prioritaskan persistent outbound queue agar tidak hilang saat failover WAN)
@@ -362,5 +461,8 @@ class AgentWhatsAppIntegration {
         console.log('✅ Agent WhatsApp Commands test completed');
     }
 }
+
+AgentWhatsAppIntegration.extractGuestHandoff = extractGuestHandoff;
+AgentWhatsAppIntegration.resetGuestForwardCooldown = () => guestForwardCooldown.clear();
 
 module.exports = AgentWhatsAppIntegration;

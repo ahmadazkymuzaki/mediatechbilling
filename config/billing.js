@@ -6475,8 +6475,35 @@ class BillingManager {
 
     async getChatbotLogs(customerId, limit = 50) {
         return new Promise((resolve, reject) => {
-            const sql = `SELECT * FROM chatbot_logs WHERE customer_id = ? ORDER BY created_at DESC LIMIT ?`;
+            const sql = `SELECT * FROM chatbot_logs WHERE customer_id = ? ORDER BY created_at DESC, id DESC LIMIT ?`;
             this.db.all(sql, [customerId, limit], (err, rows) => {
+                if (err) reject(err);
+                else resolve(rows || []);
+            });
+        });
+    }
+
+    async getChatbotLogsByPhone(phone, limit = 12) {
+        const raw = String(phone || '').trim();
+        const digits = raw.split('@')[0].split(':')[0].replace(/\D/g, '');
+        const candidates = new Set();
+        if (raw) candidates.add(raw);
+        if (digits) {
+            candidates.add(digits);
+            candidates.add(`${digits}@s.whatsapp.net`);
+            candidates.add(`${digits}@lid`);
+            if (digits.startsWith('62')) {
+                candidates.add(`0${digits.slice(2)}`);
+            } else if (digits.startsWith('0')) {
+                candidates.add(`62${digits.slice(1)}`);
+            }
+        }
+        const list = Array.from(candidates).filter(Boolean);
+        if (!list.length) return [];
+        const placeholders = list.map(() => '?').join(', ');
+        return new Promise((resolve, reject) => {
+            const sql = `SELECT * FROM chatbot_logs WHERE phone IN (${placeholders}) ORDER BY created_at DESC, id DESC LIMIT ?`;
+            this.db.all(sql, [...list, limit], (err, rows) => {
                 if (err) reject(err);
                 else resolve(rows || []);
             });

@@ -40,8 +40,8 @@ function destinations(kind, get) {
 
 const KIND_LABEL = { payment: 'KONFIRMASI PEMBAYARAN', complaint: 'KELUHAN / GANGGUAN' };
 const REPLY = {
-    complaint: 'Terima kasih, laporan Kakak sudah kami teruskan ke tim teknisi. Nomor ini belum terdaftar di sistem kami, mohon sebutkan nama lengkap, ID pelanggan, dan alamat pemasangan agar bisa kami cocokkan dan tindak lanjuti.',
-    payment: 'Terima kasih, pesan Kakak sudah kami teruskan ke tim keuangan. Nomor ini belum terdaftar di sistem kami, mohon kirim foto bukti pembayaran beserta nama lengkap atau ID pelanggan (atau nomor invoice) agar bisa kami cocokkan.'
+    complaint: 'Terima kasih, laporan Kakak sudah kami teruskan ke tim teknisi. Karena nomor WA ini belum terdaftar di sistem kami, boleh bantu infokan *nama pemilik WiFi* dan *alamat/desa pemasangan* ya Kak agar langsung kami cocokkan dan tindak lanjuti.',
+    payment: 'Terima kasih, pesan Kakak sudah kami teruskan ke tim keuangan. Karena nomor WA ini belum terdaftar di sistem kami, boleh kirimkan foto bukti pembayaran beserta *nama pemilik WiFi* dan *alamat rumah* (atau nomor invoice bila ada) agar segera kami cocokkan.'
 };
 
 const clip = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 500);
