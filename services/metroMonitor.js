@@ -1,20 +1,24 @@
 /**
  * Pemantau jalur utama (Metro) vs jalur backup di MikroTik (read-only).
  * - Pengaturan disimpan di settings.json di bawah key `metro_monitor` (dapat diatur dari Admin Settings).
- * - Berjalan periodik setiap 30 detik bila `enabled: true`.
- * - Menggunakan histeresis (2 cek berturut-turut) agar tidak false-alarm saat ping sesaat.
- * - Mengirim notifikasi WhatsApp ke nomor admin saat Metro DOWN (pindah backup / down total)
- *   dan saat Metro PULIH kembali normal (bila `notify_admin_wa: true`).
+ * - Berjalan periodik setiap `poll_interval_sec` detik (default 15 detik) bila `enabled: true`.
+ * - Menggunakan histeresis (`fail_threshold`, default 2 cek berturut-turut) agar tidak false-alarm saat ping sesaat.
+ * - Mengirim notifikasi Push Firebase (FCM) & WhatsApp secara PARALEL saat transisi state,
+ *   sekaligus memutus idle keep-alive socket lama & me-refresh WebSocket WA yang nyangkut di Conntrack WAN lama
+ *   agar notifikasi langsung terkirim via link Backup tanpa menunggu Metro UP kembali.
  * - Menyediakan state realtime untuk AI CS (bila `notify_ai_cs: true`).
  */
+const http = require('http');
+const https = require('https');
 const logger = require('../config/logger');
 const settingsManager = require('../config/settingsManager');
 const { analyzeMainDefaultRoutes } = require('./aiDiagnosis');
 
 const SETTING_KEY = 'metro_monitor';
-const POLL_INTERVAL_MS = 30 * 1000;
+const POLL_INTERVAL_MS = 15 * 1000;
 const FAIL_THRESHOLD = 2;
 const RECOVER_THRESHOLD = 2;
+const WA_FAILOVER_NUDGE_COOLDOWN_MS = 15 * 1000;
 
 const DEFAULTS = {
     enabled: true,
@@ -23,8 +27,17 @@ const DEFAULTS = {
     notify_ai_cs: true,
     router_id: '',
     metro_interface: '',
-    backup_interfaces: []
+    backup_interfaces: [],
+    poll_interval_sec: 15,
+    fail_threshold: FAIL_THRESHOLD,
+    recover_threshold: RECOVER_THRESHOLD
 };
+
+function clampInt(value, min, max, fallback) {
+    const n = Number.parseInt(value, 10);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.min(max, Math.max(min, n));
+}
 
 const withTimeout = (promise, ms) => Promise.race([
     promise,
@@ -43,6 +56,9 @@ function config() {
     merged.backup_interfaces = Array.isArray(merged.backup_interfaces)
         ? merged.backup_interfaces.map((s) => String(s || '').trim()).filter(Boolean)
         : [];
+    merged.poll_interval_sec = clampInt(merged.poll_interval_sec, 10, 120, DEFAULTS.poll_interval_sec);
+    merged.fail_threshold = clampInt(merged.fail_threshold, 1, 5, DEFAULTS.fail_threshold);
+    merged.recover_threshold = clampInt(merged.recover_threshold, 1, 5, DEFAULTS.recover_threshold);
     return merged;
 }
 
@@ -60,7 +76,16 @@ function saveConfig(input = {}) {
         notify_ai_cs: input.notify_ai_cs !== undefined ? (input.notify_ai_cs === true || input.notify_ai_cs === 'true' || input.notify_ai_cs === 1 || input.notify_ai_cs === '1') : current.notify_ai_cs,
         router_id: input.router_id !== undefined ? String(input.router_id || '').trim().slice(0, 32) : current.router_id,
         metro_interface: input.metro_interface !== undefined ? String(input.metro_interface || '').trim().slice(0, 64) : current.metro_interface,
-        backup_interfaces: Array.from(new Set(backups.map((s) => String(s || '').trim().slice(0, 64)).filter(Boolean)))
+        backup_interfaces: Array.from(new Set(backups.map((s) => String(s || '').trim().slice(0, 64)).filter(Boolean))),
+        poll_interval_sec: input.poll_interval_sec !== undefined
+            ? clampInt(input.poll_interval_sec, 10, 120, current.poll_interval_sec)
+            : current.poll_interval_sec,
+        fail_threshold: input.fail_threshold !== undefined
+            ? clampInt(input.fail_threshold, 1, 5, current.fail_threshold)
+            : current.fail_threshold,
+        recover_threshold: input.recover_threshold !== undefined
+            ? clampInt(input.recover_threshold, 1, 5, current.recover_threshold)
+            : current.recover_threshold
     };
     settingsManager.setSetting(SETTING_KEY, next);
     if (!next.enabled) {
@@ -68,6 +93,9 @@ function saveConfig(input = {}) {
     } else {
         runtime.failStreak = 0;
         runtime.okStreak = 0;
+    }
+    if (timer) {
+        scheduleIntervalTimer(next.poll_interval_sec * 1000);
     }
     return next;
 }
@@ -230,11 +258,128 @@ async function defaultSendFcmAlert({ title, body, data = {} }) {
     }
 }
 
+function isLocalAgentKey(key = '') {
+    const host = String(key || '').split(':')[0].trim().toLowerCase();
+    if (!host) return false;
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true;
+    if (host.startsWith('10.') || host.startsWith('192.168.')) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return true;
+    return false;
+}
+
+/**
+ * Memutus idle keep-alive socket HTTP/HTTPS eksternal (mis. fcm.googleapis.com / oauth2.googleapis.com)
+ * saat terjadi perpindahan jalur WAN (Metro <-> Backup), supaya request berikutnya membuka koneksi TCP SYN baru
+ * yang langsung di-NAT MikroTik lewat link Backup aktif (tidak nyangkut di Conntrack netmap Metro lama).
+ */
+function defaultFlushOutboundSockets() {
+    let closed = 0;
+    for (const agent of [http.globalAgent, https.globalAgent]) {
+        const free = agent && agent.freeSockets;
+        if (!free || typeof free !== 'object') continue;
+        for (const [key, sockets] of Object.entries(free)) {
+            if (isLocalAgentKey(key) || !Array.isArray(sockets)) continue;
+            for (const sock of sockets.slice()) {
+                try {
+                    sock.destroy();
+                    closed += 1;
+                } catch (_) {}
+            }
+        }
+    }
+    if (closed > 0) {
+        logger.info(`[METRO-MONITOR] Memutus ${closed} idle HTTP/HTTPS socket lama agar failover langsung memakai jalur WAN aktif.`);
+    }
+    return closed;
+}
+
+let lastWaNudgeAt = 0;
+
+/**
+ * Bila pengiriman WA menggantung >4.5 detik tepat saat jalur WAN baru saja berpindah,
+ * besar kemungkinan WebSocket Baileys masih terikat di Conntrack jalur WAN lama yang mati.
+ * Tutup socket WS tersebut agar Baileys langsung reconnect lewat jalur Backup aktif
+ * dan whatsappOutboundQueue otomatis mengirim ulang baris pesan (tanpa duplikat, wa_message_id stabil).
+ */
+function defaultNudgeWhatsAppFailover() {
+    const nowMs = Date.now();
+    if (nowMs - lastWaNudgeAt < WA_FAILOVER_NUDGE_COOLDOWN_MS) return false;
+    try {
+        const sock = typeof global.getWhatsAppSocket === 'function' ? global.getWhatsAppSocket() : null;
+        if (sock && sock.ws && typeof sock.ws.close === 'function') {
+            lastWaNudgeAt = nowMs;
+            logger.warn('[METRO-MONITOR] Pengiriman WA tertahan saat transisi WAN — menutup WebSocket WA lama agar reconnect via jalur aktif.');
+            sock.ws.close();
+            return true;
+        }
+    } catch (err) {
+        logger.warn(`[METRO-MONITOR] Gagal me-refresh WebSocket WA saat failover: ${err.message}`);
+    }
+    return false;
+}
+
 const deps = {
     probeRoutes: defaultProbeRoutes,
     sendAdminMessage: defaultSendAdminMessage,
-    sendFcmAlert: defaultSendFcmAlert
+    sendFcmAlert: defaultSendFcmAlert,
+    flushOutboundSockets: defaultFlushOutboundSockets,
+    nudgeWhatsAppFailover: defaultNudgeWhatsAppFailover,
+    waFailoverNudgeMs: 4500,
+    waTickMaxWaitMs: 8000
 };
+
+async function dispatchTransitionAlerts({ cfg, waText, fcmPayload }) {
+    try {
+        deps.flushOutboundSockets();
+    } catch (_) {}
+
+    const tasks = [];
+
+    if (cfg.notify_fcm_admin_tech && fcmPayload) {
+        tasks.push(
+            Promise.resolve()
+                .then(() => deps.sendFcmAlert(fcmPayload))
+                .catch((err) => {
+                    logger.warn(`[METRO-MONITOR] Gagal dispatch FCM alert: ${err?.message || err}`);
+                })
+        );
+    }
+
+    if (cfg.notify_admin_wa && waText) {
+        const nudgeMs = Math.max(50, Number(deps.waFailoverNudgeMs) || 4500);
+        const maxWaitMs = Math.max(nudgeMs, Number(deps.waTickMaxWaitMs) || 8000);
+        let nudgeTimer = null;
+        let capTimer = null;
+
+        const waPromise = Promise.resolve()
+            .then(() => deps.sendAdminMessage(waText))
+            .catch((err) => {
+                logger.warn(`[METRO-MONITOR] Gagal dispatch WA admin: ${err?.message || err}`);
+            })
+            .finally(() => {
+                if (nudgeTimer) clearTimeout(nudgeTimer);
+                if (capTimer) clearTimeout(capTimer);
+            });
+
+        nudgeTimer = setTimeout(() => {
+            try { deps.nudgeWhatsAppFailover(); } catch (_) {}
+        }, nudgeMs);
+        if (typeof nudgeTimer.unref === 'function') nudgeTimer.unref();
+
+        const cappedWaWait = Promise.race([
+            waPromise,
+            new Promise((resolve) => {
+                capTimer = setTimeout(resolve, maxWaitMs);
+                if (typeof capTimer.unref === 'function') capTimer.unref();
+            })
+        ]);
+        tasks.push(cappedWaWait);
+    }
+
+    if (tasks.length) {
+        await Promise.allSettled(tasks);
+    }
+}
 
 const runtime = {
     state: 'normal', // 'normal' | 'backup' | 'down'
@@ -250,6 +395,7 @@ const runtime = {
 
 let busy = false;
 let timer = null;
+let activeIntervalMs = 0;
 
 function buildDownMessage(info, now) {
     const isTotalDown = info.state === 'down';
@@ -326,6 +472,8 @@ async function tick(now = new Date()) {
     if (!cfg.enabled) return runtime;
     if (busy) return runtime;
     busy = true;
+    const failThreshold = cfg.fail_threshold || FAIL_THRESHOLD;
+    const recoverThreshold = cfg.recover_threshold || RECOVER_THRESHOLD;
     try {
         const probe = await deps.probeRoutes(cfg);
         if (!probe || !probe.reachable) {
@@ -339,47 +487,44 @@ async function tick(now = new Date()) {
             runtime.failStreak = 0;
             runtime.pendingType = null;
 
-            if (runtime.state !== 'normal' && runtime.okStreak >= RECOVER_THRESHOLD) {
+            if (runtime.state !== 'normal' && runtime.okStreak >= recoverThreshold) {
                 const prevDownSince = runtime.downSince;
                 runtime.state = 'normal';
                 runtime.downSince = null;
                 runtime.jalur_utama = cfg.metro_interface || '';
                 runtime.gateway_aktif = '';
                 logger.info(`[METRO-MONITOR] Jalur utama Metro PULIH (${runtime.router || 'router'})`);
-                if (cfg.notify_admin_wa) {
-                    await deps.sendAdminMessage(buildRecoverMessage(runtime, prevDownSince, now));
-                }
-                if (cfg.notify_fcm_admin_tech) {
-                    await deps.sendFcmAlert(buildFcmRecoverPayload(runtime, prevDownSince, now));
-                }
+                await dispatchTransitionAlerts({
+                    cfg,
+                    waText: buildRecoverMessage(runtime, prevDownSince, now),
+                    fcmPayload: buildFcmRecoverPayload(runtime, prevDownSince, now)
+                });
             }
         } else {
             runtime.failStreak += 1;
             runtime.okStreak = 0;
             runtime.pendingType = probe.state;
 
-            if (runtime.state === 'normal' && runtime.failStreak >= FAIL_THRESHOLD) {
+            if (runtime.state === 'normal' && runtime.failStreak >= failThreshold) {
                 runtime.state = probe.state;
                 runtime.downSince = now.getTime();
                 runtime.jalur_utama = probe.jalur_utama || cfg.metro_interface || '';
                 runtime.gateway_aktif = probe.gateway_aktif || '';
                 logger.warn(`[METRO-MONITOR] Jalur utama Metro DOWN -> status ${probe.state} (${runtime.gateway_aktif || 'no gw'})`);
-                if (cfg.notify_admin_wa) {
-                    await deps.sendAdminMessage(buildDownMessage(probe, now));
-                }
-                if (cfg.notify_fcm_admin_tech) {
-                    await deps.sendFcmAlert(buildFcmDownPayload(probe, now));
-                }
-            } else if (runtime.state === 'backup' && probe.state === 'down' && runtime.failStreak >= FAIL_THRESHOLD) {
+                await dispatchTransitionAlerts({
+                    cfg,
+                    waText: buildDownMessage(probe, now),
+                    fcmPayload: buildFcmDownPayload(probe, now)
+                });
+            } else if (runtime.state === 'backup' && probe.state === 'down' && runtime.failStreak >= failThreshold) {
                 runtime.state = 'down';
                 runtime.gateway_aktif = '';
                 logger.error('[METRO-MONITOR] Eskalasi: backup ikut DOWN (semua jalur mati)');
-                if (cfg.notify_admin_wa) {
-                    await deps.sendAdminMessage(buildDownMessage(probe, now));
-                }
-                if (cfg.notify_fcm_admin_tech) {
-                    await deps.sendFcmAlert(buildFcmDownPayload(probe, now));
-                }
+                await dispatchTransitionAlerts({
+                    cfg,
+                    waText: buildDownMessage(probe, now),
+                    fcmPayload: buildFcmDownPayload(probe, now)
+                });
             } else if (runtime.state !== 'normal') {
                 runtime.jalur_utama = probe.jalur_utama || runtime.jalur_utama;
                 runtime.gateway_aktif = probe.gateway_aktif || runtime.gateway_aktif;
@@ -419,19 +564,33 @@ function resetRuntime() {
     runtime.gateway_aktif = '';
 }
 
+function scheduleIntervalTimer(intervalMs) {
+    const ms = Math.max(10 * 1000, Number(intervalMs) || POLL_INTERVAL_MS);
+    if (timer && activeIntervalMs === ms) return;
+    if (timer) {
+        clearInterval(timer);
+        timer = null;
+    }
+    activeIntervalMs = ms;
+    timer = setInterval(() => { tick().catch(() => {}); }, ms);
+    if (typeof timer.unref === 'function') timer.unref();
+}
+
 function start() {
     if (timer) return;
-    // Tunggu 15 detik setelah startup agar koneksi MikroTik & WhatsApp siap
-    setTimeout(() => { tick().catch(() => {}); }, 15 * 1000).unref();
-    timer = setInterval(() => { tick().catch(() => {}); }, POLL_INTERVAL_MS);
-    timer.unref();
-    logger.info('[METRO-MONITOR] Pemantau otomatis jalur Metro -> Admin WA siap (interval 30 detik).');
+    const cfg = config();
+    const intervalMs = (cfg.poll_interval_sec || 15) * 1000;
+    // Tunggu 12 detik setelah startup agar koneksi MikroTik & WhatsApp siap
+    setTimeout(() => { tick().catch(() => {}); }, 12 * 1000).unref();
+    scheduleIntervalTimer(intervalMs);
+    logger.info(`[METRO-MONITOR] Pemantau otomatis jalur Metro -> Admin WA & FCM siap (interval ${Math.round(intervalMs / 1000)} detik, ambang ${cfg.fail_threshold}x cek).`);
 }
 
 function stop() {
     if (timer) {
         clearInterval(timer);
         timer = null;
+        activeIntervalMs = 0;
     }
 }
 

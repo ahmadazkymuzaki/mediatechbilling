@@ -760,7 +760,7 @@
                                 <div class="saas-card-header">
                                     <div>
                                         <h5 class="saas-card-title"><i class="bi bi-hdd-network"></i>Monitoring Jalur Metro &amp; Failover Backup</h5>
-                                        <p class="saas-card-desc">Pilih interface jalur utama (Metro) dan interface backup dari MikroTik. Sistem memantau otomatis secara read-only setiap 30 detik.</p>
+                                        <p id="metroCardDesc" class="saas-card-desc">Pilih interface jalur utama (Metro) dan interface backup dari MikroTik. Sistem memantau otomatis secara read-only setiap 15 detik.</p>
                                     </div>
                                     <span id="metroLiveBadge" class="badge bg-secondary-subtle text-secondary border rounded-pill px-3 py-2 fw-semibold">
                                         <i class="bi bi-hourglass-split me-1"></i>Memuat status...
@@ -857,6 +857,30 @@
                                                 </div>
                                             </div>
                                             <div class="saas-field-help mt-1">Centang semua interface yang menjadi jalur cadangan saat Metro down.</div>
+                                        </div>
+                                    </div>
+
+                                    <!-- Interval & Sensitivitas Deteksi -->
+                                    <div class="row g-4 mb-4">
+                                        <div class="col-md-6">
+                                            <label class="saas-field-label" for="metroPollIntervalSelect">Interval Pengecekan Otomatis</label>
+                                            <select id="metroPollIntervalSelect" class="form-select metro-select">
+                                                <option value="10">Setiap 10 Detik (Sangat Cepat)</option>
+                                                <option value="15" selected>Setiap 15 Detik (Rekomendasi)</option>
+                                                <option value="20">Setiap 20 Detik</option>
+                                                <option value="30">Setiap 30 Detik</option>
+                                                <option value="60">Setiap 60 Detik</option>
+                                            </select>
+                                            <div class="saas-field-help mt-1">Seberapa sering sistem mengecek tabel route default MikroTik secara read-only.</div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="saas-field-label" for="metroFailThresholdSelect">Ambang Konfirmasi Down (Anti False-Alarm)</label>
+                                            <select id="metroFailThresholdSelect" class="form-select metro-select">
+                                                <option value="1">1x Cek Gagal (Langsung Kirim — Sensitif Flapping)</option>
+                                                <option value="2" selected>2x Cek Berturut-turut (Rekomendasi — Stabil)</option>
+                                                <option value="3">3x Cek Berturut-turut (Lebih Toleran)</option>
+                                            </select>
+                                            <div id="metroDelayEstimate" class="saas-field-help mt-1">Estimasi jeda deteksi: <strong>~15–30 detik</strong>. Push Firebase &amp; WA dikirim paralel lewat jalur aktif (Backup).</div>
                                         </div>
                                     </div>
 
@@ -1108,6 +1132,10 @@
         const $notifyAi = document.getElementById('metroNotifyAiSwitch');
         const $router = document.getElementById('metroRouterSelect');
         const $primary = document.getElementById('metroPrimaryIfaceSelect');
+        const $pollInterval = document.getElementById('metroPollIntervalSelect');
+        const $failThreshold = document.getElementById('metroFailThresholdSelect');
+        const $delayEstimate = document.getElementById('metroDelayEstimate');
+        const $cardDesc = document.getElementById('metroCardDesc');
         const $backupBox = document.getElementById('metroBackupIfaceBox');
         const $badge = document.getElementById('metroLiveBadge');
         const $routesWrap = document.getElementById('metroActiveRoutesWrap');
@@ -1118,8 +1146,24 @@
         const $btnCheck = document.getElementById('btnCheckMetroNow');
         const $btnSave = document.getElementById('btnSaveMetroConfig');
 
-        let savedConfig = { enabled: true, notify_admin_wa: true, notify_fcm_admin_tech: true, notify_ai_cs: true, router_id: '', metro_interface: '', backup_interfaces: [] };
+        let savedConfig = { enabled: true, notify_admin_wa: true, notify_fcm_admin_tech: true, notify_ai_cs: true, router_id: '', metro_interface: '', backup_interfaces: [], poll_interval_sec: 15, fail_threshold: 2, recover_threshold: 2 };
         let loadedIfaces = [];
+
+        function updateTimingSummary() {
+            const sec = parseInt($pollInterval?.value || '15', 10) || 15;
+            const thr = parseInt($failThreshold?.value || '2', 10) || 2;
+            const minSec = Math.max(1, (thr - 1) * sec);
+            const maxSec = thr * sec;
+            const rangeTxt = thr === 1 ? `~1–${sec} detik` : `~${minSec}–${maxSec} detik`;
+            if ($delayEstimate) {
+                $delayEstimate.innerHTML = `Estimasi jeda deteksi saat putus: <strong>${rangeTxt}</strong> (${thr}x cek @ ${sec} detik). Push Firebase &amp; WA dikirim paralel lewat jalur aktif.`;
+            }
+            if ($cardDesc) {
+                $cardDesc.textContent = `Pilih interface jalur utama (Metro) dan interface backup dari MikroTik. Sistem memantau otomatis secara read-only setiap ${sec} detik.`;
+            }
+        }
+        if ($pollInterval) $pollInterval.addEventListener('change', updateTimingSummary);
+        if ($failThreshold) $failThreshold.addEventListener('change', updateTimingSummary);
 
         function esc(s) {
             return String(s || '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1255,6 +1299,20 @@
                 $notifyAdmin.checked = !!savedConfig.notify_admin_wa;
                 $notifyFcm.checked = savedConfig.notify_fcm_admin_tech !== false;
                 $notifyAi.checked = !!savedConfig.notify_ai_cs;
+                if ($pollInterval) {
+                    const secVal = String(savedConfig.poll_interval_sec || 15);
+                    if (!Array.from($pollInterval.options).some((o) => o.value === secVal)) {
+                        const customOpt = document.createElement('option');
+                        customOpt.value = secVal;
+                        customOpt.textContent = `Setiap ${secVal} Detik`;
+                        $pollInterval.appendChild(customOpt);
+                    }
+                    $pollInterval.value = secVal;
+                }
+                if ($failThreshold) {
+                    $failThreshold.value = String(savedConfig.fail_threshold || 2);
+                }
+                updateTimingSummary();
 
                 const routers = data.routers || [];
                 let rHtml = '<option value="">Otomatis (Semua Router Aktif)</option>';
@@ -1311,7 +1369,9 @@
                     notify_ai_cs: $notifyAi.checked,
                     router_id: $router.value,
                     metro_interface: $primary.value,
-                    backup_interfaces: getSelectedBackups()
+                    backup_interfaces: getSelectedBackups(),
+                    poll_interval_sec: parseInt($pollInterval?.value || '15', 10) || 15,
+                    fail_threshold: parseInt($failThreshold?.value || '2', 10) || 2
                 };
                 const res = await fetch('/admin/settings/metro-monitor/save', {
                     method: 'POST',

@@ -429,7 +429,8 @@ async function checkUpstreamStatus(customer = null) {
             return { aktif: false };
         }
         const mm = metroMod.getState();
-        if (mm && mm.checkedAt && (Date.now() - mm.checkedAt < 60 * 1000)) {
+        const freshWindowMs = Math.max(60 * 1000, ((Number(metroCfg.poll_interval_sec) || 15) * 2 + 15) * 1000);
+        if (mm && mm.checkedAt && (Date.now() - mm.checkedAt < freshWindowMs)) {
             if (mm.state === 'backup' || mm.state === 'down') {
                 return {
                     aktif: true,

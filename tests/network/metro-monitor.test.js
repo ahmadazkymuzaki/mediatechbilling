@@ -95,3 +95,67 @@ test('analyzeMainDefaultRoutes: pencocokan interface Metro & Backup eksplisit da
     assert.equal(down.jalur_utama, 'ether1_IFORTE');
     assert.equal(down.gateway_aktif, 'ether4_MINI, ether6_INDIBIZ');
 });
+
+test('metroMonitor: FCM terkirim paralel tanpa terblokir socket WA yang menggantung saat failover ke Backup', async () => {
+    metroMonitor.resetRuntime();
+    const prevNudgeMs = metroMonitor.deps.waFailoverNudgeMs;
+    const prevMaxWaitMs = metroMonitor.deps.waTickMaxWaitMs;
+    const prevFlush = metroMonitor.deps.flushOutboundSockets;
+    const prevNudge = metroMonitor.deps.nudgeWhatsAppFailover;
+
+    let flushed = 0;
+    let nudged = 0;
+    let fcmDeliveredAt = 0;
+    let resolveHangingWa = null;
+
+    try {
+        metroMonitor.deps.waFailoverNudgeMs = 60;
+        metroMonitor.deps.waTickMaxWaitMs = 140;
+        metroMonitor.deps.flushOutboundSockets = () => { flushed += 1; return 1; };
+        metroMonitor.deps.nudgeWhatsAppFailover = () => { nudged += 1; return true; };
+
+        metroMonitor.deps.probeRoutes = async () => ({
+            reachable: true,
+            state: 'backup',
+            router: 'MEDIATECH',
+            jalur_utama: 'SFP3_INPUT METRO IFORTE',
+            gateway_aktif: 'ether6_INDIBIZ'
+        });
+        metroMonitor.deps.sendFcmAlert = async () => {
+            fcmDeliveredAt = Date.now();
+            return 2;
+        };
+        metroMonitor.deps.sendAdminMessage = () => new Promise((resolve) => {
+            resolveHangingWa = resolve;
+        });
+
+        const t0 = Date.now();
+        // Cek ke-1 (streak 1)
+        await metroMonitor.tick(new Date(t0));
+        assert.equal(fcmDeliveredAt, 0);
+
+        // Cek ke-2 (transisi normal -> backup): WA sengaja dibuat menggantung, tapi FCM wajib langsung terkirim & WS WA di-nudge!
+        const startedAt = Date.now();
+        await metroMonitor.tick(new Date(t0 + 15000));
+        const elapsedMs = Date.now() - startedAt;
+
+        assert.ok(fcmDeliveredAt > 0, 'Push Firebase harus langsung terkirim meski WA masih menggantung');
+        assert.ok(fcmDeliveredAt - startedAt < 80, `FCM tidak boleh menunggu timeout WA (selesai dalam ${fcmDeliveredAt - startedAt}ms)`);
+        assert.equal(flushed, 1, 'Idle HTTP/HTTPS socket harus di-flush saat failover');
+        assert.equal(nudged, 1, 'WebSocket WA yang nyangkut di jalur lama harus di-nudge agar reconnect via Backup');
+        assert.ok(elapsedMs < 400, `tick() tidak boleh terkunci puluhan detik (elapsed ${elapsedMs}ms)`);
+        assert.equal(metroMonitor.getState().state, 'backup');
+    } finally {
+        if (resolveHangingWa) resolveHangingWa(1);
+        metroMonitor.deps.waFailoverNudgeMs = prevNudgeMs;
+        metroMonitor.deps.waTickMaxWaitMs = prevMaxWaitMs;
+        metroMonitor.deps.flushOutboundSockets = prevFlush;
+        metroMonitor.deps.nudgeWhatsAppFailover = prevNudge;
+    }
+});
+
+test('metroMonitor: clamp poll_interval_sec & fail_threshold berjalan aman', () => {
+    const cfgDefault = metroMonitor.config();
+    assert.ok(cfgDefault.poll_interval_sec >= 10 && cfgDefault.poll_interval_sec <= 120);
+    assert.ok(cfgDefault.fail_threshold >= 1 && cfgDefault.fail_threshold <= 5);
+});
