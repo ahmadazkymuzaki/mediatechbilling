@@ -3,6 +3,8 @@
  * (kunci salah, kuota habis, timeout, model dicabut), otomatis lanjut ke model berikutnya.
  * Kunci API hanya dibaca dari pengaturan/.env dan tidak pernah dicatat ke log.
  */
+const http = require('http');
+const https = require('https');
 const axios = require('axios');
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const { getSetting } = require('../config/settingsManager');
@@ -14,15 +16,39 @@ const DEFAULT_MODELS = {
     openai: ['gpt-4o-mini']
 };
 const ORDER = ['claude', 'gemini', 'openai'];
-const TIMEOUT_MS = 30000;
+const TIMEOUT_MS = 18000;
 const BREAKER = { failures: 2, pauseMs: 60 * 1000 };
-const TRANSIENT_RETRY_DELAY_MS = 1200;
+const TRANSIENT_RETRY_DELAY_MS = 1000;
+
+function isNetworkTransportError(error) {
+    const code = String(error?.code || '').toUpperCase();
+    if (['ECONNRESET', 'ETIMEDOUT', 'ECONNABORTED', 'ENETUNREACH', 'EHOSTUNREACH', 'EAI_AGAIN'].includes(code)) return true;
+    const msg = String(error?.message || '').toLowerCase();
+    return msg === 'timeout' || msg.includes('timeout') || msg.includes('socket hang up') || msg.includes('network error') || msg.includes('fetch failed');
+}
+
+function flushExternalIdleSockets() {
+    for (const agent of [http.globalAgent, https.globalAgent]) {
+        const free = agent && agent.freeSockets;
+        if (!free || typeof free !== 'object') continue;
+        for (const [key, list] of Object.entries(free)) {
+            const host = String(key || '').split(':')[0].toLowerCase();
+            if (host === 'localhost' || host === '127.0.0.1' || host.startsWith('192.168.') || host.startsWith('10.')) continue;
+            if (Array.isArray(list)) {
+                for (const s of list.slice()) {
+                    try { s.destroy(); } catch (_) {}
+                }
+            }
+        }
+    }
+}
 
 function isTransientAiError(error) {
     const status = Number(error?.response?.status || error?.status || 0);
     if (status === 429 || status === 503) return true;
+    if (isNetworkTransportError(error)) return true;
     const msg = String(error?.message || '').toLowerCase();
-    return msg === 'timeout' || msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('503');
+    return msg.includes('429') || msg.includes('resource_exhausted') || msg.includes('503');
 }
 
 const keyOf = {
@@ -119,6 +145,9 @@ async function complete({ system, messages, maxTokens = 1024 }) {
                 return { text, provider, model };
             } catch (error) {
                 lastErr = error;
+                if (isNetworkTransportError(error)) {
+                    flushExternalIdleSockets();
+                }
                 if (attempt === 0 && isTransientAiError(error)) {
                     logger.warn(`[AI] ${id} transient error (${brief(error)}), retry 1x dalam ${TRANSIENT_RETRY_DELAY_MS}ms...`);
                     await new Promise((r) => setTimeout(r, TRANSIENT_RETRY_DELAY_MS));

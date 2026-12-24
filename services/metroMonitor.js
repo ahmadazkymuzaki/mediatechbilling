@@ -388,6 +388,10 @@ const runtime = {
     pendingType: null,
     downSince: null,
     checkedAt: 0,
+    lastAnomalyAt: 0,
+    lastAnomalyState: null,
+    lastRecoveredAt: 0,
+    lastGatewayAktif: '',
     router: '',
     jalur_utama: '',
     gateway_aktif: ''
@@ -491,6 +495,7 @@ async function tick(now = new Date()) {
                 const prevDownSince = runtime.downSince;
                 runtime.state = 'normal';
                 runtime.downSince = null;
+                runtime.lastRecoveredAt = now.getTime();
                 runtime.jalur_utama = cfg.metro_interface || '';
                 runtime.gateway_aktif = '';
                 logger.info(`[METRO-MONITOR] Jalur utama Metro PULIH (${runtime.router || 'router'})`);
@@ -504,6 +509,9 @@ async function tick(now = new Date()) {
             runtime.failStreak += 1;
             runtime.okStreak = 0;
             runtime.pendingType = probe.state;
+            runtime.lastAnomalyAt = now.getTime();
+            runtime.lastAnomalyState = probe.state;
+            if (probe.gateway_aktif) runtime.lastGatewayAktif = probe.gateway_aktif;
 
             if (runtime.state === 'normal' && runtime.failStreak >= failThreshold) {
                 runtime.state = probe.state;
@@ -559,6 +567,10 @@ function resetRuntime() {
     runtime.pendingType = null;
     runtime.downSince = null;
     runtime.checkedAt = 0;
+    runtime.lastAnomalyAt = 0;
+    runtime.lastAnomalyState = null;
+    runtime.lastRecoveredAt = 0;
+    runtime.lastGatewayAktif = '';
     runtime.router = '';
     runtime.jalur_utama = '';
     runtime.gateway_aktif = '';

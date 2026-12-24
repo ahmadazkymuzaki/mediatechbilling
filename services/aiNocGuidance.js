@@ -7,13 +7,22 @@
 const NO_NAMES = 'Jangan menyebut nama perangkat, lokasi, atau pelanggan lain, dan jangan menjanjikan waktu pasti perbaikan.';
 
 function massSteps(v, recovery, reason) {
+    let lead = 'Sampaikan dengan sopan bahwa sistem mendeteksi gangguan jaringan di area pelanggan dan tim sedang menangani; ini bukan masalah di modem atau pengaturan pelanggan.';
+    if (v.code === 'METRO_DOWN') {
+        lead = 'Sampaikan dengan sopan bahwa saat ini sedang ada gangguan dari pusat (jalur utama Metro dan jalur cadangan sedang down) sehingga internet belum dapat digunakan dan tim sedang menangani.';
+    } else if (v.code === 'METRO_BACKUP_MODE') {
+        lead = 'Sampaikan dengan sopan dan jelas bahwa saat ini sedang ada gangguan dari pusat pada jalur utama Metro, sehingga layanan otomatis dialihkan ke jalur cadangan (backup) yang kapasitasnya terbatas dan membuat koneksi melambat atau kurang stabil; ini BUKAN masalah pada modem pelanggan.';
+    } else if (v.code === 'METRO_INTERMITTENT') {
+        lead = 'Sampaikan dengan sopan bahwa sistem baru saja mendeteksi gangguan putus-nyambung sesaat (intermittent) dari jalur pusat Metro yang sempat dialihkan ke jalur backup dan saat ini sedang dalam proses stabilisasi serta pemantauan tim; ini BUKAN masalah pada modem pelanggan.';
+    } else if (v.code === 'PON_AREA_POWER_OUTAGE') {
+        lead = 'Sampaikan dengan sopan bahwa sistem mendeteksi banyak perangkat di area pelanggan mati bersamaan, kemungkinan karena pemadaman listrik di area tersebut; layanan akan normal setelah listrik menyala.';
+    }
     const steps = [
-        'Sampaikan dengan sopan bahwa sistem mendeteksi gangguan jaringan di area pelanggan dan tim sedang menangani; ini bukan masalah di modem atau pengaturan pelanggan.',
-        `Tidak perlu restart modem atau menunggu teknisi datang ke rumah. ${NO_NAMES}`
+        lead,
+        `JANGAN menyuruh cabut-colok adaptor, Tidak perlu restart modem, dan jangan menjanjikan teknisi datang ke rumah. ${NO_NAMES}`
     ];
     if (reason) steps.push(`Tim kami menginformasikan penyebabnya: "${reason}". Sampaikan penyebab ini apa adanya, jangan menambah detail baru dan jangan menjanjikan waktu selesai.`);
-    if (recovery) steps.push('Sampaikan bahwa begitu koneksi pulih, kami kabari otomatis di chat ini.');
-    if (v.code === 'PON_AREA_POWER_OUTAGE') steps[0] = 'Sampaikan dengan sopan bahwa sistem mendeteksi banyak perangkat di area pelanggan mati bersamaan, kemungkinan karena pemadaman listrik di area tersebut; layanan akan normal setelah listrik menyala.';
+    if (recovery) steps.push('Sampaikan bahwa begitu koneksi pulih dan stabil kembali, kami kabari otomatis di chat ini.');
     return steps;
 }
 

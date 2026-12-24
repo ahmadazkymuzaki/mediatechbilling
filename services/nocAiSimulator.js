@@ -47,8 +47,16 @@ async function simulate({ customerId, message, withReply = false, now = Date.now
             const out = await get('ai', './geminiAi').generateCsResponse(ctx, message, undefined, { diagnosis, history: [] });
             const text = out && typeof out === 'object' ? (out.text || out.reply) : out;
             reply = text ? String(esc.extract(String(text)).text || text) : null;
+            if (!reply && typeof diag.buildDeterministicFallbackReply === 'function') {
+                reply = diag.buildDeterministicFallbackReply(ctx, diagnosis);
+            }
             if (!reply) replyError = 'AI tidak memberi balasan (semua model gagal atau kunci belum diisi)';
-        } catch (e) { replyError = e.message; }
+        } catch (e) {
+            if (typeof diag.buildDeterministicFallbackReply === 'function') {
+                reply = diag.buildDeterministicFallbackReply(customer, diagnosis);
+            }
+            if (!reply) replyError = e.message;
+        }
     }
 
     return {

@@ -13,7 +13,7 @@ const WATCH_MAX_MS = 24 * 3600 * 1000;
 const MAX_CHECKS_PER_TICK = 40;
 const MAX_SEND_FAILURES = 3;
 
-const deps = { store: null, config: null, now: () => Date.now(), pppoeStatus: null, send: null, loadCustomer: null, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
+const deps = { store: null, config: null, now: () => Date.now(), pppoeStatus: null, checkUpstreamStatus: null, send: null, loadCustomer: null, sleep: (ms) => new Promise((r) => setTimeout(r, ms)) };
 const store = () => deps.store || require('./nocAiStore');
 const config = () => (deps.config ? deps.config() : require('./nocAiConfig').get());
 
@@ -24,6 +24,7 @@ async function loadCustomer(id) {
     return require('./dbService').dbGet('SELECT id, name, phone, status, pppoe_username, static_ip, router_id FROM customers WHERE id = ?', [id]);
 }
 const checkPppoe = (c) => (deps.pppoeStatus || require('./aiDiagnosis').pppoeStatus)(c);
+const checkUpstream = (c) => (deps.checkUpstreamStatus || require('./aiDiagnosis').checkUpstreamStatus)(c);
 const sendWa = (phone, text) => (deps.send ? deps.send(phone, text) : require('../config/sendMessage').sendMessage(phone, text, { kind: 'noc_recovery' }));
 
 function recoveryText(name, reason) {
@@ -51,9 +52,20 @@ async function tick() {
         try {
             const customer = await loadCustomer(w.customer_id);
             if (!customer || String(customer.status).toLowerCase() !== 'active') { await st.setWatcherStatus(w.id, 'dismissed', now); continue; }
+            const isMetroScope = w.scope === 'metro' || /^METRO_/.test(String(w.verdict_code || ''));
+            if (isMetroScope) {
+                const up = await checkUpstream(customer).catch(() => ({ aktif: true }));
+                if (!up || up.aktif) {
+                    if (w.stable_since) await st.updateWatcher(w.id, { stableSince: null, note: w.note });
+                    continue;
+                }
+            }
             const mk = await checkPppoe(customer);
-            if (!mk || !mk.tersedia) continue; // tidak terbaca: jangan simpulkan pulih
-            if (!mk.online) { if (w.stable_since) await st.updateWatcher(w.id, { stableSince: null, note: w.note }); continue; }
+            const noRouterAccount = isMetroScope && mk && mk.catatan === 'akun tidak ditemukan di router';
+            if (!noRouterAccount) {
+                if (!mk || !mk.tersedia) continue; // tidak terbaca: jangan simpulkan pulih
+                if (!mk.online) { if (w.stable_since) await st.updateWatcher(w.id, { stableSince: null, note: w.note }); continue; }
+            }
             if (!w.stable_since) { await st.updateWatcher(w.id, { stableSince: new Date(now).toISOString(), note: w.note }); if (stableMs > 0) continue; }
             else if (now - Date.parse(w.stable_since) < stableMs) continue;
 

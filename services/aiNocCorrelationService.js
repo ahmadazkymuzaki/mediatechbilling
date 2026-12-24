@@ -185,8 +185,9 @@ async function correlate({ customer, mikrotik = null, modem = null, upstream = n
     // ---- Lapis 1
     if (!off(1, 'metro')) {
         const up = upstream || (deps.upstream ? await deps.upstream(customer).catch(() => null) : null);
-        if (up && up.aktif && up.jenis === 'down') { setL(1, 'detected', 'Metro dan jalur cadangan down'); return stop(1, { code: 'METRO_DOWN', scope: 'metro', ringkasan: 'Gangguan dari pusat: jaringan utama dan jalur cadangan sedang bermasalah sehingga internet belum dapat digunakan. Tim sedang menangani.', rekomendasi: 'Tidak perlu restart modem; tidak ada tiket individu.' }); }
-        if (up && up.aktif) { setL(1, 'detected', 'Metro utama bermasalah, memakai backup'); return stop(1, { code: 'METRO_BACKUP_MODE', scope: 'metro', ringkasan: 'Gangguan dari pusat pada jaringan utama; layanan dialihkan ke jalur cadangan sehingga kecepatan dapat melambat.', rekomendasi: 'Tidak perlu restart modem; tidak ada tiket individu.' }); }
+        if (up && up.aktif && up.jenis === 'down') { setL(1, 'detected', 'Metro dan jalur cadangan down'); return stop(1, { code: 'METRO_DOWN', scope: 'metro', ringkasan: 'Gangguan dari pusat: jaringan utama dan jalur cadangan sedang bermasalah sehingga internet belum dapat digunakan. Tim sedang menangani.', rekomendasi: 'Dilarang menyuruh cabut-colok/restart modem; tahan tiket individu.' }); }
+        if (up && up.aktif && up.jenis === 'intermittent') { setL(1, 'detected', 'Metro utama baru saja putus-nyambung (intermittent)'); return stop(1, { code: 'METRO_INTERMITTENT', scope: 'metro', ringkasan: 'Gangguan putus-nyambung (intermittent) dari jalur utama pusat yang sempat beralih ke jalur cadangan dan saat ini sedang dalam proses stabilisasi oleh tim.', rekomendasi: 'Dilarang menyuruh cabut-colok/restart modem; tahan tiket individu.' }); }
+        if (up && up.aktif) { setL(1, 'detected', 'Metro utama bermasalah, memakai backup'); return stop(1, { code: 'METRO_BACKUP_MODE', scope: 'metro', ringkasan: 'Gangguan dari pusat pada jaringan utama; layanan dialihkan ke jalur cadangan (backup) sehingga kecepatan dapat melambat atau terasa kurang stabil.', rekomendasi: 'Dilarang menyuruh cabut-colok/restart modem; tahan tiket individu.' }); }
         setL(1, 'ok');
     }
 

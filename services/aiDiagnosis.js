@@ -7,7 +7,7 @@ const logger = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
 
 const deps = {};
-const NETWORK_INTENT = /(internet|inet|wifi|wi-fi|lambat|lemot|lelet|mati|putus|down|offline|los\b|merah|gangguan|error|ngelag|lag|ping|buffering|loading|tidak bisa|ga bisa|gak bisa|nggak bisa|koneksi|sinyal|modem|router|onu|buka|redaman|indikator|kedip|perangkat|device|ssid)/i;
+const NETWORK_INTENT = /(internet|inet|wifi|wi-fi|lambat|lemot|lelet|mati|putus|down|offline|los\b|merah|gangguan|error|ngelag|lag|ping|buffering|loading|muter|patah|hilang\s*timbul|rto\b|dc\b|disconnect|trouble|trabel|mainten|bengong|macet|jelek|parah|tidak bisa|ga bisa|gak bisa|nggak bisa|ga jalan|gak jalan|nggak jalan|susah\s*(buka|konek|nyambung)|koneksi|sinyal|modem|router|onu|buka|redaman|indikator|kedip|perangkat|device|ssid)/i;
 
 const needsNetworkCheck = (text) => NETWORK_INTENT.test(String(text || ''));
 
@@ -229,13 +229,22 @@ function conclude({ customer, tagihanBelumLunas = [], mikrotik = null, modem = n
     if (upstream?.aktif) {
         if (upstream.jenis === 'down') {
             kesimpulan.push('Sedang ada GANGGUAN DARI PUSAT (jaringan utama Metro dan jalur cadangan sedang down): internet belum dapat digunakan. Tim sedang menangani.');
-            langkah.push('Sampaikan dengan sopan bahwa saat ini sedang ada gangguan dari pusat sehingga internet belum dapat digunakan dan tim sedang menangani; tidak perlu restart modem atau membuat laporan baru.');
+            langkah.push('Sampaikan dengan sopan bahwa saat ini sedang ada gangguan dari pusat sehingga internet belum dapat digunakan dan tim sedang menangani; JANGAN menyuruh cabut-colok adaptor, tidak perlu restart modem atau membuat laporan baru.');
             return { kesimpulan, langkah };
         }
-        const customerOffline = mikrotik?.tersedia && !mikrotik.online && !mikrotik.nonaktif;
-        kesimpulan.push('Sedang ada GANGGUAN DARI PUSAT pada jaringan utama Metro; saat ini layanan otomatis dialihkan ke jalur cadangan (backup) sehingga kecepatan internet melambat dari biasanya karena kapasitas jalur backup terbatas.');
-        if (!customerOffline) {
-            langkah.push('Sampaikan dengan sopan dan jelas bahwa saat ini sedang ada gangguan dari pusat (jaringan utama Metro) dan koneksi sedang menggunakan jalur cadangan/backup sehingga kecepatan sementara melambat. Mohon maaf atas ketidaknyamanannya, tim sedang memantau pemulihan dari pusat, dan tidak perlu restart modem atau membuat laporan baru.');
+        if (upstream.jenis === 'intermittent') {
+            kesimpulan.push('Barusan terdeteksi GANGGUAN PUTUS-NYAMBUNG / INTERMITTENT DARI PUSAT pada jaringan utama Metro yang sempat beralih ke jalur cadangan (backup) dan saat ini sedang dalam proses stabilisasi.');
+            langkah.push('Sampaikan dengan sopan bahwa sistem kami baru saja mendeteksi gangguan putus-nyambung sesaat (intermittent) dari jalur pusat Metro dan tim sedang memantau stabilisasinya. Tegaskan bahwa masalah berasal dari jalur pusat (bukan dari modem pelanggan), sehingga JANGAN menyuruh cabut-colok adaptor, tidak perlu restart modem atau membuat laporan baru.');
+            return { kesimpulan, langkah };
+        }
+        const rx = modem?.redaman_dbm;
+        const hasPhysicalOpticalFault = Boolean(
+            mikrotik?.tersedia && !mikrotik.online && !mikrotik.nonaktif
+            && rx !== null && rx !== undefined && rx <= -27
+        );
+        kesimpulan.push('Sedang ada GANGGUAN DARI PUSAT pada jaringan utama Metro; saat ini layanan otomatis dialihkan ke jalur cadangan (backup) sehingga kecepatan internet melambat atau kurang stabil dari biasanya karena kapasitas jalur backup terbatas.');
+        if (!hasPhysicalOpticalFault) {
+            langkah.push('Sampaikan dengan sopan dan jelas bahwa saat ini sedang ada gangguan dari pusat (jaringan utama Metro) dan koneksi otomatis menggunakan jalur cadangan/backup sehingga kecepatan sementara melambat atau kurang stabil. Tegaskan ini bukan masalah di modem pelanggan: JANGAN menyuruh cabut-colok adaptor, tidak perlu restart modem atau membuat laporan baru.');
             return { kesimpulan, langkah };
         }
     }
@@ -413,24 +422,38 @@ function analyzeMainDefaultRoutes(routes, primaryGateway = '', options = {}) {
     return { aktif: false };
 }
 
-const UPSTREAM_CACHE_TTL_MS = 30 * 1000;
+const UPSTREAM_CACHE_TTL_MS = 10 * 1000;
+const RECENT_METRO_RECOVER_MS = 3 * 60 * 1000; // 3 menit pasca-pulih dari failover
+const RECENT_METRO_ANOMALY_MS = 90 * 1000;     // 90 detik sejak 1x probe gagal (intermittent flapping)
 let upstreamCache = { checkedAt: 0, value: null };
 
-/** Pantau status jalur utama (Metro) vs backup langsung dari MikroTik (read-only, cache 30 detik). */
-async function checkUpstreamStatus(customer = null) {
+function recentMetroFlapNotice(mm, metroCfg, now = Date.now()) {
+    if (!mm) return null;
+    const recentRecover = mm.lastRecoveredAt && (now - mm.lastRecoveredAt < RECENT_METRO_RECOVER_MS);
+    const recentAnomaly = mm.lastAnomalyAt && (now - mm.lastAnomalyAt < RECENT_METRO_ANOMALY_MS);
+    if (!recentRecover && !recentAnomaly) return null;
+    return {
+        aktif: true,
+        jenis: 'intermittent',
+        sumber: 'metro_monitor_recent',
+        router: mm.router || '',
+        jalur_utama: mm.jalur_utama || metroCfg?.metro_interface || '',
+        gateway_aktif: mm.lastGatewayAktif || mm.gateway_aktif || ''
+    };
+}
+
+function fastUpstreamNotice() {
     const manual = upstreamNotice();
     if (manual.aktif) return manual;
-
-    let metroCfg = null;
+    if (deps.checkUpstreamStatus) return manual;
     try {
         const metroMod = require('./metroMonitor');
-        metroCfg = metroMod.config();
-        if (!metroCfg.enabled || !metroCfg.notify_ai_cs) {
-            return { aktif: false };
-        }
+        const metroCfg = metroMod.config();
+        if (!metroCfg.enabled || !metroCfg.notify_ai_cs) return { aktif: false };
         const mm = metroMod.getState();
+        const now = Date.now();
         const freshWindowMs = Math.max(60 * 1000, ((Number(metroCfg.poll_interval_sec) || 15) * 2 + 15) * 1000);
-        if (mm && mm.checkedAt && (Date.now() - mm.checkedAt < freshWindowMs)) {
+        if (mm && mm.checkedAt && (now - mm.checkedAt < freshWindowMs)) {
             if (mm.state === 'backup' || mm.state === 'down') {
                 return {
                     aktif: true,
@@ -441,7 +464,48 @@ async function checkUpstreamStatus(customer = null) {
                     gateway_aktif: mm.gateway_aktif || ''
                 };
             }
+            const flap = recentMetroFlapNotice(mm, metroCfg, now);
+            if (flap) return flap;
+        }
+    } catch (_) {}
+    return { aktif: false };
+}
+
+/** Pantau status jalur utama (Metro) vs backup langsung dari MikroTik (read-only). */
+async function checkUpstreamStatus(customer = null) {
+    const manual = upstreamNotice();
+    if (manual.aktif) return manual;
+
+    let metroCfg = null;
+    let mm = null;
+    const now = Date.now();
+    try {
+        const metroMod = require('./metroMonitor');
+        metroCfg = metroMod.config();
+        if (!metroCfg.enabled || !metroCfg.notify_ai_cs) {
             return { aktif: false };
+        }
+        mm = metroMod.getState();
+        const freshWindowMs = Math.max(60 * 1000, ((Number(metroCfg.poll_interval_sec) || 15) * 2 + 15) * 1000);
+        if (mm && mm.checkedAt && (now - mm.checkedAt < freshWindowMs)) {
+            if (mm.state === 'backup' || mm.state === 'down') {
+                return {
+                    aktif: true,
+                    jenis: mm.state,
+                    sumber: 'metro_monitor',
+                    router: mm.router || '',
+                    jalur_utama: mm.jalur_utama || '',
+                    gateway_aktif: mm.gateway_aktif || ''
+                };
+            }
+            // Hanya langsung percaya 'normal' tanpa live-check bila pengecekan sangat baru (<8 detik) DAN failStreak == 0.
+            // Bila failStreak > 0 (sedang intermittent/menunggu cek ke-2) atau sudah >8 detik sejak tick terakhir,
+            // lanjut verifikasi live /ip/route/print agar drop mendadak langsung tertangkap detik ini juga!
+            if ((mm.failStreak || 0) === 0 && (now - mm.checkedAt < 8000)) {
+                const flap = recentMetroFlapNotice(mm, metroCfg, now);
+                if (flap) return flap;
+                return { aktif: false };
+            }
         }
     } catch (_) {}
 
@@ -449,34 +513,49 @@ async function checkUpstreamStatus(customer = null) {
     try {
         const ua = require('./upstreamAlert');
         alertCfg = ua.config() || {};
-        if (alertCfg.mode === 'auto' && ua.runtime?.checkedAt && (Date.now() - ua.runtime.checkedAt < 90 * 1000)) {
+        if (alertCfg.mode === 'auto' && ua.runtime?.checkedAt && (now - ua.runtime.checkedAt < 90 * 1000)) {
             if (ua.runtime.state === 'backup' || ua.runtime.state === 'down') {
                 return { aktif: true, jenis: ua.runtime.state, sumber: 'upstream_alert_runtime', gateway_aktif: ua.runtime.gateway || '' };
             }
         }
     } catch (_) {}
 
-    if (upstreamCache.value && (Date.now() - upstreamCache.checkedAt < UPSTREAM_CACHE_TTL_MS)) {
+    if (upstreamCache.value && (now - upstreamCache.checkedAt < UPSTREAM_CACHE_TTL_MS)) {
+        if (!upstreamCache.value.aktif) {
+            const flap = recentMetroFlapNotice(mm, metroCfg, now);
+            if (flap) return flap;
+        }
         return upstreamCache.value;
     }
 
     try {
         const { dbAll } = require('./dbService');
         const { getMikrotikConnection } = require('../config/mikrotik');
-        const targetRouterId = metroCfg?.router_id || alertCfg.routerId || customer?.router_id || null;
+        // PENTING: Jangan memakai customer.router_id (bisa menunjuk ke router cabang seperti Maos),
+        // karena jalur Metro Pusat berada di router utama!
+        const targetRouterId = metroCfg?.router_id || alertCfg.routerId || null;
         let routers = targetRouterId
             ? await dbAll('SELECT * FROM routers WHERE id = ? AND is_active = 1', [targetRouterId])
-            : await dbAll('SELECT * FROM routers WHERE is_active = 1');
+            : await dbAll('SELECT * FROM routers WHERE is_active = 1 ORDER BY id ASC');
         if (!routers.length && targetRouterId) {
-            routers = await dbAll('SELECT * FROM routers WHERE is_active = 1');
+            routers = await dbAll('SELECT * FROM routers WHERE is_active = 1 ORDER BY id ASC');
         }
 
+        const wantedMetro = String(metroCfg?.metro_interface || '').trim().toLowerCase();
         let result = { aktif: false };
         for (const router of routers) {
             try {
                 const conn = await getMikrotikConnection(router);
                 if (!conn) continue;
                 const routes = await withTimeout(conn.write('/ip/route/print'), 3000);
+                if (!targetRouterId && wantedMetro && Array.isArray(routes)) {
+                    const hasMetroIface = routes.some((r) => {
+                        const gw = String(r.gateway || '').toLowerCase();
+                        const imm = String(r['immediate-gw'] || '').toLowerCase();
+                        return gw.includes(wantedMetro) || imm.includes(wantedMetro);
+                    });
+                    if (!hasMetroIface) continue;
+                }
                 const checked = analyzeMainDefaultRoutes(routes, alertCfg.primaryGateway || '', {
                     metroInterface: metroCfg?.metro_interface || '',
                     backupInterfaces: metroCfg?.backup_interfaces || []
@@ -490,9 +569,15 @@ async function checkUpstreamStatus(customer = null) {
             }
         }
         upstreamCache = { checkedAt: Date.now(), value: result };
+        if (!result.aktif) {
+            const flap = recentMetroFlapNotice(mm, metroCfg, Date.now());
+            if (flap) return flap;
+        }
         return result;
     } catch (error) {
         logger.warn(`[AI-DIAG] upstream check error: ${error.message}`);
+        const flap = recentMetroFlapNotice(mm, metroCfg, Date.now());
+        if (flap) return flap;
         return { aktif: false };
     }
 }
@@ -509,8 +594,8 @@ async function diagnose(customer, text, history = []) {
         ? await Promise.all([
             withTimeout((deps.pppoeStatus || pppoeStatus)(customer), 6000).catch((e) => ({ tersedia: false, alasan: `pengecekan gagal (${e.message})` })),
             withTimeout((deps.modemData || modemData)(customer), 4000).catch(() => null),
-            withTimeout((deps.checkUpstreamStatus || checkUpstreamStatus)(customer), 3500).catch(() => upstreamNotice())])
-        : [null, null, upstreamNotice()];
+            withTimeout((deps.checkUpstreamStatus || checkUpstreamStatus)(customer), 3500).catch(() => fastUpstreamNotice())])
+        : [null, null, fastUpstreamNotice()];
     const upstream = liveUpstream || { aktif: false };
     let verdict = (live || upstream.aktif || String(customer.status).toLowerCase() !== 'active')
         ? conclude({ customer, tagihanBelumLunas: unpaid, mikrotik, modem, upstream }) : null;
@@ -518,17 +603,24 @@ async function diagnose(customer, text, history = []) {
     // kegagalannya tidak boleh menggagalkan diagnosis dasar.
     let noc = null;
     const blocked = verdict && (verdict.kesimpulan || []).some((k) => /DIISOLIR|NONAKTIF/.test(k));
-    if (live && !blocked && String(customer.status).toLowerCase() === 'active') {
+    const hasPhysicalOpticalFault = Boolean(
+        mikrotik?.tersedia && !mikrotik.online && !mikrotik.nonaktif
+        && modem?.redaman_dbm !== null && modem?.redaman_dbm !== undefined && modem.redaman_dbm <= -27
+    );
+    if ((live || upstream.aktif) && !blocked && String(customer.status).toLowerCase() === 'active') {
         try {
             const correlation = require('./aiNocCorrelationService');
             noc = await withTimeout((deps.nocCorrelate || correlation.correlate)({ customer, mikrotik, modem, upstream }), 2500);
-            if (noc && noc.verdict && !/^METRO_/.test(noc.verdict.code)) {
-                let reason = null;
-                if (noc.verdict.mass) {
-                    try { const ask = require('./aiNocAdminAsk'); reason = await ask.reasonFor(ask.scopeKeyOf(noc.verdict, noc.topologi)); } catch (_) { reason = null; }
+            if (noc && noc.verdict) {
+                const isMetroVerdict = /^METRO_/.test(noc.verdict.code);
+                if (!isMetroVerdict || !hasPhysicalOpticalFault) {
+                    let reason = null;
+                    if (noc.verdict.mass) {
+                        try { const ask = require('./aiNocAdminAsk'); reason = await ask.reasonFor(ask.scopeKeyOf(noc.verdict, noc.topologi)); } catch (_) { reason = null; }
+                    }
+                    if (reason) noc.alasan_tim = reason;
+                    verdict = require('./aiNocGuidance').apply(verdict, noc.verdict, require('./nocAiConfig').get(), reason);
                 }
-                if (reason) noc.alasan_tim = reason;
-                verdict = require('./aiNocGuidance').apply(verdict, noc.verdict, require('./nocAiConfig').get(), reason);
             }
         } catch (error) {
             require('../config/logger').warn(`[AI-NOC] korelasi dilewati: ${error.message}`);
@@ -540,6 +632,48 @@ async function diagnose(customer, text, history = []) {
     // hasil lengkap (termasuk topologi internal untuk tiket teknisi) TIDAK ikut ke LLM: properti tak-enumerable
     if (noc && noc.enabled) Object.defineProperty(result, '_noc', { value: noc, enumerable: false });
     return result;
+}
+
+/**
+ * Balasan deterministik darurat bila seluruh API LLM eksternal (Claude/Gemini/OpenAI) sedang timeout
+ * akibat gangguan internet/failover Metro, agar pelanggan tetap langsung mendapat jawaban akurat & sopan.
+ */
+function buildDeterministicFallbackReply(customer, diagnosis) {
+    if (!diagnosis) return null;
+    const firstName = String(customer?.name || '').trim().split(/\s+/)[0];
+    const greet = firstName ? `Halo Kak ${firstName}, ` : 'Halo Kak, ';
+    const up = diagnosis.gangguan_jaringan;
+    const nocInfo = diagnosis.noc;
+    const kesimpulanStr = (diagnosis.kesimpulan || []).join(' ');
+
+    let autoNotifyNote = '';
+    try {
+        const cfg = require('./nocAiConfig').get();
+        if (cfg.enabled && cfg.actions && cfg.actions.auto_recovery_notify) {
+            autoNotifyNote = ' Begitu koneksi kembali normal dan stabil, kami akan mengabari Kakak secara otomatis di chat ini.';
+        }
+    } catch (_) {}
+
+    if (/DIISOLIR/.test(kesimpulanStr)) {
+        return `${greet}berdasarkan pengecekan sistem kami, layanan internet Kakak saat ini sedang terisolir karena terdapat tagihan yang belum terkonfirmasi lunas. Setelah pembayaran dilakukan, layanan akan aktif kembali secara otomatis (tidak perlu restart modem). Terima kasih 🙏`;
+    }
+    if (up && up.aktif) {
+        if (up.jenis === 'down') {
+            return `${greet}mohon maaf atas ketidaknyamanannya. Saat ini sistem kami mendeteksi sedang ada gangguan dari jaringan pusat sehingga layanan internet belum dapat digunakan untuk sementara waktu, dan tim teknis kami sedang menanganinya.\n\nKakak *tidak perlu cabut-colok atau restart modem* karena kendala berada di jalur pusat, bukan pada modem di rumah.${autoNotifyNote} Terima kasih atas pengertiannya 🙏`;
+        }
+        if (up.jenis === 'intermittent') {
+            return `${greet}mohon maaf atas ketidaknyamanannya. Sistem kami baru saja mendeteksi gangguan putus-nyambung sesaat (*intermittent*) dari jalur utama pusat yang sempat dialihkan ke jalur cadangan, dan saat ini sedang dalam proses stabilisasi oleh tim kami.\n\nKakak *tidak perlu cabut-colok adaptor atau restart modem* karena perangkat di rumah Kakak normal.${autoNotifyNote} Terima kasih atas kesabarannya 🙏`;
+        }
+        return `${greet}mohon maaf atas ketidaknyamanannya. Saat ini sedang terjadi gangguan pada jalur utama pusat (Metro), sehingga koneksi otomatis dialihkan menggunakan jalur cadangan (*backup*). Selama mode cadangan aktif, kecepatan internet memang dapat terasa lebih lambat atau kurang stabil dari biasanya.\n\nKakak *tidak perlu cabut-colok adaptor atau restart modem* karena modem di rumah Kakak tidak bermasalah.${autoNotifyNote} Terima kasih atas pengertiannya 🙏`;
+    }
+    if (nocInfo && nocInfo.gangguan_massal && nocInfo.ringkasan) {
+        const reasonTxt = nocInfo.alasan_tim ? `\n\nInformasi dari tim kami: ${nocInfo.alasan_tim}.` : '';
+        return `${greet}mohon maaf atas ketidaknyamanannya. Sistem kami mendeteksi: ${nocInfo.ringkasan}${reasonTxt}\n\nKakak *tidak perlu restart/cabut-colok modem* karena tim kami sedang menanganinya.${autoNotifyNote} Terima kasih atas kesabarannya 🙏`;
+    }
+    if (diagnosis.dicek_langsung) {
+        return `${greet}pesan Kakak sudah kami terima. Saat ini sistem kami sedang melakukan pengecekan jaringan untuk akun Kakak dan segera kami tindak lanjuti di chat ini. Mohon ditunggu sebentar ya Kak 🙏`;
+    }
+    return null;
 }
 
 /**
@@ -582,4 +716,4 @@ function createLimiter({ max = 8, windowMs = 10 * 60 * 1000 } = {}) {
     };
 }
 
-module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, analyzeMainDefaultRoutes, checkUpstreamStatus, pppoeStatus };
+module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, fastUpstreamNotice, buildDeterministicFallbackReply, analyzeMainDefaultRoutes, checkUpstreamStatus, pppoeStatus };

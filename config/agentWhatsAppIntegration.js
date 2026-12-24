@@ -245,15 +245,21 @@ class AgentWhatsAppIntegration {
                     // pengawas pemulihan + log keputusan NOC; tidak pernah menghambat balasan
                     require('../services/aiNocActions').record({ customer, diagnosis, text }).catch((e) => console.error(`❌ [AI-NOC] ${e.message}`));
                 } else {
-                    const notice = aiDiagnosis.upstreamNotice();
+                    const notice = aiDiagnosis.fastUpstreamNotice ? aiDiagnosis.fastUpstreamNotice() : aiDiagnosis.upstreamNotice();
                     if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };
                 }
             } catch (diagErr) {
                 console.error(`❌ [AI-DIAG] ${diagErr.message}`);
             }
 
-            // 5. Generate response
-            const aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
+            // 5. Generate response (dengan fallback deterministik NOC bila seluruh API LLM timeout saat Metro failover/down)
+            let aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
+            if (!aiResponse && diagnosis && typeof aiDiagnosis.buildDeterministicFallbackReply === 'function') {
+                aiResponse = aiDiagnosis.buildDeterministicFallbackReply(customerContext || customer, diagnosis);
+                if (aiResponse) {
+                    console.warn(`🛟 [AI-FALLBACK] Semua model LLM tidak merespons, mengirim balasan deterministik NOC untuk ${senderNumber}`);
+                }
+            }
 
             // 6. Log bot response and send
             let finalReply = aiResponse;
@@ -286,32 +292,29 @@ class AgentWhatsAppIntegration {
         }
     }
 
-    // Send message via WhatsApp gateway
+    // Send message via WhatsApp gateway (prioritaskan persistent outbound queue agar tidak hilang saat failover WAN)
     async sendMessage(to, message) {
         try {
-            // Ensure message is a string
             const messageText = typeof message === 'string' ? message : String(message);
-            
-            // Try to get socket from whatsapp gateway
+
             let sock = null;
-            console.log(`📤 [AGENT] DEBUG: whatsappGateway exists: ${!!this.whatsappGateway}`);
-            console.log(`📤 [AGENT] DEBUG: whatsappGateway.getSock exists: ${!!(this.whatsappGateway && this.whatsappGateway.getSock)}`);
-            
             if (this.whatsappGateway && this.whatsappGateway.getSock) {
                 sock = this.whatsappGateway.getSock();
-                console.log(`📤 [AGENT] DEBUG: Got socket from gateway: ${!!sock}`);
             }
-            
-            // If no socket from gateway, try to get from whatsapp gateway passed in constructor
-            if (!sock && this.whatsappGateway) {
-                try {
-                    sock = this.whatsappGateway.getSock ? this.whatsappGateway.getSock() : null;
-                    console.log(`📤 [AGENT] DEBUG: Got socket from gateway (retry): ${!!sock}`);
-                } catch (e) {
-                    console.log('Could not get socket from whatsapp gateway');
+
+            // Gunakan persistent outbound queue bila menggunakan gateway utama produksi
+            try {
+                const outbound = require('./sendMessage');
+                const globalSock = typeof global.getWhatsAppSocket === 'function' ? global.getWhatsAppSocket() : null;
+                if (sock && globalSock && sock === globalSock && typeof outbound.sendMessage === 'function') {
+                    const queuedOk = await outbound.sendMessage(to, messageText, { priority: 1 });
+                    if (queuedOk) {
+                        console.log(`📤 [AGENT] Queued/sent reply via outbound queue to ${to}`);
+                        return true;
+                    }
                 }
-            }
-            
+            } catch (_) {}
+
             if (sock && sock.sendMessage) {
                 await sock.sendMessage(to, { text: messageText });
                 console.log(`📤 [AGENT] Sent message to ${to}: ${messageText}`);

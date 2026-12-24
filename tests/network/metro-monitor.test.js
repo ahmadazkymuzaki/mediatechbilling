@@ -159,3 +159,66 @@ test('metroMonitor: clamp poll_interval_sec & fail_threshold berjalan aman', () 
     assert.ok(cfgDefault.poll_interval_sec >= 10 && cfgDefault.poll_interval_sec <= 120);
     assert.ok(cfgDefault.fail_threshold >= 1 && cfgDefault.fail_threshold <= 5);
 });
+
+test('NOC AI saat Metro Down / Backup / Intermittent: dilarang menyuruh cabut-colok modem & punya fallback deterministik saat LLM timeout', async () => {
+    metroMonitor.resetRuntime();
+    const prevPppoe = diag.deps.pppoeStatus;
+    const prevModem = diag.deps.modemData;
+    const prevUp = diag.deps.checkUpstreamStatus;
+    const prevNoc = diag.deps.nocCorrelate;
+
+    try {
+        // Skenario 1: Metro Backup Mode + akun pelanggan terbaca offline/tidak ditemukan tanpa LOS optik
+        // Sebelumnya: bocor menyuruh "cabut adaptor 10 detik". Sekarang: wajib larang cabut-colok!
+        diag.deps.pppoeStatus = async () => ({ tersedia: true, online: false, nonaktif: false, catatan: 'akun tidak ditemukan di router' });
+        diag.deps.modemData = async () => ({ redaman_dbm: -19.5, online: true });
+        diag.deps.checkUpstreamStatus = async () => ({
+            aktif: true,
+            jenis: 'backup',
+            sumber: 'metro_monitor',
+            router: 'MEDIATECH',
+            jalur_utama: 'SFP3_INPUT METRO IFORTE',
+            gateway_aktif: 'ether6_INDIBIZ'
+        });
+
+        const customer = { id: 77, name: 'Rizky Pratama', status: 'active', recent_invoices: [] };
+        const dBackup = await diag.diagnose(customer, 'min kok muter2 terus dari tadi', []);
+        assert.equal(dBackup.dicek_langsung, true);
+        assert.equal(dBackup.noc.kode, 'METRO_BACKUP_MODE');
+        assert.ok(dBackup.langkah.some((l) => /JANGAN menyuruh cabut-colok|Tidak perlu restart modem/i.test(l)));
+        assert.ok(!dBackup.langkah.some((l) => /cabut adaptor 10 detik/i.test(l)), 'tidak boleh menyuruh cabut adaptor 10 detik saat Metro Backup');
+
+        // Fallback deterministik bila API Gemini/Claude/OpenAI timeout saat failover WAN
+        const fallbackBackup = diag.buildDeterministicFallbackReply(customer, dBackup);
+        assert.match(fallbackBackup, /Halo Kak Rizky/);
+        assert.match(fallbackBackup, /jalur cadangan/i);
+        assert.match(fallbackBackup, /tidak perlu cabut-colok/i);
+
+        // Skenario 2: Metro Intermittent (baru saja putus-nyambung 30 detik lalu, state detik ini sudah normal kembali)
+        diag.deps.checkUpstreamStatus = null;
+        const nowMs = Date.now();
+        metroMonitor.runtime.state = 'normal';
+        metroMonitor.runtime.failStreak = 0;
+        metroMonitor.runtime.checkedAt = nowMs - 2000;
+        metroMonitor.runtime.lastRecoveredAt = nowMs - 30000; // baru pulih 30 detik lalu
+        metroMonitor.runtime.router = 'MEDIATECH';
+        metroMonitor.runtime.lastGatewayAktif = 'ether6_INDIBIZ';
+
+        const upIntermittent = await diag.checkUpstreamStatus(customer);
+        assert.equal(upIntermittent.aktif, true);
+        assert.equal(upIntermittent.jenis, 'intermittent');
+
+        const dIntermittent = await diag.diagnose(customer, 'wifi hilang timbul patah2 min', []);
+        assert.equal(dIntermittent.noc.kode, 'METRO_INTERMITTENT');
+        assert.ok(!dIntermittent.langkah.some((l) => /cabut adaptor 10 detik/i.test(l)));
+        const fallbackIntermittent = diag.buildDeterministicFallbackReply(customer, dIntermittent);
+        assert.match(fallbackIntermittent, /intermittent|putus-nyambung/i);
+        assert.match(fallbackIntermittent, /tidak perlu cabut-colok/i);
+    } finally {
+        metroMonitor.resetRuntime();
+        diag.deps.pppoeStatus = prevPppoe;
+        diag.deps.modemData = prevModem;
+        diag.deps.checkUpstreamStatus = prevUp;
+        diag.deps.nocCorrelate = prevNoc;
+    }
+});
