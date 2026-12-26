@@ -51,16 +51,18 @@
         }
         .bb-svg-layer {
             position: absolute;
-            inset: 0;
-            width: 100%;
-            height: 100%;
+            top: 0;
+            left: 0;
+            width: 2600px;
+            height: 1500px;
+            overflow: visible;
             pointer-events: none;
-            z-index: 2;
+            z-index: 6;
         }
         .bb-cable-hit { pointer-events: stroke; cursor: pointer; }
         .bb-cable-badge {
             position: absolute;
-            z-index: 5;
+            z-index: 7;
             transform: translate(-50%, -50%);
             padding: 3px 9px;
             border-radius: 999px;
@@ -382,9 +384,9 @@
                 </button>
             </div>
             <div class="bb-stage" id="bbStage">
-                <svg class="bb-svg-layer" id="bbSvg" xmlns="http://www.w3.org/2000/svg"></svg>
-                <div id="bbBadgesLayer"></div>
                 <div id="bbNodesLayer"></div>
+                <svg class="bb-svg-layer" id="bbSvg" width="2600" height="1500" viewBox="0 0 2600 1500" xmlns="http://www.w3.org/2000/svg"></svg>
+                <div id="bbBadgesLayer"></div>
             </div>
         </div>
     </main>
@@ -757,21 +759,41 @@
                 </div>`;
             }).join('');
 
+            layer.querySelectorAll('img.bb-hw-photo').forEach((img) => {
+                if (!img.complete) img.addEventListener('load', renderCables, { once: true });
+            });
             requestAnimationFrame(renderCables);
         }
 
-        function getPortCenterOnStage(nodeId, portId) {
+        function getEffectiveStageScale() {
+            const stage = $('bbStage');
+            if (!stage || !stage.offsetWidth) return state.zoom || 1;
+            const rectW = stage.getBoundingClientRect().width;
+            return rectW > 0 ? (rectW / stage.offsetWidth) : (state.zoom || 1);
+        }
+
+        /**
+         * Hitung titik colokan port dalam koordinat murni #bbStage menggunakan rantai offsetLeft/offsetTop.
+         * 100% kebal terhadap CSS `body { zoom: 0.75 }` maupun `transform: scale(...)` pada setiap level zoom!
+         */
+        function getPortAnchorOnStage(nodeId, portId) {
             const stage = $('bbStage');
             const nodeEl = document.getElementById(`bbNode_${nodeId}`);
             if (!stage || !nodeEl) return null;
-            const stageRect = stage.getBoundingClientRect();
             const portEl = Array.from(nodeEl.querySelectorAll('.bb-port')).find((el) => el.getAttribute('data-port-id') === String(portId));
             const target = portEl || nodeEl;
-            const r = target.getBoundingClientRect();
-            return {
-                x: (r.left - stageRect.left + r.width / 2) / state.zoom,
-                y: (r.top - stageRect.top + r.height / 2) / state.zoom
-            };
+            const jackEl = portEl ? (portEl.querySelector('.bb-jack') || portEl) : nodeEl;
+
+            let x = jackEl.offsetWidth / 2;
+            let y = jackEl.offsetHeight / 2;
+            let cur = jackEl;
+            while (cur && cur !== stage) {
+                x += cur.offsetLeft || 0;
+                y += cur.offsetTop || 0;
+                cur = cur.offsetParent;
+            }
+            const nodeBottom = (nodeEl.offsetTop || 0) + (nodeEl.offsetHeight || 0);
+            return { x, y, nodeBottom, hasPort: Boolean(portEl), target };
         }
 
         function renderCables() {
@@ -782,14 +804,19 @@
             const pills = [];
 
             for (const lk of state.links) {
-                const p1 = getPortCenterOnStage(lk.from_node_id, lk.from_port);
-                const p2 = getPortCenterOnStage(lk.to_node_id, lk.to_port);
+                const p1 = getPortAnchorOnStage(lk.from_node_id, lk.from_port);
+                const p2 = getPortAnchorOnStage(lk.to_node_id, lk.to_port);
                 if (!p1 || !p2) continue;
 
-                const dx = Math.max(70, Math.abs(p2.x - p1.x) * 0.45);
-                const c1x = p2.x >= p1.x ? p1.x + dx : p1.x - dx * 0.6;
-                const c2x = p2.x >= p1.x ? p2.x - dx : p2.x + dx * 0.6;
-                const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${c1x.toFixed(1)} ${(p1.y + 24).toFixed(1)}, ${c2x.toFixed(1)} ${(p2.y + 24).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+                // Buat lengkungan patchcord rak yang rapi: turun keluar dari bawah sasis dulu baru melengkung ke port tujuan,
+                // supaya kabel tidak melintang menutupi foto perangkat maupun teks port lain.
+                const distH = Math.abs(p2.x - p1.x);
+                const clearanceY = Math.max(p1.nodeBottom, p2.nodeBottom) + 34 + Math.min(55, distH * 0.06);
+                const c1x = p1.x + (p2.x - p1.x) * 0.22;
+                const c2x = p2.x - (p2.x - p1.x) * 0.22;
+                const c1y = Math.max(p1.y + 65, clearanceY);
+                const c2y = Math.max(p2.y + 65, clearanceY);
+                const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${c1x.toFixed(1)} ${c1y.toFixed(1)}, ${c2x.toFixed(1)} ${c2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
 
                 let color = '#64748b';
                 let pillCls = 'st-unknown';
@@ -817,16 +844,19 @@
                     color = '#f59e0b';
                 }
 
-                // Glow base + main cable + animated flow + transparent hit area
-                paths.push(`<path d="${d}" stroke="${color}" stroke-opacity="0.22" stroke-width="8" fill="none" stroke-linecap="round"/>`);
+                // Glow base + main cable + animated flow + connector plug dots di kedua lubang port + hit area
+                paths.push(`<path d="${d}" stroke="${color}" stroke-opacity="0.20" stroke-width="8" fill="none" stroke-linecap="round"/>`);
                 paths.push(`<path d="${d}" stroke="${color}" stroke-width="3" fill="none" ${dashed} stroke-linecap="round"/>`);
                 if (animated) {
-                    paths.push(`<path d="${d}" stroke="#a7f3d0" stroke-width="2" fill="none" class="cable-flow" stroke-linecap="round"/>`);
+                    paths.push(`<path d="${d}" stroke="#bbf7d0" stroke-width="2" fill="none" class="cable-flow" stroke-linecap="round"/>`);
                 }
+                paths.push(`<circle cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="4.8" fill="${color}" stroke="#0b1120" stroke-width="1.6"/>`);
+                paths.push(`<circle cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="4.8" fill="${color}" stroke="#0b1120" stroke-width="1.6"/>`);
                 paths.push(`<path d="${d}" stroke="transparent" stroke-width="16" fill="none" class="bb-cable-hit" data-link-id="${lk.id}"/>`);
 
+                // Titik tengah kurva Bezier (t = 0.5) tepat untuk badge label kabel
                 const midX = 0.125 * p1.x + 0.375 * c1x + 0.375 * c2x + 0.125 * p2.x;
-                const midY = 0.125 * p1.y + 0.375 * (p1.y + 24) + 0.375 * (p2.y + 24) + 0.125 * p2.y;
+                const midY = 0.125 * p1.y + 0.375 * c1y + 0.375 * c2y + 0.125 * p2.y;
                 pills.push(`<div class="bb-cable-badge ${pillCls}" style="left:${midX.toFixed(1)}px; top:${midY.toFixed(1)}px;" data-link-id="${lk.id}" title="${esc(lk.diagnosis_summary || 'Klik untuk edit/hapus sambungan')}">${esc(pillText)}</div>`);
             }
 
@@ -878,8 +908,9 @@
 
         window.addEventListener('mousemove', (e) => {
             if (!state.drag) return;
-            const dx = (e.clientX - state.drag.startX) / state.zoom;
-            const dy = (e.clientY - state.drag.startY) / state.zoom;
+            const effScale = getEffectiveStageScale();
+            const dx = (e.clientX - state.drag.startX) / effScale;
+            const dy = (e.clientY - state.drag.startY) / effScale;
             state.drag.node.pos_x = Math.max(16, Math.round(state.drag.origX + dx));
             state.drag.node.pos_y = Math.max(16, Math.round(state.drag.origY + dy));
             state.drag.el.style.left = `${state.drag.node.pos_x}px`;
