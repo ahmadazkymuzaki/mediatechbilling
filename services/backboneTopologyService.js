@@ -27,8 +27,8 @@ const deps = {
 
 const getDb = () => deps.db || require('./dbService');
 
-const NODE_TYPES = new Set(['server_x86', 'mikrotik', 'olt', 'ap', 'switch_htb', 'wan_upstream']);
-const MEDIA_TYPES = new Set(['fiber', 'lan', 'wireless']);
+const NODE_TYPES = new Set(['server_x86', 'mikrotik', 'olt', 'ap', 'switch_htb', 'wan_upstream', 'ups_power']);
+const MEDIA_TYPES = new Set(['fiber', 'lan', 'wireless', 'power']);
 
 const PRESET_TEMPLATES = Object.freeze({
     x86_custom: {
@@ -166,6 +166,45 @@ const PRESET_TEMPLATES = Object.freeze({
         defaultPorts: [
             { id: 'WLAN0', label: 'WLAN AirMAX', kind: 'wireless', role: 'uplink', group: 'Wireless' },
             { id: 'LAN0', label: 'LAN PoE', kind: 'rj45', role: 'downlink', group: 'Ethernet' }
+        ]
+    },
+    wan_metro: {
+        label: 'Upstream Metro Ethernet (iForte / Core FO)',
+        image: '/images/hardware/metro-ethernet.jpg',
+        chassisClass: 'chassis-metro',
+        defaultPorts: [
+            { id: 'LINE_IN', label: 'FO LINE IN', kind: 'sfp_plus', role: 'wan', group: 'Metro Core' },
+            { id: 'SFP_OUT', label: 'SFP+ OUT', kind: 'sfp_plus', role: 'downlink', group: 'Metro Core' },
+            { id: 'GE1', label: 'GE1 OUT', kind: 'rj45', role: 'downlink', group: 'Ethernet' },
+            { id: 'GE2', label: 'GE2 MGMT', kind: 'rj45', role: 'mgmt', group: 'Ethernet' }
+        ]
+    },
+    wan_starlink_mini: {
+        label: 'Starlink Mini (Backup Satellite WAN)',
+        image: '/images/hardware/starlink-mini.jpg',
+        chassisClass: 'chassis-starlink',
+        defaultPorts: [
+            { id: 'STARLINK_LAN', label: 'LAN OUT', kind: 'rj45', role: 'downlink', group: 'Starlink Output' }
+        ]
+    },
+    wan_indihome: {
+        label: 'Modem IndiHome / Indibiz (FiberHome ONT)',
+        image: '/images/hardware/modem-indihome.jpg',
+        chassisClass: 'chassis-indihome',
+        defaultPorts: [
+            { id: 'Eth4', label: 'Eth4 (IPTV1)', kind: 'rj45', role: 'lan', group: 'LAN Yellow' },
+            { id: 'Eth3_INET', label: 'Eth3 (INET)', kind: 'rj45', role: 'downlink', group: 'LAN Yellow' },
+            { id: 'Eth2', label: 'Eth2', kind: 'rj45', role: 'lan', group: 'LAN Yellow' },
+            { id: 'Eth1', label: 'Eth1 (IPTV2)', kind: 'rj45', role: 'lan', group: 'LAN Yellow' }
+        ]
+    },
+    ups_tower_black: {
+        label: 'UPS Online Hitam (221V/220V Double Conversion)',
+        image: '/images/hardware/ups-black.jpg',
+        chassisClass: 'chassis-ups',
+        defaultPorts: [
+            { id: 'OUT_SERVER', label: 'AC OUT 1 (Server)', kind: 'rj45', role: 'downlink', group: 'Power Output' },
+            { id: 'OUT_OLT', label: 'AC OUT 2 (OLT)', kind: 'rj45', role: 'downlink', group: 'Power Output' }
         ]
     }
 });
@@ -947,11 +986,17 @@ function analyzeCascadeGraph({ nodes = [], links = [], thresholds = {} }) {
             let nextFault = upstreamFault;
 
             if (toNode.telemetry?.reachable === true) {
-                // Node hilir BISA DI-PING! Berarti jalur fisik tembus (walaupun hulu sempat gagal baca manajemen)
-                const portDownWarning = fromPortObj && fromPortObj.status === 'down';
-                edge.state = portDownWarning ? 'degraded' : 'up';
-                edge.diagnosis_code = 'LINK_UP';
-                edge.diagnosis_summary = `Jalur ${fromNode.name} [${edge.from_port}] ➔ ${toNode.name} [${edge.to_port}] terhubung normal.`;
+                if (fromNode.telemetry?.reachable === false) {
+                    // Contoh nyata: Upstream Metro DOWN, tapi Server x86 tetap ONLINE lewat Backup Starlink/IndiHome!
+                    edge.state = 'breakpoint_fo_cut';
+                    edge.diagnosis_code = 'UPSTREAM_INPUT_DOWN';
+                    edge.diagnosis_summary = `Jalur masuk dari ${fromNode.name} [${edge.from_port}] ➔ ${toNode.name} [${edge.to_port}] sedang DOWN, namun ${toNode.name} tetap aktif (failover/jalur lain).`;
+                } else {
+                    const portDownWarning = fromPortObj && fromPortObj.status === 'down';
+                    edge.state = portDownWarning ? 'degraded' : 'up';
+                    edge.diagnosis_code = 'LINK_UP';
+                    edge.diagnosis_summary = `Jalur ${fromNode.name} [${edge.from_port}] ➔ ${toNode.name} [${edge.to_port}] terhubung normal.`;
+                }
 
                 toNode.diagnosis.state = toNode.pon_issues.length ? 'pon_degraded' : 'online';
                 toNode.diagnosis.code = toNode.pon_issues.length ? toNode.pon_issues[0].code : 'OK';
@@ -1161,6 +1206,68 @@ async function collectNodeTelemetry(node, lookups) {
                 { name: 'WLAN0', up: reachable, upstream_mbps: ap.rx_mbps ?? null, downstream_mbps: ap.tx_mbps ?? null },
                 { name: 'LAN0', up: reachable }
             ],
+            ponStats: {}
+        };
+    }
+
+    // Upstream WAN (Metro / Starlink Mini / Modem IndiHome) — integrasi otomatis dengan metroMonitor & Ping Gateway opsional
+    if (node.node_type === 'wan_upstream' || /^wan_/.test(node.visual_preset || '')) {
+        let mm = null;
+        try { mm = require('./metroMonitor').getState(); } catch (_) {}
+        if (node.host_override) {
+            const reach = await probeHostReachability(node.host_override, node.probe_port ? [node.probe_port] : [80, 443]);
+            return {
+                host: node.host_override,
+                reachable: Boolean(reach.reachable),
+                ping_alive: Boolean(reach.ping_alive),
+                latency_ms: reach.latency_ms,
+                livePorts: (node.ports || []).map((p) => ({ name: p.id, up: Boolean(reach.reachable) })),
+                ponStats: {}
+            };
+        }
+        if (node.visual_preset === 'wan_metro') {
+            const metroDown = Boolean(mm && mm.enabled && mm.checkedAt && (mm.state === 'backup' || mm.state === 'down'));
+            return {
+                host: (mm && mm.jalur_utama) || 'Jalur Utama Metro',
+                reachable: !metroDown,
+                ping_alive: !metroDown,
+                latency_ms: null,
+                livePorts: (node.ports || []).map((p) => ({ name: p.id, up: !metroDown })),
+                ponStats: {}
+            };
+        }
+        // Starlink Mini / Modem IndiHome tanpa IP override: aktif/standby selama tidak semua jalur down
+        const totalDown = Boolean(mm && mm.enabled && mm.checkedAt && mm.state === 'down');
+        const labelHost = node.visual_preset === 'wan_starlink_mini' ? 'Backup Starlink Mini' : 'Backup IndiHome/Indibiz';
+        return {
+            host: labelHost,
+            reachable: !totalDown,
+            ping_alive: !totalDown,
+            latency_ms: null,
+            livePorts: (node.ports || []).map((p) => ({ name: p.id, up: !totalDown })),
+            ponStats: {}
+        };
+    }
+
+    // UPS Power Unit (tanpa IP SNMP = aktif menyuplai 220Vac; bila diisi IP SNMP card maka di-ping)
+    if (node.node_type === 'ups_power' || node.visual_preset === 'ups_tower_black') {
+        if (node.host_override) {
+            const reach = await probeHostReachability(node.host_override, node.probe_port ? [node.probe_port] : [80, 161]);
+            return {
+                host: node.host_override,
+                reachable: Boolean(reach.reachable),
+                ping_alive: Boolean(reach.ping_alive),
+                latency_ms: reach.latency_ms,
+                livePorts: (node.ports || []).map((p) => ({ name: p.id, up: Boolean(reach.reachable) })),
+                ponStats: {}
+            };
+        }
+        return {
+            host: '221V In • 220V Out (Pure Sinewave)',
+            reachable: true,
+            ping_alive: true,
+            latency_ms: null,
+            livePorts: (node.ports || []).map((p) => ({ name: p.id, up: true })),
             ponStats: {}
         };
     }

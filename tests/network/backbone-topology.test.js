@@ -77,7 +77,7 @@ test.after(() => {
 
 test('aset visual hardware asli tersedia lengkap di public/images/hardware', () => {
     const hwDir = path.join(__dirname, '../../public/images/hardware');
-    for (const file of ['hioso-ha7304.png', 'hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.jpg', 'mikrotik-rb.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg']) {
+    for (const file of ['hioso-ha7304.png', 'hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.jpg', 'mikrotik-rb.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg', 'metro-ethernet.jpg', 'starlink-mini.jpg', 'modem-indihome.jpg', 'ups-black.jpg']) {
         const full = path.join(hwDir, file);
         assert.ok(fs.existsSync(full), `File gambar hardware wajib ada: ${file}`);
         assert.ok(fs.statSync(full).size > 500, `File gambar hardware tidak boleh kosong: ${file}`);
@@ -164,6 +164,30 @@ test('pembeda Mati Listrik PLN vs FO Distribusi Putus saat OLT masih nyala (Ping
     assert.equal(olt.pon_issues[1].code, 'PON_DISTRIBUTION_FO_CUT');
     assert.equal(olt.ports[0].status, 'pon_power_outage');
     assert.equal(olt.ports[1].status, 'pon_fiber_cut');
+});
+
+test('Upstream Metro DOWN + Backup Starlink Mini & IndiHome UP: kabel Metro merah, Server x86 tetap ONLINE', () => {
+    const nodes = [
+        { id: 1, name: 'Metro iForte', node_type: 'wan_upstream', visual_preset: 'wan_metro', is_root: false, has_ups: true, ports: [{ id: 'SFP_OUT', label: 'SFP+ OUT', kind: 'sfp_plus', role: 'downlink' }], telemetry: { reachable: false, ping_alive: false, livePorts: [] } },
+        { id: 2, name: 'Starlink Mini', node_type: 'wan_upstream', visual_preset: 'wan_starlink_mini', is_root: false, has_ups: true, ports: [{ id: 'STARLINK_LAN', label: 'LAN OUT', kind: 'rj45', role: 'downlink' }], telemetry: { reachable: true, ping_alive: true, livePorts: [{ name: 'STARLINK_LAN', up: true }] } },
+        { id: 3, name: 'Modem IndiHome', node_type: 'wan_upstream', visual_preset: 'wan_indihome', is_root: false, has_ups: true, ports: [{ id: 'Eth3_INET', label: 'Eth3 (INET)', kind: 'rj45', role: 'downlink' }], telemetry: { reachable: true, ping_alive: true, livePorts: [{ name: 'Eth3_INET', up: true }] } },
+        { id: 4, name: 'PC Server x86', node_type: 'server_x86', visual_preset: 'x86_custom', is_root: true, has_ups: true, ports: [{ id: 'SFP3', label: 'SFP3', kind: 'sfp' }, { id: 'ether4', label: 'ether4', kind: 'rj45' }, { id: 'ether6', label: 'ether6', kind: 'rj45' }], telemetry: { reachable: true, ping_alive: true, latency_ms: 1, livePorts: [{ name: 'SFP3', up: false }, { name: 'ether4', up: true }, { name: 'ether6', up: true }] } }
+    ];
+    const links = [
+        { id: 101, from_node_id: 1, from_port: 'SFP_OUT', to_node_id: 4, to_port: 'SFP3', media_type: 'fiber' },
+        { id: 102, from_node_id: 2, from_port: 'STARLINK_LAN', to_node_id: 4, to_port: 'ether4', media_type: 'lan' },
+        { id: 103, from_node_id: 3, from_port: 'Eth3_INET', to_node_id: 4, to_port: 'ether6', media_type: 'lan' }
+    ];
+    const out = backbone.analyzeCascadeGraph({ nodes, links });
+    const metroLink = out.links.find((l) => l.id === 101);
+    const starlinkLink = out.links.find((l) => l.id === 102);
+    const indihomeLink = out.links.find((l) => l.id === 103);
+    const x86 = out.nodes.find((n) => n.id === 4);
+
+    assert.equal(metroLink.state, 'breakpoint_fo_cut', 'Kabel Metro yang down harus merah putus');
+    assert.equal(starlinkLink.state, 'up', 'Kabel Starlink Mini tetap hijau aktif');
+    assert.equal(indihomeLink.state, 'up', 'Kabel Modem IndiHome tetap hijau aktif');
+    assert.equal(x86.diagnosis.state, 'online', 'Server x86 tetap ONLINE karena failover ke backup');
 });
 
 test('API route & auto-seed + custom port PC Server x86 + korelasi NOC AI estafet', async () => {
