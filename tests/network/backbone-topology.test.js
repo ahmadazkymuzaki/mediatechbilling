@@ -77,7 +77,7 @@ test.after(() => {
 
 test('aset visual hardware asli tersedia lengkap di public/images/hardware', () => {
     const hwDir = path.join(__dirname, '../../public/images/hardware');
-    for (const file of ['hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg']) {
+    for (const file of ['hioso-ha7304.png', 'hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg']) {
         const full = path.join(hwDir, file);
         assert.ok(fs.existsSync(full), `File gambar hardware wajib ada: ${file}`);
         assert.ok(fs.statSync(full).size > 500, `File gambar hardware tidak boleh kosong: ${file}`);
@@ -198,14 +198,14 @@ test('API route & auto-seed + custom port PC Server x86 + korelasi NOC AI estafe
     assert.ok(x86 && olt1 && olt2 && olt3);
     assert.ok(x86.ports.some((p) => p.id === 'SFP4_OUT OLT KETANGGUNG'), 'Port asli MikroTik x86 harus ter-import otomatis');
 
-    // Set OLT 1 punya UPS lalu tarik kabel estafet: x86 [SFP4] -> OLT 1 [SFP1], OLT 1 [SFP2] -> OLT 2 [SFP1], OLT 2 [SFP2] -> OLT 3 [SFP1]
+    // Set OLT 1 punya UPS lalu tarik kabel estafet sesuai port fisik asli HiOSO HA7304: x86 [SFP4] -> OLT 1 [G1 SFP], OLT 1 [G2 SFP] -> OLT 2 [G1 SFP], OLT 2 [G2 SFP] -> OLT 3 [G1 SFP]
     await apiCall('POST', '/admin/network/backbone/api/nodes', { ...olt1, has_ups: true });
-    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: x86.id, from_port: 'SFP4_OUT OLT KETANGGUNG', to_node_id: olt1.id, to_port: 'SFP1', media_type: 'fiber' });
-    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt1.id, from_port: 'SFP2', to_node_id: olt2.id, to_port: 'SFP1', media_type: 'fiber' });
-    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt2.id, from_port: 'SFP2', to_node_id: olt3.id, to_port: 'SFP1', media_type: 'fiber' });
+    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: x86.id, from_port: 'SFP4_OUT OLT KETANGGUNG', to_node_id: olt1.id, to_port: 'G1', media_type: 'fiber' });
+    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt1.id, from_port: 'G2', to_node_id: olt2.id, to_port: 'G1', media_type: 'fiber' });
+    await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt2.id, from_port: 'G2', to_node_id: olt3.id, to_port: 'G1', media_type: 'fiber' });
 
     // Tolak self-loop link
-    const selfLoop = await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt1.id, from_port: 'SFP1', to_node_id: olt1.id, to_port: 'SFP2' });
+    const selfLoop = await apiCall('POST', '/admin/network/backbone/api/links', { from_node_id: olt1.id, from_port: 'G1', to_node_id: olt1.id, to_port: 'G2' });
     assert.equal(selfLoop.status, 400);
 
     const live = (await apiCall('GET', '/admin/network/backbone/api/state?force=1')).json;

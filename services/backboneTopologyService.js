@@ -49,37 +49,33 @@ const PRESET_TEMPLATES = Object.freeze({
         ]
     },
     hioso_4pon: {
-        label: 'OLT HiOSO HA7304 (4-PON 1U EPON)',
-        image: '/images/hardware/hioso-ha7304.jpg',
+        label: 'OLT HiOSO HA7304 (4-PON GEPON Asli)',
+        image: '/images/hardware/hioso-ha7304.png',
         chassisClass: 'chassis-hioso-4',
         defaultPorts: [
-            { id: 'MGMT', label: 'MGMT', kind: 'rj45', role: 'mgmt', group: 'Control' },
-            { id: 'SFP1', label: 'SFP1', kind: 'sfp', role: 'uplink', group: 'Uplink SFP' },
-            { id: 'SFP2', label: 'SFP2', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
-            { id: 'SFP3', label: 'SFP3', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
-            { id: 'SFP4', label: 'SFP4', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
-            { id: 'G1', label: 'G1', kind: 'rj45', role: 'uplink', group: 'Uplink GE' },
-            { id: 'G2', label: 'G2', kind: 'rj45', role: 'downlink', group: 'Uplink GE' },
-            { id: 'G3', label: 'G3', kind: 'rj45', role: 'downlink', group: 'Uplink GE' },
-            { id: 'G4', label: 'G4', kind: 'rj45', role: 'downlink', group: 'Uplink GE' },
-            { id: 'PON0/1', label: 'PON 1', kind: 'pon', role: 'pon', group: 'EPON Service' },
-            { id: 'PON0/2', label: 'PON 2', kind: 'pon', role: 'pon', group: 'EPON Service' },
-            { id: 'PON0/3', label: 'PON 3', kind: 'pon', role: 'pon', group: 'EPON Service' },
-            { id: 'PON0/4', label: 'PON 4', kind: 'pon', role: 'pon', group: 'EPON Service' }
+            { id: 'PON0/1', label: 'PON 1', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'PON0/2', label: 'PON 2', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'PON0/3', label: 'PON 3', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'PON0/4', label: 'PON 4', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'G1', label: 'G1 SFP', kind: 'sfp', role: 'uplink', group: 'Uplink SFP' },
+            { id: 'G2', label: 'G2 SFP', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
+            { id: 'G3', label: 'G3 RJ45', kind: 'rj45', role: 'downlink', group: 'Uplink RJ45' },
+            { id: 'G4', label: 'G4 RJ45', kind: 'rj45', role: 'downlink', group: 'Uplink RJ45' },
+            { id: 'MGMT', label: 'MGMT', kind: 'rj45', role: 'mgmt', group: 'Control' }
         ]
     },
     hioso_2pon: {
-        label: 'OLT HiOSO HA7302CST (2-PON Compact EPON)',
+        label: 'OLT HiOSO HA7302CST (2-PON GEPON)',
         image: '/images/hardware/hioso-ha7302cst.svg',
         chassisClass: 'chassis-hioso-2',
         defaultPorts: [
-            { id: 'MGMT', label: 'MGMT', kind: 'rj45', role: 'mgmt', group: 'Control' },
-            { id: 'SFP1', label: 'SFP1', kind: 'sfp', role: 'uplink', group: 'Uplink SFP' },
-            { id: 'SFP2', label: 'SFP2', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
-            { id: 'G1', label: 'G1', kind: 'rj45', role: 'uplink', group: 'Uplink GE' },
-            { id: 'G2', label: 'G2', kind: 'rj45', role: 'downlink', group: 'Uplink GE' },
-            { id: 'PON0/1', label: 'PON 1', kind: 'pon', role: 'pon', group: 'EPON Service' },
-            { id: 'PON0/2', label: 'PON 2', kind: 'pon', role: 'pon', group: 'EPON Service' }
+            { id: 'PON0/1', label: 'PON 1', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'PON0/2', label: 'PON 2', kind: 'pon', role: 'pon', group: 'GEPON Service' },
+            { id: 'G1', label: 'G1 SFP', kind: 'sfp', role: 'uplink', group: 'Uplink SFP' },
+            { id: 'G2', label: 'G2 SFP', kind: 'sfp', role: 'downlink', group: 'Uplink SFP' },
+            { id: 'G3', label: 'G3 RJ45', kind: 'rj45', role: 'downlink', group: 'Uplink RJ45' },
+            { id: 'G4', label: 'G4 RJ45', kind: 'rj45', role: 'downlink', group: 'Uplink RJ45' },
+            { id: 'MGMT', label: 'MGMT', kind: 'rj45', role: 'mgmt', group: 'Control' }
         ]
     },
     zte_c300: {
