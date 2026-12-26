@@ -133,7 +133,7 @@ const PRESET_TEMPLATES = Object.freeze({
     },
     mikrotik_1u: {
         label: 'MikroTik RouterBoard / CCR (1U Rack)',
-        image: '/images/hardware/server-x86.svg',
+        image: '/images/hardware/mikrotik-rb.svg',
         chassisClass: 'chassis-mikrotik',
         defaultPorts: [
             { id: 'sfp-sfpplus1', label: 'SFP+1', kind: 'sfp_plus', role: 'uplink', group: 'Optical' },
