@@ -1085,13 +1085,16 @@ async function setPPPoESecretDisabled(username, disabled, routerConfig = null) {
 }
 
 // Fungsi untuk mendapatkan daftar koneksi PPPoE aktif — mode-aware
-async function getActivePPPoEConnections(routerConfig = null) {
+async function getActivePPPoEConnections(routerConfig = null, options = {}) {
+    const bypassCache = Boolean(options && options.bypassCache);
     const mode = routerConfig ? (routerConfig.auth_mode || 'mikrotik') : getSetting('user_auth_mode', 'mikrotik');
     if (mode === 'radius') {
         // Mode RADIUS: ambil dari radacct (tanpa konek ke router)
         const cacheKey = 'radius:pppoe:active_connections';
-        const cachedData = cacheManager.get(cacheKey);
-        if (cachedData) return cachedData;
+        if (!bypassCache) {
+            const cachedData = cacheManager.get(cacheKey);
+            if (cachedData) return cachedData;
+        }
         const result = await getActivePPPoEConnectionsRadius();
         if (result.success) cacheManager.set(cacheKey, result, 30 * 1000);
         return result;
@@ -1100,42 +1103,73 @@ async function getActivePPPoEConnections(routerConfig = null) {
     // Mode MikroTik API (default)
     try {
         const cacheKey = 'mikrotik:pppoe:active_connections' + (routerConfig ? `:${routerConfig.id}` : '');
-        const cachedData = cacheManager.get(cacheKey);
-        if (cachedData) return cachedData;
+        if (!bypassCache) {
+            const cachedData = cacheManager.get(cacheKey);
+            if (cachedData) return cachedData;
+        }
 
         // Multi-router support
         const activeRouters = routerConfig ? [routerConfig] : await dbAll('SELECT * FROM routers WHERE is_active = 1');
         const allConnections = [];
         const unreachable = [];
+        const unreachableRouterIds = [];
+        const reachableRouterIds = [];
 
         for (const router of activeRouters) {
             try {
                 const conn = await getMikrotikConnection(router);
-                if (!conn) { unreachable.push(router.name); continue; }
+                if (!conn) {
+                    unreachable.push(router.name);
+                    if (router.id !== undefined && router.id !== null) unreachableRouterIds.push(router.id);
+                    continue;
+                }
 
                 const pppConnections = await conn.write('/ppp/active/print', ['=.proplist=.id,name,service,caller-id,address,uptime']);
                 if (pppConnections && Array.isArray(pppConnections)) {
+                    if (router.id !== undefined && router.id !== null) reachableRouterIds.push(router.id);
                     allConnections.push(...pppConnections.map(c => ({
                         ...c,
                         router_name: router.name,
                         router_id: router.id
                     })));
+                } else {
+                    unreachable.push(router.name);
+                    if (router.id !== undefined && router.id !== null) unreachableRouterIds.push(router.id);
                 }
             } catch (err) {
                 unreachable.push(router.name);
+                if (router.id !== undefined && router.id !== null) unreachableRouterIds.push(router.id);
                 logger.error(`Error fetching active connections from router ${router.name}: ${err.message}`);
             }
         }
 
+        // Jika seluruh router aktif gagal dihubungi, jangan anggap sukses dengan 0 koneksi!
+        if (activeRouters.length > 0 && unreachable.length === activeRouters.length) {
+            return {
+                success: false,
+                partial: false,
+                message: `Gagal ambil data PPPoE aktif: router tidak terjangkau (${unreachable.join(', ')})`,
+                data: [],
+                unreachable,
+                unreachableRouterIds,
+                reachableRouterIds
+            };
+        }
+
         const result = {
             success: true,
+            partial: unreachable.length > 0,
             message: `Ditemukan ${allConnections.length} koneksi PPPoE aktif`,
             data: allConnections,
-            unreachable
+            unreachable,
+            unreachableRouterIds,
+            reachableRouterIds
         };
 
-        // Cache for 30 seconds
-        cacheManager.set(cacheKey, result, 30 * 1000);
+        // Hanya cache jika seluruh router aktif berhasil dibaca utuh (jangan cache data parsial saat 1 router timeout)
+        if (unreachable.length === 0) {
+            cacheManager.set(cacheKey, result, 30 * 1000);
+        }
 
         return result;
     } catch (error) {
@@ -1804,10 +1838,10 @@ async function monitorPPPoEConnections() {
         // Set interval untuk monitoring
         monitorInterval = setInterval(async () => {
             try {
-                // Dapatkan koneksi PPPoE aktif
-                const connections = await getActivePPPoEConnections();
-                if (!connections.success) {
-                    logger.warn(`Monitoring PPPoE connections failed: ${connections.message}`);
+                // Dapatkan koneksi PPPoE aktif (bypass cache & abaikan pembacaan parsial agar router unreachable tidak memicu false logout)
+                const connections = await getActivePPPoEConnections(null, { bypassCache: true });
+                if (!connections.success || connections.partial) {
+                    logger.warn(`Monitoring PPPoE connections skipped (failed/partial): ${connections.message || ''} unreachable=${(connections.unreachable || []).join(',')}`);
                     return;
                 }
                 const activeNow = connections.data.map(u => u.name);

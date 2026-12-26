@@ -145,9 +145,10 @@ class CacheManager {
      * Start automatic cleanup of expired entries
      */
     startCleanup() {
-        setInterval(() => {
+        const timer = setInterval(() => {
             this.cleanup();
         }, this.cleanupInterval);
+        if (timer && typeof timer.unref === 'function') timer.unref();
     }
 
     /**
