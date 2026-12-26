@@ -36,16 +36,17 @@ const PRESET_TEMPLATES = Object.freeze({
         image: '/images/hardware/server-x86.jpg',
         chassisClass: 'chassis-x86',
         defaultPorts: [
-            { id: 'ether1', label: 'ether1', kind: 'rj45', role: 'lan', group: 'Onboard NIC' },
-            { id: 'ether2', label: 'ether2', kind: 'rj45', role: 'lan', group: 'Onboard NIC' },
-            { id: 'ether3', label: 'ether3', kind: 'rj45', role: 'wan', group: 'PCIe Quad GE' },
-            { id: 'ether4', label: 'ether4', kind: 'rj45', role: 'wan', group: 'PCIe Quad GE' },
-            { id: 'ether5', label: 'ether5', kind: 'rj45', role: 'lan', group: 'PCIe Quad GE' },
-            { id: 'ether6', label: 'ether6', kind: 'rj45', role: 'wan', group: 'PCIe Quad GE' },
-            { id: 'SFP1', label: 'SFP1', kind: 'sfp_plus', role: 'downlink', group: 'PCIe Quad SFP+' },
-            { id: 'SFP2', label: 'SFP2', kind: 'sfp_plus', role: 'downlink', group: 'PCIe Quad SFP+' },
-            { id: 'SFP3', label: 'SFP3', kind: 'sfp_plus', role: 'wan', group: 'PCIe Quad SFP+' },
-            { id: 'SFP4', label: 'SFP4', kind: 'sfp_plus', role: 'downlink', group: 'PCIe Quad SFP+' }
+            { id: 'ether1', label: 'ether1', kind: 'rj45', role: 'lan', group: 'Onboard I/O' },
+            { id: 'SFP1', label: 'SFP1', kind: 'sfp', role: 'downlink', group: 'Slot 1 • Quad SFP' },
+            { id: 'SFP2', label: 'SFP2', kind: 'sfp', role: 'downlink', group: 'Slot 1 • Quad SFP' },
+            { id: 'SFP3', label: 'SFP3', kind: 'sfp', role: 'wan', group: 'Slot 1 • Quad SFP' },
+            { id: 'SFP4', label: 'SFP4', kind: 'sfp', role: 'downlink', group: 'Slot 1 • Quad SFP' },
+            { id: 'ether2', label: 'ether2', kind: 'rj45', role: 'lan', group: 'Slot 2 • Quad GE' },
+            { id: 'ether3', label: 'ether3', kind: 'rj45', role: 'lan', group: 'Slot 2 • Quad GE' },
+            { id: 'ether4', label: 'ether4', kind: 'rj45', role: 'wan', group: 'Slot 2 • Quad GE' },
+            { id: 'ether5', label: 'ether5', kind: 'rj45', role: 'lan', group: 'Slot 2 • Quad GE' },
+            { id: 'ether6', label: 'ether6', kind: 'rj45', role: 'wan', group: 'Slot 3–4 • Dual GE' },
+            { id: 'ether7', label: 'ether7', kind: 'rj45', role: 'lan', group: 'Slot 3–4 • Dual GE' }
         ]
     },
     hioso_4pon: {
