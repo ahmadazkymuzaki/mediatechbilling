@@ -33,7 +33,7 @@ const MEDIA_TYPES = new Set(['fiber', 'lan', 'wireless']);
 const PRESET_TEMPLATES = Object.freeze({
     x86_custom: {
         label: 'PC Server x86 (Custom NIC / Proxmox / MikroTik x86)',
-        image: '/images/hardware/server-x86.svg',
+        image: '/images/hardware/server-x86.jpg',
         chassisClass: 'chassis-x86',
         defaultPorts: [
             { id: 'ether1', label: 'ether1', kind: 'rj45', role: 'lan', group: 'Onboard NIC' },

@@ -77,7 +77,7 @@ test.after(() => {
 
 test('aset visual hardware asli tersedia lengkap di public/images/hardware', () => {
     const hwDir = path.join(__dirname, '../../public/images/hardware');
-    for (const file of ['hioso-ha7304.png', 'hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg']) {
+    for (const file of ['hioso-ha7304.png', 'hioso-ha7304.jpg', 'hioso-ha7302cst.svg', 'server-x86.jpg', 'server-x86.svg', 'zte-c300.svg', 'switch-htb.svg', 'radio-ptp.svg']) {
         const full = path.join(hwDir, file);
         assert.ok(fs.existsSync(full), `File gambar hardware wajib ada: ${file}`);
         assert.ok(fs.statSync(full).size > 500, `File gambar hardware tidak boleh kosong: ${file}`);
