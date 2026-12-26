@@ -393,6 +393,8 @@ app.use((req, res, next) => {
             '/admin/cable-network/odp-connections': 'odp-connections',
             '/admin/billing/poles': 'poles',
             '/admin/network/ap': 'ap_management',
+            '/admin/network/backbone': 'backbone_topology',
+            '/admin/network/noc-ai': 'noc_ai',
             '/admin/network/olt': 'olt_management',
             '/admin/network/olt/all-onus': 'olt_all_onus',
             '/admin/network/zte-center': 'zte_center',
@@ -667,6 +669,7 @@ app.use('/admin/push', noCache, blockTechnicianAccess, adminAuth, adminPushBroad
 app.use('/admin', blockTechnicianAccess, adminAuth, adminWhatsAppChatsRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminPppoeDowntime'));
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminNocAi'));
+app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminBackbone'));
 
 // Import dan gunakan route Access Point management
 const adminAccessPointRouter = require('./routes/adminAccessPoint');

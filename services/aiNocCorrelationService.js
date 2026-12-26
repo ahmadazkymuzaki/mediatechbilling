@@ -17,7 +17,7 @@
  */
 const nocConfig = require('./nocAiConfig');
 
-const deps = { db: null, now: () => Date.now(), upstream: null, config: null };
+const deps = { db: null, now: () => Date.now(), upstream: null, config: null, backbone: null };
 const db = () => deps.db || require('./dbService');
 const cfg = () => (deps.config ? deps.config() : nocConfig.get());
 
@@ -192,8 +192,21 @@ async function correlate({ customer, mikrotik = null, modem = null, upstream = n
     }
 
     // ---- Lapis 2
+    const queryBackbone = async (params) => {
+        if (deps.backbone) return deps.backbone(params);
+        if (deps.db) return null; // mode unit-test database memori terisolasi
+        try { return await require('./backboneTopologyService').findDeviceVerdictForNocAi(params); } catch (_) { return null; }
+    };
+
     if (!off(2, 'branch_router_ap')) {
         const rid = customer && customer.router_id;
+        const bbRouter = rid ? await queryBackbone({ routerId: rid }) : null;
+        if (bbRouter) {
+            out.topologi.sumber_putus_hulu = bbRouter.root_cause_node_name || null;
+            out.topologi.jalur_backbone = (bbRouter.upstream_chain || []).join(' -> ') || null;
+            setL(2, 'detected', bbRouter.is_cascade ? `router cabang terdampak putus estafet di hulu (${bbRouter.root_cause_node_name})` : 'router cabang offline (ping timeout)');
+            return stop(2, { code: 'BRANCH_ROUTER_DOWN', scope: 'cabang', ringkasan: 'Gangguan pada router cabang / jalur penghubung utama di area Anda; beberapa pelanggan di area yang sama ikut terdampak. Tim sedang menangani.', rekomendasi: 'Tahan tiket individu; daftarkan pengawas pemulihan.' });
+        }
         const d = snap && rid ? snap.deviceDown.get(`routers|${rid}`) : null;
         if (d) { setL(2, 'detected', 'router cabang offline'); return stop(2, { code: 'BRANCH_ROUTER_DOWN', scope: 'cabang', ringkasan: 'Gangguan pada router cabang di area Anda; beberapa pelanggan di area yang sama ikut terdampak. Tim sedang menangani.', rekomendasi: 'Tahan tiket individu; daftarkan pengawas pemulihan.' }); }
         setL(2, rid ? 'ok' : 'unknown', rid ? '' : 'router pelanggan tidak tercatat; Radio AP belum dapat dipetakan');
@@ -201,6 +214,31 @@ async function correlate({ customer, mikrotik = null, modem = null, upstream = n
 
     // ---- Lapis 3
     if (!off(3, 'olt_backbone')) {
+        const bbOlt = onu ? await queryBackbone({ oltId: onu.olt_id }) : null;
+        if (bbOlt) {
+            out.topologi.sumber_putus_hulu = bbOlt.root_cause_node_name || null;
+            out.topologi.jalur_backbone = (bbOlt.upstream_chain || []).join(' -> ') || null;
+            if (bbOlt.is_cascade) {
+                setL(3, 'detected', `OLT pelanggan terdampak estafet dari titik putus hulu (${bbOlt.root_cause_node_name})`);
+                return stop(3, {
+                    code: 'BACKBONE_CASCADE_OUTAGE',
+                    scope: 'olt',
+                    ringkasan: 'Indikasi gangguan pada jalur utama (backbone) yang menyuplai beberapa perangkat area secara berantai. Tim teknis sedang menangani di titik sumber jalur.',
+                    rekomendasi: 'Tahan tiket individu; daftarkan pengawas pemulihan.',
+                    bukti: { terdampak_estafet: true }
+                });
+            }
+            const isFoCut = bbOlt.code === 'BACKBONE_FO_CUT' || bbOlt.code === 'STANDALONE_NODE_FO_CUT';
+            setL(3, 'detected', isFoCut ? 'OLT ping timeout (POP ber-UPS -> indikasi kuat FO backbone putus)' : 'OLT ping timeout (indikasi jalur backbone putus atau listrik POP padam)');
+            return stop(3, {
+                code: isFoCut ? 'BACKBONE_FO_CUT_OUTAGE' : 'SINGLE_OLT_OUTAGE',
+                scope: 'olt',
+                ringkasan: isFoCut
+                    ? 'Indikasi gangguan jalur kabel utama (backbone) menuju perangkat area Anda. Tim teknis sedang menangani.'
+                    : 'Indikasi gangguan koneksi jalur utama atau suplai daya perangkat pusat yang melayani area Anda. Tim sedang menangani.',
+                rekomendasi: 'Tahan tiket individu; daftarkan pengawas pemulihan.'
+            });
+        }
         if (!snap || !snap.oltInfo.size) setL(3, 'unknown', 'data OLT tidak tersedia');
         else if (snap.freshCount === 0) setL(3, 'unknown', 'polling OLT basi di semua OLT: monitoring tidak tersedia, bukan vonis gangguan');
         else {

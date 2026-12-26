@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .bb-kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; }
+        .bb-kpi { background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e2e8f0); border-radius: 16px; padding: 14px 16px; display: flex; align-items: center; gap: 12px; }
+        .bb-kpi-ico { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-size: 1.15rem; flex-shrink: 0; }
+        .bb-kpi-val { font-size: 1.35rem; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; }
+        .bb-kpi-lbl { font-size: .75rem; color: var(--text-secondary, #64748b); font-weight: 600; }
+
+        .bb-toolbar { background: var(--card-bg, #fff); border: 1px solid var(--card-border, #e2e8f0); border-radius: 16px; padding: 12px 16px; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+        .bb-wire-banner { background: linear-gradient(90deg, #0284c7, #2563eb); color: #fff; border-radius: 12px; padding: 9px 16px; font-size: .84rem; font-weight: 600; display: none; align-items: center; justify-content: space-between; gap: 12px; box-shadow: 0 6px 20px rgba(37,99,235,.25); }
+        .bb-wire-banner.active { display: flex; }
+
+        .bb-incidents { display: flex; flex-direction: column; gap: 8px; }
+        .bb-inc-item { border-radius: 14px; padding: 12px 16px; display: flex; align-items: flex-start; gap: 12px; font-size: .84rem; border: 1px solid transparent; }
+        .bb-inc-item.critical { background: rgba(239, 68, 68, .10); border-color: rgba(239, 68, 68, .35); color: #b91c1c; }
+        [data-theme="dark"] .bb-inc-item.critical { color: #fca5a5; }
+        .bb-inc-item.warning { background: rgba(245, 158, 11, .12); border-color: rgba(245, 158, 11, .38); color: #92400e; }
+        [data-theme="dark"] .bb-inc-item.warning { color: #fcd34d; }
+
+        /* NOC Dark Wallboard Canvas */
+        .bb-viewport {
+            position: relative;
+            width: 100%;
+            height: 730px;
+            border-radius: 20px;
+            overflow: auto;
+            background-color: #0b1120;
+            background-image:
+                radial-gradient(rgba(56, 189, 248, 0.14) 1px, transparent 1px),
+                linear-gradient(to right, rgba(30, 41, 59, 0.45) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(30, 41, 59, 0.45) 1px, transparent 1px);
+            background-size: 24px 24px, 120px 120px, 120px 120px;
+            border: 1px solid #1e293b;
+            box-shadow: inset 0 0 60px rgba(0, 0, 0, .55);
+            user-select: none;
+        }
+        .bb-stage {
+            position: relative;
+            width: 2600px;
+            height: 1500px;
+            transform-origin: 0 0;
+        }
+        .bb-svg-layer {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 2;
+        }
+        .bb-cable-hit { pointer-events: stroke; cursor: pointer; }
+        .bb-cable-badge {
+            position: absolute;
+            z-index: 5;
+            transform: translate(-50%, -50%);
+            padding: 3px 9px;
+            border-radius: 999px;
+            font-size: .70rem;
+            font-weight: 700;
+            font-family: 'JetBrains Mono', monospace;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: transform .15s ease;
+            box-shadow: 0 4px 12px rgba(0,0,0,.45);
+        }
+        .bb-cable-badge:hover { transform: translate(-50%, -50%) scale(1.07); }
+        .bb-cable-badge.st-up { background: rgba(6, 78, 59, .92); color: #6ee7b7; border: 1px solid #10b981; }
+        .bb-cable-badge.st-break { background: #dc2626; color: #fff; border: 1px solid #fca5a5; animation: bbPulseRed 1.3s infinite; }
+        .bb-cable-badge.st-cascade { background: rgba(88, 28, 135, .92); color: #e9d5ff; border: 1px dashed #c084fc; }
+        .bb-cable-badge.st-unknown { background: rgba(30, 41, 59, .92); color: #cbd5e1; border: 1px solid #475569; }
+
+        @keyframes bbFlow { to { stroke-dashoffset: -28; } }
+        @keyframes bbPulseRed {
+            0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, .65); }
+            50% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); }
+        }
+        .cable-flow { stroke-dasharray: 8 6; animation: bbFlow 1s linear infinite; }
+
+        /* Hardware Chassis Node Card */
+        .bb-node {
+            position: absolute;
+            width: 396px;
+            background: linear-gradient(180deg, #161f30 0%, #0f1726 100%);
+            border: 1.5px solid #334155;
+            border-radius: 14px;
+            color: #e2e8f0;
+            z-index: 4;
+            box-shadow: 0 14px 34px rgba(0, 0, 0, .55);
+            transition: border-color .2s, box-shadow .2s;
+        }
+        .bb-node.node-x86 { width: 436px; border-color: #0284c7; }
+        .bb-node.st-online { border-color: rgba(16, 185, 129, .65); }
+        .bb-node.st-root-down { border-color: #ef4444; box-shadow: 0 0 26px rgba(239, 68, 68, .38); animation: bbPulseRed 1.8s infinite; }
+        .bb-node.st-cascade { border-color: #a855f7; opacity: .93; box-shadow: 0 0 22px rgba(168, 85, 247, .28); }
+        .bb-node.st-pon-warn { border-color: #f59e0b; box-shadow: 0 0 22px rgba(245, 158, 11, .28); }
+
+        .bb-node-head {
+            padding: 9px 12px;
+            background: rgba(15, 23, 42, .85);
+            border-bottom: 1px solid #1e293b;
+            border-radius: 13px 13px 0 0;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            cursor: grab;
+        }
+        .bb-node-head:active { cursor: grabbing; }
+        .bb-node-title { font-weight: 800; font-size: .88rem; color: #f8fafc; display: flex; align-items: center; gap: 6px; }
+        .bb-node-sub { font-family: 'JetBrains Mono', monospace; font-size: .71rem; color: #94a3b8; }
+
+        /* Real Hardware Photo / Studio Bezel */
+        .bb-hw-photo-wrap {
+            position: relative;
+            width: 100%;
+            height: 98px;
+            background: #090e18;
+            overflow: hidden;
+            border-bottom: 1px solid #1e293b;
+        }
+        .bb-node.node-x86 .bb-hw-photo-wrap { height: 112px; }
+        .bb-hw-photo {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            object-position: center;
+            display: block;
+            filter: contrast(1.04) brightness(0.97);
+        }
+        .bb-hw-overlay {
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(180deg, rgba(11,17,32,.18) 0%, rgba(11,17,32,.0) 50%, rgba(11,17,32,.72) 100%);
+            display: flex;
+            align-items: flex-end;
+            justify-content: space-between;
+            padding: 6px 10px;
+            font-size: .69rem;
+            font-family: 'JetBrains Mono', monospace;
+        }
+
+        /* Realistic 3D Physical Port Faceplate Bay */
+        .bb-faceplate {
+            padding: 10px 11px;
+            background: linear-gradient(180deg, #1b2434 0%, #121824 100%);
+        }
+        .bb-port-groups { display: flex; flex-wrap: wrap; gap: 8px; }
+        .bb-port-group {
+            background: #0b101a;
+            border: 1px solid #283548;
+            border-radius: 8px;
+            padding: 5px 7px 6px;
+            flex: 1 1 auto;
+        }
+        .bb-port-group-lbl {
+            font-size: .62rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: .05em;
+            color: #64748b;
+            margin-bottom: 4px;
+        }
+        .bb-ports-row { display: flex; flex-wrap: wrap; gap: 6px; }
+
+        .bb-port {
+            position: relative;
+            min-width: 44px;
+            padding: 4px 5px 3px;
+            border-radius: 5px;
+            background: linear-gradient(180deg, #334155 0%, #1e293b 100%);
+            border: 1.5px solid #475569;
+            cursor: pointer;
+            text-align: center;
+            transition: transform .12s, border-color .15s, box-shadow .15s;
+        }
+        .bb-port:hover { transform: translateY(-2px); border-color: #38bdf8; box-shadow: 0 0 10px rgba(56,189,248,.4); }
+        .bb-port.is-selected { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56,189,248,.45); transform: scale(1.06); }
+
+        /* Port Jack Inner Cutout */
+        .bb-jack {
+            width: 28px;
+            height: 17px;
+            margin: 0 auto 3px;
+            background: #06090f;
+            border: 1px solid #64748b;
+            border-radius: 2px;
+            position: relative;
+        }
+        /* RJ45 Top Clip */
+        .bb-port.kind-rj45 .bb-jack::before {
+            content: '';
+            position: absolute;
+            top: -3px;
+            left: 8px;
+            right: 8px;
+            height: 3px;
+            background: #06090f;
+            border-top: 1px solid #94a3b8;
+        }
+        /* SFP / PON Blue Pull Latch */
+        .bb-port.kind-sfp .bb-jack::after,
+        .bb-port.kind-sfp_plus .bb-jack::after,
+        .bb-port.kind-pon .bb-jack::after {
+            content: '';
+            position: absolute;
+            bottom: 2px;
+            left: 4px;
+            right: 4px;
+            height: 4px;
+            border-radius: 1.5px;
+            background: #0284c7;
+        }
+        .bb-port.kind-pon .bb-jack::after { background: #2563eb; }
+        .bb-port.kind-sfp_plus .bb-jack::after { background: #38bdf8; }
+
+        /* Port LED Indicator */
+        .bb-led {
+            position: absolute;
+            top: 3px;
+            right: 3px;
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: #475569;
+        }
+        .bb-port.st-up .bb-led { background: #22c55e; box-shadow: 0 0 6px #22c55e; }
+        .bb-port.st-up { border-color: rgba(34, 197, 94, .6); }
+        .bb-port.st-down .bb-led, .bb-port.st-node_down .bb-led, .bb-port.st-pon_fiber_cut .bb-led { background: #ef4444; box-shadow: 0 0 6px #ef4444; }
+        .bb-port.st-pon_fiber_cut { border-color: #ef4444; background: linear-gradient(180deg, #451a1a, #1e1418); }
+        .bb-port.st-pon_power_outage .bb-led { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
+        .bb-port.st-pon_power_outage { border-color: #f59e0b; background: linear-gradient(180deg, #422c12, #1f1912); }
+
+        .bb-port-lbl {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: .62rem;
+            font-weight: 700;
+            color: #e2e8f0;
+            line-height: 1.1;
+            max-width: 64px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .bb-port-sub {
+            font-family: 'JetBrains Mono', monospace;
+            font-size: .56rem;
+            color: #94a3b8;
+            line-height: 1.1;
+            margin-top: 1px;
+        }
+
+        .bb-node-foot {
+            padding: 7px 11px;
+            background: rgba(9, 13, 22, .9);
+            border-top: 1px solid #1e293b;
+            border-radius: 0 0 13px 13px;
+            font-size: .72rem;
+            color: #cbd5e1;
+        }
+        .bb-empty-state {
+            position: absolute;
+            left: 50%;
+            top: 45%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+            color: #cbd5e1;
+            max-width: 460px;
+            z-index: 6;
+            background: rgba(15, 23, 42, .92);
+            border: 1px solid #334155;
+            border-radius: 18px;
+            padding: 28px;
+        }
+        .bb-nic-table input, .bb-nic-table select { font-size: .8rem; padding: 4px 8px; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: 'backbone_topology' }) %>
+    <main class="main-content">
+        <!-- Header -->
+        <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-3">
+            <div>
+                <div class="d-flex align-items-center gap-2 mb-1">
+                    <span class="badge bg-primary-subtle text-primary border border-primary-subtle rounded-pill px-3 py-1 fw-bold">NOC LAYER 2 &amp; 3</span>
+                    <span class="small text-muted" id="bbEvalTime">Memuat telemetri...</span>
+                </div>
+                <h3 class="fw-extrabold mb-1 text-main"><i class="bi bi-diagram-3-fill text-primary me-2"></i>Topologi Backbone &amp; Estafet OLT</h3>
+                <p class="text-muted mb-0 small">Visualisasi port fisik PC Server x86 &amp; OLT (HiOSO 4-PON / 2-PON / ZTE / HSGQ). Terintegrasi langsung dengan <strong>NOC AI</strong> untuk membedakan <strong>FO Cut</strong>, <strong>Mati Listrik PLN</strong>, dan <strong>Efek Domino Estafet</strong>.</p>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+                <a href="/admin/network/noc-ai" class="btn btn-outline-secondary btn-sm fw-semibold rounded-3 px-3 py-2">
+                    <i class="bi bi-robot me-1"></i>Pengaturan NOC AI
+                </a>
+                <button type="button" class="btn btn-outline-primary btn-sm fw-semibold rounded-3 px-3 py-2" id="bbBtnSeed">
+                    <i class="bi bi-magic me-1"></i>Muat Otomatis Perangkat
+                </button>
+                <button type="button" class="btn btn-primary btn-sm fw-semibold rounded-3 px-3 py-2" id="bbBtnAddNode">
+                    <i class="bi bi-hdd-rack me-1"></i>+ Tambah Perangkat / Server x86
+                </button>
+            </div>
+        </div>
+
+        <!-- KPI Summary -->
+        <div class="bb-kpi-grid mb-3">
+            <div class="bb-kpi">
+                <div class="bb-kpi-ico bg-primary bg-opacity-10 text-primary"><i class="bi bi-hdd-network"></i></div>
+                <div><div class="bb-kpi-val" id="kpiTotal">0</div><div class="bb-kpi-lbl">Perangkat Backbone</div></div>
+            </div>
+            <div class="bb-kpi">
+                <div class="bb-kpi-ico bg-success bg-opacity-10 text-success"><i class="bi bi-check2-circle"></i></div>
+                <div><div class="bb-kpi-val text-success" id="kpiOnline">0</div><div class="bb-kpi-lbl">Online (Ping &amp; SNMP OK)</div></div>
+            </div>
+            <div class="bb-kpi">
+                <div class="bb-kpi-ico bg-danger bg-opacity-10 text-danger"><i class="bi bi-scissors"></i></div>
+                <div><div class="bb-kpi-val text-danger" id="kpiRootDown">0</div><div class="bb-kpi-lbl">Titik Putus Sumber</div></div>
+            </div>
+            <div class="bb-kpi">
+                <div class="bb-kpi-ico" style="background:rgba(168,85,247,.12);color:#9333ea;"><i class="bi bi-arrow-return-right"></i></div>
+                <div><div class="bb-kpi-val" style="color:#9333ea;" id="kpiCascade">0</div><div class="bb-kpi-lbl">Terdampak Estafet</div></div>
+            </div>
+            <div class="bb-kpi">
+                <div class="bb-kpi-ico bg-warning bg-opacity-10 text-warning"><i class="bi bi-lightning-charge"></i></div>
+                <div><div class="bb-kpi-val text-warning" id="kpiPonWarn">0</div><div class="bb-kpi-lbl">Isu PON (Matlis / LOS)</div></div>
+            </div>
+        </div>
+
+        <!-- Live Root Cause Incident Feed -->
+        <div id="bbIncidents" class="bb-incidents mb-3 d-none"></div>
+
+        <!-- Interactive Wiring Banner -->
+        <div id="bbWireBanner" class="bb-wire-banner mb-3">
+            <div>
+                <i class="bi bi-bezier2 me-2"></i>
+                <span id="bbWireText">Mode Tarik Kabel Aktif: Klik <strong>Port Keluar (Hulu)</strong> pada perangkat asal, lalu klik <strong>Port Masuk (Hilir)</strong> pada perangkat tujuan.</span>
+            </div>
+            <button type="button" class="btn btn-sm btn-light fw-bold" id="bbBtnCancelWire">Batal</button>
+        </div>
+
+        <!-- Canvas Toolbar -->
+        <div class="bb-toolbar mb-3">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <button type="button" class="btn btn-sm btn-outline-primary fw-semibold" id="bbBtnWireMode">
+                    <i class="bi bi-plug-fill me-1"></i>Tarik Kabel Antar-Port
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary fw-semibold" id="bbBtnAutoLayout" title="Susun rapi otomatis dari Hulu ke Hilir">
+                    <i class="bi bi-grid-1x2 me-1"></i>Susun Estafet Rapi
+                </button>
+                <div class="btn-group btn-group-sm ms-1">
+                    <button type="button" class="btn btn-outline-secondary" id="bbZoomOut" title="Perkecil"><i class="bi bi-dash-lg"></i></button>
+                    <button type="button" class="btn btn-outline-secondary fw-semibold" id="bbZoomReset">100%</button>
+                    <button type="button" class="btn btn-outline-secondary" id="bbZoomIn" title="Perbesar"><i class="bi bi-plus-lg"></i></button>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap align-items-center gap-3 small">
+                <span><i class="bi bi-circle-fill text-success me-1"></i>Link Aktif</span>
+                <span><i class="bi bi-circle-fill text-danger me-1"></i>Titik Putus Sumber</span>
+                <span><i class="bi bi-circle-fill me-1" style="color:#a855f7;"></i>Terdampak Estafet</span>
+                <span><i class="bi bi-circle-fill text-warning me-1"></i>Matlis Area PON</span>
+                <button type="button" class="btn btn-sm btn-success fw-semibold" id="bbBtnRefresh">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Ping &amp; Cek Live
+                </button>
+            </div>
+        </div>
+
+        <!-- Visual Hardware Topology Viewport -->
+        <div class="bb-viewport" id="bbViewport">
+            <div class="bb-empty-state d-none" id="bbEmpty">
+                <i class="bi bi-hdd-rack display-5 text-info d-block mb-2"></i>
+                <h5 class="fw-bold text-white mb-2">Kanvas Topologi Backbone Masih Kosong</h5>
+                <p class="small text-secondary mb-3">Klik tombol di bawah untuk memuat otomatis <strong>PC Server x86 (MikroTik)</strong> beserta seluruh <strong>OLT HiOSO / ZTE / HSGQ</strong> yang terdaftar, lalu tarik kabel estafet antar-portnya.</p>
+                <button type="button" class="btn btn-info fw-bold text-dark px-4" id="bbBtnEmptySeed">
+                    <i class="bi bi-magic me-1"></i>Muat Otomatis Server x86 &amp; OLT Sekarang
+                </button>
+            </div>
+            <div class="bb-stage" id="bbStage">
+                <svg class="bb-svg-layer" id="bbSvg" xmlns="http://www.w3.org/2000/svg"></svg>
+                <div id="bbBadgesLayer"></div>
+                <div id="bbNodesLayer"></div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Modal Tambah / Edit Perangkat & Builder Port PC Server x86 -->
+    <div class="modal fade" id="bbNodeModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="bbNodeModalTitle">Konfigurasi Perangkat &amp; Desain Port</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="ndId">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Nama Perangkat / POP</label>
+                            <input type="text" class="form-control" id="ndName" placeholder="Mis: PC Server x86 Pusat / OLT Gunung Sangkur">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Model &amp; Sasis Visual Hardware</label>
+                            <select class="form-select" id="ndPreset"></select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Kategori Node</label>
+                            <select class="form-select" id="ndType">
+                                <option value="server_x86">PC Server x86 (Core Router)</option>
+                                <option value="olt">OLT (EPON / GPON)</option>
+                                <option value="mikrotik">MikroTik Router Cabang</option>
+                                <option value="switch_htb">Switch Optical / HTB</option>
+                                <option value="ap">Radio Wireless PTP / AP</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label fw-semibold small">Hubungkan ke Data Monitoring Existing (Otomatis Ping &amp; SNMP)</label>
+                            <select class="form-select" id="ndRef"></select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label fw-semibold small">Override IP Ping (Opsional — untuk Switch/HTB Managed)</label>
+                            <input type="text" class="form-control" id="ndHost" placeholder="Kosongkan jika sudah pilih perangkat di atas">
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="ndRoot">
+                                <label class="form-check-label small fw-semibold" for="ndRoot">Titik Hulu Utama (Root)</label>
+                            </div>
+                        </div>
+                        <div class="col-md-3 d-flex align-items-end">
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="ndUps">
+                                <label class="form-check-label small fw-semibold" for="ndUps">POP Pakai UPS / Baterai</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <hr class="my-3">
+
+                    <!-- Custom Port / x86 NIC Slot Builder -->
+                    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                        <div>
+                            <h6 class="fw-bold mb-0"><i class="bi bi-pci-card-network text-primary me-1"></i>Perancang Slot NIC &amp; Port Fisik</h6>
+                            <div class="small text-muted">Atur bebas port RJ45, SFP 1G, SFP+ 10G, atau PON sesuai fisik sasis perangkat / PC Server x86.</div>
+                        </div>
+                        <div class="d-flex flex-wrap gap-1">
+                            <button type="button" class="btn btn-xs btn-outline-primary btn-sm" id="ndBtnImportMikrotik" title="Baca otomatis semua interface fisik dari MikroTik">
+                                <i class="bi bi-download me-1"></i>Auto-Import dari MikroTik
+                            </button>
+                            <button type="button" class="btn btn-xs btn-outline-secondary btn-sm" id="ndBtnResetPreset">
+                                Reset Default Sasis
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Quick Add NIC Card Presets (Khususnya enak buat merancang PC x86!) -->
+                    <div class="d-flex flex-wrap gap-2 mb-2 p-2 rounded-3 bg-body-tertiary border">
+                        <span class="small fw-bold text-muted align-self-center me-1">+ Kartu Ekspansi Cepat:</span>
+                        <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" data-nic="dual_ge">+ Dual RJ45 Onboard</button>
+                        <button type="button" class="btn btn-sm btn-outline-dark py-0 px-2" data-nic="quad_ge">+ PCIe 4-Port RJ45</button>
+                        <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" data-nic="dual_sfp">+ PCIe 2-Port SFP+ 10G</button>
+                        <button type="button" class="btn btn-sm btn-outline-info py-0 px-2" data-nic="quad_sfp">+ PCIe 4-Port SFP/SFP+</button>
+                        <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-nic="single">+ 1 Port Custom</button>
+                    </div>
+
+                    <div class="table-responsive" style="max-height: 270px;">
+                        <table class="table table-sm align-middle bb-nic-table mb-0">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>ID Interface (SNMP/MikroTik)</th>
+                                    <th>Label Port</th>
+                                    <th>Tipe Soket</th>
+                                    <th>Fungsi</th>
+                                    <th>Grup Slot / NIC</th>
+                                    <th style="width:42px;"></th>
+                                </tr>
+                            </thead>
+                            <tbody id="ndPortsTbody"></tbody>
+                        </table>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-danger d-none" id="ndBtnDelete"><i class="bi bi-trash me-1"></i>Hapus Perangkat</button>
+                    <div class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="button" class="btn btn-primary fw-bold" id="ndBtnSave"><i class="bi bi-check2-circle me-1"></i>Simpan Perangkat</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal Sambungan Kabel Antar-Port -->
+    <div class="modal fade" id="bbLinkModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold"><i class="bi bi-bezier2 text-primary me-2"></i>Sambungan Kabel Backbone / Estafet</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" id="lkId">
+                    <div class="p-2 rounded-3 bg-primary bg-opacity-10 border border-primary-subtle small mb-3">
+                        <strong>Arah Estafet:</strong> Pilih perangkat <strong>Hulu (Sumber Internet/Server/OLT 1)</strong> di atas dan perangkat <strong>Hilir (Tujuan/OLT 2)</strong> di bawah agar NOC AI memahami urutan aliran jaringan.
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-7">
+                            <label class="form-label fw-semibold small">Perangkat Hulu (Asal)</label>
+                            <select class="form-select" id="lkFromNode"></select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label fw-semibold small">Port Keluar</label>
+                            <select class="form-select" id="lkFromPort"></select>
+                        </div>
+                        <div class="col-7">
+                            <label class="form-label fw-semibold small">Perangkat Hilir (Tujuan)</label>
+                            <select class="form-select" id="lkToNode"></select>
+                        </div>
+                        <div class="col-5">
+                            <label class="form-label fw-semibold small">Port Masuk</label>
+                            <select class="form-select" id="lkToPort"></select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label fw-semibold small">Jenis Media Fisik</label>
+                            <select class="form-select" id="lkMedia">
+                                <option value="fiber">Fiber Optik (FO Core)</option>
+                                <option value="lan">Kabel LAN / Patchcord RJ45</option>
+                                <option value="wireless">Wireless PTP (Radio)</option>
+                            </select>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label fw-semibold small">Keterangan Jalur</label>
+                            <input type="text" class="form-control" id="lkLabel" placeholder="Mis: FO 12C Timur">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label fw-semibold small">Jarak (km)</label>
+                            <input type="number" step="0.1" min="0" class="form-control" id="lkDist" placeholder="2.4">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <button type="button" class="btn btn-outline-danger d-none" id="lkBtnDelete"><i class="bi bi-scissors me-1"></i>Putus / Hapus Kabel</button>
+                    <div class="ms-auto d-flex gap-2">
+                        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                        <button type="button" class="btn btn-primary fw-bold" id="lkBtnSave">Simpan Sambungan</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    (function () {
+        const $ = (id) => document.getElementById(id);
+        const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+        const state = {
+            presets: {},
+            inventory: { routers: [], olts: [], aps: [] },
+            nodes: [],
+            links: [],
+            incidents: [],
+            zoom: 1,
+            wireMode: false,
+            wireStart: null, // { nodeId, portId }
+            editingPorts: [],
+            drag: null,
+            posSaveTimer: null
+        };
+
+        let nodeModal = null;
+        let linkModal = null;
+
+        async function api(path, opts = {}) {
+            const res = await fetch('/admin/network/backbone/api' + path, {
+                headers: { 'Content-Type': 'application/json' },
+                ...opts
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || data.success === false) {
+                throw new Error(data.message || `HTTP ${res.status}`);
+            }
+            return data;
+        }
+
+        function applyZoom() {
+            const st = $('bbStage');
+            if (st) st.style.transform = `scale(${state.zoom})`;
+            if ($('bbZoomReset')) $('bbZoomReset').textContent = `${Math.round(state.zoom * 100)}%`;
+        }
+
+        function renderSummary(summary = {}) {
+            $('kpiTotal').textContent = summary.total_nodes || 0;
+            $('kpiOnline').textContent = summary.online_nodes || 0;
+            $('kpiRootDown').textContent = summary.root_cause_down || 0;
+            $('kpiCascade').textContent = summary.cascade_shadowed || 0;
+            $('kpiPonWarn').textContent = summary.pon_issues || 0;
+
+            const box = $('bbIncidents');
+            if (!state.incidents || !state.incidents.length) {
+                box.classList.add('d-none');
+                box.innerHTML = '';
+                return;
+            }
+            box.classList.remove('d-none');
+            box.innerHTML = state.incidents.map((inc) => {
+                const ico = inc.type === 'PON_AREA_POWER_OUTAGE' ? 'bi-lightning-charge-fill' : 'bi-exclamation-octagon-fill';
+                const downstream = Array.isArray(inc.affected_downstream) && inc.affected_downstream.length
+                    ? `<div class="mt-1 small"><strong>Efek Domino Estafet (${inc.affected_downstream.length} perangkat hilir ikut off):</strong> ${esc(inc.affected_downstream.join(' ➔ '))}</div>`
+                    : '';
+                return `<div class="bb-inc-item ${inc.severity === 'warning' ? 'warning' : 'critical'}">
+                    <i class="bi ${ico} fs-5 mt-1"></i>
+                    <div>
+                        <div class="fw-bold">${esc(inc.summary)}</div>
+                        ${downstream}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+
+        function nodeStatusMeta(node) {
+            const d = node.diagnosis || {};
+            const t = node.telemetry || {};
+            if (d.state === 'root_cause_down') {
+                return { cls: 'st-root-down', badge: 'bg-danger text-white', text: 'TITIK PUTUS / TIMEOUT' };
+            }
+            if (d.state === 'cascade_shadowed') {
+                return { cls: 'st-cascade', badge: 'bg-purple text-white" style="background:#9333ea;', text: `ESTAFET OFF (Hulu: ${d.root_cause_node_name || '-'})` };
+            }
+            if (d.state === 'pon_degraded') {
+                const isPwr = d.code === 'PON_AREA_POWER_OUTAGE';
+                return { cls: 'st-pon-warn', badge: 'bg-warning text-dark', text: isPwr ? 'PING OK • MATLIS AREA PON' : 'PING OK • LOS PON' };
+            }
+            if (t.reachable === true) {
+                const ms = t.latency_ms != null ? ` • ${t.latency_ms}ms` : '';
+                return { cls: 'st-online', badge: 'bg-success text-white', text: `ONLINE${ms}` };
+            }
+            return { cls: '', badge: 'bg-secondary text-white', text: t.passive ? 'PASIF (TERUSAN)' : 'MENUNGGU CEK' };
+        }
+
+        function portTooltip(p) {
+            const lines = [`${p.label} (${p.id}) — ${String(p.kind || '').toUpperCase()}`];
+            if (p.status === 'up') lines.push('Status: LINK UP');
+            else if (p.status === 'down') lines.push('Status: LINK DOWN');
+            else if (p.status === 'pon_power_outage') lines.push('Status: INDIKASI MATI LISTRIK AREA PON');
+            else if (p.status === 'pon_fiber_cut') lines.push('Status: INDIKASI FO DISTRIBUSI PON PUTUS (LOS)');
+            if (p.downstream_mbps != null || p.upstream_mbps != null) {
+                lines.push(`Trafik: ↓${p.downstream_mbps ?? 0} Mbps / ↑${p.upstream_mbps ?? 0} Mbps`);
+            }
+            if (p.sfp && p.sfp.tx_dbm != null) {
+                lines.push(`SFP Tx: ${p.sfp.tx_dbm} dBm${p.sfp.temp_c != null ? ` • ${p.sfp.temp_c}°C` : ''}`);
+            }
+            if (p.onu_stats) {
+                lines.push(`ONU: ${p.onu_stats.online}/${p.onu_stats.total} Online (Off: ${p.onu_stats.down}, Matlis: ${p.onu_stats.power}, LOS: ${p.onu_stats.los})`);
+            }
+            lines.push('Klik port untuk tarik sambungan kabel');
+            return lines.join('\n');
+        }
+
+        function portSubText(p) {
+            if (p.kind === 'pon' && p.onu_stats && p.onu_stats.total > 0) {
+                if (p.status === 'pon_power_outage') return `⚡${p.onu_stats.online}/${p.onu_stats.total}`;
+                if (p.status === 'pon_fiber_cut') return `✂️${p.onu_stats.online}/${p.onu_stats.total}`;
+                return `${p.onu_stats.online}/${p.onu_stats.total} ONU`;
+            }
+            if (p.downstream_mbps != null && p.downstream_mbps > 0) return `${p.downstream_mbps}M`;
+            if (p.sfp && p.sfp.tx_dbm != null) return `${p.sfp.tx_dbm}dBm`;
+            return p.kind === 'sfp_plus' ? '10G' : (p.kind === 'sfp' ? 'SFP' : (p.kind === 'pon' ? 'PON' : 'GE'));
+        }
+
+        function renderNodes() {
+            const layer = $('bbNodesLayer');
+            const empty = $('bbEmpty');
+            if (!state.nodes.length) {
+                empty.classList.remove('d-none');
+                layer.innerHTML = '';
+                $('bbSvg').innerHTML = '';
+                $('bbBadgesLayer').innerHTML = '';
+                return;
+            }
+            empty.classList.add('d-none');
+
+            layer.innerHTML = state.nodes.map((node) => {
+                const st = nodeStatusMeta(node);
+                const imgSrc = (node.preset_meta && node.preset_meta.image) || '/images/hardware/hioso-ha7304.jpg';
+                const t = node.telemetry || {};
+                const metrics = [];
+                if (t.cpu_percent != null) metrics.push(`CPU ${t.cpu_percent}%`);
+                if (t.ram_percent != null) metrics.push(`RAM ${Math.round(t.ram_percent)}%`);
+                if (t.temperature_c != null) metrics.push(`${t.temperature_c}°C`);
+
+                // Kelompokkan port berdasarkan group
+                const groups = new Map();
+                for (const p of (node.ports || [])) {
+                    const gName = p.group || (p.kind === 'pon' ? 'PON Service' : 'System Ports');
+                    if (!groups.has(gName)) groups.set(gName, []);
+                    groups.get(gName).push(p);
+                }
+
+                const groupsHtml = Array.from(groups.entries()).map(([gName, ports]) => {
+                    const portsHtml = ports.map((p) => {
+                        const isSel = state.wireStart && state.wireStart.nodeId === node.id && state.wireStart.portId === p.id;
+                        return `<div class="bb-port kind-${esc(p.kind)} st-${esc(p.status || 'unknown')}${isSel ? ' is-selected' : ''}"
+                                     data-node-id="${node.id}" data-port-id="${esc(p.id)}"
+                                     title="${esc(portTooltip(p))}">
+                            <span class="bb-led"></span>
+                            <div class="bb-jack"></div>
+                            <div class="bb-port-lbl">${esc(p.label)}</div>
+                            <div class="bb-port-sub">${esc(portSubText(p))}</div>
+                        </div>`;
+                    }).join('');
+                    return `<div class="bb-port-group">
+                        <div class="bb-port-group-lbl">${esc(gName)}</div>
+                        <div class="bb-ports-row">${portsHtml}</div>
+                    </div>`;
+                }).join('');
+
+                return `<div class="bb-node ${node.node_type === 'server_x86' ? 'node-x86' : ''} ${st.cls}"
+                             id="bbNode_${node.id}" data-id="${node.id}"
+                             style="left:${node.pos_x}px; top:${node.pos_y}px;">
+                    <div class="bb-node-head" data-drag-node="${node.id}">
+                        <div class="overflow-hidden">
+                            <div class="bb-node-title text-truncate">
+                                ${node.is_root ? '<span class="badge bg-info text-dark" style="font-size:.62rem;">HULU</span>' : ''}
+                                <span>${esc(node.name)}</span>
+                            </div>
+                            <div class="bb-node-sub text-truncate">${esc(t.host || node.host_override || 'Tanpa IP Manajemen')} ${metrics.length ? '• ' + esc(metrics.join(' · ')) : ''}</div>
+                        </div>
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <span class="badge rounded-pill ${st.badge}" style="font-size:.66rem;">${esc(st.text)}</span>
+                            <button type="button" class="btn btn-sm btn-link text-light p-0 ms-1" data-edit-node="${node.id}" title="Konfigurasi &amp; Desain Port">
+                                <i class="bi bi-sliders"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="bb-hw-photo-wrap">
+                        <img class="bb-hw-photo" src="${esc(imgSrc)}" alt="${esc(node.name)}" loading="lazy">
+                        <div class="bb-hw-overlay">
+                            <span class="text-info fw-bold">${esc((node.preset_meta && node.preset_meta.label.split('(')[0]) || node.visual_preset)}</span>
+                            <span class="badge ${node.has_ups ? 'bg-info bg-opacity-25 text-info border border-info' : 'bg-secondary bg-opacity-50 text-light'}" style="font-size:.62rem;">
+                                <i class="bi ${node.has_ups ? 'bi-battery-charging' : 'bi-plug'} me-1"></i>${node.has_ups ? 'UPS Backup' : 'PLN Langsung'}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="bb-faceplate">
+                        <div class="bb-port-groups">${groupsHtml}</div>
+                    </div>
+                    <div class="bb-node-foot d-flex justify-content-between align-items-center gap-2">
+                        <span class="text-truncate" title="${esc(node.diagnosis?.summary || '')}">${esc(node.diagnosis?.summary || 'Siap dipantau')}</span>
+                    </div>
+                </div>`;
+            }).join('');
+
+            requestAnimationFrame(renderCables);
+        }
+
+        function getPortCenterOnStage(nodeId, portId) {
+            const stage = $('bbStage');
+            const nodeEl = document.getElementById(`bbNode_${nodeId}`);
+            if (!stage || !nodeEl) return null;
+            const stageRect = stage.getBoundingClientRect();
+            const portEl = Array.from(nodeEl.querySelectorAll('.bb-port')).find((el) => el.getAttribute('data-port-id') === String(portId));
+            const target = portEl || nodeEl;
+            const r = target.getBoundingClientRect();
+            return {
+                x: (r.left - stageRect.left + r.width / 2) / state.zoom,
+                y: (r.top - stageRect.top + r.height / 2) / state.zoom
+            };
+        }
+
+        function renderCables() {
+            const svg = $('bbSvg');
+            const badges = $('bbBadgesLayer');
+            if (!svg || !badges) return;
+            const paths = [];
+            const pills = [];
+
+            for (const lk of state.links) {
+                const p1 = getPortCenterOnStage(lk.from_node_id, lk.from_port);
+                const p2 = getPortCenterOnStage(lk.to_node_id, lk.to_port);
+                if (!p1 || !p2) continue;
+
+                const dx = Math.max(70, Math.abs(p2.x - p1.x) * 0.45);
+                const c1x = p2.x >= p1.x ? p1.x + dx : p1.x - dx * 0.6;
+                const c2x = p2.x >= p1.x ? p2.x - dx : p2.x + dx * 0.6;
+                const d = `M ${p1.x.toFixed(1)} ${p1.y.toFixed(1)} C ${c1x.toFixed(1)} ${(p1.y + 24).toFixed(1)}, ${c2x.toFixed(1)} ${(p2.y + 24).toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+
+                let color = '#64748b';
+                let pillCls = 'st-unknown';
+                let pillText = lk.label || `${lk.from_port} ➔ ${lk.to_port}`;
+                let animated = false;
+                let dashed = lk.media_type === 'wireless' ? 'stroke-dasharray="5 5"' : '';
+
+                if (lk.state === 'up') {
+                    color = lk.media_type === 'fiber' ? '#10b981' : (lk.media_type === 'wireless' ? '#38bdf8' : '#22c55e');
+                    pillCls = 'st-up';
+                    animated = true;
+                    if (lk.traffic_mbps != null && lk.traffic_mbps > 0) pillText += ` • ${lk.traffic_mbps} Mbps`;
+                } else if (lk.state === 'breakpoint_fo_cut' || lk.state === 'breakpoint_link_or_pln') {
+                    color = '#ef4444';
+                    pillCls = 'st-break';
+                    pillText = lk.state === 'breakpoint_fo_cut'
+                        ? `✂️ INDIKASI FO PUTUS (${lk.from_port}➔${lk.to_port})`
+                        : `⚠️ PUTUS / PLN POP (${lk.from_port}➔${lk.to_port})`;
+                } else if (lk.state === 'cascade_down') {
+                    color = '#a855f7';
+                    pillCls = 'st-cascade';
+                    dashed = 'stroke-dasharray="7 5"';
+                    pillText = `↳ ESTAFET OFF (${lk.from_port}➔${lk.to_port})`;
+                } else if (lk.state === 'degraded') {
+                    color = '#f59e0b';
+                }
+
+                // Glow base + main cable + animated flow + transparent hit area
+                paths.push(`<path d="${d}" stroke="${color}" stroke-opacity="0.22" stroke-width="8" fill="none" stroke-linecap="round"/>`);
+                paths.push(`<path d="${d}" stroke="${color}" stroke-width="3" fill="none" ${dashed} stroke-linecap="round"/>`);
+                if (animated) {
+                    paths.push(`<path d="${d}" stroke="#a7f3d0" stroke-width="2" fill="none" class="cable-flow" stroke-linecap="round"/>`);
+                }
+                paths.push(`<path d="${d}" stroke="transparent" stroke-width="16" fill="none" class="bb-cable-hit" data-link-id="${lk.id}"/>`);
+
+                const midX = 0.125 * p1.x + 0.375 * c1x + 0.375 * c2x + 0.125 * p2.x;
+                const midY = 0.125 * p1.y + 0.375 * (p1.y + 24) + 0.375 * (p2.y + 24) + 0.125 * p2.y;
+                pills.push(`<div class="bb-cable-badge ${pillCls}" style="left:${midX.toFixed(1)}px; top:${midY.toFixed(1)}px;" data-link-id="${lk.id}" title="${esc(lk.diagnosis_summary || 'Klik untuk edit/hapus sambungan')}">${esc(pillText)}</div>`);
+            }
+
+            svg.innerHTML = paths.join('');
+            badges.innerHTML = pills.join('');
+        }
+
+        async function loadAll(force = false) {
+            const btn = $('bbBtnRefresh');
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Mengecek...';
+            try {
+                const data = await api(`/state${force ? '?force=1' : ''}`);
+                state.presets = data.presets || {};
+                state.inventory = data.inventory || { routers: [], olts: [], aps: [] };
+                state.nodes = data.nodes || [];
+                state.links = data.links || [];
+                state.incidents = data.incidents || [];
+                $('bbEvalTime').textContent = `Diperbarui: ${new Date(data.evaluated_at || Date.now()).toLocaleTimeString('id-ID')} WIB`;
+                renderSummary(data.summary || {});
+                renderNodes();
+            } catch (err) {
+                alert('Gagal memuat Topologi Backbone: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+
+        /* ---------------- Drag & Drop Hardware Chassis ---------------- */
+        $('bbNodesLayer').addEventListener('mousedown', (e) => {
+            if (e.target.closest('button') || e.target.closest('.bb-port')) return;
+            const head = e.target.closest('[data-drag-node]');
+            if (!head) return;
+            const id = Number(head.getAttribute('data-drag-node'));
+            const node = state.nodes.find((n) => n.id === id);
+            if (!node) return;
+            e.preventDefault();
+            state.drag = {
+                node,
+                el: document.getElementById(`bbNode_${id}`),
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: node.pos_x,
+                origY: node.pos_y
+            };
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            if (!state.drag) return;
+            const dx = (e.clientX - state.drag.startX) / state.zoom;
+            const dy = (e.clientY - state.drag.startY) / state.zoom;
+            state.drag.node.pos_x = Math.max(16, Math.round(state.drag.origX + dx));
+            state.drag.node.pos_y = Math.max(16, Math.round(state.drag.origY + dy));
+            state.drag.el.style.left = `${state.drag.node.pos_x}px`;
+            state.drag.el.style.top = `${state.drag.node.pos_y}px`;
+            renderCables();
+        });
+
+        window.addEventListener('mouseup', () => {
+            if (!state.drag) return;
+            state.drag = null;
+            clearTimeout(state.posSaveTimer);
+            state.posSaveTimer = setTimeout(() => {
+                api('/nodes/positions', {
+                    method: 'POST',
+                    body: JSON.stringify({ positions: state.nodes.map((n) => ({ id: n.id, pos_x: n.pos_x, pos_y: n.pos_y })) })
+                }).catch(() => {});
+            }, 450);
+        });
+
+        /* ---------------- Click Port to Wire Cable ---------------- */
+        function setWireMode(on, startPort = null) {
+            state.wireMode = Boolean(on);
+            state.wireStart = startPort;
+            $('bbWireBanner').classList.toggle('active', state.wireMode);
+            if (state.wireStart) {
+                const n = state.nodes.find((x) => x.id === state.wireStart.nodeId);
+                $('bbWireText').innerHTML = `Port Hulu dipilih: <strong>${esc(n ? n.name : '')} [${esc(state.wireStart.portId)}]</strong> ➔ Sekarang klik <strong>Port Masuk (Hilir)</strong> pada perangkat tujuan!`;
+            } else {
+                $('bbWireText').innerHTML = 'Mode Tarik Kabel Aktif: Klik <strong>Port Keluar (Hulu)</strong> pada perangkat asal, lalu klik <strong>Port Masuk (Hilir)</strong> pada perangkat tujuan.';
+            }
+            renderNodes();
+        }
+
+        $('bbNodesLayer').addEventListener('click', (e) => {
+            const editBtn = e.target.closest('[data-edit-node]');
+            if (editBtn) {
+                const node = state.nodes.find((n) => n.id === Number(editBtn.getAttribute('data-edit-node')));
+                if (node) openNodeModal(node);
+                return;
+            }
+            const portEl = e.target.closest('.bb-port');
+            if (!portEl) return;
+            const nodeId = Number(portEl.getAttribute('data-node-id'));
+            const portId = portEl.getAttribute('data-port-id');
+
+            if (!state.wireStart) {
+                setWireMode(true, { nodeId, portId });
+                return;
+            }
+            if (state.wireStart.nodeId === nodeId) {
+                setWireMode(true, { nodeId, portId });
+                return;
+            }
+            const fromStart = { ...state.wireStart };
+            setWireMode(false, null);
+            openLinkModal({
+                from_node_id: fromStart.nodeId,
+                from_port: fromStart.portId,
+                to_node_id: nodeId,
+                to_port: portId,
+                media_type: 'fiber'
+            });
+        });
+
+        /* ---------------- Node & x86 NIC Builder Modal ---------------- */
+        function populatePresetAndRefSelects() {
+            $('ndPreset').innerHTML = Object.entries(state.presets).map(([k, v]) => `<option value="${esc(k)}">${esc(v.label)}</option>`).join('');
+            const opts = ['<option value="">-- Perangkat Custom / Tanpa Tautan DB --</option>'];
+            for (const r of (state.inventory.routers || [])) {
+                opts.push(`<option value="routers:${r.id}">[Router / x86] ${esc(r.name)} (${esc(r.ip_address)})</option>`);
+            }
+            for (const o of (state.inventory.olts || [])) {
+                opts.push(`<option value="olts:${o.id}">[OLT ${esc(o.brand || '')}] ${esc(o.name)} (${esc(o.ip_address)})</option>`);
+            }
+            for (const a of (state.inventory.aps || [])) {
+                opts.push(`<option value="access_points:${a.id}">[Radio AP] ${esc(a.name)} (${esc(a.ip_address)})</option>`);
+            }
+            $('ndRef').innerHTML = opts.join('');
+        }
+
+        function renderPortsEditor() {
+            const tbody = $('ndPortsTbody');
+            tbody.innerHTML = state.editingPorts.map((p, idx) => `<tr>
+                <td><input type="text" class="form-control" data-pf="id" data-idx="${idx}" value="${esc(p.id)}"></td>
+                <td><input type="text" class="form-control" data-pf="label" data-idx="${idx}" value="${esc(p.label)}"></td>
+                <td>
+                    <select class="form-select" data-pf="kind" data-idx="${idx}">
+                        <option value="rj45"${p.kind === 'rj45' ? ' selected' : ''}>RJ45 GE</option>
+                        <option value="sfp"${p.kind === 'sfp' ? ' selected' : ''}>SFP 1G</option>
+                        <option value="sfp_plus"${p.kind === 'sfp_plus' ? ' selected' : ''}>SFP+ 10G</option>
+                        <option value="pon"${p.kind === 'pon' ? ' selected' : ''}>PON SFP</option>
+                        <option value="wireless"${p.kind === 'wireless' ? ' selected' : ''}>Wireless</option>
+                    </select>
+                </td>
+                <td>
+                    <select class="form-select" data-pf="role" data-idx="${idx}">
+                        <option value="uplink"${p.role === 'uplink' ? ' selected' : ''}>Uplink In</option>
+                        <option value="downlink"${p.role === 'downlink' ? ' selected' : ''}>Estafet / Out</option>
+                        <option value="wan"${p.role === 'wan' ? ' selected' : ''}>WAN Pusat</option>
+                        <option value="pon"${p.role === 'pon' ? ' selected' : ''}>PON Pelanggan</option>
+                        <option value="lan"${p.role === 'lan' ? ' selected' : ''}>LAN Lokal</option>
+                    </select>
+                </td>
+                <td><input type="text" class="form-control" data-pf="group" data-idx="${idx}" value="${esc(p.group || '')}" placeholder="Slot NIC"></td>
+                <td><button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-del-port="${idx}">&times;</button></td>
+            </tr>`).join('');
+        }
+
+        $('ndPortsTbody').addEventListener('input', (e) => {
+            const f = e.target.getAttribute('data-pf');
+            const idx = Number(e.target.getAttribute('data-idx'));
+            if (f && state.editingPorts[idx]) {
+                state.editingPorts[idx][f] = e.target.value;
+            }
+        });
+        $('ndPortsTbody').addEventListener('click', (e) => {
+            const btn = e.target.closest('[data-del-port]');
+            if (!btn) return;
+            state.editingPorts.splice(Number(btn.getAttribute('data-del-port')), 1);
+            renderPortsEditor();
+        });
+
+        function openNodeModal(node = null) {
+            populatePresetAndRefSelects();
+            $('ndId').value = node ? node.id : '';
+            $('ndName').value = node ? node.name : '';
+            $('ndPreset').value = node ? node.visual_preset : 'x86_custom';
+            $('ndType').value = node ? node.node_type : 'server_x86';
+            $('ndRef').value = node && node.ref_table && node.ref_id ? `${node.ref_table}:${node.ref_id}` : '';
+            $('ndHost').value = node ? (node.host_override || '') : '';
+            $('ndRoot').checked = node ? Boolean(node.is_root) : (state.nodes.length === 0);
+            $('ndUps').checked = node ? Boolean(node.has_ups) : false;
+            $('ndBtnDelete').classList.toggle('d-none', !node);
+            $('bbNodeModalTitle').textContent = node ? `Edit ${node.name}` : 'Tambah Perangkat & Desain Port';
+
+            const tpl = state.presets[$('ndPreset').value];
+            state.editingPorts = node && Array.isArray(node.ports)
+                ? node.ports.map((p) => ({ id: p.id, label: p.label, kind: p.kind, role: p.role, group: p.group || '' }))
+                : ((tpl && tpl.defaultPorts) || []).map((p) => ({ ...p }));
+            renderPortsEditor();
+            nodeModal.show();
+        }
+
+        $('ndPreset').addEventListener('change', () => {
+            const pKey = $('ndPreset').value;
+            if (pKey === 'x86_custom') $('ndType').value = 'server_x86';
+            else if (pKey === 'mikrotik_1u') $('ndType').value = 'mikrotik';
+            else if (pKey === 'switch_htb') $('ndType').value = 'switch_htb';
+            else if (pKey === 'radio_ptp') $('ndType').value = 'ap';
+            else $('ndType').value = 'olt';
+            if (!$('ndId').value && state.presets[pKey]) {
+                state.editingPorts = state.presets[pKey].defaultPorts.map((p) => ({ ...p }));
+                renderPortsEditor();
+            }
+        });
+
+        $('ndRef').addEventListener('change', () => {
+            const val = $('ndRef').value;
+            if (!val || $('ndName').value.trim()) return;
+            const opt = $('ndRef').selectedOptions[0];
+            if (opt) $('ndName').value = opt.textContent.replace(/^\[[^\]]+\]\s*/, '').replace(/\s*\([^)]+\)\s*$/, '');
+        });
+
+        $('ndBtnResetPreset').addEventListener('click', () => {
+            const tpl = state.presets[$('ndPreset').value];
+            if (tpl) {
+                state.editingPorts = tpl.defaultPorts.map((p) => ({ ...p }));
+                renderPortsEditor();
+            }
+        });
+
+        $('ndBtnImportMikrotik').addEventListener('click', async () => {
+            const refVal = $('ndRef').value;
+            const rid = refVal.startsWith('routers:') ? refVal.split(':')[1] : '';
+            const btn = $('ndBtnImportMikrotik');
+            const prev = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = 'Memuat...';
+            try {
+                const data = await api(`/import-router-ports${rid ? `?router_id=${rid}` : ''}`);
+                state.editingPorts = (data.ports || []).map((p) => ({ ...p }));
+                renderPortsEditor();
+            } catch (err) {
+                alert('Gagal import port MikroTik: ' + err.message);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = prev;
+            }
+        });
+
+        document.querySelectorAll('[data-nic]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const kind = btn.getAttribute('data-nic');
+                const countEth = state.editingPorts.filter((p) => p.kind === 'rj45').length;
+                const countSfp = state.editingPorts.filter((p) => p.kind === 'sfp' || p.kind === 'sfp_plus').length;
+                if (kind === 'dual_ge') {
+                    for (let i = 1; i <= 2; i++) state.editingPorts.push({ id: `ether${countEth + i}`, label: `ether${countEth + i}`, kind: 'rj45', role: 'lan', group: 'Onboard Dual GE' });
+                } else if (kind === 'quad_ge') {
+                    for (let i = 1; i <= 4; i++) state.editingPorts.push({ id: `ether${countEth + i}`, label: `ether${countEth + i}`, kind: 'rj45', role: 'downlink', group: 'PCIe Quad GE' });
+                } else if (kind === 'dual_sfp') {
+                    for (let i = 1; i <= 2; i++) state.editingPorts.push({ id: `SFP${countSfp + i}`, label: `SFP+${countSfp + i}`, kind: 'sfp_plus', role: 'downlink', group: 'PCIe Dual SFP+ 10G' });
+                } else if (kind === 'quad_sfp') {
+                    for (let i = 1; i <= 4; i++) state.editingPorts.push({ id: `SFP${countSfp + i}`, label: `SFP${countSfp + i}`, kind: 'sfp_plus', role: 'downlink', group: 'PCIe Quad SFP+' });
+                } else {
+                    const n = state.editingPorts.length + 1;
+                    state.editingPorts.push({ id: `PORT${n}`, label: `PORT ${n}`, kind: 'sfp', role: 'downlink', group: 'Custom Bay' });
+                }
+                renderPortsEditor();
+            });
+        });
+
+        $('ndBtnSave').addEventListener('click', async () => {
+            const refVal = $('ndRef').value;
+            const [ref_table, ref_id] = refVal ? refVal.split(':') : [null, null];
+            const existing = $('ndId').value ? state.nodes.find((n) => n.id === Number($('ndId').value)) : null;
+            try {
+                await api('/nodes', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        id: $('ndId').value || undefined,
+                        name: $('ndName').value,
+                        visual_preset: $('ndPreset').value,
+                        node_type: $('ndType').value,
+                        ref_table,
+                        ref_id: ref_id ? Number(ref_id) : null,
+                        host_override: $('ndHost').value,
+                        is_root: $('ndRoot').checked,
+                        has_ups: $('ndUps').checked,
+                        pos_x: existing ? existing.pos_x : 140 + (state.nodes.length % 3) * 440,
+                        pos_y: existing ? existing.pos_y : 100 + Math.floor(state.nodes.length / 3) * 320,
+                        ports: state.editingPorts
+                    })
+                });
+                nodeModal.hide();
+                await loadAll(true);
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        $('ndBtnDelete').addEventListener('click', async () => {
+            const id = $('ndId').value;
+            if (!id || !confirm('Hapus perangkat ini beserta kabel yang terhubung dari kanvas topologi? (Data OLT/Router asli tidak terhapus)')) return;
+            try {
+                await api(`/nodes/${id}`, { method: 'DELETE' });
+                nodeModal.hide();
+                await loadAll(false);
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        /* ---------------- Link / Cable Modal ---------------- */
+        function fillPortOptions(selectEl, nodeId, selectedPort = '') {
+            const node = state.nodes.find((n) => n.id === Number(nodeId));
+            const ports = (node && node.ports) || [];
+            selectEl.innerHTML = ports.map((p) => `<option value="${esc(p.id)}"${p.id === selectedPort ? ' selected' : ''}>${esc(p.label)} (${esc(p.id)})</option>`).join('');
+        }
+
+        function openLinkModal(link = {}) {
+            if (state.nodes.length < 2) {
+                alert('Tambahkan minimal 2 perangkat terlebih dahulu untuk menarik kabel backbone.');
+                return;
+            }
+            $('lkId').value = link.id || '';
+            const nodeOpts = state.nodes.map((n) => `<option value="${n.id}">${esc(n.name)}</option>`).join('');
+            $('lkFromNode').innerHTML = nodeOpts;
+            $('lkToNode').innerHTML = nodeOpts;
+
+            const fromId = link.from_node_id || state.nodes[0].id;
+            const toId = link.to_node_id || (state.nodes[1] ? state.nodes[1].id : state.nodes[0].id);
+            $('lkFromNode').value = String(fromId);
+            $('lkToNode').value = String(toId);
+            fillPortOptions($('lkFromPort'), fromId, link.from_port || '');
+            fillPortOptions($('lkToPort'), toId, link.to_port || '');
+
+            $('lkMedia').value = link.media_type || 'fiber';
+            $('lkLabel').value = link.label || '';
+            $('lkDist').value = link.distance_km != null ? link.distance_km : '';
+            $('lkBtnDelete').classList.toggle('d-none', !link.id);
+            linkModal.show();
+        }
+
+        $('lkFromNode').addEventListener('change', () => fillPortOptions($('lkFromPort'), $('lkFromNode').value));
+        $('lkToNode').addEventListener('change', () => fillPortOptions($('lkToPort'), $('lkToNode').value));
+
+        $('lkBtnSave').addEventListener('click', async () => {
+            try {
+                await api('/links', {
+                    method: 'POST',
+                    body: JSON.stringify({
+                        id: $('lkId').value || undefined,
+                        from_node_id: Number($('lkFromNode').value),
+                        from_port: $('lkFromPort').value,
+                        to_node_id: Number($('lkToNode').value),
+                        to_port: $('lkToPort').value,
+                        media_type: $('lkMedia').value,
+                        label: $('lkLabel').value,
+                        distance_km: $('lkDist').value
+                    })
+                });
+                linkModal.hide();
+                await loadAll(true);
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        $('lkBtnDelete').addEventListener('click', async () => {
+            const id = $('lkId').value;
+            if (!id || !confirm('Putus/hapus sambungan kabel ini dari peta topologi?')) return;
+            try {
+                await api(`/links/${id}`, { method: 'DELETE' });
+                linkModal.hide();
+                await loadAll(false);
+            } catch (err) {
+                alert(err.message);
+            }
+        });
+
+        $('bbStage').addEventListener('click', (e) => {
+            const hit = e.target.closest('[data-link-id]');
+            if (!hit) return;
+            const lk = state.links.find((x) => x.id === Number(hit.getAttribute('data-link-id')));
+            if (lk) openLinkModal(lk);
+        });
+
+        /* ---------------- Toolbar Buttons & Auto-Layout Estafet ---------------- */
+        async function triggerAutoSeed() {
+            try {
+                const res = await api('/auto-seed', { method: 'POST' });
+                alert(res.message || 'Perangkat berhasil dimuat.');
+                await loadAll(true);
+            } catch (err) {
+                alert('Gagal muat otomatis: ' + err.message);
+            }
+        }
+
+        $('bbBtnSeed').addEventListener('click', triggerAutoSeed);
+        $('bbBtnEmptySeed').addEventListener('click', triggerAutoSeed);
+        $('bbBtnAddNode').addEventListener('click', () => openNodeModal(null));
+        $('bbBtnWireMode').addEventListener('click', () => {
+            if (state.wireMode) setWireMode(false, null);
+            else setWireMode(true, null);
+        });
+        $('bbBtnCancelWire').addEventListener('click', () => setWireMode(false, null));
+        $('bbBtnRefresh').addEventListener('click', () => loadAll(true));
+
+        $('bbZoomIn').addEventListener('click', () => { state.zoom = Math.min(1.4, +(state.zoom + 0.1).toFixed(2)); applyZoom(); renderCables(); });
+        $('bbZoomOut').addEventListener('click', () => { state.zoom = Math.max(0.55, +(state.zoom - 0.1).toFixed(2)); applyZoom(); renderCables(); });
+        $('bbZoomReset').addEventListener('click', () => { state.zoom = 1; applyZoom(); renderCables(); });
+
+        $('bbBtnAutoLayout').addEventListener('click', async () => {
+            if (!state.nodes.length) return;
+            // Susun berjenjang berdasarkan kedalaman BFS dari Root (Hulu kiri -> Hilir kanan)
+            const depth = new Map();
+            const roots = state.nodes.filter((n) => n.is_root).map((n) => n.id);
+            if (!roots.length) roots.push(state.nodes[0].id);
+            const q = [];
+            roots.forEach((id) => { depth.set(id, 0); q.push(id); });
+            while (q.length) {
+                const cur = q.shift();
+                const d = depth.get(cur) || 0;
+                for (const lk of state.links.filter((l) => l.from_node_id === cur)) {
+                    if (!depth.has(lk.to_node_id)) {
+                        depth.set(lk.to_node_id, d + 1);
+                        q.push(lk.to_node_id);
+                    }
+                }
+            }
+            let orphanRow = 0;
+            const colCounts = new Map();
+            for (const n of state.nodes) {
+                const col = depth.has(n.id) ? depth.get(n.id) : 1;
+                const row = depth.has(n.id) ? (colCounts.get(col) || 0) : orphanRow++;
+                if (depth.has(n.id)) colCounts.set(col, row + 1);
+                n.pos_x = 60 + col * 490;
+                n.pos_y = 60 + row * 340;
+            }
+            renderNodes();
+            await api('/nodes/positions', {
+                method: 'POST',
+                body: JSON.stringify({ positions: state.nodes.map((n) => ({ id: n.id, pos_x: n.pos_x, pos_y: n.pos_y })) })
+            }).catch(() => {});
+        });
+
+        nodeModal = new bootstrap.Modal($('bbNodeModal'));
+        linkModal = new bootstrap.Modal($('bbLinkModal'));
+        loadAll(false);
+    })();
+    </script>
+</body>
+</html>

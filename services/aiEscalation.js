@@ -59,6 +59,8 @@ function describe({ customer, diagnosis, lastMessage }) {
             `Vonis: ${verdict ? `${verdict.code} (lapis ${verdict.layer})` : 'tidak ada indikasi gangguan jaringan'}`,
             `Redaman saat ini: ${f(t.rx_dbm, ' dBm')} | sebelum putus: ${f(t.rx_sebelum_putus_dbm, ' dBm')} | jarak: ${f(t.jarak_m, ' m')}`,
             `Putus-nyambung 24 jam: ${f(t.putus_24j)} | tetangga satu ODP online: ${t.tetangga_total ? `${t.tetangga_online}/${t.tetangga_total}` : '-'}`);
+        if (t.jalur_backbone) lines.push(`Rantai Backbone: ${t.jalur_backbone}`);
+        if (t.sumber_putus_hulu) lines.push(`Titik Sumber Putus Hulu: ${t.sumber_putus_hulu}`);
     }
     return lines.join('\n');
 }
