@@ -208,6 +208,32 @@ test('balasan AI CS: tanpa header/footer perusahaan, cukup keterangan signature 
     delete values['bot_ai.signature'];
 });
 
+test('prompt CS memuat panduan lengkap seluruh fitur & bantuan kendala Dashboard/Portal Pelanggan', async () => {
+    reset();
+    values['app_base_url'] = 'https://mediatechdigital.net/';
+    let capturedSystem = '';
+    chain.callers.claude = async (args) => {
+        capturedSystem = args.system;
+        return 'panduan portal siap';
+    };
+
+    const out = await ai.generateCsResponse(
+        { id: 7, terdaftar: true, name: 'Budi' },
+        'cara lihat siapa aja yang nyambung ke wifi saya dan klaim voucher gratis di dashboard gimana?'
+    );
+    assert.equal(out, 'panduan portal siap');
+    assert.match(capturedSystem, /PANDUAN LENGKAP FITUR & BANTUAN DASHBOARD \/ PORTAL PELANGGAN/);
+    assert.match(capturedSystem, /https:\/\/mediatechdigital\.net\/customer\/login/);
+    assert.match(capturedSystem, /Voucher Hotspot Gratis/);
+    assert.match(capturedSystem, /Daftar Perangkat Terhubung/);
+    assert.match(capturedSystem, /https:\/\/mediatechdigital\.net\/customer\/mutasi/);
+    assert.match(capturedSystem, /https:\/\/mediatechdigital\.net\/customer\/billing\/invoices/);
+    assert.match(capturedSystem, /https:\/\/mediatechdigital\.net\/customer\/billing\/profile/);
+    assert.match(capturedSystem, /Dokumen Formulir Berlangganan Resmi/);
+    assert.match(capturedSystem, /Kirim OTP melalui Email/);
+    assert.match(capturedSystem, /Masuk dengan Google/);
+});
+
 test.after(() => {
     try {
         const fs = require('fs');
