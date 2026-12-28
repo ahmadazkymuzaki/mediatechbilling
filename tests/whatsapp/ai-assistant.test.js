@@ -173,3 +173,45 @@ test('deteksi otomatis Metro iForte down & failover backup ECMP (Starlink + Indi
     assert.match(resOffline.kesimpulan.join(' '), /OFFLINE/);
     assert.match(resOffline.kesimpulan.join(' '), /Redaman optik sangat tinggi/);
 });
+
+test('balasan AI CS: tanpa header/footer perusahaan, cukup keterangan signature bawah yang tidak berlipat ganda', () => {
+    const { formatMessageWithHeaderFooter } = require('../../config/sendMessage');
+    const { appendAiChatSignature } = require('../../utils/aiChatSignature');
+
+    // Pesan AI dengan includeHeader=false & includeFooter=false bebas dari header gedung & footer nomor admin
+    const plain = formatMessageWithHeaderFooter('Halo Kak Mustainah, baik segera kami cek ya Kak.', false, false);
+    assert.equal(plain, 'Halo Kak Mustainah, baik segera kami cek ya Kak.');
+    assert.ok(!/🏢/.test(plain));
+
+    // Default signature memakai bot_ai.name ('Izza' -> '_- Izza_')
+    values['bot_ai.name'] = 'Izza';
+    delete values['bot_ai.signature'];
+    const signedDefault = appendAiChatSignature('Halo Kak Mustainah, baik segera kami cek ya Kak.');
+    assert.equal(signedDefault, 'Halo Kak Mustainah, baik segera kami cek ya Kak.\n\n_- Izza_');
+
+    // Anti duplikat bila sudah ada signature di akhir teks
+    assert.equal(appendAiChatSignature(signedDefault), signedDefault);
+
+    // Custom signature dari pengaturan (misal '_izza_')
+    values['bot_ai.signature'] = '_izza_';
+    assert.equal(
+        appendAiChatSignature('Baik Kak, mohon ditunggu.'),
+        'Baik Kak, mohon ditunggu.\n\n_izza_'
+    );
+
+    // Jika dikosongkan (''), tidak menambah baris signature
+    values['bot_ai.signature'] = '';
+    assert.equal(
+        appendAiChatSignature('Baik Kak, mohon ditunggu.'),
+        'Baik Kak, mohon ditunggu.'
+    );
+    delete values['bot_ai.signature'];
+});
+
+test.after(() => {
+    try {
+        const fs = require('fs');
+        const path = require('path');
+        fs.unwatchFile(path.join(__dirname, '../../settings.json'));
+    } catch (_) {}
+});

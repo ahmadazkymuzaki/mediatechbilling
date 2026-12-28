@@ -4,6 +4,7 @@ const geminiAi = require('../services/geminiAi');
 const troubleReport = require('./troubleReport');
 const aiDiagnosis = require('../services/aiDiagnosis');
 const { getSetting } = require('./settingsManager');
+const { getAiChatSignature, appendAiChatSignature } = require('../utils/aiChatSignature');
 
 const GUEST_FORWARD_COOLDOWN_MS = 30 * 60 * 1000;
 const guestForwardCooldown = new Map(); // senderKey -> timestamp
@@ -327,7 +328,12 @@ class AgentWhatsAppIntegration {
                     finalReply
                 ).catch(err => console.error(`❌ [LOG] Failed to log bot response: ${err.message}`));
 
-                await this.sendMessage(from, finalReply);
+                const outboundReply = appendAiChatSignature(finalReply);
+                await this.sendMessage(from, outboundReply, {
+                    includeHeader: false,
+                    includeFooter: false,
+                    kind: 'ai_cs_reply'
+                });
 
                 if (!customer && wantsGuestHandoff) {
                     this.forwardGuestToAdmins({ senderKey: logPhoneKey, senderNumber: senderNumber || phoneNumber, text, history, adminNumbers }).catch((e) => {
@@ -385,16 +391,22 @@ class AgentWhatsAppIntegration {
 
         let sent = 0;
         for (const adminPhone of targets) {
-            const ok = await this.sendMessage(`${adminPhone}@s.whatsapp.net`, summary);
+            const ok = await this.sendMessage(`${adminPhone}@s.whatsapp.net`, summary, {
+                includeHeader: false,
+                includeFooter: false,
+                kind: 'ai_guest_handoff'
+            });
             if (ok) sent += 1;
         }
         return sent > 0;
     }
 
     // Send message via WhatsApp gateway (prioritaskan persistent outbound queue agar tidak hilang saat failover WAN)
-    async sendMessage(to, message) {
+    async sendMessage(to, message, options = {}) {
         try {
             const messageText = typeof message === 'string' ? message : String(message);
+            const includeHeader = options.includeHeader !== undefined ? Boolean(options.includeHeader) : false;
+            const includeFooter = options.includeFooter !== undefined ? Boolean(options.includeFooter) : false;
 
             let sock = null;
             if (this.whatsappGateway && this.whatsappGateway.getSock) {
@@ -406,7 +418,12 @@ class AgentWhatsAppIntegration {
                 const outbound = require('./sendMessage');
                 const globalSock = typeof global.getWhatsAppSocket === 'function' ? global.getWhatsAppSocket() : null;
                 if (sock && globalSock && sock === globalSock && typeof outbound.sendMessage === 'function') {
-                    const queuedOk = await outbound.sendMessage(to, messageText, { priority: 1 });
+                    const queuedOk = await outbound.sendMessage(to, messageText, {
+                        priority: 1,
+                        kind: options.kind || 'ai_cs_reply',
+                        includeHeader,
+                        includeFooter
+                    });
                     if (queuedOk) {
                         console.log(`📤 [AGENT] Queued/sent reply via outbound queue to ${to}`);
                         return true;
@@ -463,6 +480,8 @@ class AgentWhatsAppIntegration {
 }
 
 AgentWhatsAppIntegration.extractGuestHandoff = extractGuestHandoff;
+AgentWhatsAppIntegration.getAiChatSignature = getAiChatSignature;
+AgentWhatsAppIntegration.appendAiChatSignature = appendAiChatSignature;
 AgentWhatsAppIntegration.resetGuestForwardCooldown = () => guestForwardCooldown.clear();
 
 module.exports = AgentWhatsAppIntegration;

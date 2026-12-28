@@ -211,6 +211,7 @@ router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
         bot_admin_reply, 
         ai_sop_prompt, 
         bot_ai_name, 
+        bot_ai_signature,
         bot_ai_provider, 
         bot_ai_gemini_key, 
         bot_ai_claude_key, 
@@ -245,6 +246,7 @@ router.post('/api/whatsapp/settings', adminAuth, async (req, res) => {
         const updatedBotAi = {
             ...prevAi,
             name: bot_ai_name,
+            signature: bot_ai_signature !== undefined ? String(bot_ai_signature).trim() : prevAi.signature,
             provider: ['gemini', 'claude', 'openai'].includes(bot_ai_provider) ? bot_ai_provider : 'gemini',
             gemini_key: pickKey(bot_ai_gemini_key, prevAi.gemini_key),
             claude_key: pickKey(bot_ai_claude_key, prevAi.claude_key),

@@ -74,12 +74,14 @@ async function sendMessage(number, message, options = {}) {
             return false;
         }
         
-        // Format pesan dengan header dan footer
+        // Format pesan dengan header dan footer (bisa dinonaktifkan lewat options.includeHeader / options.includeFooter)
+        const includeHeader = options.includeHeader !== undefined ? Boolean(options.includeHeader) : true;
+        const includeFooter = options.includeFooter !== undefined ? Boolean(options.includeFooter) : true;
         let formattedMessage;
         if (typeof message === 'string') {
-            formattedMessage = { text: formatMessageWithHeaderFooter(message) };
+            formattedMessage = { text: formatMessageWithHeaderFooter(message, includeHeader, includeFooter) };
         } else if (message.text) {
-            formattedMessage = { text: formatMessageWithHeaderFooter(message.text) };
+            formattedMessage = { text: formatMessageWithHeaderFooter(message.text, includeHeader, includeFooter) };
         } else {
             formattedMessage = message;
         }

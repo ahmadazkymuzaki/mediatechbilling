@@ -25,7 +25,15 @@ async function loadCustomer(id) {
 }
 const checkPppoe = (c) => (deps.pppoeStatus || require('./aiDiagnosis').pppoeStatus)(c);
 const checkUpstream = (c) => (deps.checkUpstreamStatus || require('./aiDiagnosis').checkUpstreamStatus)(c);
-const sendWa = (phone, text) => (deps.send ? deps.send(phone, text) : require('../config/sendMessage').sendMessage(phone, text, { kind: 'noc_recovery' }));
+const sendWa = (phone, text) => {
+    if (deps.send) return deps.send(phone, text);
+    const { appendAiChatSignature } = require('../utils/aiChatSignature');
+    return require('../config/sendMessage').sendMessage(phone, appendAiChatSignature(text), {
+        kind: 'noc_recovery',
+        includeHeader: false,
+        includeFooter: false
+    });
+};
 
 function recoveryText(name, reason) {
     const nama = String(name || '').trim().split(/\s+/)[0] || 'Kak';
