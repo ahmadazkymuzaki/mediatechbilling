@@ -3548,8 +3548,16 @@ async function handleIncomingMessage(sock, message) {
                 // but we MUST ensure Step 3 (Gemini) is skipped.
             } else {
                 // 3. Bot AI Gemini (Only for natural language - no technical prefix)
-                // Perintah kata biasa (status, devices, menu, gantiwifi, ...) harus sampai ke handler, bukan ke AI
-                if (!isAdmin && !require('../services/customerSelfCommands').isCommand(messageText)) {
+                // Perintah kata biasa (status, devices, menu, ...) harus sampai ke handler, kecuali gantiwifi/gantipass bila AI diizinkan langsung lewat ACS Lite
+                const selfCmd = require('../services/customerSelfCommands');
+                const selfKind = selfCmd.kindOf(messageText);
+                const aiHandlesWifiCmd = (selfKind === 'wifi' || selfKind === 'password') && (() => {
+                    try {
+                        const nc = require('../services/nocAiConfig').get();
+                        return !nc.enabled || !!nc.actions.allow_acslite_wifi_change;
+                    } catch (_) { return true; }
+                })();
+                if (!isAdmin && (!selfCmd.isCommand(messageText) || aiHandlesWifiCmd)) {
                     try {
                         const AgentWhatsAppIntegration = require('./agentWhatsAppIntegration');
                         const agentWhatsApp = new AgentWhatsAppIntegration(module.exports);

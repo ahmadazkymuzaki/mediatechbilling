@@ -3,6 +3,7 @@ const billingManager = require('./billing');
 const geminiAi = require('../services/geminiAi');
 const troubleReport = require('./troubleReport');
 const aiDiagnosis = require('../services/aiDiagnosis');
+const aiDeviceActions = require('../services/aiDeviceActions');
 const { getSetting } = require('./settingsManager');
 const { getAiChatSignature, appendAiChatSignature } = require('../utils/aiChatSignature');
 
@@ -149,14 +150,14 @@ class AgentWhatsAppIntegration {
             // Security: Do NOT look up customers or auto-bind whatsapp_lid based on unauthenticated message text
             // Unknown/unlinked senders must contact admin to verify and bind their phone/LID manually.
 
-            // 3. Log user message to chatbot_logs
+            // 3. Log user message to chatbot_logs (sensor password WiFi bila pelanggan mengetik sandi baru)
             const logPhoneKey = senderNumber || phoneNumber || (customer ? customer.phone : null) || from;
             if (customer || logPhoneKey) {
                 await billingManager.logChatbotMessage(
                     customer ? customer.id : null,
                     logPhoneKey,
                     'user',
-                    text
+                    aiDeviceActions.redactWifiPasswordInLog(text)
                 ).catch(err => console.error(`❌ [LOG] Failed to log user chat: ${err.message}`));
             }
 
@@ -172,6 +173,27 @@ class AgentWhatsAppIntegration {
                 console.log(`🤖 [AI] Batas balasan tercapai untuk ${senderNumber || phoneNumber}, pesan tidak dibalas`);
                 message._agentProcessed = true;
                 return true;
+            }
+
+            // 4b. Cek apakah pelanggan sedang membalas konfirmasi ("YA" / "BATAL") untuk Ganti WiFi atau Reboot Non-Urgent
+            if (customer) {
+                const pendingRes = await aiDeviceActions.handlePendingConfirmation({ customer, text });
+                if (pendingRes && pendingRes.handled && pendingRes.reply) {
+                    await billingManager.logChatbotMessage(
+                        customer.id,
+                        logPhoneKey,
+                        'bot',
+                        pendingRes.reply
+                    ).catch(err => console.error(`❌ [LOG] Failed to log bot confirmation response: ${err.message}`));
+
+                    await this.sendMessage(from, appendAiChatSignature(pendingRes.reply), {
+                        includeHeader: false,
+                        includeFooter: false,
+                        kind: 'ai_cs_reply'
+                    });
+                    message._agentProcessed = true;
+                    return true;
+                }
             }
 
             // If customer found, enrich with additional data for AI context
@@ -315,10 +337,22 @@ class AgentWhatsAppIntegration {
             if (aiResponse) {
                 const handoff = extractGuestHandoff(aiResponse);
                 wantsGuestHandoff = handoff.wantsHandoff;
-                // penanda [[TIKET]] dari AI: tiket dibuat hanya bila syarat pasti terpenuhi; penanda tidak pernah sampai ke pelanggan
-                const out = require('../services/aiEscalation').finalize({ reply: handoff.text, customer, diagnosis, history, lastMessage: text, portalWifi });
-                finalReply = extractGuestHandoff(out.text || handoff.text).text;
-                if (out.ticket) console.log(`🎫 [AI-TIKET] Tiket ${out.ticket.id} dibuat untuk ${customer.name}`);
+                // Eksekusi/konfirmasi aksi perangkat ([[WIFI-SET:...]] via ACS Lite & [[REBOOT-ONU]]/[[REBOOT-URGENT]] via OLT)
+                const devOut = await aiDeviceActions.processAiReply({
+                    reply: handoff.text,
+                    customer,
+                    diagnosis,
+                    lastMessage: text
+                });
+                if (devOut.actionExecuted) {
+                    finalReply = extractGuestHandoff(devOut.text).text;
+                    console.log(`⚙️ [AI-DEVICE] Aksi perangkat '${devOut.actionExecuted}' diproses untuk pelanggan #${customer ? customer.id : '-'}`);
+                } else {
+                    // penanda [[TIKET]] dari AI: tiket dibuat hanya bila syarat pasti terpenuhi; penanda tidak pernah sampai ke pelanggan
+                    const out = require('../services/aiEscalation').finalize({ reply: devOut.text, customer, diagnosis, history, lastMessage: text, portalWifi });
+                    finalReply = extractGuestHandoff(out.text || devOut.text).text;
+                    if (out.ticket) console.log(`🎫 [AI-TIKET] Tiket ${out.ticket.id} dibuat untuk ${customer.name}`);
+                }
             }
             if (finalReply) {
                 await billingManager.logChatbotMessage(

@@ -62,11 +62,22 @@ test('config: baca, simpan sebagian, tolak kunci tak dikenal, fitur belum tersed
     const r0 = await call('GET', '/admin/network/noc-ai/api/config');
     assert.strictEqual(r0.json.config.enabled, true);
     assert.strictEqual(r0.json.spec['noc_ai.actions.auto_reconcile_isolir'].belum_tersedia, true);
-    const ok = await call('POST', '/admin/network/noc-ai/api/config', { patch: { 'noc_ai.layers.metro': false, 'noc_ai.thresholds.pon_min_onus': 5 } });
+    assert.strictEqual(r0.json.spec['noc_ai.actions.allow_remote_onu_reboot'].belum_tersedia, false);
+    assert.strictEqual(r0.json.spec['noc_ai.actions.allow_acslite_wifi_change'].belum_tersedia, false);
+    const ok = await call('POST', '/admin/network/noc-ai/api/config', {
+        patch: {
+            'noc_ai.layers.metro': false,
+            'noc_ai.thresholds.pon_min_onus': 5,
+            'noc_ai.actions.allow_remote_onu_reboot': false,
+            'noc_ai.actions.allow_acslite_wifi_change': false
+        }
+    });
     assert.strictEqual(ok.status, 200);
     assert.strictEqual(ok.json.config.layers.metro, false);
     assert.strictEqual(ok.json.config.thresholds.pon_min_onus, 5);
-    for (const patch of [{ 'noc_ai.hack': true }, { 'noc_ai.actions.auto_reconcile_isolir': true }, { 'noc_ai.actions.allow_remote_onu_reboot': true }, { 'noc_ai.thresholds.pon_min_pct': 900 }, { 'noc_ai.thresholds.rx_critical': -10 }]) {
+    assert.strictEqual(ok.json.config.actions.allow_remote_onu_reboot, false);
+    assert.strictEqual(ok.json.config.actions.allow_acslite_wifi_change, false);
+    for (const patch of [{ 'noc_ai.hack': true }, { 'noc_ai.actions.auto_reconcile_isolir': true }, { 'noc_ai.actions.package_mutation': true }, { 'noc_ai.thresholds.pon_min_pct': 900 }, { 'noc_ai.thresholds.rx_critical': -10 }]) {
         const bad = await call('POST', '/admin/network/noc-ai/api/config', { patch });
         assert.strictEqual(bad.status, 400, JSON.stringify(patch));
     }

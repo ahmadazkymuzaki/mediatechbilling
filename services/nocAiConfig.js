@@ -8,15 +8,15 @@
 const deps = { store: null };
 
 const LAYERS = ['metro', 'branch_router_ap', 'olt_backbone', 'pon_mass', 'odp_cluster', 'individual_onu', 'home_wifi'];
-const ACTIONS = ['billing_quickpay', 'auto_reconcile_isolir', 'package_mutation', 'wifi_portal_guide', 'auto_create_ticket',
-    'instant_los_ticket', 'suppress_mass_tickets', 'auto_recovery_notify', 'allow_remote_onu_reboot'];
+const ACTIONS = ['billing_quickpay', 'auto_reconcile_isolir', 'package_mutation', 'wifi_portal_guide', 'allow_acslite_wifi_change',
+    'auto_create_ticket', 'instant_los_ticket', 'suppress_mass_tickets', 'auto_recovery_notify', 'allow_remote_onu_reboot'];
 
 // Belum dibangun: tidak boleh dinyalakan sampai tahapnya selesai dan disetujui (UI menampilkannya terkunci).
-const NOT_YET = new Set(['noc_ai.actions.auto_reconcile_isolir', 'noc_ai.actions.allow_remote_onu_reboot', 'noc_ai.actions.package_mutation']);
+const NOT_YET = new Set(['noc_ai.actions.auto_reconcile_isolir', 'noc_ai.actions.package_mutation']);
 
 const SPEC = { 'noc_ai.enabled': { type: 'bool', def: true } };
 for (const l of LAYERS) SPEC[`noc_ai.layers.${l}`] = { type: 'bool', def: true };
-for (const a of ACTIONS) SPEC[`noc_ai.actions.${a}`] = { type: 'bool', def: !['auto_reconcile_isolir', 'allow_remote_onu_reboot', 'package_mutation'].includes(a) };
+for (const a of ACTIONS) SPEC[`noc_ai.actions.${a}`] = { type: 'bool', def: !['auto_reconcile_isolir', 'package_mutation'].includes(a) };
 Object.assign(SPEC, {
     'noc_ai.thresholds.pon_min_onus': { type: 'int', def: 3, min: 2, max: 64 },
     'noc_ai.thresholds.pon_min_pct': { type: 'int', def: 35, min: 5, max: 100 },
@@ -31,7 +31,7 @@ Object.assign(SPEC, {
     'noc_ai.stale_minutes': { type: 'int', def: 15, min: 3, max: 240 },
     'noc_ai.cache_seconds': { type: 'int', def: 20, min: 5, max: 120 },
     'noc_ai.actions.recovery_stable_minutes': { type: 'int', def: 3, min: 1, max: 60 },
-    'noc_ai.actions.onu_reboot_cooldown_hours': { type: 'int', def: 6, min: 1, max: 72 },
+    'noc_ai.actions.onu_reboot_cooldown_hours': { type: 'int', def: 1, min: 1, max: 72 },
     'noc_ai.admin_ask.enabled': { type: 'bool', def: false },
     'noc_ai.admin_ask.reminder_minutes': { type: 'int', def: 10, min: 1, max: 120 },
     'noc_ai.admin_ask.cooldown_minutes': { type: 'int', def: 60, min: 5, max: 720 }
