@@ -93,6 +93,22 @@ Tugas utama kamu adalah membantu pelanggan dengan empati tinggi dan memberikan i
 
         const baseUrl = String(getSetting('app_base_url', '') || '').replace(/\/$/, '');
         const portalKnowledge = buildCustomerPortalKnowledge(baseUrl);
+        const adminContext = options.adminContext || null;
+        const adminContinuitySection = adminContext && adminContext.text
+            ? `
+KONTEKS PENTING — PERCAKAPAN INI DIAWALI / DISAMBUNG OLEH ADMIN MANUSIA (${adminContext.agoLabel}):
+Admin MediaTech Digital sebelumnya mengirim pesan berikut langsung kepada pelanggan ini:
+"""
+${String(adminContext.text).slice(0, 1000)}
+"""
+ATURAN MELANJUTKAN CHAT DARI ADMIN (PRIORITAS TERTINGGI):
+- Pesan pelanggan saat ini kemungkinan besar adalah JAWABAN LANGSUNG atas pesan Admin di atas!
+- Pahami maksud jawaban pelanggan sesuai konteks pertanyaan/tawaran Admin tersebut, termasuk ungkapan sehari-hari atau bahasa daerah (Jawa / Banyumasan / Ngapak, misalnya: "agi sulit" = "lagi sulit biaya/keuangan", "ora koh" = "enggak kok", "ngesuk" = "besok", "urung ana" = "belum ada uang", "sing 115 bae" = "yang paket 115rb saja", "lanjut" = "mau lanjut berlangganan").
+- JANGAN PERNAH salah mengartikan jawaban soal biaya/tagihan/opsi paket/kelanjutan langganan menjadi keluhan teknis gangguan internet atau menanyakan lampu indikator modem!
+- Lanjutkan obrolan Admin secara mulus, penuh empati, manusiawi, dan tetap nyambung dengan topik yang dibuka Admin.
+- Jika jawaban pelanggan memerlukan keputusan/pencatatan oleh Admin manusia (misal: pelanggan sedang kesulitan biaya, memilih opsi paket hemat yang ditawarkan Admin, minta penundaan jadwal bayar, atau ingin berhenti sementara), tanggapi dengan bijak & sopan bahwa konfirmasi Kakak sudah kami catat dan diteruskan ke tim Admin untuk ditindaklanjuti, lalu tulis penanda [[TERUSKAN-ADMIN]] di baris paling akhir.
+`
+            : '';
 
         const systemInstruction = `${finalSop}
 
@@ -101,7 +117,7 @@ ${JSON.stringify(customerData, null, 2)}
 ${diagnosis ? `
 HASIL DIAGNOSIS SISTEM (dicek langsung oleh sistem; ini SUMBER KEBENARAN, jangan dibantah atau diubah):
 ${JSON.stringify(diagnosis, (key, value) => (key.startsWith('_') ? undefined : value), 2)}
-` : ''}
+` : ''}${adminContinuitySection}
 ${portalKnowledge}
 
 ATURAN KOMUNIKASI SISTEM:

@@ -1034,15 +1034,51 @@ async function _connectToWhatsApp(options = {}) {
         }
 
         const newSock = makeWASocket(socketConfig);
+        // Pelacak pesan otomatis yang dikirim oleh proses Node.js ini (agar dapat dibedakan dari chat manual Admin lewat WA HP/Web)
+        const botAutomatedMsgIds = new Map();       // msgId -> timestamp
+        const botAutomatedTextPrints = new Map();   // "jidDigits|textHead" -> timestamp
+        const loggedManualAdminMsgIds = new Map();  // msgId -> timestamp
+
+        const extractPlainOutgoingText = (c) => {
+            if (!c) return '';
+            if (typeof c === 'string') return c.trim();
+            return String(c.text || c.caption || '').trim();
+        };
+        const makeTextPrint = (targetJid, txt) => {
+            const d = stripJidToDigits(targetJid) || String(targetJid || '').trim();
+            return `${d}|${String(txt || '').trim().slice(0, 120)}`;
+        };
+        const pruneOutboundTrackers = (nowMs) => {
+            if (botAutomatedMsgIds.size > 500) {
+                for (const [k, ts] of botAutomatedMsgIds) if (nowMs - ts > 10 * 60 * 1000) botAutomatedMsgIds.delete(k);
+            }
+            if (botAutomatedTextPrints.size > 500) {
+                for (const [k, ts] of botAutomatedTextPrints) if (nowMs - ts > 2 * 60 * 1000) botAutomatedTextPrints.delete(k);
+            }
+            if (loggedManualAdminMsgIds.size > 500) {
+                for (const [k, ts] of loggedManualAdminMsgIds) if (nowMs - ts > 30 * 60 * 1000) loggedManualAdminMsgIds.delete(k);
+            }
+        };
+
         // Catat semua pesan keluar (balasan bot, notifikasi, antrean) ke log permanen & simpan ke cache untuk getMessage retry
         try {
             const rawSend = newSock.sendMessage.bind(newSock);
             newSock.sendMessage = async (jid, content, ...rest) => {
                 const evLogger = require('../services/waEventLog');
+                const nowMs = Date.now();
+                pruneOutboundTrackers(nowMs);
+                const optMsgId = rest[0] && rest[0].messageId ? String(rest[0].messageId) : '';
+                if (optMsgId) botAutomatedMsgIds.set(optMsgId, nowMs);
+                const plainOut = extractPlainOutgoingText(content);
+                if (plainOut) botAutomatedTextPrints.set(makeTextPrint(jid, plainOut), nowMs);
+
                 try {
                     const result = await rawSend(jid, content, ...rest);
-                    if (result && result.key && result.key.id && result.message) {
-                        sentMessageStore.set(result.key.id, result.message);
+                    if (result && result.key && result.key.id) {
+                        botAutomatedMsgIds.set(String(result.key.id), Date.now());
+                        if (result.message) {
+                            sentMessageStore.set(result.key.id, result.message);
+                        }
                     }
                     evLog('out', 'info', evLogger.describeOutgoing(content), jid);
                     return result;
@@ -1406,26 +1442,107 @@ async function _connectToWhatsApp(options = {}) {
             try { require('./../services/whatsappOutboundQueue').handleReceiptUpdates(receipts); } catch (_) {}
         });
 
-        // Tangani pesan masuk
+        // Helper untuk mengekstrak teks dari objek Baileys message (termasuk ephemeral/viewOnce wrapper)
+        const extractBaileysMessageText = (msgObj) => {
+            if (!msgObj) return '';
+            const inner = (msgObj.ephemeralMessage && msgObj.ephemeralMessage.message)
+                || (msgObj.viewOnceMessage && msgObj.viewOnceMessage.message)
+                || (msgObj.viewOnceMessageV2 && msgObj.viewOnceMessageV2.message)
+                || (msgObj.documentWithCaptionMessage && msgObj.documentWithCaptionMessage.message)
+                || msgObj;
+            return String(
+                inner.conversation
+                || (inner.extendedTextMessage && inner.extendedTextMessage.text)
+                || (inner.imageMessage && inner.imageMessage.caption)
+                || (inner.videoMessage && inner.videoMessage.caption)
+                || (inner.documentMessage && inner.documentMessage.caption)
+                || ''
+            ).trim();
+        };
+
+        // Tangani pesan masuk & catat pesan keluar manual yang diketik Admin langsung dari WhatsApp HP / WhatsApp Web
         newSock.ev.on('messages.upsert', async ({ messages, type }) => {
             if (currentGen !== connectionGeneration) return;
             if (type === 'notify') {
                 try { monitorInboundHealth(messages); } catch (e) { console.error('[WHATSAPP] Pemantau pesan masuk gagal:', e.message); }
-                for (const message of messages) {
-                    const jid = String(message && message.key && message.key.remoteJid || '');
-                    // Abaikan Status WhatsApp (Story), Broadcast, dan Channel/Newsletter agar tidak diproses bot/bukti bayar
-                    if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) {
-                        continue;
+            }
+            if (type !== 'notify' && type !== 'append') return;
+
+            for (const message of (messages || [])) {
+                const jid = String(message && message.key && message.key.remoteJid || '');
+                // Abaikan Status WhatsApp (Story), Broadcast, dan Channel/Newsletter agar tidak diproses bot/bukti bayar
+                if (!jid || jid === 'status@broadcast' || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) {
+                    continue;
+                }
+
+                // 1. Pesan masuk dari pelanggan/pengirim luar (hanya saat type === 'notify')
+                if (!message.key.fromMe && message.message) {
+                    if (type !== 'notify') continue;
+                    try {
+                        evLog('in', 'info', require('../services/waEventLog').describeContent(message), message.key.remoteJid);
+                        console.log('Pesan masuk:', JSON.stringify(message, null, 2));
+                        await handleIncomingMessage(newSock, message);
+                    } catch (error) {
+                        console.error('Error handling incoming message:', error);
+                        evLog('sys', 'error', `Error memproses pesan: ${error && error.message}`, message.key && message.key.remoteJid);
                     }
-                    if (!message.key.fromMe && message.message) {
-                        try {
-                            evLog('in', 'info', require('../services/waEventLog').describeContent(message), message.key.remoteJid);
-                            console.log('Pesan masuk:', JSON.stringify(message, null, 2));
-                            await handleIncomingMessage(newSock, message);
-                        } catch (error) {
-                            console.error('Error handling incoming message:', error);
-                            evLog('sys', 'error', `Error memproses pesan: ${error && error.message}`, message.key && message.key.remoteJid);
+                    continue;
+                }
+
+                // 2. Pesan keluar manual dari Admin yang diketik langsung via WhatsApp HP / WhatsApp Web (fromMe === true)
+                if (message.key.fromMe && message.message && !jid.endsWith('@g.us')) {
+                    try {
+                        const msgId = String(message.key.id || '');
+                        if (!msgId || loggedManualAdminMsgIds.has(msgId) || botAutomatedMsgIds.has(msgId) || sentMessageStore.has(msgId)) {
+                            continue;
                         }
+                        // Abaikan sinkronisasi riwayat lama (> 10 menit lalu) saat baru reconnect
+                        const rawTs = Number(message.messageTimestamp || 0);
+                        const tsMs = rawTs > 1e12 ? rawTs : rawTs * 1000;
+                        if (tsMs > 0 && Math.abs(Date.now() - tsMs) > 10 * 60 * 1000) {
+                            continue;
+                        }
+
+                        const adminText = extractBaileysMessageText(message.message);
+                        if (!adminText) continue;
+
+                        const fp = makeTextPrint(jid, adminText);
+                        const autoPrintAt = botAutomatedTextPrints.get(fp);
+                        if (autoPrintAt && (Date.now() - autoPrintAt) < 90 * 1000) {
+                            continue; // Pesan ini baru saja dikirim otomatis oleh server bot
+                        }
+
+                        loggedManualAdminMsgIds.set(msgId, Date.now());
+
+                        const billingManager = require('./billing');
+                        const resolvedDigits = await resolveJidPhone(newSock, jid, message.key.remoteJidAlt);
+                        let normPhone = String(resolvedDigits || '').replace(/\D/g, '');
+                        if (normPhone.startsWith('0')) normPhone = '62' + normPhone.slice(1);
+                        else if (normPhone.startsWith('8')) normPhone = '62' + normPhone;
+
+                        let customer = null;
+                        if (normPhone) {
+                            customer = await billingManager.getCustomerByPhone(normPhone);
+                            if (!customer && normPhone.startsWith('62')) {
+                                customer = await billingManager.getCustomerByPhone('0' + normPhone.slice(2));
+                            }
+                        }
+                        if (!customer && jid.includes('@lid')) {
+                            customer = await billingManager.getCustomerByWhatsAppLid(jid)
+                                || await billingManager.getCustomerByWhatsAppLid(jid.split('@')[0]);
+                        }
+
+                        const logPhoneKey = normPhone || (customer && customer.phone) || jid;
+                        await billingManager.logChatbotMessage(
+                            customer ? customer.id : null,
+                            logPhoneKey,
+                            'admin',
+                            adminText
+                        );
+                        evLog('out', 'info', `[ADMIN HP/WEB] ${adminText.slice(0, 240)}`, jid);
+                        console.log(`📝 [ADMIN-CONTEXT] Pesan manual Admin dari WA HP/Web dicatat untuk konteks AI (${customer ? customer.name : logPhoneKey})`);
+                    } catch (adminLogErr) {
+                        console.warn(`[WHATSAPP] Gagal mencatat konteks pesan manual admin: ${adminLogErr.message}`);
                     }
                 }
             }

@@ -254,19 +254,29 @@ class AgentWhatsAppIntegration {
             const portalUrl = baseUrl ? `${baseUrl}/customer/login` : '/customer/login';
             const registerUrl = baseUrl ? `${baseUrl}/register` : '';
 
-            // Diagnosis (tagihan, status PPPoE di MikroTik, redaman ACS, gangguan jaringan) dan riwayat chat
+            // Diagnosis (tagihan, status PPPoE di MikroTik, redaman ACS, gangguan jaringan) dan riwayat chat (termasuk konteks pesan Admin dari WA HP/Web)
             let diagnosis = null;
             let history = [];
+            let adminContext = null;
             try {
                 if (customer) {
-                    history = aiDiagnosis.buildHistory(await billingManager.getChatbotLogs(customer.id, 12), text);
+                    const rawLogs = await billingManager.getChatbotLogs(customer.id, 16);
+                    const conv = typeof aiDiagnosis.buildConversationContext === 'function'
+                        ? aiDiagnosis.buildConversationContext(rawLogs, text)
+                        : { messages: aiDiagnosis.buildHistory(rawLogs, text), lastAdminMessage: null };
+                    history = conv.messages;
+                    adminContext = conv.lastAdminMessage;
                     diagnosis = await aiDiagnosis.diagnose(customer, text, history);
                     // pengawas pemulihan + log keputusan NOC; tidak pernah menghambat balasan
                     require('../services/aiNocActions').record({ customer, diagnosis, text }).catch((e) => console.error(`❌ [AI-NOC] ${e.message}`));
                 } else {
                     if (typeof billingManager.getChatbotLogsByPhone === 'function') {
-                        const rawGuestLogs = await billingManager.getChatbotLogsByPhone(logPhoneKey, 12).catch(() => []);
-                        history = aiDiagnosis.buildHistory(rawGuestLogs, text);
+                        const rawGuestLogs = await billingManager.getChatbotLogsByPhone(logPhoneKey, 16).catch(() => []);
+                        const conv = typeof aiDiagnosis.buildConversationContext === 'function'
+                            ? aiDiagnosis.buildConversationContext(rawGuestLogs, text)
+                            : { messages: aiDiagnosis.buildHistory(rawGuestLogs, text), lastAdminMessage: null };
+                        history = conv.messages;
+                        adminContext = conv.lastAdminMessage;
                     }
                     const notice = aiDiagnosis.fastUpstreamNotice ? aiDiagnosis.fastUpstreamNotice() : aiDiagnosis.upstreamNotice();
                     if (notice.aktif) diagnosis = { gangguan_jaringan: notice, ...aiDiagnosis.conclude({ customer: { status: 'active' }, upstream: notice }) };
@@ -323,7 +333,7 @@ class AgentWhatsAppIntegration {
             }
 
             // 5. Generate response (dengan fallback deterministik NOC bila seluruh API LLM timeout saat Metro failover/down)
-            let aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history });
+            let aiResponse = await geminiAi.generateCsResponse(customerContext, text, settings.ai_sop_prompt, { diagnosis, history, adminContext });
             if (!aiResponse && diagnosis && typeof aiDiagnosis.buildDeterministicFallbackReply === 'function') {
                 aiResponse = aiDiagnosis.buildDeterministicFallbackReply(customer || null, diagnosis);
                 if (aiResponse) {
@@ -369,9 +379,17 @@ class AgentWhatsAppIntegration {
                     kind: 'ai_cs_reply'
                 });
 
-                if (!customer && wantsGuestHandoff) {
-                    this.forwardGuestToAdmins({ senderKey: logPhoneKey, senderNumber: senderNumber || phoneNumber, text, history, adminNumbers }).catch((e) => {
-                        console.warn(`⚠️ [AI-GUEST-HANDOFF] Gagal meneruskan ke admin: ${e.message}`);
+                if (wantsGuestHandoff) {
+                    this.forwardGuestToAdmins({
+                        customer,
+                        adminContext,
+                        senderKey: logPhoneKey,
+                        senderNumber: senderNumber || phoneNumber,
+                        text,
+                        history,
+                        adminNumbers
+                    }).catch((e) => {
+                        console.warn(`⚠️ [AI-HANDOFF] Gagal meneruskan ke admin: ${e.message}`);
                     });
                 }
 
@@ -389,8 +407,8 @@ class AgentWhatsAppIntegration {
         }
     }
 
-    async forwardGuestToAdmins({ senderKey, senderNumber, text, history = [], adminNumbers = [] }) {
-        const key = String(senderKey || senderNumber || '').trim();
+    async forwardGuestToAdmins({ customer = null, adminContext = null, senderKey, senderNumber, text, history = [], adminNumbers = [] }) {
+        const key = String((customer && `cust:${customer.id}`) || senderKey || senderNumber || '').trim();
         if (!key) return false;
         const now = Date.now();
         const lastAt = guestForwardCooldown.get(key) || 0;
@@ -406,20 +424,25 @@ class AgentWhatsAppIntegration {
             }
         }
 
-        const cleanDigits = String(senderNumber || '').replace(/\D/g, '');
+        const cleanDigits = String(senderNumber || (customer && customer.phone) || '').replace(/\D/g, '');
         const waLink = cleanDigits.length >= 8 ? ` (wa.me/${cleanDigits})` : '';
         const prevUsers = (history || [])
-            .filter((h) => h.role === 'user' && h.content)
+            .filter((h) => h.role === 'user' && h.content && !String(h.content).startsWith('[Konteks Sistem:'))
             .slice(-2)
             .map((h) => String(h.content).replace(/\s+/g, ' ').slice(0, 160));
+        const headerTitle = customer
+            ? `📩 *TINDAK LANJUT CS — ${customer.name}*`
+            : '🆕 *TINDAK LANJUT CS (NOMOR BELUM TERDAFTAR)*';
         const lines = [
-            '🆕 *TINDAK LANJUT CS (NOMOR BELUM TERDAFTAR)*',
+            headerTitle,
             '',
-            `• *Pengirim:* ${cleanDigits ? `+${cleanDigits}` : key}${waLink}`,
+            customer ? `• *Pelanggan:* ${customer.name} (${customer.username || `#${customer.id}`})` : null,
+            `• *Nomor WA:* ${cleanDigits ? `+${cleanDigits}` : key}${waLink}`,
+            adminContext && adminContext.text ? `• *Konteks Chat Admin (${adminContext.agoLabel}):* "${String(adminContext.text).replace(/\s+/g, ' ').slice(0, 180)}"` : null,
             prevUsers.length ? `• *Chat Sebelumnya:* "${prevUsers.join(' | ')}"` : null,
-            `• *Pesan Terakhir:* "${String(text || '').replace(/\s+/g, ' ').slice(0, 300)}"`,
+            `• *Balasan Pelanggan:* "${String(text || '').replace(/\s+/g, ' ').slice(0, 300)}"`,
             '',
-            '_Asisten AI CS telah menerima info dari pengirim dan meneruskannya agar dapat dicek/ditindaklanjuti oleh Admin._'
+            '_Asisten AI CS telah merespons pelanggan dan meneruskan poin ini agar dapat ditindaklanjuti oleh Admin._'
         ].filter(Boolean);
         const summary = lines.join('\n');
 

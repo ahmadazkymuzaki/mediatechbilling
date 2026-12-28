@@ -234,6 +234,59 @@ test('prompt CS memuat panduan lengkap seluruh fitur & bantuan kendala Dashboard
     assert.match(capturedSystem, /Masuk dengan Google/);
 });
 
+test('konteks chat diawali Admin (WA HP/Web / Smart Inbox): pesan pembuka Admin tidak terhapus & dipahami penuh saat pelanggan membalas "Agi sulit bos"', async () => {
+    reset();
+    const now = Date.parse('2026-12-28T12:55:00Z');
+    const at = (minAgo) => new Date(now - minAgo * 60000).toISOString().slice(0, 19).replace('T', ' ');
+    const adminOpening = 'Selamat malam kak\nMohon maaf mengganggu waktunya\nIzin konfirmasinya pembayaran wifi apakah mau lanjut? Apabila keberatan dengan bulanan 165rb ada opsi yang lebih hemat 115rb perbulan agar tiap bulan kami konfirmasi lunas kak';
+
+    // Urutan terbaru dulu seperti hasil getChatbotLogs()
+    const rows = [
+        { sender: 'user', message: 'Agi sulit bos', created_at: at(0) },
+        { sender: 'admin', message: adminOpening, created_at: at(3) }
+    ];
+
+    const conv = diag.buildConversationContext(rows, 'Agi sulit bos', now);
+    assert.ok(conv.hasRecentAdminChat, 'mendeteksi adanya chat pembuka dari Admin');
+    assert.equal(conv.lastAdminMessage.text, adminOpening);
+    assert.equal(conv.messages.length, 2, 'pesan pembuka Admin TIDAK dihapus');
+    assert.equal(conv.messages[0].role, 'user', 'tetap valid untuk API Claude (messages[0].role === user)');
+    assert.equal(conv.messages[1].role, 'assistant');
+    assert.match(conv.messages[1].content, /\[Pesan Admin MediaTech\]: Selamat malam kak/);
+    assert.match(conv.messages[1].content, /115rb perbulan/);
+
+    // Bahkan jika pelanggan baru membalas 8 jam setelah Admin chat, konteks Admin tetap terjaga (window 48 jam)
+    const rowsHoursLater = [
+        { sender: 'user', message: 'Sing 115 bae mas', created_at: at(0) },
+        { sender: 'admin', message: adminOpening, created_at: at(8 * 60) }
+    ];
+    const convLater = diag.buildConversationContext(rowsHoursLater, 'Sing 115 bae mas', now);
+    assert.ok(convLater.hasRecentAdminChat);
+    assert.match(convLater.lastAdminMessage.agoLabel, /8 jam lalu/);
+
+    // Verifikasi prompt AI CS menyertakan blok KONTEKS PENTING pesan Admin & larangan salah tafsir jadi gangguan modem
+    let seenCall = null;
+    chain.callers.claude = async (args) => {
+        seenCall = args;
+        return 'Baik Kak Agus, kami memahami kondisinya.';
+    };
+
+    await ai.generateCsResponse(
+        { id: 8, terdaftar: true, name: 'Agus Setiawan' },
+        'Agi sulit bos',
+        undefined,
+        { history: conv.messages, adminContext: conv.lastAdminMessage }
+    );
+
+    assert.match(seenCall.system, /PERCAKAPAN INI DIAWALI \/ DISAMBUNG OLEH ADMIN MANUSIA/);
+    assert.match(seenCall.system, /115rb perbulan/);
+    assert.match(seenCall.system, /agi sulit/);
+    assert.equal(seenCall.messages.length, 3);
+    assert.equal(seenCall.messages[0].role, 'user');
+    assert.equal(seenCall.messages[1].role, 'assistant');
+    assert.equal(seenCall.messages[2].role, 'user');
+});
+
 test.after(() => {
     try {
         const fs = require('fs');

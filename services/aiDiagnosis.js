@@ -689,13 +689,107 @@ function buildHistory(rows, currentText, now = Date.now(), windowMs = 30 * 60 * 
     }).slice(0, limit).reverse();
     const out = [];
     for (const r of recent) {
-        const role = r.sender === 'bot' ? 'assistant' : 'user';
-        if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += `\n${r.message}`;
-        else out.push({ role, content: String(r.message) });
+        const role = (r.sender === 'bot' || r.sender === 'admin') ? 'assistant' : 'user';
+        const text = r.sender === 'admin' ? `[Pesan Admin]: ${r.message}` : String(r.message);
+        if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += `\n${text}`;
+        else out.push({ role, content: text });
     }
     while (out.length && out[0].role !== 'user') out.shift();
     if (out.length && out[out.length - 1].role === 'user') out.pop(); // akan diikuti pesan user terbaru
     return out;
+}
+
+function formatAgoLabel(diffMs) {
+    const mins = Math.max(1, Math.round(diffMs / 60000));
+    if (mins < 60) return `${mins} menit lalu`;
+    const hours = Math.round(mins / 60);
+    if (hours < 24) return `${hours} jam lalu`;
+    return `${Math.round(hours / 24)} hari lalu`;
+}
+
+/**
+ * Konteks percakapan lengkap untuk AI CS, termasuk ketika ADMIN MANUSIA yang memulai chat lebih dulu
+ * (baik dari WhatsApp HP/Web maupun dari Smart Inbox) lalu pelanggan baru membalas beberapa menit/jam kemudian.
+ *
+ * Tetap menjaga aturan API Claude/Gemini bahwa messages[0].role === 'user' dan bergantian user/assistant,
+ * sehingga pesan pembuka dari Admin TIDAK PERNAH terhapus.
+ */
+function buildConversationContext(rows, currentText, now = Date.now(), {
+    botWindowMs = 6 * 60 * 60 * 1000,
+    adminWindowMs = 48 * 60 * 60 * 1000,
+    limit = 14
+} = {}) {
+    const list = [...(rows || [])];
+    if (list[0] && list[0].sender === 'user' && String(list[0].message).trim() === String(currentText || '').trim()) {
+        list.shift();
+    }
+
+    const validRows = [];
+    let lastAdminMessage = null;
+
+    for (const r of list) {
+        if (!r || !r.message) continue;
+        const rawTs = String(r.created_at || '').trim();
+        const t = rawTs ? Date.parse(rawTs.includes('T') ? rawTs : `${rawTs.replace(' ', 'T')}Z`) : NaN;
+        const maxAge = r.sender === 'admin' ? adminWindowMs : botWindowMs;
+        if (!Number.isFinite(t) || now - t > maxAge || now - t < -5 * 60 * 1000) continue;
+
+        if (r.sender === 'admin' && !lastAdminMessage) {
+            lastAdminMessage = {
+                text: String(r.message).trim(),
+                agoLabel: formatAgoLabel(Math.max(0, now - t)),
+                ageMs: Math.max(0, now - t)
+            };
+        }
+        validRows.push(r);
+        if (validRows.length >= limit) break;
+    }
+
+    const chronological = validRows.reverse();
+    const out = [];
+
+    for (const r of chronological) {
+        const isAssistant = r.sender === 'bot' || r.sender === 'admin';
+        const role = isAssistant ? 'assistant' : 'user';
+        const content = r.sender === 'admin'
+            ? `[Pesan Admin MediaTech]: ${String(r.message).trim()}`
+            : String(r.message).trim();
+
+        if (out.length && out[out.length - 1].role === role) {
+            out[out.length - 1].content += `\n${content}`;
+        } else {
+            out.push({ role, content });
+        }
+    }
+
+    // Jika percakapan diawali oleh Admin / Bot (belum ada pesan user sebelumnya di jendela waktu),
+    // JANGAN hapus pesan pembuka tersebut — sisipkan konteks pembuka bertipe 'user' agar valid di semua API LLM.
+    if (out.length && out[0].role === 'assistant') {
+        out.unshift({
+            role: 'user',
+            content: '[Konteks Sistem: Percakapan di bawah ini dimulai lebih dulu oleh pesan dari Admin/CS MediaTech Digital kepada pelanggan]'
+        });
+    }
+
+    // Jika pesan paling akhir di riwayat masih 'user' (mis. pelanggan kirim 2 bubble berturut-turut),
+    // jangan dihapus: gabungkan atau sisipkan penanda singkat agar urutan tetap bergantian sebelum pesan terbaru.
+    if (out.length && out[out.length - 1].role === 'user') {
+        // Jika hanya berisi placeholder pembuka tanpa balasan assistant, buang saja
+        if (out.length === 1 && out[0].content.startsWith('[Konteks Sistem:')) {
+            out.pop();
+        } else {
+            out.push({
+                role: 'assistant',
+                content: '[Menyimak pesan lanjutan pelanggan]'
+            });
+        }
+    }
+
+    return {
+        messages: out,
+        lastAdminMessage,
+        hasRecentAdminChat: Boolean(lastAdminMessage)
+    };
 }
 
 /**
@@ -716,4 +810,4 @@ function createLimiter({ max = 8, windowMs = 10 * 60 * 1000 } = {}) {
     };
 }
 
-module.exports = { buildHistory, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, fastUpstreamNotice, buildDeterministicFallbackReply, analyzeMainDefaultRoutes, checkUpstreamStatus, pppoeStatus };
+module.exports = { buildHistory, buildConversationContext, createLimiter, deps, diagnose, conclude, needsNetworkCheck, upstreamNotice, fastUpstreamNotice, buildDeterministicFallbackReply, analyzeMainDefaultRoutes, checkUpstreamStatus, pppoeStatus };
