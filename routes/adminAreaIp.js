@@ -1,5 +1,6 @@
 /**
- * IP per Wilayah: blok IP setiap wilayah, pratinjau, penerapan ke MikroTik, dan pengembalian.
+ * IP per Wilayah: blok IP dan antrean (global, wilayah, pelanggan) setiap wilayah, pratinjau,
+ * penerapan ke MikroTik, dan pengembalian.
  * Dipasang di /admin dengan blockTechnicianAccess + adminAuth (lihat app.js).
  */
 const express = require('express');
@@ -35,6 +36,44 @@ router.put('/api/ip-wilayah/areas/:id/block', adminAuth, async (req, res) => {
         if (!validId(req.params.id)) return res.status(400).json({ success: false, message: 'ID wilayah tidak valid' });
         const data = await areaIp.setAreaBlock(Number(req.params.id), req.body?.ip_block);
         await audit(req, `AREA_${data.id}`, `Ubah blok IP wilayah ${data.name} menjadi ${data.block}`, data);
+        res.json({ success: true, data });
+    } catch (e) { fail(res, e); }
+});
+
+router.put('/api/ip-wilayah/areas/:id/queue-limit', adminAuth, async (req, res) => {
+    try {
+        if (!validId(req.params.id)) return res.status(400).json({ success: false, message: 'ID wilayah tidak valid' });
+        const data = await areaIp.setAreaQueueLimit(Number(req.params.id), req.body?.limit);
+        await audit(req, `AREA_QUEUE_${data.id}`, `Ubah batas antrean wilayah ${data.name} menjadi ${data.limit}`, data);
+        res.json({ success: true, data });
+    } catch (e) { fail(res, e); }
+});
+
+router.get('/api/ip-wilayah/packages', adminAuth, async (req, res) => {
+    try {
+        res.json({ success: true, data: await areaIp.listPackages() });
+    } catch (e) { fail(res, e); }
+});
+
+router.put('/api/ip-wilayah/packages/:id/limit', adminAuth, async (req, res) => {
+    try {
+        if (!validId(req.params.id)) return res.status(400).json({ success: false, message: 'ID paket tidak valid' });
+        const data = await areaIp.setPackageLimit(Number(req.params.id), req.body?.limit);
+        await audit(req, `PACKAGE_QUEUE_${data.id}`, `Ubah batas antrean paket ${data.name} menjadi ${data.limit || '-'}`, data);
+        res.json({ success: true, data });
+    } catch (e) { fail(res, e); }
+});
+
+router.get('/api/ip-wilayah/global-queue', adminAuth, async (req, res) => {
+    try {
+        res.json({ success: true, data: await areaIp.globalQueue() });
+    } catch (e) { fail(res, e); }
+});
+
+router.put('/api/ip-wilayah/global-queue', adminAuth, async (req, res) => {
+    try {
+        const data = await areaIp.setGlobalLimit(req.body?.limit);
+        await audit(req, 'GLOBAL_QUEUE', `Ubah batas antrean global ${data.name} menjadi ${data.limit}`, data);
         res.json({ success: true, data });
     } catch (e) { fail(res, e); }
 });

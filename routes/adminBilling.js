@@ -6657,6 +6657,9 @@ router.post('/customers/:id/mutate-package', adminAuth, async (req, res) => {
         } catch (mkErr) {
             logger.warn('MikroTik update failed during mutation:', mkErr.message);
         }
+        // Antrean buatan billing (IP per wilayah) ikut batas paket baru
+        require('../services/areaIpService').syncCustomerQueue(Number(id))
+            .catch((qErr) => logger.warn(`Antrean pelanggan ${id} gagal diperbarui setelah ganti paket: ${qErr.message}`));
 
         // Optional: send WhatsApp notification
         if (send_whatsapp === true || send_whatsapp === 'true') {
@@ -7093,6 +7096,17 @@ router.put('/customers/:identifier', uploadCustomerPhotos.fields([
             } catch (ipError) {
                 logger.error(`[BILLING] Gagal mengirim IP statis ${customerData.pppoe_username} ke router: ${ipError.message}`);
                 ipNote = ' IP tersimpan di billing, tetapi gagal dikirim ke router.';
+            }
+        }
+        // Antrean buatan billing (IP per wilayah) ikut IP, paket, dan nama terbaru
+        if (result) {
+            try {
+                const q = await areaIpService.syncCustomerQueue(currentCustomer.id);
+                if (q.changed) ipNote += q.removed ? ' Antrean pelanggan dihapus dari router.' : ' Antrean pelanggan diperbarui.';
+                else if (q.message) ipNote += ` Catatan antrean: ${q.message}.`;
+            } catch (qErr) {
+                logger.error(`[BILLING] Gagal memperbarui antrean ${customerData.pppoe_username || currentCustomer.id}: ${qErr.message}`);
+                ipNote += ' Antrean pelanggan gagal diperbarui di router.';
             }
         }
 

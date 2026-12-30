@@ -28,7 +28,7 @@
         <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 animate-slide-up">
             <div>
                 <h3 class="fw-extrabold mb-1 text-main"><%= title %></h3>
-                <p class="text-secondary mb-0">Setiap wilayah punya satu blok IP. IP pelanggan dipilih dan disimpan di billing, lalu dikirim ke MikroTik. Kecepatan tetap mengikuti paket.</p>
+                <p class="text-secondary mb-0">Setiap wilayah punya satu blok IP dan satu antrean induk. IP dan antrean pelanggan dibuat dan disimpan di billing, lalu dikirim ke MikroTik dengan batas sesuai paket.</p>
             </div>
             <div><button type="button" id="ipwReload" class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat me-1"></i>Muat ulang</button></div>
         </div>
@@ -38,8 +38,9 @@
             <ol class="ipw-steps small text-secondary">
                 <li>Kerjakan di luar jam sibuk. Internet pelanggan yang dipindah putus sekitar 5&ndash;10 detik karena modem login ulang.</li>
                 <li>Mulai dari satu wilayah kecil, periksa internet, isolir, dan speedtest, baru lanjut wilayah berikutnya.</li>
-                <li>Pratinjau selalu membaca router saat itu juga. Peringatan persiapan router (address-list dan antrean total) sebaiknya dibereskan dulu.</li>
-                <li>Antrean IP statis lama milik pelanggan yang dipindah dinonaktifkan, tidak dihapus. Semua bisa dikembalikan dari Riwayat.</li>
+                <li>Pratinjau selalu membaca router saat itu juga. Peringatan (address-list dan antrean bypass) sebaiknya dibereskan dulu.</li>
+                <li>Billing membuat antrean baru: <span class="ipw-mono">GLOBAL PELANGGAN</span> &rarr; <span class="ipw-mono">WILAYAH &lt;nama&gt;</span> &rarr; <span class="ipw-mono">&lt;Nama&gt; (&lt;username&gt;)</span> dengan batas sesuai paket.</li>
+                <li>Antrean lama tidak disentuh. Setelah IP pindah, antrean lama yang menargetkan IP lama tidak berlaku lagi dan bisa dihapus manual. Semua penerapan bisa dikembalikan dari Riwayat.</li>
             </ol>
         </div>
 
@@ -54,6 +55,28 @@
             <div class="small mt-2" id="ipwJobNote"></div>
         </div>
 
+        <div class="row g-3 mb-3">
+            <div class="col-lg-4">
+                <div class="ipw-card h-100">
+                    <h6 class="fw-bold mb-1">Antrean global</h6>
+                    <div class="small text-secondary mb-3">Induk semua antrean wilayah.</div>
+                    <div id="ipwGlobal" class="small"><div class="text-secondary">Memuat...</div></div>
+                </div>
+            </div>
+            <div class="col-lg-8">
+                <div class="ipw-card h-100">
+                    <h6 class="fw-bold mb-1">Batas kecepatan per paket</h6>
+                    <div class="small text-secondary mb-3">Dipakai untuk antrean setiap pelanggan. Bawaannya dari kolom kecepatan paket; format unggah/unduh, misalnya 20M/20M.</div>
+                    <div class="table-responsive" style="max-height: 260px;">
+                        <table class="table table-sm ipw-table mb-0">
+                            <thead><tr><th>Paket</th><th>Kecepatan</th><th>Batas antrean</th><th class="text-end">Pelanggan</th><th class="text-end">Aksi</th></tr></thead>
+                            <tbody id="ipwPackages"><tr><td colspan="5" class="ipw-empty">Memuat...</td></tr></tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
         <div class="ipw-card mb-3">
             <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                 <h6 class="fw-bold mb-0">Wilayah</h6>
@@ -61,8 +84,8 @@
             </div>
             <div class="table-responsive">
                 <table class="table table-hover ipw-table mb-0">
-                    <thead><tr><th>Wilayah</th><th>Blok IP</th><th class="text-end">Pelanggan PPPoE</th><th class="text-end">Sudah di blok</th><th class="text-end">Kapasitas</th><th class="text-end">Aksi</th></tr></thead>
-                    <tbody id="ipwAreas"><tr><td colspan="6" class="ipw-empty">Memuat...</td></tr></tbody>
+                    <thead><tr><th>Wilayah</th><th>Blok IP</th><th>Antrean wilayah</th><th class="text-end">Pelanggan PPPoE</th><th class="text-end">Sudah di blok</th><th class="text-end">Kapasitas</th><th class="text-end">Aksi</th></tr></thead>
+                    <tbody id="ipwAreas"><tr><td colspan="7" class="ipw-empty">Memuat...</td></tr></tbody>
                 </table>
             </div>
         </div>
@@ -79,12 +102,13 @@
             <div id="ipwPvBody" style="display:none;">
                 <div id="ipwPvErrors"></div>
                 <div id="ipwPvWarnings"></div>
+                <div id="ipwPvNotes"></div>
                 <div class="d-flex flex-wrap gap-2 mb-3" id="ipwPvSummary"></div>
                 <div class="table-responsive" style="max-height: 460px;">
                     <table class="table table-sm table-hover ipw-table mb-0">
                         <thead><tr>
                             <th style="width:32px;"><input class="form-check-input" type="checkbox" id="ipwPvAll" aria-label="Pilih semua"></th>
-                            <th>Pelanggan</th><th>Username PPPoE</th><th>Paket</th><th>IP</th><th>Antrean lama</th><th>Keterangan</th>
+                            <th>Pelanggan</th><th>Username PPPoE</th><th>Paket</th><th>IP</th><th>Kecepatan</th><th>Antrean baru</th><th>Keterangan</th>
                         </tr></thead>
                         <tbody id="ipwPvRows"></tbody>
                     </table>
@@ -109,16 +133,35 @@
 
     <div class="modal fade" id="ipwBlockModal" tabindex="-1" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-            <div class="modal-header"><h5 class="modal-title fs-6 fw-bold" id="ipwBlockTitle">Blok IP</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-header"><h5 class="modal-title fs-6 fw-bold" id="ipwBlockTitle">Atur wilayah</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
             <div class="modal-body">
                 <label class="form-label small" for="ipwBlockInput">Blok IP wilayah</label>
                 <input type="text" class="form-control ipw-mono" id="ipwBlockInput" placeholder="10.60.15.0/24">
                 <div class="form-text">Kosongkan untuk memakai blok bawaan (10.60.&lt;ID wilayah&gt;.0/24). Alamat .1&ndash;.9 disisihkan untuk perangkat.</div>
+                <label class="form-label small mt-3" for="ipwAreaLimitInput">Batas antrean wilayah</label>
+                <input type="text" class="form-control ipw-mono" id="ipwAreaLimitInput" placeholder="0 = tanpa batas, mis. 300M/300M">
+                <div class="form-text">Total kecepatan semua pelanggan wilayah ini (unggah/unduh). Kosongkan atau 0 untuk tanpa batas.</div>
                 <div class="small text-danger mt-2" id="ipwBlockError"></div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
                 <button type="button" class="btn btn-primary btn-sm" id="ipwBlockSave">Simpan</button>
+            </div>
+        </div></div>
+    </div>
+
+    <div class="modal fade" id="ipwLimitModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title fs-6 fw-bold" id="ipwLimitTitle">Batas</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label small" for="ipwLimitInput">Batas (unggah/unduh)</label>
+                <input type="text" class="form-control ipw-mono" id="ipwLimitInput">
+                <div class="form-text" id="ipwLimitHelp"></div>
+                <div class="small text-danger mt-2" id="ipwLimitError"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary btn-sm" id="ipwLimitSave">Simpan</button>
             </div>
         </div></div>
     </div>
@@ -141,7 +184,11 @@
         var plan = null;
         var blockAreaId = null;
         var pollTimer = null;
-        var ACTION = { move: 'Dipindah', adopt: 'Dicatat di billing', keep: 'Sudah sesuai', skip: 'Dilewati' };
+        var ACTION = { move: 'Dipindah', adopt: 'Dicatat di billing', keep: 'IP sudah sesuai', skip: 'Dilewati' };
+        var QACTION = { create: 'dibuat', update: 'diperbarui', ok: 'sudah ada' };
+        var packages = [];
+        var limitSave = null;
+        var speed = function (v) { return !v || v === '0/0' ? 'tanpa batas' : v; };
         var STATUS = { applied: 'Berhasil', failed: 'Gagal', pending: 'Belum selesai', reverted: 'Dikembalikan', revert_failed: 'Gagal dikembalikan' };
         var STATUS_CLASS = { applied: 'bg-success', failed: 'bg-danger', pending: 'bg-warning text-dark', reverted: 'bg-secondary', revert_failed: 'bg-danger' };
 
@@ -159,7 +206,7 @@
                 drawAreas();
                 showJob(d.job);
             }).catch(function (e) {
-                $('ipwAreas').innerHTML = '<tr><td colspan="6" class="ipw-empty text-danger">Gagal memuat wilayah: ' + esc(e.message) + '</td></tr>';
+                $('ipwAreas').innerHTML = '<tr><td colspan="7" class="ipw-empty text-danger">Gagal memuat wilayah: ' + esc(e.message) + '</td></tr>';
             });
         }
 
@@ -171,14 +218,16 @@
                 return '<tr>' +
                     '<td class="fw-semibold">' + esc(a.name) + '</td>' +
                     '<td><span class="ipw-mono">' + (a.block ? esc(a.block) : '<span class="text-danger">belum ada</span>') + '</span>' + (a.custom ? ' <span class="badge bg-light text-dark border">diatur</span>' : '') + '</td>' +
+                    '<td class="small"><div class="ipw-mono">' + esc(a.queue.name) + '</div><div class="text-secondary">' + esc(speed(a.queue.limit)) + ' &middot; ' +
+                        (a.queue.created ? a.queue.customer_queues + ' antrean pelanggan' : 'belum dibuat') + '</div></td>' +
                     '<td class="text-end">' + a.customers + '</td>' +
                     '<td class="text-end">' + a.assigned + (full ? ' <i class="bi bi-check-circle-fill text-success" title="Semua sudah di blok"></i>' : '') + '</td>' +
                     '<td class="text-end">' + a.capacity + '</td>' +
                     '<td class="text-end text-nowrap">' +
-                        '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-block="' + a.id + '">Ubah blok</button>' +
+                        '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-block="' + a.id + '">Atur</button>' +
                         '<button type="button" class="btn btn-sm btn-primary" data-preview="' + a.id + '"' + (a.block && a.customers ? '' : ' disabled') + '>Pratinjau</button>' +
                     '</td></tr>';
-            }).join('') : '<tr><td colspan="6" class="ipw-empty">Tidak ada wilayah.</td></tr>';
+            }).join('') : '<tr><td colspan="7" class="ipw-empty">Tidak ada wilayah.</td></tr>';
         }
 
         $('ipwAreas').addEventListener('click', function (ev) {
@@ -187,21 +236,79 @@
             if (b.dataset.block) openBlock(Number(b.dataset.block));
         });
         $('ipwSearch').addEventListener('input', drawAreas);
-        $('ipwReload').addEventListener('click', function () { loadAreas(); loadBatches(); });
+        $('ipwReload').addEventListener('click', function () { loadAreas(); loadBatches(); loadQueues(); });
+
+        /* ---------------- antrean global & paket ---------------- */
+        function loadQueues() {
+            api('/admin/api/ip-wilayah/global-queue').then(function (d) {
+                var g = d.data;
+                $('ipwGlobal').innerHTML =
+                    '<div class="ipw-mono fw-semibold mb-1">' + esc(g.name) + '</div>' +
+                    (g.exists
+                        ? '<div class="mb-1">Batas: <span class="fw-semibold">' + esc(speed(g.limit)) + '</span></div><div class="text-secondary mb-2">Target: <span class="ipw-mono">' + esc(g.target || '-') + '</span></div>' +
+                          (g.billing ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="ipwGlobalEdit">Ubah batas</button>' : '<div class="text-warning">Antrean dengan nama ini bukan buatan billing; tidak diubah.</div>')
+                        : '<div class="text-secondary">Belum ada di router ' + esc(g.router.name) + '. Dibuat otomatis saat penerapan pertama, tanpa batas.</div>');
+                var btn = $('ipwGlobalEdit');
+                if (btn) btn.addEventListener('click', function () {
+                    openLimit('Batas antrean global', g.limit === '0/0' ? '' : g.limit, 'Total kecepatan semua wilayah, misalnya 1G/1G. 0 untuk tanpa batas.', function (v) {
+                        return api('/admin/api/ip-wilayah/global-queue', { method: 'PUT', body: JSON.stringify({ limit: v }) }).then(loadQueues);
+                    });
+                });
+            }).catch(function (e) { $('ipwGlobal').innerHTML = '<div class="text-danger">Gagal membaca router: ' + esc(e.message) + '</div>'; });
+            api('/admin/api/ip-wilayah/packages').then(function (d) {
+                packages = d.data || [];
+                $('ipwPackages').innerHTML = packages.length ? packages.map(function (p) {
+                    return '<tr><td>' + esc(p.name) + '</td><td class="small">' + esc(p.speed) + '</td>' +
+                        '<td>' + (p.limit ? '<span class="ipw-mono">' + esc(p.limit) + '</span>' + (p.custom ? ' <span class="badge bg-light text-dark border">diatur</span>' : '') : '<span class="text-danger small">belum diisi</span>') + '</td>' +
+                        '<td class="text-end">' + p.customers + '</td>' +
+                        '<td class="text-end"><button type="button" class="btn btn-sm btn-outline-secondary" data-pkg="' + p.id + '">Ubah</button></td></tr>';
+                }).join('') : '<tr><td colspan="5" class="ipw-empty">Belum ada paket yang dipakai pelanggan PPPoE.</td></tr>';
+            }).catch(function (e) { $('ipwPackages').innerHTML = '<tr><td colspan="5" class="ipw-empty text-danger">' + esc(e.message) + '</td></tr>'; });
+        }
+        $('ipwPackages').addEventListener('click', function (ev) {
+            var b = ev.target.closest('button[data-pkg]'); if (!b) return;
+            var p = packages.find(function (x) { return x.id === Number(b.dataset.pkg); }); if (!p) return;
+            openLimit('Batas paket ' + p.name, p.custom ? p.limit : '', 'Kosongkan untuk ikut kolom kecepatan paket (' + (p.speed || '-') + '). Antrean pelanggan paket ini ikut diperbarui.', function (v) {
+                return api('/admin/api/ip-wilayah/packages/' + p.id + '/limit', { method: 'PUT', body: JSON.stringify({ limit: v }) }).then(loadQueues);
+            });
+        });
+        function openLimit(title, value, help, save) {
+            $('ipwLimitTitle').textContent = title;
+            $('ipwLimitInput').value = value || '';
+            $('ipwLimitInput').placeholder = 'mis. 20M/20M';
+            $('ipwLimitHelp').textContent = help;
+            $('ipwLimitError').textContent = '';
+            limitSave = save;
+            bootstrap.Modal.getOrCreateInstance($('ipwLimitModal')).show();
+        }
+        $('ipwLimitSave').addEventListener('click', function () {
+            var btn = this; btn.disabled = true; $('ipwLimitError').textContent = '';
+            Promise.resolve(limitSave($('ipwLimitInput').value.trim()))
+                .then(function () { bootstrap.Modal.getInstance($('ipwLimitModal')).hide(); })
+                .catch(function (e) { $('ipwLimitError').textContent = e.message; })
+                .finally(function () { btn.disabled = false; });
+        });
 
         /* ---------------- blok ---------------- */
         function openBlock(id) {
             var a = areas.find(function (x) { return x.id === id; }); if (!a) return;
             blockAreaId = id;
-            $('ipwBlockTitle').textContent = 'Blok IP ' + a.name;
+            $('ipwBlockTitle').textContent = 'Atur wilayah ' + a.name;
             $('ipwBlockInput').value = a.ip_block || '';
+            $('ipwAreaLimitInput').value = a.queue.limit === '0/0' ? '' : a.queue.limit;
             $('ipwBlockInput').placeholder = a.block || '10.60.' + a.id + '.0/24';
             $('ipwBlockError').textContent = '';
             bootstrap.Modal.getOrCreateInstance($('ipwBlockModal')).show();
         }
         $('ipwBlockSave').addEventListener('click', function () {
             var btn = this; btn.disabled = true; $('ipwBlockError').textContent = '';
-            api('/admin/api/ip-wilayah/areas/' + blockAreaId + '/block', { method: 'PUT', body: JSON.stringify({ ip_block: $('ipwBlockInput').value.trim() }) })
+            var a = areas.find(function (x) { return x.id === blockAreaId; });
+            var block = $('ipwBlockInput').value.trim();
+            var limit = $('ipwAreaLimitInput').value.trim();
+            var steps = [];
+            if (block !== (a.ip_block || '')) steps.push(function () { return api('/admin/api/ip-wilayah/areas/' + blockAreaId + '/block', { method: 'PUT', body: JSON.stringify({ ip_block: block }) }); });
+            if ((limit || '0/0') !== a.queue.limit) steps.push(function () { return api('/admin/api/ip-wilayah/areas/' + blockAreaId + '/queue-limit', { method: 'PUT', body: JSON.stringify({ limit: limit }) }); });
+            steps.reduce(function (p, f) { return p.then(f); }, Promise.resolve())
                 .then(function () { bootstrap.Modal.getInstance($('ipwBlockModal')).hide(); return loadAreas(); })
                 .catch(function (e) { $('ipwBlockError').textContent = e.message; })
                 .finally(function () { btn.disabled = false; });
@@ -238,12 +345,19 @@
             $('ipwPvSub').textContent = 'Blok ' + plan.area.block;
             $('ipwPvErrors').innerHTML = plan.errors.length ? '<div class="alert alert-danger small">' + plan.errors.map(esc).join('<br>') + '<br>Penerapan diblokir sampai ini dibereskan.</div>' : '';
             $('ipwPvWarnings').innerHTML = plan.warnings.length ? '<div class="alert alert-warning small">' + plan.warnings.map(esc).join('<br>') + '</div>' : '';
-            $('ipwPvSummary').innerHTML = [['move', 'Dipindah'], ['adopt', 'Dicatat di billing'], ['keep', 'Sudah sesuai'], ['skip', 'Dilewati']].map(function (x) {
+            $('ipwPvNotes').innerHTML = (plan.notes || []).length ? '<div class="alert alert-info small">' + plan.notes.map(esc).join('<br>') + '</div>' : '';
+            $('ipwPvSummary').innerHTML = [['move', 'IP dipindah'], ['adopt', 'IP dicatat di billing'], ['keep', 'IP sudah sesuai'], ['skip', 'Dilewati'], ['queue', 'Antrean dibuat/diperbarui'], ['speed_changed', 'Kecepatan berubah']].map(function (x) {
                 return '<span class="ipw-chip">' + x[1] + ' <span class="n">' + (s[x[0]] || 0) + '</span></span>';
             }).join('');
             $('ipwPvRows').innerHTML = plan.items.length ? plan.items.map(function (it) {
-                var selectable = it.action === 'move' || it.action === 'adopt';
+                var selectable = it.action !== 'skip' && (it.action !== 'keep' || (it.queue && it.queue.action !== 'ok'));
                 var note = it.action === 'skip' ? esc(it.reason) : esc(ACTION[it.action]);
+                var changed = it.queue && it.speed_now !== it.speed_after;
+                var speedCell = !it.queue ? '<span class="text-secondary">-</span>' : (changed
+                    ? '<span class="ipw-old">' + esc(speed(it.speed_now)) + '</span><span class="ipw-arrow">&rarr;</span><span class="fw-semibold">' + esc(speed(it.speed_after)) + '</span>'
+                    : esc(speed(it.speed_after)));
+                var queueCell = !it.queue ? '<span class="text-secondary">-</span>' : '<div class="ipw-mono">' + esc(it.queue.name) + '</div><div class="text-secondary">' + esc(QACTION[it.queue.action]) + '</div>';
+                if (it.warning) note += '<div class="text-warning">' + esc(it.warning) + '</div>';
                 if (it.action === 'move') note += it.disabled ? ' &middot; akun nonaktif' : (it.online ? ' &middot; sesi diputus' : ' &middot; sedang offline');
                 if (it.status && it.status !== 'active') note += ' &middot; status ' + esc(it.status);
                 return '<tr>' +
@@ -252,9 +366,10 @@
                     '<td class="ipw-mono text-nowrap">' + esc(it.pppoe_username) + '</td>' +
                     '<td class="small">' + esc(it.package_name) + '</td>' +
                     '<td class="text-nowrap">' + ipCell(it) + '</td>' +
-                    '<td class="small">' + (it.queues && it.queues.length ? it.queues.map(function (q) { return esc(q.name); }).join(', ') : '<span class="text-secondary">-</span>') + '</td>' +
+                    '<td class="small text-nowrap">' + speedCell + '</td>' +
+                    '<td class="small">' + queueCell + '</td>' +
                     '<td class="small">' + note + '</td></tr>';
-            }).join('') : '<tr><td colspan="7" class="ipw-empty">Belum ada pelanggan PPPoE di wilayah ini.</td></tr>';
+            }).join('') : '<tr><td colspan="8" class="ipw-empty">Belum ada pelanggan PPPoE di wilayah ini.</td></tr>';
             $('ipwPvAll').checked = true;
             $('ipwPvLoading').style.display = 'none';
             $('ipwPvBody').style.display = '';
@@ -282,8 +397,11 @@
         $('ipwApply').addEventListener('click', function () {
             var ids = picked(); if (!ids.length || !plan) return;
             var moving = plan.items.filter(function (it) { return it.action === 'move' && ids.indexOf(it.customer_id) >= 0; }).length;
-            var msg = 'Terapkan IP untuk ' + ids.length + ' pelanggan di ' + plan.area.name + '?\n\n' +
+            var speedChanged = plan.items.filter(function (it) { return it.queue && it.speed_now !== it.speed_after && ids.indexOf(it.customer_id) >= 0; }).length;
+            var msg = 'Terapkan IP dan antrean untuk ' + ids.length + ' pelanggan di ' + plan.area.name + '?\n\n' +
                 (moving ? moving + ' pelanggan dipindah ke IP baru dan internetnya putus sekitar 5-10 detik.\n' : '') +
+                (speedChanged ? speedChanged + ' pelanggan kecepatannya berubah mengikuti paket.\n' : '') +
+                'Antrean lama tidak diubah.\n' +
                 (plan.warnings.length ? '\nMasih ada peringatan persiapan router.\n' : '') +
                 '\nSemua bisa dikembalikan dari Riwayat.';
             if (!confirm(msg)) return;
@@ -375,6 +493,7 @@
 
         loadAreas();
         loadBatches();
+        loadQueues();
     })();
     </script>
 </body>

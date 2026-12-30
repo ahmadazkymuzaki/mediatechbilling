@@ -140,6 +140,10 @@ router.post('/mutasi/approve/:id', adminAuth, async (req, res) => {
                 [request.new_package_id, request.pppoe_profile, newRouterId, request.customer_id]);
         });
 
+        // Antrean buatan billing (IP per wilayah) ikut batas paket baru
+        require('../services/areaIpService').syncCustomerQueue(Number(request.customer_id))
+            .catch((qErr) => logger.warn(`Antrean pelanggan ${request.customer_id} gagal diperbarui setelah mutasi: ${qErr.message}`));
+
         // 4. Kirim notifikasi WA ke pelanggan
         if (request.phone) {
             try {
