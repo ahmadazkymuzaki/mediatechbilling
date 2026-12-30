@@ -241,17 +241,27 @@
         /* ---------------- antrean global & paket ---------------- */
         function loadQueues() {
             api('/admin/api/ip-wilayah/global-queue').then(function (d) {
-                var g = d.data;
-                $('ipwGlobal').innerHTML =
-                    '<div class="ipw-mono fw-semibold mb-1">' + esc(g.name) + '</div>' +
-                    (g.exists
-                        ? '<div class="mb-1">Batas: <span class="fw-semibold">' + esc(speed(g.limit)) + '</span></div><div class="text-secondary mb-2">Target: <span class="ipw-mono">' + esc(g.target || '-') + '</span></div>' +
-                          (g.billing ? '<button type="button" class="btn btn-sm btn-outline-secondary" id="ipwGlobalEdit">Ubah batas</button>' : '<div class="text-warning">Antrean dengan nama ini bukan buatan billing; tidak diubah.</div>')
-                        : '<div class="text-secondary">Belum ada di router ' + esc(g.router.name) + '. Dibuat otomatis saat penerapan pertama, tanpa batas.</div>');
-                var btn = $('ipwGlobalEdit');
-                if (btn) btn.addEventListener('click', function () {
-                    openLimit('Batas antrean global', g.limit === '0/0' ? '' : g.limit, 'Total kecepatan semua wilayah, misalnya 1G/1G. 0 untuk tanpa batas.', function (v) {
-                        return api('/admin/api/ip-wilayah/global-queue', { method: 'PUT', body: JSON.stringify({ limit: v }) }).then(loadQueues);
+                // satu antrean global per router
+                var list = Array.isArray(d.data) ? d.data : [d.data];
+                var many = list.length > 1;
+                $('ipwGlobal').innerHTML = !list.length
+                    ? '<div class="text-secondary">Belum ada router aktif yang punya pelanggan PPPoE.</div>'
+                    : list.map(function (g, i) {
+                        var head = '<div class="ipw-mono fw-semibold mb-1">' + esc(g.name) + (many ? ' <span class="text-secondary fw-normal">di ' + esc(g.router.name) + '</span>' : '') + '</div>';
+                        var body = g.error
+                            ? '<div class="text-danger">Gagal membaca router ' + esc(g.router.name) + ': ' + esc(g.error) + '</div>'
+                            : g.exists
+                                ? '<div class="mb-1">Batas: <span class="fw-semibold">' + esc(speed(g.limit)) + '</span></div><div class="text-secondary mb-2">Target: <span class="ipw-mono">' + esc(g.target || '-') + '</span></div>' +
+                                  (g.billing ? '<button type="button" class="btn btn-sm btn-outline-secondary" data-global-edit="' + i + '">Ubah batas</button>' : '<div class="text-warning">Antrean dengan nama ini bukan buatan billing; tidak diubah.</div>')
+                                : '<div class="text-secondary">Belum ada di router ' + esc(g.router.name) + '. Dibuat otomatis saat penerapan pertama, tanpa batas.</div>';
+                        return '<div class="' + (i ? 'border-top pt-2 mt-2' : '') + '">' + head + body + '</div>';
+                    }).join('');
+                $('ipwGlobal').querySelectorAll('[data-global-edit]').forEach(function (btn) {
+                    var g = list[Number(btn.getAttribute('data-global-edit'))];
+                    btn.addEventListener('click', function () {
+                        openLimit('Batas antrean global' + (many ? ' (' + g.router.name + ')' : ''), g.limit === '0/0' ? '' : g.limit, 'Total kecepatan semua wilayah, misalnya 1G/1G. 0 untuk tanpa batas.', function (v) {
+                            return api('/admin/api/ip-wilayah/global-queue', { method: 'PUT', body: JSON.stringify({ limit: v, router_id: g.router.id }) }).then(loadQueues);
+                        });
                     });
                 });
             }).catch(function (e) { $('ipwGlobal').innerHTML = '<div class="text-danger">Gagal membaca router: ' + esc(e.message) + '</div>'; });

@@ -298,11 +298,34 @@ async function listPackages() {
     return rows.map((p) => ({ id: p.id, name: p.name, speed: p.speed, limit: packageLimit(p), custom: Boolean(p.queue_limit), customers: p.customers }));
 }
 
-/** Antrean global: catatan billing + keadaan di router (hanya baca). */
+/** Antrean global satu router: catatan billing + keadaan di router (hanya baca). */
 async function globalQueue(routerId = null) {
     await ensureSchema();
     const rc = await routerFor(routerId);
     if (!rc) throw Object.assign(new Error('Router belum dipilih (lebih dari satu router aktif atau belum ada router).'), { status: 400 });
+    return readGlobalQueue(rc);
+}
+
+/**
+ * Antrean global setiap router yang dipakai: router aktif yang punya pelanggan PPPoE atau sudah punya
+ * antrean global tercatat. Router yang gagal dibaca dilaporkan sendiri tanpa menghentikan yang lain.
+ */
+async function globalQueues() {
+    await ensureSchema();
+    let routers = await db().dbAll(`SELECT r.* FROM routers r WHERE r.is_active = 1 AND (
+            EXISTS (SELECT 1 FROM customers c WHERE c.router_id = r.id AND c.status != 'deleted' AND c.pppoe_username IS NOT NULL AND TRIM(c.pppoe_username) <> '')
+            OR EXISTS (SELECT 1 FROM network_queues q WHERE q.router_id = r.id AND q.level = 'global'))
+        ORDER BY r.name COLLATE NOCASE, r.id`);
+    if (!routers.length) {
+        const only = await routerFor(null);
+        if (only) routers = [only];
+    }
+    return Promise.all(routers.map((rc) => readGlobalQueue(rc).catch((e) => ({
+        router: { id: rc.id, name: rc.name }, name: globalQueueName(), error: e.message
+    }))));
+}
+
+async function readGlobalQueue(rc) {
     const name = globalQueueName();
     const record = await db().dbGet(`SELECT * FROM network_queues WHERE router_id = ? AND level = 'global'`, [rc.id]);
     assertApiMode(rc);
@@ -328,7 +351,7 @@ async function setGlobalLimit(limit, routerId = null) {
     if (!ours(q)) throw Object.assign(new Error(`Antrean "${name}" bukan buatan billing, jadi tidak diubah.`), { status: 409 });
     await conn.write('/queue/simple/set', [`=.id=${q['.id']}`, `=max-limit=${value}`]);
     await upsertQueue({ router_id: rc.id, level: 'global', name, target: q.target, parent_name: null, max_limit: value, router_queue_id: q['.id'] });
-    return { name, limit: value };
+    return { name, limit: value, router_id: rc.id, router: rc.name };
 }
 
 /** Kirim batas baru ke antrean yang sudah tercatat. Mengembalikan jumlah yang berhasil. */
@@ -1001,6 +1024,7 @@ module.exports = {
     setPackageLimit,
     listPackages,
     globalQueue,
+    globalQueues,
     setGlobalLimit,
     // untuk pengujian
     _internal: {

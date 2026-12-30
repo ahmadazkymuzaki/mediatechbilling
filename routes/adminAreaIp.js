@@ -66,14 +66,19 @@ router.put('/api/ip-wilayah/packages/:id/limit', adminAuth, async (req, res) => 
 
 router.get('/api/ip-wilayah/global-queue', adminAuth, async (req, res) => {
     try {
-        res.json({ success: true, data: await areaIp.globalQueue() });
+        // tanpa router_id: daftar antrean global setiap router yang dipakai
+        const routerId = req.query.router_id;
+        if (routerId !== undefined && !validId(routerId)) return res.status(400).json({ success: false, message: 'ID router tidak valid' });
+        res.json({ success: true, data: routerId !== undefined ? await areaIp.globalQueue(Number(routerId)) : await areaIp.globalQueues() });
     } catch (e) { fail(res, e); }
 });
 
 router.put('/api/ip-wilayah/global-queue', adminAuth, async (req, res) => {
     try {
-        const data = await areaIp.setGlobalLimit(req.body?.limit);
-        await audit(req, 'GLOBAL_QUEUE', `Ubah batas antrean global ${data.name} menjadi ${data.limit}`, data);
+        const routerId = req.body?.router_id;
+        if (routerId !== undefined && routerId !== null && routerId !== '' && !validId(routerId)) return res.status(400).json({ success: false, message: 'ID router tidak valid' });
+        const data = await areaIp.setGlobalLimit(req.body?.limit, routerId ? Number(routerId) : null);
+        await audit(req, 'GLOBAL_QUEUE', `Ubah batas antrean global ${data.name}${data.router ? ` (${data.router})` : ''} menjadi ${data.limit}`, data);
         res.json({ success: true, data });
     } catch (e) { fail(res, e); }
 });

@@ -60,7 +60,8 @@ function fakeRouter(seed) {
 }
 
 let router = null;
-stub('../../config/mikrotik', { async getMikrotikConnection() { return router; } });
+// router id 9 dipakai sebagai router yang tidak bisa dihubungi
+stub('../../config/mikrotik', { async getMikrotikConnection(rc) { if (rc && Number(rc.id) === 9) throw new Error('timeout'); return router; } });
 stub('../../config/settingsManager', { getSetting: (k, d) => d });
 
 const { dbRun, dbAll, dbGet } = require('../../services/dbService');
@@ -255,6 +256,26 @@ test('batas antrean: paket, wilayah, dan global dikirim ke router; antrean pelan
     assert.strictEqual(legacySnapshot(), legacyOriginal);
 });
 
+test('antrean global: satu per router yang dipakai; router gagal dibaca dilaporkan tanpa menghentikan yang lain', async () => {
+    await dbRun("INSERT INTO routers (id, name, auth_mode, is_active) VALUES (4, 'CADANGAN', 'mikrotik', 1), (9, 'MATI', 'mikrotik', 1)");
+    await dbRun("INSERT INTO customers (id, name, status, pppoe_username, router_id) VALUES (90, 'Zaki', 'active', 'zaki', 9)");
+    try {
+        const list = await areaIp.globalQueues();
+        assert.deepStrictEqual(list.map((g) => [g.router.id, g.name, g.exists, g.billing, g.error]), [
+            [9, 'GLOBAL PELANGGAN', undefined, undefined, 'timeout'],
+            [3, 'GLOBAL PELANGGAN', true, true, undefined]
+        ], 'router tanpa pelanggan PPPoE (CADANGAN) tidak ditampilkan');
+        await assert.rejects(() => areaIp.globalQueue(), /Router belum dipilih/);
+        await assert.rejects(() => areaIp.setGlobalLimit('2G/2G'), /Router belum dipilih/);
+        const gl = await areaIp.setGlobalLimit('2G/2G', 3);
+        assert.deepStrictEqual([gl.limit, gl.router_id, gl.router, queueOf('GLOBAL PELANGGAN')['max-limit']], ['2G/2G', 3, 'MEDIATECH', '2G/2G']);
+        await areaIp.setGlobalLimit('1G/1G', 3);
+    } finally {
+        await dbRun('DELETE FROM customers WHERE id = 90');
+        await dbRun('DELETE FROM routers WHERE id IN (4, 9)');
+    }
+});
+
 test('kembalikan: IP router dan billing kembali, antrean pelanggan dihapus, antrean lama tetap utuh', async () => {
     const [batch] = await areaIp.listBatches();
     await areaIp.startRevert(batch.batch_id, { admin: 'tester' });
@@ -392,5 +413,11 @@ test('endpoint: butuh konfirmasi, validasi ID, dan mengembalikan rencana', async
     assert.strictEqual((await request(app).get('/admin/api/ip-wilayah/batches/x')).status, 400);
     const put = await request(app).put('/admin/api/ip-wilayah/areas/16/block').send({ ip_block: '10.60.15.0/25' });
     assert.strictEqual(put.status, 400);
+    const gq = await request(app).get('/admin/api/ip-wilayah/global-queue');
+    assert.strictEqual(gq.status, 200);
+    assert.deepStrictEqual(gq.body.data.map((g) => g.router.id), [3], 'tanpa router_id: daftar per router');
+    assert.strictEqual((await request(app).get('/admin/api/ip-wilayah/global-queue?router_id=3')).body.data.router.id, 3);
+    assert.strictEqual((await request(app).get('/admin/api/ip-wilayah/global-queue?router_id=abc')).status, 400);
+    assert.strictEqual((await request(app).put('/admin/api/ip-wilayah/global-queue').send({ limit: '1G/1G', router_id: 'x' })).status, 400);
     assert.ok(router.calls.every((c) => c.endsWith('/print')));
 });
