@@ -3,6 +3,8 @@ const mikrotik = require('../config/mikrotik');
 const logger = require('../config/logger');
 const { dbGet, dbAll, dbRun } = require('./dbService');
 
+const isInactive = (cust) => ['inactive', 'nonaktif'].includes(String(cust.status || '').toLowerCase());
+
 /**
  * Scan all PPPoE secrets and compare with Billing database
  * @param {number|string} routerId - Optional router ID to scan
@@ -43,13 +45,16 @@ async function scanPppoe(routerId = null) {
             mismatch: [],
             illegal: [],
             missing: [],
+            inactive: [],
             summary: {
                 totalBilling: customers.length,
                 totalMikrotik: pppSecrets.length,
                 valid: 0,
                 mismatch: 0,
                 illegal: 0,
-                missing: 0
+                missing: 0,
+                inactive: 0,
+                inactiveOnRouter: 0
             }
         };
 
@@ -61,7 +66,15 @@ async function scanPppoe(routerId = null) {
         // 3. Compare Billing to MikroTik
         customers.forEach(cust => {
             const mtSecret = mtMap.get(cust.pppoe_username);
-            
+
+            // Pelanggan Nonaktif tidak diaudit: wajar akunnya sudah dihapus dari router.
+            // Akun router miliknya (kalau masih ada) tetap dianggap milik billing, bukan akun ilegal.
+            if (isInactive(cust)) {
+                if (mtSecret) processedMtNames.add(cust.pppoe_username);
+                results.inactive.push({ id: cust.id, name: cust.name, pppoe_username: cust.pppoe_username, on_router: Boolean(mtSecret) });
+                return;
+            }
+
             if (mtSecret) {
                 processedMtNames.add(cust.pppoe_username);
                 
@@ -129,6 +142,8 @@ async function scanPppoe(routerId = null) {
         results.summary.mismatch = results.mismatch.length;
         results.summary.illegal = results.illegal.length;
         results.summary.missing = results.missing.length;
+        results.summary.inactive = results.inactive.length;
+        results.summary.inactiveOnRouter = results.inactive.filter((c) => c.on_router).length;
 
         return results;
     } catch (error) {
