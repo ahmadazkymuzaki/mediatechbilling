@@ -1,4 +1,5 @@
 const { localDate } = require('../utils/billingPeriod');
+const invoiceBalance = require('../services/invoiceBalance');
 const express = require('express');
 const router = express.Router();
 const logger = require('../config/logger');
@@ -989,7 +990,7 @@ router.post('/api/invoices/:id/pay-manual', uploadReceipt.single('receipt'), asy
             if (customer && customer.status === 'suspended') {
                 try {
                     const invoicesCheck = await billingManager.getInvoicesByCustomer(customer.id);
-                    const unpaidInvoices = invoicesCheck.filter(inv => inv.status === 'unpaid' || inv.status === 'partial');
+                    const unpaidInvoices = invoicesCheck.filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status));
                     if (unpaidInvoices.length === 0) {
                         logger.info(`[FINANCE][BG] Auto-restoring customer ${customer.username} after manual payment of ${invoice.invoice_number}`);
                         await serviceSuspension.restoreCustomerService(customer, `Pelunasan Invoice ${invoice.invoice_number}`);
@@ -1356,7 +1357,7 @@ router.post('/api/collector-verifications/:id/approve', async (req, res) => {
             if (customer && customer.status === 'suspended') {
                 try {
                     const invoicesCheck = await billingManager.getInvoicesByCustomer(customer.id);
-                    const unpaidInvoices = invoicesCheck.filter(inv => inv.status === 'unpaid' || inv.status === 'partial');
+                    const unpaidInvoices = invoicesCheck.filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status));
                     if (unpaidInvoices.length === 0) {
                         await serviceSuspension.restoreCustomerService(customer, `Pelunasan via Kolektor (Approve Request)`);
                     }

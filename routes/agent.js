@@ -1,4 +1,5 @@
 const express = require('express');
+const invoiceBalance = require('../services/invoiceBalance');
 const { getClientIp } = require('../utils/ipSecurityUtils');
 const router = express.Router();
 const AgentManager = require('../config/agentManager');
@@ -276,7 +277,7 @@ router.post('/process-payment', requireAgentAuth, async (req, res) => {
                 const refreshedCustomer = await billingManager.getCustomerById(customerId);
                 if (refreshedCustomer && refreshedCustomer.status === 'suspended') {
                     const customerInvoices = await billingManager.getInvoicesByCustomer(customerId);
-                    const unpaidInvoices = customerInvoices.filter(i => i.status === 'unpaid');
+                    const unpaidInvoices = customerInvoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                     
                     if (unpaidInvoices.length === 0) {
                         logger.info(`[AGENT] Auto-restore customer ${refreshedCustomer.username} - no unpaid invoices`);

@@ -1,5 +1,7 @@
 const billingManager = require('./billing');
 const logger = require('./logger');
+const invoiceBalance = require('../services/invoiceBalance');
+const { dbRun } = require('../services/dbService');
 const { getSetting } = require('./settingsManager');
 const serviceSuspension = require('./serviceSuspension');
 
@@ -668,6 +670,13 @@ class BillingCommands {
             const invoiceId = parseInt(params[0]);
             const amount = parseFloat(params[1]);
             const method = params[2];
+            if (!Number.isFinite(amount) || amount <= 0) {
+                await this.sendFormattedMessage(remoteJid, 
+                    '❌ *NOMINAL TIDAK VALID!*\n\n' +
+                    'Contoh: payinvoice 123 500000 cash'
+                );
+                return;
+            }
 
             const invoice = await billingManager.getInvoiceById(invoiceId);
             if (!invoice) {
@@ -677,6 +686,28 @@ class BillingCommands {
                 );
                 return;
             }
+            if (invoice.status === 'paid') {
+                await this.sendFormattedMessage(remoteJid, 
+                    '✅ *INVOICE SUDAH LUNAS!*\n\n' +
+                    `Invoice ID: ${invoiceId}\n` +
+                    'Pembayaran tidak dicatat.'
+                );
+                return;
+            }
+
+            // Nominal yang diketik admin menentukan status: kurang dari sisa = cicilan, lebih = ditolak
+            const sisa = invoiceBalance.remaining(invoice);
+            if (amount > sisa + 0.5) {
+                await this.sendFormattedMessage(remoteJid, 
+                    '❌ *NOMINAL MELEBIHI SISA TAGIHAN!*\n\n' +
+                    `*Invoice ID:* ${invoiceId}\n` +
+                    `*Sisa tagihan:* Rp${sisa.toLocaleString('id-ID')}\n` +
+                    `*Nominal:* Rp${amount.toLocaleString('id-ID')}\n\n` +
+                    'Pembayaran tidak dicatat.'
+                );
+                return;
+            }
+            const lunas = amount + 0.5 >= sisa;
 
             const customer = await billingManager.getCustomerById(invoice.customer_id);
             const selectedPackage = await billingManager.getPackageById(invoice.package_id);
@@ -692,24 +723,30 @@ class BillingCommands {
             const result = await billingManager.recordPayment(paymentData);
             
             if (result.success) {
-                // Update invoice status
-                await billingManager.updateInvoiceStatus(invoiceId, 'paid', method);
+                if (lunas) {
+                    await billingManager.updateInvoiceStatus(invoiceId, 'paid', method);
+                } else {
+                    await dbRun(
+                        `UPDATE invoices SET amount_paid = COALESCE(amount_paid, 0) + ?, status = 'partial', payment_method = ? WHERE id = ? AND status != 'paid'`,
+                        [amount, method, invoiceId]
+                    );
+                }
 
                 await this.sendFormattedMessage(remoteJid, 
                     '✅ *PEMBAYARAN BERHASIL!*\n\n' +
                     `*Invoice ID:* ${invoiceId}\n` +
                     `*Pelanggan:* ${customer.name}\n` +
-                    `*Paket:* ${selectedPackage.name}\n` +
+                    `*Paket:* ${selectedPackage ? selectedPackage.name : 'N/A'}\n` +
                     `*Amount:* Rp${amount.toLocaleString()}\n` +
                     `*Method:* ${method}\n` +
-                    `*Status:* Paid`
+                    `*Status:* ${lunas ? 'Paid' : `Cicilan (sisa Rp${(sisa - amount).toLocaleString('id-ID')})`}`
                 );
 
                 // Auto-restore jika semua tagihan lunas
                 try {
                     const refreshed = await billingManager.getCustomerById(customer.id);
                     const allInvoices = await billingManager.getInvoicesByCustomer(customer.id);
-                    const unpaid = allInvoices.filter(i => i.status === 'unpaid');
+                    const unpaid = allInvoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                     logger.info(`[BILLING][WA] PayInvoice cek auto-restore -> status: ${refreshed?.status}, unpaid: ${unpaid.length}`);
                     if (refreshed && refreshed.status === 'suspended' && unpaid.length === 0) {
                         logger.info('[BILLING][WA] PayInvoice tidak ada tagihan tertunda. Menjalankan restore layanan...');
@@ -805,7 +842,7 @@ class BillingCommands {
                 return;
             }
             
-            const unpaidInvoices = invoices.filter(inv => inv.status === 'unpaid');
+            const unpaidInvoices = invoices.filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status) && invoiceBalance.remaining(inv) > 0);
             logger.info(`[BILLING] Invoice belum dibayar: ${unpaidInvoices.length}`);
             
             if (unpaidInvoices.length === 0) {
@@ -835,7 +872,8 @@ class BillingCommands {
 
             const paymentData = {
                 invoice_id: oldestInvoice.id,
-                amount: oldestInvoice.amount,
+                // Sisa tagihan (setelah diskon dan cicilan), bukan nilai penuh invoice
+                amount: invoiceBalance.remaining(oldestInvoice),
                 payment_method: 'cash',
                 reference_number: `WHATSAPP_${Date.now()}`,
                 notes: 'Payment via WhatsApp Admin'
@@ -858,7 +896,7 @@ class BillingCommands {
                         `*Nomor:* ${customer.phone}\n` +
                         `*Paket:* ${selectedPackage.name}\n` +
                         `*Tagihan:* ${oldestInvoice.invoice_number}\n` +
-                        `*Jumlah:* Rp${oldestInvoice.amount.toLocaleString()}\n` +
+                        `*Jumlah:* Rp${invoiceBalance.remaining(oldestInvoice).toLocaleString()}\n` +
                         `*Metode:* Cash\n` +
                         `*Status:* Lunas`
                     );
@@ -867,7 +905,7 @@ class BillingCommands {
                     try {
                         const refreshed = await billingManager.getCustomerById(customer.id);
                         const allInvoices = await billingManager.getInvoicesByCustomer(customer.id);
-                        const unpaid = allInvoices.filter(i => i.status === 'unpaid');
+                        const unpaid = allInvoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                         logger.info(`[BILLING][WA] Cek auto-restore -> status: ${refreshed?.status}, unpaid: ${unpaid.length}`);
                         if (refreshed && refreshed.status === 'suspended' && unpaid.length === 0) {
                             logger.info('[BILLING][WA] Tidak ada tagihan tertunda. Menjalankan restore layanan...');

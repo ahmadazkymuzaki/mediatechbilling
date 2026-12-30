@@ -190,6 +190,69 @@ test('laporan keuangan lama: pembayaran gateway dihitung sekali', async () => {
     assert.strictEqual(total, 200000, `laporan ${today}: ${JSON.stringify(list.map((r) => [r.gateway_name, r.amount]))}`);
 });
 
+// Perintah WhatsApp admin dan buka isolir otomatis: notifikasi & MikroTik diganti tiruan.
+const commands = require('../../config/billing-commands');
+const suspension = require('../../config/serviceSuspension');
+const sent = [];
+const restored = [];
+commands.sendFormattedMessage = async (_jid, msg) => { sent.push(msg); };
+suspension.restoreCustomerService = async (customer) => { restored.push(customer.id); return { success: true }; };
+const lastMsg = () => sent[sent.length - 1] || '';
+
+test('WA payinvoice: nominal kurang jadi cicilan, lebih ditolak, sisa pas jadi lunas', async () => {
+    await seed();
+    await commands.handlePayInvoice('x', ['2', '60000', 'cash']);
+    assert.match(lastMsg(), /Cicilan \(sisa Rp40\.000\)/);
+    assert.deepStrictEqual(await states(), ['unpaid:0:0', 'partial:60000:0']);
+
+    await commands.handlePayInvoice('x', ['2', '50000', 'cash']);
+    assert.match(lastMsg(), /MELEBIHI SISA TAGIHAN/);
+    assert.strictEqual(await paymentsTotal(), 60000, 'nominal lebih tidak dicatat');
+
+    await commands.handlePayInvoice('x', ['2', '40000', 'cash']);
+    assert.deepStrictEqual(await states(), ['unpaid:0:0', 'paid:100000:0']);
+    assert.strictEqual(await paymentsTotal(), 100000);
+
+    await commands.handlePayInvoice('x', ['2', '10000', 'cash']);
+    assert.match(lastMsg(), /SUDAH LUNAS/);
+    await commands.handlePayInvoice('x', ['1', 'abc', 'cash']);
+    assert.match(lastMsg(), /NOMINAL TIDAK VALID/);
+    assert.strictEqual(await paymentsTotal(), 100000);
+});
+
+test('WA bayar: membayar sisa tagihan terlama (termasuk cicilan), bukan nilai penuh', async () => {
+    await seed();
+    await dbRun("UPDATE invoices SET status = 'partial', amount_paid = 60000 WHERE id = 1");
+    billing.getCustomerByNameOrPhone = async () => dbGet('SELECT * FROM customers WHERE id = 1');
+    await commands.handleBayar('x', ['u1']);
+    assert.deepStrictEqual(await states(), ['paid:100000:0', 'unpaid:0:0']);
+    assert.strictEqual(await paymentsTotal(), 40000);
+});
+
+test('buka isolir setelah bayar: cicilan masih dihitung belum lunas', async () => {
+    await seed();
+    await dbRun("UPDATE customers SET status = 'suspended' WHERE id = 1");
+    await dbRun("UPDATE invoices SET status = 'partially_paid', amount_paid = 60000 WHERE id = 1");
+    restored.length = 0;
+    await commands.handlePayInvoice('x', ['2', '100000', 'cash']);
+    assert.deepStrictEqual(restored, [], 'November masih cicilan: jangan dibuka');
+    await commands.handlePayInvoice('x', ['1', '40000', 'cash']);
+    assert.deepStrictEqual(restored, [1]);
+});
+
+test('cron buka isolir: pelanggan dengan cicilan tetap terisolir', async () => {
+    await seed();
+    await dbRun("UPDATE customers SET status = 'suspended' WHERE id = 1");
+    await dbRun("UPDATE invoices SET status = 'paid', amount_paid = 100000 WHERE id = 2");
+    await dbRun("UPDATE invoices SET status = 'partial', amount_paid = 60000 WHERE id = 1");
+    restored.length = 0;
+    await suspension.checkAndRestorePaidCustomers();
+    assert.deepStrictEqual(restored, []);
+    await dbRun("UPDATE invoices SET status = 'paid', amount_paid = 100000 WHERE id = 1");
+    await suspension.checkAndRestorePaidCustomers();
+    assert.deepStrictEqual(restored, [1]);
+});
+
 test('API setoran kolektor admin: bayar sesuai uang, tanpa amount_paid ganda, sisa uang tidak hilang', async () => {
     const express = require('express');
     await seed();

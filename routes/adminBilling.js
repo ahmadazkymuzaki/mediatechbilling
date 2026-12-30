@@ -1157,7 +1157,7 @@ router.post('/api/collector/verify-payment', adminAuth, async (req, res) => {
                 const updatedCustomer = await billingManager.getCustomerById(Number(request.customer_id));
                 if (updatedCustomer && updatedCustomer.status === 'suspended') {
                     const invoices = await billingManager.getInvoicesByCustomer(updatedCustomer.id);
-                    const stillUnpaid = invoices.filter(inv => inv.status === 'unpaid' || inv.status === 'partial');
+                    const stillUnpaid = invoices.filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status));
 
                     if (stillUnpaid.length === 0) {
                         logger.info(`Customer ${updatedCustomer.username} is now fully paid. Auto-restoring service...`);
@@ -8147,7 +8147,7 @@ router.post('/payments', uploadPaymentProof.single('proof_image'), async (req, r
             const customer = await billingManager.getCustomerById(invoice.customer_id);
             if (customer && customer.status === 'suspended') {
                 const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-                const unpaid = invoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+                const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                 if (unpaid.length === 0) {
                     await serviceSuspension.restoreCustomerService(customer);
                 }
@@ -10145,7 +10145,7 @@ router.post('/api/verify-manual/approve', adminAuth, async (req, res) => {
         const customer = await billingManager.getCustomerById(invoice.customer_id);
         if (customer && customer.status === 'suspended') {
             const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-            const unpaid = invoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+            const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
             if (unpaid.length === 0) {
                 const serviceSuspension = require('../config/serviceSuspension');
                 await serviceSuspension.restoreCustomerService(customer);
@@ -10267,7 +10267,7 @@ router.post('/confirmations/:id/approve', adminAuth, async (req, res) => {
                 const updatedCustomer = await billingManager.getCustomerById(Number(pc.customer_id));
                 if (updatedCustomer && updatedCustomer.status === 'suspended') {
                     const invoices = await billingManager.getInvoicesByCustomer(updatedCustomer.id);
-                    const stillUnpaid = invoices.filter(inv => inv.status === 'unpaid' || inv.status === 'partial');
+                    const stillUnpaid = invoices.filter(inv => invoiceBalance.OPEN_STATUSES.includes(inv.status));
 
                     if (stillUnpaid.length === 0) {
                         logger.info(`Customer ${updatedCustomer.username} is now fully paid via confirmation. Auto-restoring service...`);

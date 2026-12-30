@@ -1,4 +1,5 @@
 const logger = require('./logger');
+const invoiceBalance = require('../services/invoiceBalance');
 const billingManager = require('./billing');
 const { getMikrotikConnection } = require('./mikrotik');
 const { getSetting } = require('./settingsManager');
@@ -735,7 +736,7 @@ class ServiceSuspensionManager {
                 try {
                     // Cek apakah customer punya tagihan yang belum dibayar
                     const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-                    const unpaidInvoices = invoices.filter(i => i.status === 'unpaid');
+                    const unpaidInvoices = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status)); // cicilan juga belum lunas
 
                     // Jika tidak ada tagihan yang belum dibayar, restore layanan
                     if (unpaidInvoices.length === 0) {

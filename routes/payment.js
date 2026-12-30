@@ -337,7 +337,7 @@ router.post('/manual-process', adminAuth, async (req, res) => {
                 const refreshedCustomer = await billingManager.getCustomerById(invoice.customer_id);
                 if (refreshedCustomer && refreshedCustomer.status === 'suspended') {
                     const customerInvoices = await billingManager.getInvoicesByCustomer(invoice.customer_id);
-                    const unpaid = customerInvoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+                    const unpaid = customerInvoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                     if (unpaid.length === 0) {
                         await serviceSuspension.restoreCustomerService(refreshedCustomer);
                     }

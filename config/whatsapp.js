@@ -1,4 +1,5 @@
 const { localDate } = require('../utils/billingPeriod');
+const invoiceBalance = require('../services/invoiceBalance');
 const { Boom } = require('@hapi/boom');
 const {
     makeWASocket,
@@ -6396,8 +6397,8 @@ Untuk bantuan lebih lanjut, silakan hubungi teknisi kami.`);
 
             if (customer) {
                 const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-                const unpaid = invoices.filter(i => i.status === 'unpaid');
-                const totalUnpaid = unpaid.reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0);
+                const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status) && invoiceBalance.remaining(i) > 0);
+                const totalUnpaid = unpaid.reduce((sum, inv) => sum + invoiceBalance.remaining(inv), 0);
                 const nextDue = unpaid
                     .map(i => new Date(i.due_date))
                     .sort((a, b) => a - b)[0];
@@ -6481,8 +6482,8 @@ async function sendBillingStatus(remoteJid, senderNumber, senderLid = null) {
         let text = `📋 *INFORMASI TAGIHAN*\n`;
         if (customer) {
             const invoices = await billingManager.getInvoicesByCustomer(customer.id);
-            const unpaid = invoices.filter(i => i.status === 'unpaid');
-            const totalUnpaid = unpaid.reduce((sum, inv) => sum + parseFloat(inv.amount || 0), 0);
+            const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status) && invoiceBalance.remaining(i) > 0);
+            const totalUnpaid = unpaid.reduce((sum, inv) => sum + invoiceBalance.remaining(inv), 0);
             const nextDue = unpaid
                 .map(i => new Date(i.due_date))
                 .sort((a, b) => a - b)[0];
