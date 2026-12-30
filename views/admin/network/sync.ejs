@@ -396,6 +396,57 @@
     </div>
 
     <!-- MODAL: Ambil password PPPoE dari router ke billing -->
+    <div class="modal fade" id="modalBulkImport" tabindex="-1" aria-labelledby="modalBulkImportLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-xl modal-dialog-scrollable">
+            <div class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0" id="modalBulkImportLabel">Masukkan Akun PPPoE ke Billing</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">Akun yang hanya ada di MikroTik dimasukkan ke billing dengan data minimal supaya ikut ter-audit. Nomor HP diisi nomor kosong (0000000xxx) yang tidak pernah dikirimi WhatsApp; lengkapi data dari halaman pelanggan kapan saja. Router tidak diubah.</p>
+                    <div id="bulkLoading" class="text-center py-4">
+                        <div class="spinner-border text-primary mb-2" role="status"></div>
+                        <div class="small fw-semibold text-main">Membaca akun dari router...</div>
+                    </div>
+                    <div id="bulkError" class="alert alert-danger small mb-0" style="display:none;"></div>
+                    <div id="bulkResult" style="display:none;">
+                        <div class="d-flex flex-wrap align-items-end gap-3 mb-3">
+                            <div class="form-check mb-1">
+                                <input class="form-check-input" type="checkbox" id="bulkFree" checked>
+                                <label class="form-check-label small fw-semibold text-main" for="bulkFree">Tandai sebagai pelanggan gratis (tanpa tagihan dan tanpa isolir otomatis)</label>
+                            </div>
+                            <div class="ms-lg-auto">
+                                <label class="form-label small mb-1" for="bulkFallbackPkg">Paket untuk akun yang profilnya tidak cocok</label>
+                                <div class="d-flex gap-2">
+                                    <select class="form-select form-select-sm" id="bulkFallbackPkg" style="min-width: 220px;"></select>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" onclick="applyBulkFallback()">Isi yang kosong</button>
+                                </div>
+                            </div>
+                        </div>
+                        <div id="bulkPaidWarn" class="alert alert-warning small py-2" style="display:none;">Tanpa tanda gratis, tagihan bulanan akan dibuat dan isolir otomatis berlaku. Untuk pelanggan berbayar sebaiknya pakai tombol Daftarkan per akun supaya nomor HP terisi.</div>
+                        <div class="table-responsive" style="max-height: 420px;">
+                            <table class="col-table">
+                                <thead>
+                                    <tr>
+                                        <th style="width:32px;"><input class="form-check-input" type="checkbox" id="bulkAll" checked aria-label="Pilih semua"></th>
+                                        <th>Username PPPoE</th><th>Profil</th><th>Nama</th><th>Paket</th><th>Wilayah</th><th>Tgl tagihan</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="bulkRows"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer px-4 py-3">
+                    <div class="small text-muted me-auto" id="bulkNote"></div>
+                    <button type="button" class="btn btn-light btn-sm" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="btn btn-primary btn-sm fw-semibold" id="btnBulkImport" onclick="submitBulkImport()" disabled>Masukkan</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="modalPwdSync" tabindex="-1" aria-labelledby="modalPwdSyncLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
             <div class="modal-content border" style="border-radius: 12px;">
@@ -882,9 +933,111 @@
             new bootstrap.Modal(document.getElementById('modalRegisterPppoe')).show();
         }
 
+        // --- MASUKKAN SEMUA AKUN ILEGAL KE BILLING (data minimal) ---
+        let bulkData = null;
+
         function openRegisterAllModal() {
             if (!scanData || scanData.illegal.length === 0) return;
-            showSyncToast('info', 'Info', 'Silakan gunakan tombol "Daftarkan" pada tiap baris untuk melengkapi data pelanggan.');
+            bulkData = null;
+            $('#bulkLoading').show();
+            $('#bulkError').hide();
+            $('#bulkResult').hide();
+            $('#btnBulkImport').prop('disabled', true).text('Masukkan');
+            $('#bulkNote').text('');
+            new bootstrap.Modal(document.getElementById('modalBulkImport')).show();
+            $.ajax({
+                url: '/admin/sync/bulk-import/preview', method: 'POST', contentType: 'application/json',
+                data: JSON.stringify({ routerId: $('#selectRouter').val() })
+            }).done(res => {
+                $('#bulkLoading').hide();
+                if (!res.success) { $('#bulkError').text(res.message || 'Gagal membaca router.').show(); return; }
+                bulkData = res.data;
+                renderBulk();
+            }).fail(xhr => {
+                $('#bulkLoading').hide();
+                $('#bulkError').text(xhr.responseJSON ? xhr.responseJSON.message : 'Gagal membaca router.').show();
+            });
+        }
+
+        function bulkOptions(list, selected, empty) {
+            return `<option value="">${escHtml(empty)}</option>` + list.map(x =>
+                `<option value="${x.id}"${String(x.id) === String(selected) ? ' selected' : ''}>${escHtml(x.name)}</option>`).join('');
+        }
+
+        function renderBulk() {
+            const d = bulkData;
+            const multiRouter = new Set(d.rows.map(r => r.router_id)).size > 1;
+            $('#bulkFallbackPkg').html(bulkOptions(d.packages, '', '-- Pilih paket --'));
+            $('#bulkRows').html(d.rows.length ? d.rows.map((r, i) => `
+                <tr data-i="${i}">
+                    <td><input class="form-check-input bulk-pick" type="checkbox" checked aria-label="Pilih"></td>
+                    <td class="font-monospace small text-nowrap">${escHtml(r.pppoe_username)}${r.active ? ' <span class="badge bg-success-subtle text-success">online</span>' : ''}</td>
+                    <td class="small">${escHtml(r.profile)}${multiRouter ? `<div class="text-muted" style="font-size:11px;">${escHtml(r.router_name || '-')}</div>` : ''}</td>
+                    <td><input type="text" class="form-control form-control-sm bulk-name" maxlength="100" value="${escHtml(r.name)}" style="min-width: 160px;"></td>
+                    <td><select class="form-select form-select-sm bulk-pkg" style="min-width: 170px;">${bulkOptions(d.packages, r.package_id, '-- Pilih paket --')}</select></td>
+                    <td><select class="form-select form-select-sm bulk-area" style="min-width: 150px;">${bulkOptions(d.areas, r.coverage_area_id, '-- Tanpa wilayah --')}</select></td>
+                    <td class="small text-center">${r.billing_day}</td>
+                </tr>`).join('') : '<tr><td colspan="7" class="text-center text-muted small py-4">Tidak ada akun ilegal di router ini.</td></tr>');
+            $('#bulkAll').prop('checked', true);
+            $('#bulkResult').show();
+            updateBulk();
+        }
+
+        function bulkPicked() {
+            return $('#bulkRows tr[data-i]').toArray().filter(tr => $(tr).find('.bulk-pick').prop('checked')).map(tr => {
+                const r = bulkData.rows[Number(tr.dataset.i)];
+                return {
+                    pppoe_username: r.pppoe_username,
+                    router_id: r.router_id,
+                    name: $(tr).find('.bulk-name').val().trim(),
+                    package_id: $(tr).find('.bulk-pkg').val(),
+                    coverage_area_id: $(tr).find('.bulk-area').val() || null
+                };
+            });
+        }
+
+        function updateBulk() {
+            if (!bulkData) return;
+            const items = bulkPicked();
+            const noPkg = items.filter(x => !x.package_id).length;
+            const tooMany = items.length > 200;
+            $('#btnBulkImport').prop('disabled', !items.length || noPkg > 0 || tooMany).text(items.length ? `Masukkan ${items.length} akun` : 'Masukkan');
+            $('#bulkNote').text(tooMany ? 'Maksimal 200 akun sekali proses.' : noPkg ? `${noPkg} akun terpilih belum punya paket.` : '');
+            $('#bulkPaidWarn').toggle(!$('#bulkFree').prop('checked'));
+        }
+
+        function applyBulkFallback() {
+            const v = $('#bulkFallbackPkg').val();
+            if (!v) return;
+            $('#bulkRows .bulk-pkg').each(function () { if (!$(this).val()) $(this).val(v); });
+            updateBulk();
+        }
+
+        $(document).on('change input', '#bulkRows .bulk-pick, #bulkRows .bulk-pkg, #bulkRows .bulk-name, #bulkFree', updateBulk);
+        $(document).on('change', '#bulkAll', function () { $('#bulkRows .bulk-pick').prop('checked', this.checked); updateBulk(); });
+
+        function submitBulkImport() {
+            const items = bulkPicked();
+            if (!items.length) return;
+            const free = $('#bulkFree').prop('checked');
+            if (!confirm(`Masukkan ${items.length} akun PPPoE ke billing${free ? ' sebagai pelanggan gratis (tanpa tagihan)' : ' (tagihan bulanan akan dibuat)'}?`)) return;
+            const btn = $('#btnBulkImport');
+            btn.prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Memasukkan...');
+            $.ajax({
+                url: '/admin/sync/bulk-import', method: 'POST', contentType: 'application/json',
+                data: JSON.stringify({ routerId: $('#selectRouter').val(), free, confirm: true, items })
+            }).done(res => {
+                if (!res.success) { showSyncToast('danger', 'Gagal memasukkan', escHtml(res.message)); updateBulk(); return; }
+                const d = res.data;
+                let msg = `${d.created.length} akun masuk ke billing`;
+                if (d.skipped.length) msg += `, ${d.skipped.length} dilewati: ` + d.skipped.slice(0, 5).map(x => escHtml(x.pppoe_username) + ' (' + escHtml(x.reason) + ')').join('; ') + (d.skipped.length > 5 ? '; ...' : '');
+                showSyncToast(d.skipped.length ? 'warning' : 'success', 'Impor selesai', msg);
+                bootstrap.Modal.getInstance(document.getElementById('modalBulkImport')).hide();
+                startScan();
+            }).fail(xhr => {
+                showSyncToast('danger', 'Error', escHtml(xhr.responseJSON ? xhr.responseJSON.message : 'Terjadi kesalahan server.'));
+                updateBulk();
+            });
         }
 
         function submitRegisterPppoe() {

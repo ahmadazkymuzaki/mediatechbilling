@@ -250,4 +250,41 @@ router.post('/register-from-pppoe', adminAuth, async (req, res) => {
 });
 
 
+/**
+ * POST /admin/sync/bulk-import/preview
+ * Daftar akun ilegal yang bisa dimasukkan ke billing (tanpa password) beserta tebakan paket & wilayah
+ */
+router.post('/bulk-import/preview', adminAuth, async (req, res) => {
+    try {
+        const data = await require('../services/pppoeBulkImport').preview(req.body?.routerId);
+        res.json({ success: true, data });
+    } catch (error) {
+        res.status(error.status || 500).json({ success: false, message: error.message });
+    }
+});
+
+/**
+ * POST /admin/sync/bulk-import
+ * Masukkan akun PPPoE pilihan ke billing dengan data minimal (bawaan: gratis, tanpa tagihan)
+ */
+router.post('/bulk-import', adminAuth, async (req, res) => {
+    try {
+        const { routerId, items } = req.body || {};
+        const free = !(req.body?.free === false || req.body?.free === 'false');
+        if (req.body?.confirm !== true && req.body?.confirm !== 'true') {
+            return res.status(400).json({ success: false, message: 'Konfirmasi diperlukan' });
+        }
+        const data = await require('../services/pppoeBulkImport').importAccounts(routerId, items, { free, adminId: req.session?.admin?.id || null });
+        auditService.logAdminAction(req, 'CREATE', 'CUSTOMER', 'PPPOE_BULK_IMPORT',
+            `Impor ${data.created.length} akun PPPoE ke billing${free ? ' sebagai pelanggan gratis' : ''} (${data.skipped.length} dilewati)`,
+            { afterData: { routerId, free, customer_ids: data.created.map((c) => c.id), skipped: data.skipped.length } })
+            .catch((e) => logger.warn(`[SYNC] audit impor massal: ${e.message}`));
+        res.json({ success: true, data });
+    } catch (error) {
+        logger.error(`[SYNC] Error bulk-import: ${error.message}`);
+        res.status(error.status || 500).json({ success: false, message: error.message });
+    }
+});
+
+
 module.exports = router;
