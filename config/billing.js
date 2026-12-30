@@ -3345,46 +3345,52 @@ class BillingManager {
         });
     }
 
+    /**
+     * Dipanggil setelah sebuah tagihan lunas. Tunggakan lama HANYA ikut lunas bila memang ada uangnya:
+     * kelebihan bayar di tagihan ini (uang tercatat di payments melebihi nilai tagihan) dipindah ke
+     * tagihan terbuka lain, terlama dulu. Tidak pernah memberi diskon: dulu tagihan lama dinolkan
+     * dengan diskon "Carry-over" walau pelanggan hanya membayar satu bulan.
+     */
     async settlePreviousInvoices(invoiceId) {
-        // Catatan tunggakan nonaktif = tiap bulan dibayar sendiri-sendiri
-        if (!invoiceBalance.arrearsNoteEnabled()) return { success: true, message: 'Arrears note disabled' };
         return dbService.dbTransaction(async (db) => {
-            // 1. Get the target invoice details
-            const currentInvoice = await db.get('SELECT id, customer_id, invoice_number, status, arrears_amount, due_date FROM invoices WHERE id = ?', [invoiceId]);
-            
-            if (!currentInvoice || currentInvoice.status !== 'paid' || !currentInvoice.arrears_amount || currentInvoice.arrears_amount <= 0) {
-                return { success: false, message: 'Invoice not eligible for auto-settlement' };
+            const cur = await db.get('SELECT id, customer_id, invoice_number, status, amount, discount, amount_paid FROM invoices WHERE id = ?', [invoiceId]);
+            if (!cur || cur.status !== 'paid') return { success: false, message: 'Invoice not eligible for settlement' };
+
+            const due = Number(cur.amount || 0) - Number(cur.discount || 0);
+            const recorded = await db.get('SELECT COALESCE(SUM(amount), 0) AS total FROM payments WHERE invoice_id = ?', [invoiceId]);
+            // Ambil yang terkecil: amount_paid bisa tercatat ganda, payments bisa sudah dipindah sebelumnya
+            let excess = Math.min(Number(recorded?.total || 0), Number(cur.amount_paid || 0)) - due;
+            if (!(excess > 0.5)) return { success: true, settled: 0, moved: 0, message: 'Tidak ada kelebihan bayar' };
+
+            const others = await db.all(`
+                SELECT id, invoice_number, amount, discount, amount_paid
+                FROM invoices
+                WHERE customer_id = ? AND id != ? AND status IN ('unpaid', 'partial', 'partially_paid', 'overdue')
+                ORDER BY due_date ASC, id ASC
+            `, [cur.customer_id, invoiceId]);
+
+            let moved = 0;
+            const settled = [];
+            for (const inv of others) {
+                if (excess <= 0.5) break;
+                const debt = Number(inv.amount || 0) - Number(inv.discount || 0) - Number(inv.amount_paid || 0);
+                if (debt <= 0) continue;
+                const pay = Math.min(debt, excess);
+                const full = pay + 0.5 >= debt;
+                await db.run(`
+                    UPDATE invoices
+                    SET amount_paid = COALESCE(amount_paid, 0) + ?, status = ?,
+                        payment_date = CASE WHEN ? = 1 THEN (datetime('now', '+7 hours')) ELSE payment_date END,
+                        payment_method = COALESCE(payment_method, (SELECT payment_method FROM invoices WHERE id = ?))
+                    WHERE id = ?
+                `, [pay, full ? 'paid' : 'partial', full ? 1 : 0, invoiceId, inv.id]);
+                excess -= pay;
+                moved += pay;
+                settled.push({ id: inv.id, invoice_number: inv.invoice_number, amount: pay, status: full ? 'paid' : 'partial' });
+                logger.info(`[SETTLEMENT] Kelebihan bayar ${cur.invoice_number} Rp ${pay} dipakai untuk ${inv.invoice_number} (${full ? 'lunas' : 'sebagian'})`);
             }
-
-            // 2. Find all previous unpaid/partial/carried_over invoices for this customer
-            const previousInvoices = await db.all(`
-                SELECT id, amount, amount_paid, discount, invoice_number 
-                FROM invoices 
-                WHERE customer_id = ? 
-                  AND status IN ('unpaid', 'partially_paid', 'overdue', 'partially', 'partial', 'carried_over')
-                  AND id != ?
-                  AND datetime(due_date) < datetime(?)
-            `, [currentInvoice.customer_id, invoiceId, currentInvoice.due_date]);
-
-            if (previousInvoices.length === 0) return { success: true, message: 'No previous invoices to settle' };
-
-            // 3. For each previous invoice, apply an adjustment (discount) to zero out the balance and mark as paid
-            for (const prev of previousInvoices) {
-                const balance = Number(prev.amount) - Number(prev.amount_paid || 0) - Number(prev.discount || 0);
-                if (balance > 0) {
-                    await db.run(`
-                        UPDATE invoices 
-                        SET status = 'paid', 
-                            discount = COALESCE(discount, 0) + ?,
-                            discount_note = COALESCE(discount_note, '') || ' (Dilunasi via Carry-over ke #' || ? || ')'
-                        WHERE id = ?
-                    `, [balance, currentInvoice.invoice_number, prev.id]);
-                    
-                    logger.info(`[SETTLEMENT] Auto-settled invoice ${prev.invoice_number} for customer ${currentInvoice.customer_id} via ${currentInvoice.invoice_number}`);
-                }
-            }
-
-            return { success: true, count: previousInvoices.length };
+            if (moved > 0) await db.run('UPDATE invoices SET amount_paid = amount_paid - ? WHERE id = ?', [moved, invoiceId]);
+            return { success: true, settled: settled.length, moved, invoices: settled };
         });
     }
 
@@ -3590,6 +3596,8 @@ class BillingManager {
                 const discount = Number(inv.discount || 0);
                 const alreadyPaid = Number(inv.amount_paid || 0);
                 const debt = totalAmount - discount - alreadyPaid;
+                // Tagihan tanpa sisa (mis. prioritas yang sudah lunas) tidak dicatat ulang
+                if (debt <= 0) continue;
                 
                 let paymentForThisInvoice = 0;
                 let newStatus = inv.status;
@@ -4580,7 +4588,7 @@ class BillingManager {
                     if (customer && customer.status === 'suspended') {
                         // Check for other unpaid invoices
                         const invoices = await this.getInvoicesByCustomer(customer.id);
-                        const hasUnpaid = invoices.some(i => i.id !== parseInt(invoiceId) && i.status === 'unpaid');
+                        const hasUnpaid = invoices.some(i => i.id !== parseInt(invoiceId) && invoiceBalance.OPEN_STATUSES.includes(i.status));
 
                         if (!hasUnpaid) {
                             const serviceSuspension = require('./serviceSuspension');
@@ -4695,11 +4703,14 @@ class BillingManager {
             `;
             await db.run(updatePaymentSql, [id]);
 
-            // b) Update status invoice menjadi 'paid'
+            // b) Konfirmasi setoran. Tagihan baru lunas bila uang yang tercatat menutup nilainya;
+            //    setoran cicilan tidak boleh membuat tagihan lunas.
             if (payment.invoice_id) {
                 const updateInvoiceSql = `
                     UPDATE invoices
-                    SET status = 'paid', payment_date = (datetime('now', '+7 hours')), payment_method = ?, confirmed_by = ?
+                    SET status = CASE WHEN COALESCE(amount_paid, 0) + 0.5 >= amount - COALESCE(discount, 0) THEN 'paid' ELSE status END,
+                        payment_date = CASE WHEN COALESCE(amount_paid, 0) + 0.5 >= amount - COALESCE(discount, 0) THEN COALESCE(payment_date, (datetime('now', '+7 hours'))) ELSE payment_date END,
+                        payment_method = ?, confirmed_by = ?
                     WHERE id = ?
                 `;
                 await db.run(updateInvoiceSql, [payment.payment_method, adminId, payment.invoice_id]);
@@ -5622,14 +5633,15 @@ class BillingManager {
                                     customerId: invoice.customer_id,
                                     amount: totalPaid,
                                     paymentMethod: 'online',
-                                    notes: `Payment via ${gateway} - ${result.payment_type || 'online'} (Ref: ${result.order_id})`
+                                    notes: `Payment via ${gateway} - ${result.payment_type || 'online'} (Ref: ${result.order_id})`,
+                                    priorityInvoiceId: invoice.id
                                 });
                                 const customer = await this.getCustomerById(invoice.customer_id);
                                 if (customer) {
                                     await this.sendPaymentSuccessNotification(customer, invoice, totalPaid).catch(() => {});
                                     if (customer.status === 'suspended') {
                                         const invoices = await this.getInvoicesByCustomer(customer.id);
-                                        const unpaid = invoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+                                        const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                                         if (unpaid.length === 0) {
                                             const serviceSuspension = require('./serviceSuspension');
                                             await serviceSuspension.restoreCustomerService(customer);
@@ -5700,23 +5712,37 @@ class BillingManager {
                             logger.info(`[WEBHOOK] Processing successful payment for invoice: ${transaction.invoice_id}`);
 
                             const invoice = await self.getInvoiceById(transaction.invoice_id);
-                            if (!invoice || invoice.status === 'paid') {
-                                return resolve({ success: true, message: 'Invoice already paid', duplicate: true, invoice_id: transaction.invoice_id });
+                            if (!invoice) {
+                                return resolve({ success: true, message: 'Invoice not found', duplicate: true, invoice_id: transaction.invoice_id });
                             }
                             const customer = await self.getCustomerById(invoice.customer_id);
                             const totalPaid = Number(result.amount || transaction.amount);
+                            const notes = `Payment via ${gateway} - ${result.payment_type || 'online'} (Ref: ${result.order_id})`;
+                            // Transaksi ini baru sekali diproses (dijaga status transaksi di atas). Bila tagihannya sudah
+                            // lunas lewat jalur lain, uangnya tetap masuk: dipakai untuk tagihan terbuka lain atau saldo.
+                            const alreadyPaid = invoice.status === 'paid';
 
-                            // Mark invoice paid and record payment via Waterfall
-                            await self.processWaterfallPayment({
+                            // Tagihan yang dibayar dilunasi dulu, sisanya ke tagihan lain (terlama dulu), lalu saldo
+                            const waterfall = await self.processWaterfallPayment({
                                 customerId: invoice.customer_id,
                                 amount: totalPaid,
                                 paymentMethod: 'online',
-                                notes: `Payment via ${gateway} - ${result.payment_type || 'online'} (Ref: ${result.order_id})`
+                                notes: alreadyPaid ? `${notes} - ${invoice.invoice_number} sudah lunas sebelumnya` : notes,
+                                priorityInvoiceId: alreadyPaid ? null : invoice.id
                             });
+                            if (alreadyPaid) {
+                                logger.warn(`[WEBHOOK] ${gateway} ${result.order_id}: tagihan ${invoice.invoice_number} sudah lunas, Rp ${totalPaid} dialihkan (saldo +${waterfall?.walletAdded || 0})`);
+                                try {
+                                    await adminNotificationService.addNotification('payment', 'Pembayaran untuk tagihan yang sudah lunas',
+                                        `${customer ? customer.name : 'Pelanggan'} membayar Rp ${totalPaid.toLocaleString('id-ID')} via ${gateway} untuk ${invoice.invoice_number} yang sudah lunas. Uang dipakai untuk tagihan lain/saldo (saldo +Rp ${Number(waterfall?.walletAdded || 0).toLocaleString('id-ID')}). Periksa apakah perlu refund.`);
+                                } catch (notifyErr) {
+                                    logger.error('[WEBHOOK] Notifikasi admin gagal:', notifyErr);
+                                }
+                            }
 
                             // Notify and restore
                             if (customer) {
-                                try {
+                                if (!alreadyPaid) try {
                                     await self.sendPaymentSuccessNotification(customer, invoice, totalPaid);
                                 } catch (notificationError) {
                                     logger.error(`[WEBHOOK] Failed send notification:`, notificationError);
@@ -5725,7 +5751,7 @@ class BillingManager {
                                     const refreshed = await self.getCustomerById(invoice.customer_id);
                                     if (refreshed && refreshed.status === 'suspended') {
                                         const invoices = await self.getInvoicesByCustomer(refreshed.id);
-                                        const unpaid = invoices.filter(i => i.status === 'unpaid' || i.status === 'partial');
+                                        const unpaid = invoices.filter(i => invoiceBalance.OPEN_STATUSES.includes(i.status));
                                         if (unpaid.length === 0) {
                                             const serviceSuspension = require('./serviceSuspension');
                                             await serviceSuspension.restoreCustomerService(refreshed);
@@ -5738,7 +5764,9 @@ class BillingManager {
                                 logger.error(`[WEBHOOK] Customer not found for invoice: ${transaction.invoice_id}`);
                             }
 
-                            return resolve({ success: true, message: 'Payment processed successfully', invoice_id: transaction.invoice_id });
+                            return resolve(alreadyPaid
+                                ? { success: true, message: 'Invoice already paid; payment credited to other invoices or wallet', credited: true, wallet_added: waterfall?.walletAdded || 0, invoice_id: transaction.invoice_id }
+                                : { success: true, message: 'Payment processed successfully', invoice_id: transaction.invoice_id });
                         } catch (processingError) {
                             logger.error(`[WEBHOOK] Error in payment processing:`, processingError);
                             return reject(processingError);
@@ -5765,8 +5793,8 @@ class BillingManager {
                             'income' as type,
                             pgt.created_at as date,
                             pgt.amount as amount,
-                            COALESCE(pgt.payment_method, i.payment_method, 'Online Payment') as payment_method,
-                            COALESCE(pgt.gateway_name, pgt.gateway, 'Online Gateway') as gateway_name,
+                            COALESCE(pgt.payment_type, i.payment_method, 'Online Payment') as payment_method,
+                            COALESCE(pgt.gateway, 'Online Gateway') as gateway_name,
                             i.invoice_number as invoice_number,
                             c.name as customer_name,
                             c.phone as customer_phone,
@@ -5779,6 +5807,9 @@ class BillingManager {
                         JOIN customers c ON i.customer_id = c.id
                         WHERE pgt.status = 'success' 
                         AND DATE(pgt.created_at) BETWEEN ? AND ?
+                        -- pembayaran gateway yang sudah tercatat di payments tidak dihitung dua kali
+                        AND NOT EXISTS (SELECT 1 FROM payments px WHERE px.payment_method = 'online'
+                            AND (px.invoice_id = pgt.invoice_id OR px.notes LIKE '%' || pgt.order_id || '%'))
                         
                         UNION ALL
                         
@@ -5841,8 +5872,8 @@ class BillingManager {
                             'income' as type,
                             pgt.created_at as date,
                             pgt.amount as amount,
-                            COALESCE(pgt.payment_method, i.payment_method, 'Online Payment') as payment_method,
-                            COALESCE(pgt.gateway_name, pgt.gateway, 'Online Gateway') as gateway_name,
+                            COALESCE(pgt.payment_type, i.payment_method, 'Online Payment') as payment_method,
+                            COALESCE(pgt.gateway, 'Online Gateway') as gateway_name,
                             i.invoice_number as invoice_number,
                             c.name as customer_name,
                             c.phone as customer_phone,
@@ -5855,6 +5886,9 @@ class BillingManager {
                         JOIN customers c ON i.customer_id = c.id
                         WHERE pgt.status = 'success' 
                         AND DATE(pgt.created_at) BETWEEN ? AND ?
+                        -- pembayaran gateway yang sudah tercatat di payments tidak dihitung dua kali
+                        AND NOT EXISTS (SELECT 1 FROM payments px WHERE px.payment_method = 'online'
+                            AND (px.invoice_id = pgt.invoice_id OR px.notes LIKE '%' || pgt.order_id || '%'))
                         
                         UNION ALL
                         

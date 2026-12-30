@@ -529,60 +529,47 @@ router.post('/api/collector-payment', adminAuth, async (req, res) => {
             const commissionAmount = Math.round((paymentAmountNum * commissionRate) / 100); // Rounding untuk komisi
             let lastPaymentId = null;
 
-            // Update invoices if specified, else auto-allocate to oldest unpaid invoices
-            if (invoice_ids && invoice_ids.length > 0) {
-                for (const invoiceId of invoice_ids) {
-                    // Tandai invoice lunas
-                    await billingManager.updateInvoiceStatus(Number(invoiceId), 'paid', payment_method, req.session.adminId || 1);
-                    // Catat entri payment sesuai nilai invoice dengan collector info
-                    const inv = await billingManager.getInvoiceById(Number(invoiceId));
-                    const invAmount = parseFloat(inv?.amount || 0) || 0;
-                    const result = await billingManager.recordCollectorPayment({
-                        invoice_id: Number(invoiceId),
-                        amount: invAmount,
-                        customer_id: Number(customer_id),
-                        payment_method,
-                        reference_number: '',
-                        notes: notes || `Collector ${collector_id}`,
-                        collector_id: collector_id,
-                        commission_amount: Math.round((invAmount * commissionRate) / 100),
-                        admin_id: req.session.adminId || 1
-                    });
-                    lastPaymentId = result?.id || lastPaymentId;
-                }
-            } else {
-                // Auto allocate payment to unpaid invoices (oldest first)
-                let remaining = Number(payment_amount) || 0;
-                if (remaining > 0) {
-                    const unpaidInvoices = await db.all(`
-                        SELECT id, amount FROM invoices 
-                        WHERE customer_id = ? AND status = 'unpaid'
-                        ORDER BY due_date ASC, id ASC
-                    `, [customer_id]);
+            // Uang dibagi ke tagihan terpilih (urutan pilihan) atau, bila tidak memilih, ke tagihan terbuka
+            // terlama dulu. Tagihan baru lunas bila uangnya cukup; sisanya menjadi cicilan. Status dan
+            // amount_paid diatur recordCollectorPayment. Dulu tagihan ditandai lunas dulu (amount_paid
+            // tercatat dua kali, lunas walau uang kurang) dan sisa uang yang tidak terbagi tidak tercatat.
+            const selected = Array.isArray(invoice_ids) ? invoice_ids.map(Number).filter((n) => Number.isInteger(n) && n > 0) : [];
+            const targets = selected.length > 0
+                ? (await Promise.all(selected.map((id) => db.get('SELECT id, customer_id, status, amount, discount, amount_paid FROM invoices WHERE id = ?', [id])))).filter(Boolean)
+                : await db.all(`
+                    SELECT id, customer_id, status, amount, discount, amount_paid FROM invoices
+                    WHERE customer_id = ? AND status IN ('unpaid', 'partial', 'partially_paid', 'overdue')
+                    ORDER BY due_date ASC, id ASC
+                `, [customer_id]);
 
-                    for (const inv of unpaidInvoices) {
-                        const invAmount = Number(inv.amount) || 0;
-                        if (remaining >= invAmount && invAmount > 0) {
-                            await billingManager.updateInvoiceStatus(inv.id, 'paid', payment_method, req.session.adminId || 1);
-                            const result = await billingManager.recordCollectorPayment({
-                                invoice_id: inv.id,
-                                amount: invAmount,
-                                customer_id: Number(customer_id),
-                                payment_method,
-                                reference_number: '',
-                                notes: notes || `Collector ${collector_id}`,
-                                collector_id: collector_id,
-                                commission_amount: Math.round((invAmount * commissionRate) / 100),
-                                admin_id: req.session.adminId || 1
-                            });
-                            lastPaymentId = result?.id || lastPaymentId;
-                            remaining -= invAmount;
-                            if (remaining <= 0) break;
-                        } else {
-                            break; // skip partial for now
-                        }
-                    }
-                }
+            let money = paymentAmountNum;
+            const used = [];
+            for (const inv of targets) {
+                if (money <= 0) break;
+                if (Number(inv.customer_id) !== Number(customer_id) || inv.status === 'paid') continue;
+                const sisa = Math.max(0, Number(inv.amount || 0) - Number(inv.discount || 0) - Number(inv.amount_paid || 0));
+                if (sisa <= 0) continue;
+                const invAmount = Math.min(sisa, money);
+                money -= invAmount;
+                const result = await billingManager.recordCollectorPayment({
+                    invoice_id: inv.id,
+                    amount: invAmount,
+                    customer_id: Number(customer_id),
+                    payment_method,
+                    reference_number: '',
+                    notes: notes || `Collector ${collector_id}`,
+                    collector_id: collector_id,
+                    commission_amount: Math.round((invAmount * commissionRate) / 100),
+                    admin_id: req.session.adminId || 1
+                });
+                lastPaymentId = result?.id || lastPaymentId;
+                used.push(inv.id);
+            }
+            if (money > 0.5) {
+                // Seluruh pencatatan di atas dibatalkan (satu transaksi)
+                const err = new Error(`Nominal melebihi sisa tagihan ${selected.length > 0 ? 'yang dipilih' : 'pelanggan'} sebesar Rp ${Math.round(money).toLocaleString('id-ID')}. Kurangi nominal atau pilih tagihan lain.`);
+                err.status = 400;
+                throw err;
             }
 
             return {
@@ -590,7 +577,7 @@ router.post('/api/collector-payment', adminAuth, async (req, res) => {
                 message: 'Payment recorded successfully',
                 payment_id: lastPaymentId,
                 commission_amount: commissionAmount,
-                invoice_ids: invoice_ids && invoice_ids.length > 0 ? invoice_ids : []
+                invoice_ids: used
             };
         });
 
@@ -598,7 +585,7 @@ router.post('/api/collector-payment', adminAuth, async (req, res) => {
 
     } catch (error) {
         console.error('Error recording collector payment:', error);
-        res.status(500).json({
+        res.status(error.status === 400 ? 400 : 500).json({
             success: false,
             message: 'Error recording payment: ' + error.message
         });
