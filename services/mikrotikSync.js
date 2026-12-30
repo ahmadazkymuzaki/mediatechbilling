@@ -1,7 +1,7 @@
 const billingManager = require('../config/billing');
 const mikrotik = require('../config/mikrotik');
 const logger = require('../config/logger');
-const { dbGet } = require('./dbService');
+const { dbGet, dbAll, dbRun } = require('./dbService');
 
 /**
  * Scan all PPPoE secrets and compare with Billing database
@@ -250,9 +250,99 @@ async function disableIllegal(illegal, routerId = null) {
     return results;
 }
 
+/**
+ * Salin password PPPoE dari router ke billing. Router dianggap benar karena modem pelanggan
+ * login dengan password yang ada di router. Hanya kolom customers.pppoe_password yang diubah;
+ * router tidak disentuh. Hasil tidak pernah memuat nilai password.
+ * @param {number|string} routerId - ID router, atau 'all'/kosong untuk semua router aktif
+ * @param {{apply?: boolean}} options - apply=false hanya pratinjau
+ */
+async function syncPasswordsFromRouter(routerId = null, { apply = false } = {}) {
+    let routerConfig = null;
+    if (routerId && routerId !== 'all') {
+        routerConfig = await dbGet('SELECT * FROM routers WHERE id = ?', [routerId]);
+        if (!routerConfig) throw new Error('Router tidak ditemukan');
+    }
+
+    const customers = await dbAll(`
+        SELECT id, name, pppoe_username, pppoe_password, router_id
+        FROM customers
+        WHERE pppoe_username IS NOT NULL AND TRIM(pppoe_username) <> '' AND status != 'deleted'
+        ${routerConfig ? 'AND (router_id = ? OR router_id IS NULL)' : ''}
+        ORDER BY id`, routerConfig ? [routerConfig.id] : []);
+
+    const mtResponse = await mikrotik.getPPPoEUsers(routerConfig);
+    if (mtResponse && !Array.isArray(mtResponse) && mtResponse.success === false) {
+        throw new Error(mtResponse.message || 'Gagal membaca secret PPPoE dari router');
+    }
+    const secrets = Array.isArray(mtResponse) ? mtResponse : ((mtResponse && mtResponse.data) || []);
+    const byName = new Map();
+    for (const s of secrets) {
+        if (!s || !s.name) continue;
+        if (!byName.has(s.name)) byName.set(s.name, []);
+        byName.get(s.name).push(s);
+    }
+
+    const summary = { totalBilling: customers.length, totalRouter: secrets.length, sudahSama: 0, perluDiperbarui: 0, diperbarui: 0, gagal: 0, tidakAdaDiRouter: 0, passwordTidakTerbaca: 0, ganda: 0 };
+    const before = { kosong: 0, default123456: 0, lainnya: 0 };
+    const items = [];
+    const errors = [];
+
+    for (const c of customers) {
+        let found = byName.get(c.pppoe_username) || [];
+        if (found.length > 1 && c.router_id) found = found.filter(s => String(s.router_id) === String(c.router_id));
+        if (found.length === 0) { summary.tidakAdaDiRouter++; continue; }
+        if (found.length > 1) { summary.ganda++; continue; }
+
+        const routerPwd = found[0].password;
+        // User API tanpa hak "sensitive" tidak menerima password: jangan timpa billing dengan nilai kosong
+        if (typeof routerPwd !== 'string' || routerPwd === '') { summary.passwordTidakTerbaca++; continue; }
+
+        const billingPwd = c.pppoe_password == null ? '' : String(c.pppoe_password);
+        if (billingPwd === routerPwd) { summary.sudahSama++; continue; }
+
+        const was = billingPwd === '' ? 'kosong' : (billingPwd === '123456' ? 'default123456' : 'lainnya');
+        before[was]++;
+        summary.perluDiperbarui++;
+        const item = {
+            id: c.id,
+            name: c.name,
+            pppoe_username: c.pppoe_username,
+            router_name: found[0].router_name || '',
+            billing_was: was,
+            router_is_username: routerPwd === c.pppoe_username,
+            updated: false
+        };
+
+        if (apply) {
+            try {
+                // Hanya ubah bila data billing belum berubah sejak dibaca
+                const r = await dbRun(
+                    "UPDATE customers SET pppoe_password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND COALESCE(pppoe_password, '') = ?",
+                    [routerPwd, c.id, billingPwd]
+                );
+                if (r.changes === 1) {
+                    summary.diperbarui++;
+                    item.updated = true;
+                } else {
+                    summary.gagal++;
+                    errors.push({ username: c.pppoe_username, error: 'Data pelanggan berubah saat proses, dilewati' });
+                }
+            } catch (err) {
+                summary.gagal++;
+                errors.push({ username: c.pppoe_username, error: err.message });
+            }
+        }
+        items.push(item);
+    }
+
+    return { applied: Boolean(apply), summary, before, items, errors };
+}
+
 module.exports = {
     scanPppoe,
     fixMismatches,
     createMissing,
-    disableIllegal
+    disableIllegal,
+    syncPasswordsFromRouter
 };

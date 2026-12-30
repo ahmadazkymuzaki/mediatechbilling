@@ -1740,7 +1740,7 @@ class BillingManager {
                 is_free || 0,
                 router_id || null,
                 registration_source || 'manual',
-                pppoe_password || '123456',
+                pppoe_password || autoPPPoEUsername || '123456',
                 nik || null,
                 foto_rumah || null,
                 foto_modem || null,

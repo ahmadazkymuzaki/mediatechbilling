@@ -177,6 +177,9 @@
                     <button type="button" class="btn btn-primary btn-sm fw-semibold px-3 d-inline-flex align-items-center justify-content-center gap-1" style="height: 36px; border-radius: 8px;" id="btnScan">
                         <i class="bi bi-search"></i> Scan Sekarang
                     </button>
+                    <button type="button" class="btn btn-outline-primary btn-sm fw-semibold px-3 d-inline-flex align-items-center justify-content-center gap-1" style="height: 36px; border-radius: 8px;" id="btnPwdSync" title="Samakan password PPPoE di billing dengan password di router">
+                        <i class="bi bi-key"></i> Ambil Password dari Router
+                    </button>
                 </div>
             </div>
 
@@ -392,6 +395,61 @@
         </div>
     </div>
 
+    <!-- MODAL: Ambil password PPPoE dari router ke billing -->
+    <div class="modal fade" id="modalPwdSync" tabindex="-1" aria-labelledby="modalPwdSyncLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+            <div class="modal-content border" style="border-radius: 12px;">
+                <div class="modal-header px-4 py-3">
+                    <h5 class="modal-title fw-bold fs-6 text-main mb-0" id="modalPwdSyncLabel">Ambil Password PPPoE dari Router</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body p-4">
+                    <p class="small text-muted mb-3">Password di billing disamakan dengan password di router, karena modem pelanggan login memakai password router. Hanya data billing yang diubah: password di router dan modem pelanggan tidak berubah.</p>
+                    <div id="pwdSyncLoading" class="text-center py-4">
+                        <div class="spinner-border text-primary mb-2" role="status"></div>
+                        <div class="small fw-semibold text-main">Membaca password dari router...</div>
+                    </div>
+                    <div id="pwdSyncError" class="alert alert-danger small mb-0" style="display:none;"></div>
+                    <div id="pwdSyncResult" style="display:none;">
+                        <div class="col-kpi-grid mb-3" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+                            <div class="col-kpi-card accent-amber">
+                                <div class="col-kpi-body">
+                                    <div class="col-kpi-label">Perlu diperbarui</div>
+                                    <div class="col-kpi-val text-warning" id="pwdCountUpdate">0</div>
+                                </div>
+                            </div>
+                            <div class="col-kpi-card accent-green">
+                                <div class="col-kpi-body">
+                                    <div class="col-kpi-label">Sudah sama</div>
+                                    <div class="col-kpi-val text-success" id="pwdCountSame">0</div>
+                                </div>
+                            </div>
+                            <div class="col-kpi-card accent-blue">
+                                <div class="col-kpi-body">
+                                    <div class="col-kpi-label">Tidak ada di router</div>
+                                    <div class="col-kpi-val text-primary" id="pwdCountMissing">0</div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="small text-main mb-2" id="pwdSyncNote"></div>
+                        <div class="table-responsive" style="max-height: 320px;">
+                            <table class="col-table">
+                                <thead>
+                                    <tr><th>Pelanggan</th><th>Username PPPoE</th><th>Di billing sekarang</th><th>Di router</th></tr>
+                                </thead>
+                                <tbody id="pwdSyncBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer px-4 py-3">
+                    <button type="button" class="btn btn-outline-secondary btn-sm px-3" data-bs-dismiss="modal">Tutup</button>
+                    <button type="button" class="btn btn-primary btn-sm px-4 fw-semibold" id="btnPwdApply" disabled>Terapkan ke Billing</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <script src="https://code.jquery.com/jquery-3.7.1.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/js/admin-main.js"></script>
@@ -408,6 +466,8 @@
 
         $(document).ready(function() {
             $('#btnScan').click(() => startScan());
+            $('#btnPwdSync').click(() => openPwdSync());
+            $('#btnPwdApply').click(() => applyPwdSync());
             $('#syncSearchInput').on('input', () => { syncPage = 1; renderCategoryRows(); });
             $('#syncPageSize').on('change', () => { syncPage = 1; renderCategoryRows(); });
         });
@@ -878,6 +938,76 @@
                     showSyncToast('danger', 'Error', xhr.responseJSON ? xhr.responseJSON.message : 'Terjadi kesalahan server.');
                 }
             });
+        }
+
+        // Ambil password PPPoE dari router ke billing: pratinjau dulu, baru terapkan
+        const PWD_WAS_LABEL = { kosong: 'Kosong', default123456: 'Default 123456', lainnya: 'Berbeda' };
+
+        function loadPwdSync(apply) {
+            const routerId = $('#selectRouter').val();
+            $('#pwdSyncError').hide();
+            $('#pwdSyncResult').hide();
+            $('#pwdSyncLoading').show();
+            $('#btnPwdApply').prop('disabled', true);
+            return $.post('/admin/sync/passwords-from-router', { routerId, apply: apply ? 'true' : 'false' })
+                .done(res => {
+                    $('#pwdSyncLoading').hide();
+                    if (!res.success) {
+                        $('#pwdSyncError').text(res.message || 'Gagal membaca router.').show();
+                        return;
+                    }
+                    renderPwdSync(res.data);
+                    if (apply) {
+                        const s = res.data.summary;
+                        let msg = `${s.diperbarui} pelanggan diperbarui`;
+                        if (s.gagal > 0) msg += `, ${s.gagal} gagal: ` + res.data.errors.map(e => escHtml(e.username) + ' (' + escHtml(e.error) + ')').join('; ');
+                        showSyncToast(s.gagal > 0 ? 'warning' : 'success', 'Password billing diperbarui', msg);
+                        loadPwdSync(false);
+                    }
+                })
+                .fail(xhr => {
+                    $('#pwdSyncLoading').hide();
+                    $('#pwdSyncError').text(xhr.responseJSON?.message || 'Gagal terhubung ke server.').show();
+                });
+        }
+
+        function renderPwdSync(data) {
+            const s = data.summary;
+            $('#pwdCountUpdate').text(s.perluDiperbarui);
+            $('#pwdCountSame').text(s.sudahSama);
+            $('#pwdCountMissing').text(s.tidakAdaDiRouter);
+            const b = data.before;
+            const parts = [];
+            if (b.default123456) parts.push(`${b.default123456} tercatat 123456`);
+            if (b.kosong) parts.push(`${b.kosong} kosong`);
+            if (b.lainnya) parts.push(`${b.lainnya} berbeda`);
+            let note = s.perluDiperbarui > 0
+                ? `Di billing: ${parts.join(', ')}.`
+                : 'Semua password di billing sudah sama dengan router.';
+            if (s.passwordTidakTerbaca > 0) note += ` ${s.passwordTidakTerbaca} akun dilewati karena router tidak mengirim password (periksa hak akses user API).`;
+            if (s.ganda > 0) note += ` ${s.ganda} akun dilewati karena ada di lebih dari satu router.`;
+            $('#pwdSyncNote').text(note);
+            $('#pwdSyncBody').html(data.items.length
+                ? data.items.map(i => `<tr>
+                        <td>${escHtml(i.name)}</td>
+                        <td class="font-monospace">${escHtml(i.pppoe_username)}</td>
+                        <td>${escHtml(PWD_WAS_LABEL[i.billing_was] || i.billing_was)}</td>
+                        <td>${i.router_is_username ? 'Sama dengan username' : 'Password lain'}${i.router_name ? ' <span class="text-muted">· ' + escHtml(i.router_name) + '</span>' : ''}</td>
+                    </tr>`).join('')
+                : '<tr><td colspan="4" class="text-center text-muted py-3">Tidak ada yang perlu diperbarui.</td></tr>');
+            $('#pwdSyncResult').show();
+            $('#btnPwdApply').prop('disabled', s.perluDiperbarui === 0).text(s.perluDiperbarui > 0 ? `Terapkan ke Billing (${s.perluDiperbarui})` : 'Terapkan ke Billing');
+        }
+
+        function openPwdSync() {
+            new bootstrap.Modal(document.getElementById('modalPwdSync')).show();
+            loadPwdSync(false);
+        }
+
+        function applyPwdSync() {
+            const n = $('#pwdCountUpdate').text();
+            if (!confirm(`Perbarui password PPPoE ${n} pelanggan di billing agar sama dengan router? Router tidak diubah.`)) return;
+            loadPwdSync(true);
         }
 
         function showSyncToast(type, title, body) {

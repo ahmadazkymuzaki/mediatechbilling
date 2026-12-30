@@ -5429,7 +5429,8 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
             foto_rumah: foto_rumah || (existing_foto_rumah || null),
             foto_modem: foto_modem || (existing_foto_modem || null),
             registration_source: 'manual',
-            pppoe_password: pppoe_password || (req.body.pppoe_password_manual ? req.body.pppoe_password_manual : '123456'),
+            // Default password PPPoE = username PPPoE
+            pppoe_password: pppoe_password || (req.body.pppoe_password_manual ? req.body.pppoe_password_manual : finalPppoeUsername),
             ktp_photo_path: null,
             join_date: resolveJakartaJoinDate(req.body.join_date),
             // OLT Data
@@ -5642,7 +5643,7 @@ router.post('/customers/register', adminAuth, uploadCustomerPhotos.fields([
                         customerId: newCustomer.id,
                         routerId: targetRouter ? targetRouter.id : (customerData.router_id || null),
                         username: finalPppoeUsername,
-                        password: customerData.pppoe_password || '123456',
+                        password: customerData.pppoe_password || finalPppoeUsername,
                         profile: pkgInfo?.pppoe_profile || 'default',
                         static_ip: static_ip || null,
                         comment: pppoeComment,
@@ -6198,8 +6199,12 @@ router.post('/customers', uploadCustomerPhotos.fields([
         const foto_rumah_file = (req.files && req.files['foto_rumah']) ? req.files['foto_rumah'][0].filename : null;
         const foto_modem_file = (req.files && req.files['foto_modem']) ? req.files['foto_modem'][0].filename : null;
 
+        // Password PPPoE yang sama untuk billing, OLT, dan MikroTik; kosong = username PPPoE
+        const pppoePasswordToUse = (pppoe_password && String(pppoe_password).trim()) || pppoe_username || null;
+
         const customerData = {
             name, username, phone: normalizedPhone, pppoe_username, email, address, package_id,
+            pppoe_password: pppoePasswordToUse,
             odp_id: odp_id || null,
             pppoe_profile: profileToUse,
             status: 'active',
@@ -6263,7 +6268,7 @@ router.post('/customers', uploadCustomerPhotos.fields([
                     const zteResult = await zteService.registerOnu(olt, {
                         rack, shelf, slot, onu_index, sn: onu_sn, name: username,
                         pppoe_user: pppoe_username,
-                        pppoe_pass: pppoe_password,
+                        pppoe_pass: pppoePasswordToUse,
                         vlan: packageData?.vlan_id || '100',
                         tcont_profile: packageData?.tcont_profile || 'UP-100M',
                         traffic_profile: packageData?.traffic_profile || 'DOWN-100M'
@@ -6281,7 +6286,7 @@ router.post('/customers', uploadCustomerPhotos.fields([
             const shouldCreatePPPoE = create_pppoe_user === 1 || create_pppoe_user === '1' || create_pppoe_user === true || create_pppoe_user === 'true';
             if (shouldCreatePPPoE && pppoe_username) {
                 const mikrotikProvisioningQueue = require('../services/mikrotikProvisioningQueue');
-                const passwordToUse = pppoe_password || Math.random().toString(36).slice(-8);
+                const passwordToUse = pppoePasswordToUse;
                 const addRes = await mikrotikProvisioningQueue.enqueueAndExecuteCreatePPPoE({
                     customerId: result.id,
                     routerId: customerData.router_id || null,

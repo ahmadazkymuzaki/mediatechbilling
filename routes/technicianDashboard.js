@@ -596,6 +596,8 @@ router.post('/customers/add', technicianAuth, async (req, res) => {
             package_id: parseInt(package_id),
             odp_id: odp_id || null,
             pppoe_username: pppoe_username || null,
+            // Sama dengan yang dikirim ke router di bawah; kosong = username PPPoE
+            pppoe_password: (pppoe_password && String(pppoe_password).trim().length >= 6) ? String(pppoe_password).trim() : null,
             pppoe_profile: pppoe_profile || null,
             auto_suspension: typeof auto_suspension !== 'undefined' ? parseInt(auto_suspension) : 1,
             billing_day: billing_day ? parseInt(billing_day) : 15,

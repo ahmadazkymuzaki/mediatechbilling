@@ -6,6 +6,7 @@ const { dbAll } = require('../services/dbService');
 const billingManager = require('../config/billing');
 const logger = require('../config/logger');
 const { getSetting } = require('../config/settingsManager');
+const auditService = require('../services/auditService');
 
 /**
  * GET /admin/sync
@@ -87,6 +88,35 @@ router.post('/create-missing', adminAuth, async (req, res) => {
         const results = await mikrotikSync.createMissing(missing, routerId);
         res.json({ success: true, results });
     } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+});
+
+/**
+ * POST /admin/sync/passwords-from-router
+ * Salin password PPPoE dari router ke billing (router tidak diubah).
+ * apply=false: pratinjau saja. Respons tidak memuat nilai password.
+ */
+router.post('/passwords-from-router', adminAuth, async (req, res) => {
+    try {
+        const { routerId } = req.body;
+        const apply = req.body.apply === true || req.body.apply === 'true';
+        const result = await mikrotikSync.syncPasswordsFromRouter(routerId, { apply });
+        if (apply) {
+            logger.info(`[SYNC] Password PPPoE disalin dari router ke billing: ${result.summary.diperbarui} diperbarui, ${result.summary.gagal} gagal`);
+            await auditService.logAdminAction(req, 'UPDATE', 'CUSTOMER', 'PPPOE_PASSWORD_SYNC',
+                `Salin password PPPoE dari router ke billing: ${result.summary.diperbarui} pelanggan`, {
+                    afterData: {
+                        routerId: routerId || 'all',
+                        summary: result.summary,
+                        before: result.before,
+                        customer_ids: result.items.filter(i => i.updated).map(i => i.id)
+                    }
+                });
+        }
+        res.json({ success: true, data: result });
+    } catch (error) {
+        logger.error(`[SYNC] Gagal menyalin password PPPoE dari router: ${error.message}`);
         res.status(500).json({ success: false, message: error.message });
     }
 });

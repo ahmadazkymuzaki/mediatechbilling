@@ -81,7 +81,7 @@ async function executeJobRow(jobRow) {
     if (jobRow.job_type === 'create_pppoe') {
         const res = await mikrotik.addPPPoEUser({
             username: payload.username || jobRow.pppoe_username,
-            password: payload.password || '123456',
+            password: payload.password || payload.username || jobRow.pppoe_username,
             profile: payload.profile || 'default',
             static_ip: payload.static_ip || null,
             comment: payload.comment || '',
@@ -198,7 +198,7 @@ async function enqueueAndExecuteCreatePPPoE({
 
     const payload = {
         username: cleanUser,
-        password: password || '123456',
+        password: password || cleanUser, // default password PPPoE = username
         profile: profile || 'default',
         static_ip: static_ip || null,
         comment: comment || ''
