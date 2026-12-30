@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title><%= title %> - Admin Portal</title>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    <link href="/css/admin-style.css" rel="stylesheet">
+    <style>
+        .ipw-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 20px; padding: 24px; box-shadow: 0 10px 30px rgba(0,0,0,.05); }
+        .ipw-table th { font-size: .75rem; text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
+        .ipw-table td { vertical-align: middle; }
+        .ipw-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .85rem; }
+        .ipw-empty { padding: 32px 10px; text-align: center; color: var(--text-secondary, #6c757d); }
+        .ipw-chip { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--card-border); border-radius: 999px; padding: 4px 12px; font-size: .8rem; font-weight: 600; }
+        .ipw-chip .n { font-variant-numeric: tabular-nums; }
+        .ipw-steps { margin: 0; padding-left: 1.2rem; }
+        .ipw-steps li { margin-bottom: .25rem; }
+        .ipw-old { color: var(--text-secondary, #6c757d); }
+        .ipw-arrow { color: var(--text-secondary, #6c757d); margin: 0 .35rem; }
+    </style>
+</head>
+<body>
+    <%- include('../partials/sidebar', { page: 'ip_wilayah' }) %>
+    <main class="main-content">
+        <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-3 mb-4 animate-slide-up">
+            <div>
+                <h3 class="fw-extrabold mb-1 text-main"><%= title %></h3>
+                <p class="text-secondary mb-0">Setiap wilayah punya satu blok IP. IP pelanggan dipilih dan disimpan di billing, lalu dikirim ke MikroTik. Kecepatan tetap mengikuti paket.</p>
+            </div>
+            <div><button type="button" id="ipwReload" class="btn btn-outline-secondary"><i class="bi bi-arrow-repeat me-1"></i>Muat ulang</button></div>
+        </div>
+
+        <div class="ipw-card mb-3">
+            <h6 class="fw-bold mb-2"><i class="bi bi-info-circle me-2"></i>Sebelum menerapkan</h6>
+            <ol class="ipw-steps small text-secondary">
+                <li>Kerjakan di luar jam sibuk. Internet pelanggan yang dipindah putus sekitar 5&ndash;10 detik karena modem login ulang.</li>
+                <li>Mulai dari satu wilayah kecil, periksa internet, isolir, dan speedtest, baru lanjut wilayah berikutnya.</li>
+                <li>Pratinjau selalu membaca router saat itu juga. Peringatan persiapan router (address-list dan antrean total) sebaiknya dibereskan dulu.</li>
+                <li>Antrean IP statis lama milik pelanggan yang dipindah dinonaktifkan, tidak dihapus. Semua bisa dikembalikan dari Riwayat.</li>
+            </ol>
+        </div>
+
+        <div id="ipwJob" class="ipw-card mb-3" style="display:none;">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <div class="fw-bold" id="ipwJobTitle">Memproses...</div>
+                <div class="small text-secondary" id="ipwJobCount"></div>
+            </div>
+            <div class="progress" style="height: 8px;" role="progressbar" aria-label="Progres">
+                <div class="progress-bar" id="ipwJobBar" style="width: 0%"></div>
+            </div>
+            <div class="small mt-2" id="ipwJobNote"></div>
+        </div>
+
+        <div class="ipw-card mb-3">
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                <h6 class="fw-bold mb-0">Wilayah</h6>
+                <input type="search" id="ipwSearch" class="form-control form-control-sm" style="width: 220px" placeholder="Cari wilayah">
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover ipw-table mb-0">
+                    <thead><tr><th>Wilayah</th><th>Blok IP</th><th class="text-end">Pelanggan PPPoE</th><th class="text-end">Sudah di blok</th><th class="text-end">Kapasitas</th><th class="text-end">Aksi</th></tr></thead>
+                    <tbody id="ipwAreas"><tr><td colspan="6" class="ipw-empty">Memuat...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+
+        <div id="ipwPreview" class="ipw-card mb-3" style="display:none;">
+            <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                <div>
+                    <h6 class="fw-bold mb-1" id="ipwPvTitle">Pratinjau</h6>
+                    <div class="small text-secondary" id="ipwPvSub"></div>
+                </div>
+                <button type="button" class="btn-close" id="ipwPvClose" aria-label="Tutup"></button>
+            </div>
+            <div id="ipwPvLoading" class="ipw-empty"><div class="spinner-border spinner-border-sm text-primary me-2"></div>Membaca router...</div>
+            <div id="ipwPvBody" style="display:none;">
+                <div id="ipwPvErrors"></div>
+                <div id="ipwPvWarnings"></div>
+                <div class="d-flex flex-wrap gap-2 mb-3" id="ipwPvSummary"></div>
+                <div class="table-responsive" style="max-height: 460px;">
+                    <table class="table table-sm table-hover ipw-table mb-0">
+                        <thead><tr>
+                            <th style="width:32px;"><input class="form-check-input" type="checkbox" id="ipwPvAll" aria-label="Pilih semua"></th>
+                            <th>Pelanggan</th><th>Username PPPoE</th><th>Paket</th><th>IP</th><th>Antrean lama</th><th>Keterangan</th>
+                        </tr></thead>
+                        <tbody id="ipwPvRows"></tbody>
+                    </table>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-3">
+                    <div class="small text-secondary me-auto" id="ipwPvNote"></div>
+                    <button type="button" class="btn btn-primary" id="ipwApply" disabled>Terapkan</button>
+                </div>
+            </div>
+        </div>
+
+        <div class="ipw-card">
+            <h6 class="fw-bold mb-3">Riwayat penerapan</h6>
+            <div class="table-responsive">
+                <table class="table table-hover ipw-table mb-0">
+                    <thead><tr><th>Waktu</th><th>Wilayah</th><th>Admin</th><th class="text-end">Berhasil</th><th class="text-end">Gagal</th><th class="text-end">Dikembalikan</th><th class="text-end">Aksi</th></tr></thead>
+                    <tbody id="ipwBatches"><tr><td colspan="7" class="ipw-empty">Memuat...</td></tr></tbody>
+                </table>
+            </div>
+        </div>
+    </main>
+
+    <div class="modal fade" id="ipwBlockModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title fs-6 fw-bold" id="ipwBlockTitle">Blok IP</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <label class="form-label small" for="ipwBlockInput">Blok IP wilayah</label>
+                <input type="text" class="form-control ipw-mono" id="ipwBlockInput" placeholder="10.60.15.0/24">
+                <div class="form-text">Kosongkan untuk memakai blok bawaan (10.60.&lt;ID wilayah&gt;.0/24). Alamat .1&ndash;.9 disisihkan untuk perangkat.</div>
+                <div class="small text-danger mt-2" id="ipwBlockError"></div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary btn-sm" id="ipwBlockSave">Simpan</button>
+            </div>
+        </div></div>
+    </div>
+
+    <div class="modal fade" id="ipwBatchModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title fs-6 fw-bold" id="ipwBatchTitle">Rincian penerapan</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body"><div class="table-responsive"><table class="table table-sm ipw-table mb-0">
+                <thead><tr><th>Pelanggan</th><th>Username PPPoE</th><th>IP</th><th>Status</th><th>Keterangan</th></tr></thead>
+                <tbody id="ipwBatchRows"></tbody></table></div></div>
+        </div></div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+    (function () {
+        var $ = function (id) { return document.getElementById(id); };
+        var esc = function (v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+        var areas = [];
+        var plan = null;
+        var blockAreaId = null;
+        var pollTimer = null;
+        var ACTION = { move: 'Dipindah', adopt: 'Dicatat di billing', keep: 'Sudah sesuai', skip: 'Dilewati' };
+        var STATUS = { applied: 'Berhasil', failed: 'Gagal', pending: 'Belum selesai', reverted: 'Dikembalikan', revert_failed: 'Gagal dikembalikan' };
+        var STATUS_CLASS = { applied: 'bg-success', failed: 'bg-danger', pending: 'bg-warning text-dark', reverted: 'bg-secondary', revert_failed: 'bg-danger' };
+
+        function api(url, opts) {
+            opts = opts || {};
+            return fetch(url, Object.assign({ credentials: 'same-origin', headers: { 'Content-Type': 'application/json' } }, opts))
+                .then(function (r) { return r.json().catch(function () { return { success: false, message: 'Respons server tidak terbaca' }; }); })
+                .then(function (d) { if (!d.success) throw new Error(d.message || 'Gagal'); return d; });
+        }
+
+        /* ---------------- wilayah ---------------- */
+        function loadAreas() {
+            return api('/admin/api/ip-wilayah/areas').then(function (d) {
+                areas = d.data || [];
+                drawAreas();
+                showJob(d.job);
+            }).catch(function (e) {
+                $('ipwAreas').innerHTML = '<tr><td colspan="6" class="ipw-empty text-danger">Gagal memuat wilayah: ' + esc(e.message) + '</td></tr>';
+            });
+        }
+
+        function drawAreas() {
+            var q = $('ipwSearch').value.trim().toLowerCase();
+            var list = areas.filter(function (a) { return !q || String(a.name).toLowerCase().indexOf(q) >= 0; });
+            $('ipwAreas').innerHTML = list.length ? list.map(function (a) {
+                var full = a.customers > 0 && a.assigned >= a.customers;
+                return '<tr>' +
+                    '<td class="fw-semibold">' + esc(a.name) + '</td>' +
+                    '<td><span class="ipw-mono">' + (a.block ? esc(a.block) : '<span class="text-danger">belum ada</span>') + '</span>' + (a.custom ? ' <span class="badge bg-light text-dark border">diatur</span>' : '') + '</td>' +
+                    '<td class="text-end">' + a.customers + '</td>' +
+                    '<td class="text-end">' + a.assigned + (full ? ' <i class="bi bi-check-circle-fill text-success" title="Semua sudah di blok"></i>' : '') + '</td>' +
+                    '<td class="text-end">' + a.capacity + '</td>' +
+                    '<td class="text-end text-nowrap">' +
+                        '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-block="' + a.id + '">Ubah blok</button>' +
+                        '<button type="button" class="btn btn-sm btn-primary" data-preview="' + a.id + '"' + (a.block && a.customers ? '' : ' disabled') + '>Pratinjau</button>' +
+                    '</td></tr>';
+            }).join('') : '<tr><td colspan="6" class="ipw-empty">Tidak ada wilayah.</td></tr>';
+        }
+
+        $('ipwAreas').addEventListener('click', function (ev) {
+            var b = ev.target.closest('button'); if (!b) return;
+            if (b.dataset.preview) openPreview(Number(b.dataset.preview));
+            if (b.dataset.block) openBlock(Number(b.dataset.block));
+        });
+        $('ipwSearch').addEventListener('input', drawAreas);
+        $('ipwReload').addEventListener('click', function () { loadAreas(); loadBatches(); });
+
+        /* ---------------- blok ---------------- */
+        function openBlock(id) {
+            var a = areas.find(function (x) { return x.id === id; }); if (!a) return;
+            blockAreaId = id;
+            $('ipwBlockTitle').textContent = 'Blok IP ' + a.name;
+            $('ipwBlockInput').value = a.ip_block || '';
+            $('ipwBlockInput').placeholder = a.block || '10.60.' + a.id + '.0/24';
+            $('ipwBlockError').textContent = '';
+            bootstrap.Modal.getOrCreateInstance($('ipwBlockModal')).show();
+        }
+        $('ipwBlockSave').addEventListener('click', function () {
+            var btn = this; btn.disabled = true; $('ipwBlockError').textContent = '';
+            api('/admin/api/ip-wilayah/areas/' + blockAreaId + '/block', { method: 'PUT', body: JSON.stringify({ ip_block: $('ipwBlockInput').value.trim() }) })
+                .then(function () { bootstrap.Modal.getInstance($('ipwBlockModal')).hide(); return loadAreas(); })
+                .catch(function (e) { $('ipwBlockError').textContent = e.message; })
+                .finally(function () { btn.disabled = false; });
+        });
+
+        /* ---------------- pratinjau ---------------- */
+        function openPreview(id) {
+            var a = areas.find(function (x) { return x.id === id; });
+            plan = null;
+            $('ipwPreview').style.display = '';
+            $('ipwPvTitle').textContent = 'Pratinjau ' + (a ? a.name : '');
+            $('ipwPvSub').textContent = a && a.block ? 'Blok ' + a.block : '';
+            $('ipwPvLoading').innerHTML = '<div class="spinner-border spinner-border-sm text-primary me-2"></div>Membaca router...';
+            $('ipwPvLoading').style.display = '';
+            $('ipwPvBody').style.display = 'none';
+            $('ipwPreview').scrollIntoView({ behavior: 'smooth', block: 'start' });
+            api('/admin/api/ip-wilayah/areas/' + id + '/preview').then(function (d) {
+                plan = d.data; drawPreview();
+            }).catch(function (e) {
+                $('ipwPvLoading').innerHTML = '<span class="text-danger">Gagal membaca: ' + esc(e.message) + '</span>';
+            });
+        }
+        $('ipwPvClose').addEventListener('click', function () { $('ipwPreview').style.display = 'none'; plan = null; });
+
+        function ipCell(it) {
+            var now = it.current_ip || it.old_remote_address || '';
+            if (it.action === 'keep' || it.action === 'adopt') return '<span class="ipw-mono">' + esc(it.new_ip) + '</span>';
+            if (!it.new_ip) return '<span class="ipw-mono ipw-old">' + esc(now || '-') + '</span>';
+            return '<span class="ipw-mono ipw-old">' + esc(now || 'belum online') + '</span><span class="ipw-arrow">&rarr;</span><span class="ipw-mono fw-semibold">' + esc(it.new_ip) + '</span>';
+        }
+
+        function drawPreview() {
+            var s = plan.summary;
+            $('ipwPvSub').textContent = 'Blok ' + plan.area.block;
+            $('ipwPvErrors').innerHTML = plan.errors.length ? '<div class="alert alert-danger small">' + plan.errors.map(esc).join('<br>') + '<br>Penerapan diblokir sampai ini dibereskan.</div>' : '';
+            $('ipwPvWarnings').innerHTML = plan.warnings.length ? '<div class="alert alert-warning small">' + plan.warnings.map(esc).join('<br>') + '</div>' : '';
+            $('ipwPvSummary').innerHTML = [['move', 'Dipindah'], ['adopt', 'Dicatat di billing'], ['keep', 'Sudah sesuai'], ['skip', 'Dilewati']].map(function (x) {
+                return '<span class="ipw-chip">' + x[1] + ' <span class="n">' + (s[x[0]] || 0) + '</span></span>';
+            }).join('');
+            $('ipwPvRows').innerHTML = plan.items.length ? plan.items.map(function (it) {
+                var selectable = it.action === 'move' || it.action === 'adopt';
+                var note = it.action === 'skip' ? esc(it.reason) : esc(ACTION[it.action]);
+                if (it.action === 'move') note += it.disabled ? ' &middot; akun nonaktif' : (it.online ? ' &middot; sesi diputus' : ' &middot; sedang offline');
+                if (it.status && it.status !== 'active') note += ' &middot; status ' + esc(it.status);
+                return '<tr>' +
+                    '<td>' + (selectable ? '<input class="form-check-input ipw-pick" type="checkbox" value="' + it.customer_id + '" checked aria-label="Pilih">' : '') + '</td>' +
+                    '<td>' + esc(it.name) + '</td>' +
+                    '<td class="ipw-mono text-nowrap">' + esc(it.pppoe_username) + '</td>' +
+                    '<td class="small">' + esc(it.package_name) + '</td>' +
+                    '<td class="text-nowrap">' + ipCell(it) + '</td>' +
+                    '<td class="small">' + (it.queues && it.queues.length ? it.queues.map(function (q) { return esc(q.name); }).join(', ') : '<span class="text-secondary">-</span>') + '</td>' +
+                    '<td class="small">' + note + '</td></tr>';
+            }).join('') : '<tr><td colspan="7" class="ipw-empty">Belum ada pelanggan PPPoE di wilayah ini.</td></tr>';
+            $('ipwPvAll').checked = true;
+            $('ipwPvLoading').style.display = 'none';
+            $('ipwPvBody').style.display = '';
+            updateApply();
+        }
+
+        function picked() {
+            return Array.prototype.slice.call(document.querySelectorAll('.ipw-pick:checked')).map(function (c) { return Number(c.value); });
+        }
+        function updateApply() {
+            var n = picked().length;
+            var blocked = !plan || plan.errors.length > 0;
+            $('ipwApply').disabled = blocked || n === 0;
+            $('ipwApply').textContent = n ? 'Terapkan ' + n + ' pelanggan' : 'Terapkan';
+            $('ipwPvNote').textContent = n > 100 ? 'Maksimal 100 pelanggan per kali terapkan.' : '';
+            if (n > 100) $('ipwApply').disabled = true;
+        }
+        $('ipwPvRows').addEventListener('change', updateApply);
+        $('ipwPvAll').addEventListener('change', function () {
+            var on = this.checked;
+            document.querySelectorAll('.ipw-pick').forEach(function (c) { c.checked = on; });
+            updateApply();
+        });
+
+        $('ipwApply').addEventListener('click', function () {
+            var ids = picked(); if (!ids.length || !plan) return;
+            var moving = plan.items.filter(function (it) { return it.action === 'move' && ids.indexOf(it.customer_id) >= 0; }).length;
+            var msg = 'Terapkan IP untuk ' + ids.length + ' pelanggan di ' + plan.area.name + '?\n\n' +
+                (moving ? moving + ' pelanggan dipindah ke IP baru dan internetnya putus sekitar 5-10 detik.\n' : '') +
+                (plan.warnings.length ? '\nMasih ada peringatan persiapan router.\n' : '') +
+                '\nSemua bisa dikembalikan dari Riwayat.';
+            if (!confirm(msg)) return;
+            var btn = this; btn.disabled = true;
+            api('/admin/api/ip-wilayah/areas/' + plan.area.id + '/apply', { method: 'POST', body: JSON.stringify({ confirm: true, customer_ids: ids }) })
+                .then(function (d) { showJob({ running: true, kind: 'apply', total: d.data.total, done: 0, ok: 0, failed: 0 }); poll(); })
+                .catch(function (e) { alert('Gagal memulai: ' + e.message); btn.disabled = false; });
+        });
+
+        /* ---------------- progres ---------------- */
+        function showJob(j) {
+            if (!j || (!j.running && !j.finishedAt)) { $('ipwJob').style.display = 'none'; return; }
+            $('ipwJob').style.display = '';
+            var label = j.kind === 'revert' ? 'Mengembalikan IP' : 'Menerapkan IP';
+            $('ipwJobTitle').textContent = j.running ? label + '...' : (j.kind === 'revert' ? 'Pengembalian selesai' : 'Penerapan selesai');
+            $('ipwJobCount').textContent = (j.done || 0) + ' / ' + (j.total || 0);
+            $('ipwJobBar').style.width = (j.total ? Math.round(100 * (j.done || 0) / j.total) : 0) + '%';
+            $('ipwJobBar').className = 'progress-bar' + (j.failed ? ' bg-warning' : '') + (j.running ? ' progress-bar-striped progress-bar-animated' : '');
+            var note = (j.ok || 0) + ' berhasil, ' + (j.failed || 0) + ' gagal.';
+            if (j.stopped) note += ' Dihentikan karena router gagal beberapa kali berturut-turut.';
+            if (!j.running && j.failed) note += ' Lihat rinciannya di Riwayat.';
+            $('ipwJobNote').textContent = note;
+            if (j.running && !pollTimer) poll();
+        }
+
+        function poll() {
+            clearTimeout(pollTimer);
+            pollTimer = setTimeout(function () {
+                api('/admin/api/ip-wilayah/job').then(function (d) {
+                    pollTimer = null;
+                    showJob(d.data);
+                    if (d.data.running) { poll(); return; }
+                    loadAreas(); loadBatches();
+                    if (plan) openPreview(plan.area.id);
+                }).catch(function () { pollTimer = null; poll(); });
+            }, 1500);
+        }
+
+        /* ---------------- riwayat ---------------- */
+        function loadBatches() {
+            return api('/admin/api/ip-wilayah/batches').then(function (d) {
+                var list = d.data || [];
+                $('ipwBatches').innerHTML = list.length ? list.map(function (b) {
+                    var canRevert = (b.applied || 0) + (b.pending || 0) > 0;
+                    return '<tr>' +
+                        '<td class="text-nowrap small">' + esc(b.created_at) + '</td>' +
+                        '<td>' + esc(b.area_name || ('#' + b.coverage_area_id)) + '</td>' +
+                        '<td class="small">' + esc(b.admin || '-') + '</td>' +
+                        '<td class="text-end">' + (b.applied || 0) + '</td>' +
+                        '<td class="text-end">' + ((b.failed || 0) + (b.revert_failed || 0)) + '</td>' +
+                        '<td class="text-end">' + (b.reverted || 0) + '</td>' +
+                        '<td class="text-end text-nowrap">' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary me-1" data-detail="' + esc(b.batch_id) + '">Rincian</button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-danger" data-revert="' + esc(b.batch_id) + '"' + (canRevert ? '' : ' disabled') + '>Kembalikan</button>' +
+                        '</td></tr>';
+                }).join('') : '<tr><td colspan="7" class="ipw-empty">Belum ada penerapan.</td></tr>';
+            }).catch(function (e) {
+                $('ipwBatches').innerHTML = '<tr><td colspan="7" class="ipw-empty text-danger">Gagal memuat riwayat: ' + esc(e.message) + '</td></tr>';
+            });
+        }
+
+        $('ipwBatches').addEventListener('click', function (ev) {
+            var b = ev.target.closest('button'); if (!b) return;
+            if (b.dataset.detail) openBatch(b.dataset.detail);
+            if (b.dataset.revert) {
+                if (!confirm('Kembalikan IP lama untuk penerapan ini? Pelanggan yang dikembalikan putus sekitar 5-10 detik.')) return;
+                b.disabled = true;
+                api('/admin/api/ip-wilayah/batches/' + encodeURIComponent(b.dataset.revert) + '/revert', { method: 'POST', body: JSON.stringify({ confirm: true }) })
+                    .then(function (d) { showJob({ running: true, kind: 'revert', total: d.data.total, done: 0, ok: 0, failed: 0 }); poll(); })
+                    .catch(function (e) { alert('Gagal memulai: ' + e.message); b.disabled = false; });
+            }
+        });
+
+        function openBatch(id) {
+            $('ipwBatchRows').innerHTML = '<tr><td colspan="5" class="ipw-empty">Memuat...</td></tr>';
+            bootstrap.Modal.getOrCreateInstance($('ipwBatchModal')).show();
+            api('/admin/api/ip-wilayah/batches/' + encodeURIComponent(id)).then(function (d) {
+                var rows = d.data || [];
+                $('ipwBatchRows').innerHTML = rows.length ? rows.map(function (r) {
+                    var old = r.old_remote_address || r.old_static_ip || 'pool';
+                    return '<tr><td>' + esc(r.name || ('#' + r.customer_id)) + '</td>' +
+                        '<td class="ipw-mono">' + esc(r.pppoe_username) + '</td>' +
+                        '<td class="text-nowrap"><span class="ipw-mono ipw-old">' + esc(old) + '</span><span class="ipw-arrow">&rarr;</span><span class="ipw-mono">' + esc(r.new_ip) + '</span></td>' +
+                        '<td><span class="badge ' + (STATUS_CLASS[r.status] || 'bg-secondary') + '">' + esc(STATUS[r.status] || r.status) + '</span></td>' +
+                        '<td class="small">' + esc(r.error || '') + '</td></tr>';
+                }).join('') : '<tr><td colspan="5" class="ipw-empty">Kosong.</td></tr>';
+            }).catch(function (e) { $('ipwBatchRows').innerHTML = '<tr><td colspan="5" class="ipw-empty text-danger">' + esc(e.message) + '</td></tr>'; });
+        }
+
+        loadAreas();
+        loadBatches();
+    })();
+    </script>
+</body>
+</html>

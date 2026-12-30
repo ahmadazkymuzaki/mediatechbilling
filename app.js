@@ -668,6 +668,8 @@ app.use('/admin/whatsapp/billing-broadcast', noCache, blockTechnicianAccess, adm
 app.use('/admin/push', noCache, blockTechnicianAccess, adminAuth, adminPushBroadcastRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, adminWhatsAppChatsRouter);
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminPppoeDowntime'));
+// IP tetap per wilayah (blok IP per area cakupan, dikirim ke MikroTik)
+app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminAreaIp'));
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminNocAi'));
 app.use('/admin', blockTechnicianAccess, adminAuth, require('./routes/adminBackbone'));
 

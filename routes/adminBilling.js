@@ -6923,6 +6923,14 @@ router.put('/customers/:identifier', uploadCustomerPhotos.fields([
             newPhoneCountry = editPhoneCheck.country || 'ID';
         }
 
+        // IP statis berubah: cek format dan tidak dipakai pelanggan lain sebelum disimpan
+        const areaIpService = require('../services/areaIpService');
+        const staticIpChanged = static_ip !== undefined && String(static_ip || '').trim() !== String(currentCustomer.static_ip || '').trim();
+        if (staticIpChanged) {
+            const ipError = await areaIpService.validateCustomerIp(static_ip, currentCustomer.id);
+            if (ipError) return res.status(400).json({ success: false, message: ipError });
+        }
+
         // Handle File Uploads (Admin Panel Edit)
         let ktp_file = (req.files && req.files['ktp_file']) ? req.files['ktp_file'][0].filename : null;
         if (!ktp_file && req.files && req.files['edit_ktp_file']) {
@@ -6987,7 +6995,7 @@ router.put('/customers/:identifier', uploadCustomerPhotos.fields([
             })(),
             latitude: latitude !== undefined ? parseFloat(latitude) : currentCustomer.latitude,
             longitude: longitude !== undefined ? parseFloat(longitude) : currentCustomer.longitude,
-            static_ip: static_ip !== undefined ? static_ip : currentCustomer.static_ip,
+            static_ip: static_ip !== undefined ? (String(static_ip || '').trim() || null) : currentCustomer.static_ip,
             assigned_ip: assigned_ip !== undefined ? assigned_ip : currentCustomer.assigned_ip,
             mac_address: mac_address !== undefined ? mac_address : currentCustomer.mac_address,
             cable_type: cable_type !== undefined ? cable_type : currentCustomer.cable_type,
@@ -7065,9 +7073,32 @@ router.put('/customers/:identifier', uploadCustomerPhotos.fields([
             }
         }
 
+        // IP statis PPPoE: kirim ke router (remote-address) lalu putus sesi supaya modem login ulang
+        let ipNote = '';
+        if (result && staticIpChanged && customerData.pppoe_username) {
+            try {
+                const updated = await billingManager.getCustomerById(currentCustomer.id);
+                const admin = req.session?.admin?.username || req.session?.admin?.name || req.session?.adminUser || null;
+                const ipRes = await areaIpService.pushCustomerIp(updated, currentCustomer.static_ip, updated?.static_ip, { admin });
+                if (ipRes.conflict) {
+                    // Jangan biarkan billing berbeda dari router: kembalikan IP lama
+                    await dbRun(`UPDATE customers SET static_ip = ? WHERE id = ? AND COALESCE(static_ip, '') = ?`,
+                        [currentCustomer.static_ip || null, currentCustomer.id, String(updated?.static_ip || '')]);
+                    ipNote = ` IP tidak diganti: ${ipRes.message}.`;
+                } else if (ipRes.changed) {
+                    ipNote = ' IP baru sudah dikirim ke router.';
+                } else if (ipRes.message) {
+                    ipNote = ` Catatan IP: ${ipRes.message}.`;
+                }
+            } catch (ipError) {
+                logger.error(`[BILLING] Gagal mengirim IP statis ${customerData.pppoe_username} ke router: ${ipError.message}`);
+                ipNote = ' IP tersimpan di billing, tetapi gagal dikirim ke router.';
+            }
+        }
+
         res.json({
             success: true,
-            message: 'Pelanggan berhasil diupdate',
+            message: 'Pelanggan berhasil diupdate' + ipNote,
             customer: result
         });
     } catch (error) {
