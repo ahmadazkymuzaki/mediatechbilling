@@ -73,6 +73,11 @@ const STATEMENTS = [
 `CREATE TABLE IF NOT EXISTS acsl_alert (
     sn TEXT PRIMARY KEY, down INTEGER NOT NULL, since TEXT
 )`,
+// modem yang dihapus admin dari Billing (biasanya sudah diganti). ACS Lite tidak punya fitur hapus,
+// jadi sinkron melewatinya; modem muncul lagi hanya bila melapor ke ACS setelah last_inform ini.
+`CREATE TABLE IF NOT EXISTS acsl_removed (
+    sn TEXT PRIMARY KEY, last_inform TEXT, customer_id INTEGER, actor TEXT, removed_at TEXT NOT NULL
+)`,
 `CREATE TABLE IF NOT EXISTS acsl_sync_log (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     started_at TEXT NOT NULL, finished_at TEXT NOT NULL,

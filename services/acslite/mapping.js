@@ -48,6 +48,36 @@ async function unlink(req, sn) {
     await audit.log(req, 'ACSLITE_UNLINK', { deviceId: sn, customerId: current.customer_id });
 }
 
+// semua data per modem di cache Billing; riwayat tautan dan audit log sengaja disimpan
+const DEVICE_TABLES = ['acsl_net', 'acsl_wifi', 'acsl_pending', 'acsl_url', 'acsl_move', 'acsl_interval', 'acsl_alert', 'acsl_device'];
+
+/**
+ * Hapus modem dari data Billing, misalnya karena sudah diganti. Tautan ke pelanggan ikut dilepas.
+ * ACS Lite tidak punya fitur hapus, jadi modem dicatat di acsl_removed supaya sinkron tidak
+ * memasukkannya lagi; ia muncul kembali hanya bila benar-benar melapor ke ACS lagi.
+ */
+async function remove(req, sn) {
+    await ensureSchema();
+    const d = await dbService.dbGet('SELECT sn, online, missing, last_inform FROM acsl_device WHERE sn = ?', [String(sn || '')]);
+    if (!d) throw fail('Perangkat tidak ditemukan.', 404);
+    if (d.online && !d.missing) throw fail('Modem ini masih melapor ke ACS, jadi tidak bisa dihapus. Hapus hanya modem yang sudah tidak dipakai.', 409);
+    const actor = actorFromReq(req).name;
+    const current = await dbService.dbGet('SELECT customer_id FROM acsl_link WHERE sn = ?', [d.sn]);
+    const owner = current ? current.customer_id : null;
+    await dbService.dbTransaction(async (tx) => {
+        if (current) await tx.run('DELETE FROM acsl_link WHERE sn = ?', [d.sn]);
+        await tx.run('INSERT INTO acsl_link_history (sn, action, from_customer, to_customer, source, actor) VALUES (?,?,?,?,?,?)', [d.sn, 'remove', owner, null, 'manual', actor]);
+        await tx.run(`INSERT INTO acsl_removed (sn, last_inform, customer_id, actor, removed_at) VALUES (?,?,?,?,?)
+            ON CONFLICT(sn) DO UPDATE SET last_inform = excluded.last_inform, customer_id = excluded.customer_id, actor = excluded.actor, removed_at = excluded.removed_at`,
+        [d.sn, d.last_inform || '', owner, actor, new Date().toISOString()]);
+        for (const table of DEVICE_TABLES) await tx.run(`DELETE FROM ${table} WHERE sn = ?`, [d.sn]);
+    });
+    await audit.log(req, 'ACSLITE_REMOVE', { deviceId: d.sn, customerId: owner, detail: { lastInform: d.last_inform || null } });
+    // audit pelanggan ikut diperbarui tanpa menunggu sinkron berikutnya
+    require('./customerAudit').run({ source: 'admin', actor }).catch((e) => require('../../config/logger').warn(`[ACSLITE-AUDIT] ${e.message}`));
+    return { removed: true, unlinked: !!current };
+}
+
 async function historyOf(sn) {
     await ensureSchema();
     return dbService.dbAll(`SELECT h.action, h.source, h.actor, h.created_at, f.name AS from_name, t.name AS to_name
@@ -124,8 +154,14 @@ async function list({ q, filter, status, page = 1, pageSize = 25 } = {}) {
     const size = Math.min(Math.max(Number(pageSize) || 25, 5), 100);
     const pages = Math.max(1, Math.ceil(total / size));
     const pg = Math.min(Math.max(Number(page) || 1, 1), pages);
+    // newer_sn: modem lain dengan PPPoE sama (atau milik pelanggan yang sama) yang melapor lebih baru,
+    // tanda modem ini kemungkinan sudah diganti
     const items = await dbService.dbAll(`SELECT d.sn, d.vendor, d.model, d.pppoe, d.online, d.seen, d.last_inform, d.rx, d.ssid, d.missing, d.synced_at,
-        c.id AS customer_id, c.name AS customer_name, l.source AS link_source ${from} ${w} ORDER BY d.sn LIMIT ? OFFSET ?`, [...args, size, (pg - 1) * size]);
+        c.id AS customer_id, c.name AS customer_name, c.pppoe_username, l.source AS link_source,
+        CASE WHEN d.online = 0 THEN (SELECT s.sn FROM acsl_device s WHERE s.sn != d.sn AND s.missing = 0 AND s.last_inform > COALESCE(d.last_inform, '')
+            AND ((d.pppoe != '' AND s.pppoe = d.pppoe COLLATE NOCASE) OR s.sn IN (SELECT l2.sn FROM acsl_link l2 WHERE l2.customer_id = l.customer_id))
+            ORDER BY s.last_inform DESC LIMIT 1) END AS newer_sn
+        ${from} ${w} ORDER BY d.sn LIMIT ? OFFSET ?`, [...args, size, (pg - 1) * size]);
     const counts = await dbService.dbGet(`SELECT COALESCE(SUM(online = 1), 0) AS online, COALESCE(SUM(seen = 1 AND online = 0), 0) AS offline FROM acsl_device WHERE missing = 0`);
     return { items, total, page: pg, pages, counts };
 }
@@ -180,4 +216,4 @@ async function searchCustomers(q, limit = 10) {
         WHERE name LIKE ? ESCAPE '\\' OR phone LIKE ? ESCAPE '\\' OR username LIKE ? ESCAPE '\\' OR pppoe_username LIKE ? ESCAPE '\\' ORDER BY name LIMIT ?`, [like, like, like, like, Math.min(limit, 25)]);
 }
 
-module.exports = { searchCustomers, link, unlink, historyOf, preview, apply, list, summary, dashboardCounts, forCustomer, listForAreas, exists };
+module.exports = { searchCustomers, link, unlink, remove, historyOf, preview, apply, list, summary, dashboardCounts, forCustomer, listForAreas, exists };

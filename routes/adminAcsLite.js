@@ -177,7 +177,11 @@ router.get(`${A}/devices/:sn/live`, ...read, wrap(async (req) => {
     if (!(await mapping.exists(sn))) throw Object.assign(new Error('Perangkat tidak dikenal.'), { status: 404 });
     return client.device(sn);
 }));
-router.get(`${A}/devices`, ...read, wrap((req) => mapping.list({ q: req.query.q, filter: req.query.filter, status: req.query.status, page: req.query.page })));
+// status ACS diberi tanda sesi PPPoE: modem bisa online di MikroTik walau berhenti melapor ke ACS
+router.get(`${A}/devices`, ...read, wrap(async (req) => {
+    const out = await mapping.list({ q: req.query.q, filter: req.query.filter, status: req.query.status, page: req.query.page });
+    return { ...out, items: await require('../services/acslite/summon').annotate(out.items) };
+}));
 router.get(`${A}/devices/:sn/history`, ...read, wrap((req) => mapping.historyOf(String(req.params.sn))));
 router.get(`${A}/customers/search`, ...read, wrap((req) => mapping.searchCustomers(req.query.q)));
 router.get(`${A}/auto`, ...read, wrap(() => mapping.preview()));
@@ -187,6 +191,8 @@ router.post(`${A}/devices/:sn/link`, ...write, wrap((req) => {
     return mapping.link(req, String(req.params.sn), b.customerId, { move: b.move === true });
 }));
 router.delete(`${A}/devices/:sn/link`, ...write, wrap((req) => mapping.unlink(req, String(req.params.sn))));
+// hapus modem lama (sudah diganti) dari data Billing; tidak menyentuh panel ACS Lite
+router.delete(`${A}/devices/:sn`, ...write, wrap((req) => mapping.remove(req, String(req.params.sn))));
 
 // WiFi dan restart oleh admin. Panel ACS Lite tetap yang menentukan apakah Billing boleh mengubah modem.
 const modemAction = (action, perm) => router.post(`${A}/devices/:sn/${action}`, adminAuth, requirePerm(perm), writeLimit, wrap(async (req) => {

@@ -26,6 +26,15 @@
     }
     const when = (v) => (v ? new Date(v).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-');
     const badge = (kind, textValue) => el('span', { class: `badge bg-${kind}-subtle text-${kind}-emphasis` }, textValue);
+    const note = (textValue) => el('div', { class: 'small text-muted' }, textValue);
+    // status adalah keadaan saat sinkron terakhir; offline di ACS belum tentu internet mati
+    function statusCell(r) {
+        if (!r.seen) return [badge('secondary', 'Unknown'), note('per ' + when(r.synced_at))];
+        if (r.online) return [badge('success', 'Online'), note('per ' + when(r.synced_at))];
+        if (r.newer_sn) return [badge('warning', 'Diganti?'), note('ada modem lebih baru: ' + r.newer_sn)];
+        if (r.session === true) return [badge('info', 'Aktif (PPPoE)'), note('tidak melapor ke ACS sejak ' + when(r.last_inform))];
+        return [badge('danger', 'Offline'), note('per ' + when(r.synced_at))];
+    }
     const run = (fn) => async (...args) => { try { await fn(...args); } catch (e) { alert(e.message); } };
 
     const modal = () => bootstrap.Modal.getOrCreateInstance($('modal'));
@@ -59,8 +68,7 @@
             el('td', {}, el('code', {}, r.sn), r.missing ? el('div', { class: 'small text-danger' }, 'tidak ada lagi di ACS') : null),
             el('td', {}, r.model || '-', el('div', { class: 'small text-muted' }, r.vendor || '')),
             el('td', {}, r.pppoe || '-'),
-            // status adalah keadaan saat sinkron terakhir, bukan waktu nyata
-            el('td', {}, !r.seen ? badge('secondary', 'Unknown') : r.online ? badge('success', 'Online') : badge('danger', 'Offline'), el('div', { class: 'small text-muted' }, 'per ' + when(r.synced_at))),
+            el('td', {}, statusCell(r)),
             el('td', {}, r.rx === null ? '-' : r.rx + ' dBm'),
             el('td', {}, r.customer_id ? el('a', { href: '/admin/billing/customers/' + encodeURIComponent(r.customer_id) }, r.customer_name) : badge('secondary', 'Belum terhubung')),
             el('td', { class: 'text-end text-nowrap' },
@@ -68,7 +76,8 @@
                 (rights.wifi || rights.reboot) && !r.missing ? el('button', { class: 'btn btn-sm btn-primary me-1', onclick: () => openModal('Aksi modem ' + r.sn, el('p', { class: 'small text-muted mb-0' }, r.customer_name || 'Belum terhubung ke pelanggan'), window.acsliteActions(r, rights)) }, 'Aksi') : null,
                 canLink ? el('button', { class: 'btn btn-sm btn-outline-primary me-1', onclick: () => pick(r) }, r.customer_id ? 'Pindahkan' : 'Hubungkan') : null,
                 canLink && r.customer_id ? el('button', { class: 'btn btn-sm btn-outline-danger me-1', onclick: run(() => remove(r)) }, 'Lepas') : null,
-                el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: run(() => showHistory(r)) }, 'Riwayat'))
+                el('button', { class: 'btn btn-sm btn-outline-secondary', onclick: run(() => showHistory(r)) }, 'Riwayat'),
+                canLink && (!r.online || r.missing) ? el('button', { class: 'btn btn-sm btn-outline-danger ms-1', title: 'Hapus modem lama dari daftar Billing', onclick: run(() => destroy(r)) }, el('i', { class: 'bi bi-trash' }), ' Hapus') : null)
         )));
         if (!d.items.length) $('rows').replaceChildren(el('tr', {}, el('td', { colspan: '7', class: 'text-center text-muted py-4' }, 'Belum ada perangkat. Tekan Sinkronkan.')));
         $('count').textContent = `${d.total} perangkat · halaman ${d.page} dari ${d.pages}`;
@@ -82,12 +91,14 @@
         button.replaceChildren(el('span', { class: 'spinner-border spinner-border-sm' }), ' Memanggil…');
         try {
             const r = await api(`/devices/${encodeURIComponent(device.sn)}/summon`, { method: 'POST', body: {} });
-            const verdict = r.active === true ? ['success', 'Modem AKTIF'] : r.active === false ? ['danger', 'Modem TIDAK AKTIF'] : ['warning', 'Belum bisa dipastikan'];
+            const verdict = r.newerSn ? ['warning', 'Kemungkinan modem lama (sudah diganti)']
+                : r.active === true ? ['success', 'Modem AKTIF'] : r.active === false ? ['danger', 'Modem TIDAK AKTIF'] : ['warning', 'Belum bisa dipastikan'];
             openModal('Summon ' + (device.customer_name || device.sn),
                 el('div', { class: `alert alert-${verdict[0]} fw-semibold` }, verdict[1]),
                 el('ul', { class: 'small mb-0' },
                     el('li', {}, r.answered ? 'Modem menjawab panggilan dan melapor sekarang.' : r.rejected ? 'Ada jawaban dari alamat modem, tetapi panggilan ditolak (username/password panggilan tidak cocok).' : 'Modem tidak menjawab panggilan.'),
                     el('li', {}, r.pppoe === true ? 'Sesi PPPoE aktif di MikroTik.' : r.pppoe === false ? 'Tidak ada sesi PPPoE di MikroTik.' : 'Sesi PPPoE tidak bisa diperiksa.'),
+                    r.newerSn ? el('li', {}, `Ada modem lain yang lebih baru untuk pelanggan/PPPoE ini (${r.newerSn}), jadi sesi PPPoE itu kemungkinan milik modem baru. Modem ini bisa dihapus.`) : null,
                     el('li', {}, 'Laporan terakhir ke ACS: ' + when(r.lastInform))));
             await loadRows();
         } catch (e) { alert(e.message); } finally {
@@ -125,9 +136,20 @@
         await refresh();
     }
 
+    async function destroy(device) {
+        const lines = [`Hapus modem ${device.sn}${device.customer_name ? ' milik ' + device.customer_name : ''} dari Billing?`, '',
+            device.customer_name ? '• Tautan ke pelanggan ikut dilepas.' : null,
+            '• Modem tidak muncul lagi saat sinkron, kecuali melapor lagi ke ACS.',
+            '• Data di panel ACS Lite tidak berubah.',
+            device.session === true && !device.newer_sn ? '\nPERHATIAN: sesi PPPoE pelanggan ini masih aktif. Pastikan modem ini memang sudah diganti.' : null];
+        if (!confirm(lines.filter((x) => x !== null).join('\n'))) return;
+        await api(`/devices/${encodeURIComponent(device.sn)}`, { method: 'DELETE' });
+        await refresh();
+    }
+
     async function showHistory(device) {
         const list = await api(`/devices/${encodeURIComponent(device.sn)}/history`);
-        const words = { link: 'Dihubungkan', move: 'Dipindahkan', unlink: 'Dilepas' };
+        const words = { link: 'Dihubungkan', move: 'Dipindahkan', unlink: 'Dilepas', remove: 'Dihapus dari Billing' };
         openModal('Riwayat ' + device.sn, list.length ? el('ul', { class: 'list-group' }, list.map((h) => el('li', { class: 'list-group-item' },
             el('b', {}, words[h.action] || h.action), ` ${h.from_name ? 'dari ' + h.from_name : ''} ${h.to_name ? 'ke ' + h.to_name : ''}`,
             el('div', { class: 'small text-muted' }, `${h.created_at} · ${h.actor} · ${h.source}`)))) : el('p', { class: 'text-muted' }, 'Belum ada riwayat.'));

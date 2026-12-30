@@ -113,8 +113,18 @@ async function store(devices, now) {
     const intervals = byKey(await dbService.dbAll('SELECT * FROM acsl_interval'), (r) => r.sn);
     const urls = byKey(await dbService.dbAll('SELECT * FROM acsl_url'), (r) => r.sn);
     const pending = byKey(await dbService.dbAll('SELECT * FROM acsl_pending'), (r) => r.sn);
+    // modem yang dihapus admin dilewati sampai melapor lagi ke ACS (lastInform lebih baru)
+    const removed = byKey(await dbService.dbAll('SELECT sn, last_inform FROM acsl_removed'), (r) => r.sn);
+    const back = [];
+    devices = devices.filter((d) => {
+        const r = removed.get(d.sn);
+        if (!r) return true;
+        if (text(d.lastInform) > (r.last_inform || '')) { back.push(d.sn); return true; }
+        return false;
+    });
     let changed = 0;
     await dbService.dbTransaction(async (tx) => {
+        for (const part of chunks(back)) await tx.run(`DELETE FROM acsl_removed WHERE sn IN (${part.map(() => '?').join(',')})`, part);
         for (let d of devices) {
             if (pending.has(d.sn)) {
                 const held = overlay(d, pending.get(d.sn));
